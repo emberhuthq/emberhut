@@ -1,0 +1,110 @@
+name: Setup Azure Trusted Signing
+description: >-
+  Checks whether all six Azure Trusted Signing (Microsoft Artifact Signing) credentials and
+  account settings are configured and, when they are, downloads and checksum-verifies
+  Microsoft.ArtifactSigning.Client so Windows builds can Authenticode-sign executables fail-open.
+
+inputs:
+  tenant-id:
+    description: Microsoft Entra tenant ID (AZURE_TENANT_ID).
+    required: false
+    default: ""
+  client-id:
+    description: Azure App Registration client ID (AZURE_CLIENT_ID).
+    required: false
+    default: ""
+  client-secret:
+    description: Azure App Registration client secret (AZURE_CLIENT_SECRET).
+    required: false
+    default: ""
+  endpoint:
+    description: Regional Artifact Signing endpoint URL (AZURE_SIGNING_ENDPOINT).
+    required: false
+    default: ""
+  account:
+    description: Artifact Signing account name (AZURE_SIGNING_ACCOUNT).
+    required: false
+    default: ""
+  profile:
+    description: Artifact Signing certificate profile name (AZURE_SIGNING_PROFILE).
+    required: false
+    default: ""
+
+outputs:
+  enabled:
+    description: "'true' when all signing settings are configured, otherwise 'false'."
+    value: ${{ steps.check.outputs.enabled }}
+  dlib:
+    description: Path to Azure.CodeSigning.Dlib.dll when enabled, otherwise empty.
+    value: ${{ steps.download.outputs.dlib }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check Azure Trusted Signing configuration
+      id: check
+      shell: bash
+      env:
+        AZURE_TENANT_ID: ${{ inputs.tenant-id }}
+        AZURE_CLIENT_ID: ${{ inputs.client-id }}
+        AZURE_CLIENT_SECRET: ${{ inputs.client-secret }}
+        AZURE_SIGNING_ENDPOINT: ${{ inputs.endpoint }}
+        AZURE_SIGNING_ACCOUNT: ${{ inputs.account }}
+        AZURE_SIGNING_PROFILE: ${{ inputs.profile }}
+      run: |
+        missing=()
+        for var in \
+          AZURE_TENANT_ID \
+          AZURE_CLIENT_ID \
+          AZURE_CLIENT_SECRET \
+          AZURE_SIGNING_ENDPOINT \
+          AZURE_SIGNING_ACCOUNT \
+          AZURE_SIGNING_PROFILE
+        do
+          val="${!var-}"
+          val="${val#"${val%%[![:space:]]*}"}"
+          val="${val%"${val##*[![:space:]]}"}"
+          if [ -z "$val" ]; then
+            missing+=("$var")
+          fi
+        done
+
+        if [ "${#missing[@]}" -eq 0 ]; then
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "Azure Trusted Signing is configured."
+        elif [ "${#missing[@]}" -eq 6 ]; then
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+          echo "::notice::Azure Trusted Signing not configured; building unsigned Windows artifacts."
+        else
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+          missing_list=$(IFS=,; echo "${missing[*]}")
+          echo "::warning::Azure Trusted Signing is partially configured (missing: ${missing_list}); falling back to unsigned Windows artifacts."
+        fi
+
+    - name: Download Microsoft.ArtifactSigning.Client (checksum verified)
+      id: download
+      if: steps.check.outputs.enabled == 'true'
+      shell: bash
+      env:
+        CLIENT_VERSION: "1.0.151"
+        CLIENT_SHA256: "35375a4bc4e1102da729fc3d8d9925f774c3baae6b8b7ff6398d948ca9ab0d8a"
+      run: |
+        pkg_name="microsoft.artifactsigning.client.${CLIENT_VERSION}.nupkg"
+        dest="$RUNNER_TEMP/artifact-signing-client"
+        rm -rf "$dest"
+        mkdir -p "$dest"
+        cd "$RUNNER_TEMP"
+        curl -sSfLo "$pkg_name" \
+          "https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/${CLIENT_VERSION}/${pkg_name}"
+        echo "${CLIENT_SHA256}  ${pkg_name}" | sha256sum --check --strict
+        sevenzip=$(command -v 7z || command -v 7zz)
+        "$sevenzip" x -y -bd -o"$dest" "$pkg_name" > /dev/null
+        rm -f "$pkg_name"
+        dlib_posix="$dest/bin/x64/Azure.CodeSigning.Dlib.dll"
+        test -f "$dlib_posix" || { echo "::error::Azure.CodeSigning.Dlib.dll missing after extracting Microsoft.ArtifactSigning.Client"; exit 1; }
+        if command -v cygpath > /dev/null; then
+          dlib_win="$(cygpath -w "$dlib_posix")"
+        else
+          dlib_win="$(node -p "require('node:path').resolve(process.argv[1])" "$dlib_posix")"
+        fi
+        echo "dlib=$dlib_win" >> "$GITHUB_OUTPUT"

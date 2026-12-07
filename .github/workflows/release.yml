@@ -37,11 +37,13 @@ on:
       - .github/workflows/runner-release.yml
       - .github/workflows/cli-release.yml
       - .github/actions/release-scan/**
+      - .github/actions/setup-azure-signing/**
       - .github/release.yml
       - xtask/**
       - apps/desktop/electron-builder.yml
       - apps/desktop/build/**
       - apps/desktop/scripts/after-pack.cjs
+      - apps/desktop/scripts/sign-windows.cjs
       - apps/extension/scripts/**
       - crates/emberhut-api/src/releases.rs
       - docs/releases/**
@@ -169,6 +171,7 @@ jobs:
             runner: windows-2025
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    environment: ${{ needs.plan.outputs.stage == 'build' && matrix.name == 'windows-x64' && 'release' || '' }}
     permissions:
       contents: read
     env:
@@ -188,6 +191,30 @@ jobs:
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
       - run: cargo build --profile dist -p emberhut-server --locked
+      - name: Setup Azure Trusted Signing (Windows release builds)
+        id: signing
+        if: runner.os == 'Windows' && needs.plan.outputs.stage == 'build'
+        uses: ./.github/actions/setup-azure-signing
+        with:
+          tenant-id: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
+          client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          account: ${{ vars.AZURE_SIGNING_ACCOUNT || secrets.AZURE_SIGNING_ACCOUNT }}
+          profile: ${{ vars.AZURE_SIGNING_PROFILE || secrets.AZURE_SIGNING_PROFILE }}
+      - name: Sign emberhut-server.exe
+        if: runner.os == 'Windows' && steps.signing.outputs.enabled == 'true'
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT || secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE || secrets.AZURE_SIGNING_PROFILE }}
+          AZURE_SIGNING_DLIB_PATH: ${{ steps.signing.outputs.dlib }}
+        run: |
+          node apps/desktop/scripts/sign-windows.cjs target/dist/emberhut-server.exe
+          node apps/desktop/scripts/sign-windows.cjs --verify target/dist/emberhut-server.exe
       - name: Package
         run: |
           name="emberhut-server-${EMBERHUT_VERSION}-${TARGET_NAME}"
@@ -221,6 +248,7 @@ jobs:
     if: needs.plan.outputs.stage == 'build' || needs.plan.outputs.stage == 'dry-run'
     runs-on: windows-2025
     timeout-minutes: 120
+    environment: ${{ needs.plan.outputs.stage == 'build' && 'release' || '' }}
     permissions:
       contents: read
     env:
@@ -242,9 +270,28 @@ jobs:
           echo "$pnpm_prefix/bin" >> "$GITHUB_PATH"
       - run: pnpm --version && pnpm install --frozen-lockfile
       - run: pnpm --filter @emberhut/desktop run electron:install
+      - name: Setup Azure Trusted Signing (release builds)
+        id: signing
+        if: needs.plan.outputs.stage == 'build'
+        uses: ./.github/actions/setup-azure-signing
+        with:
+          tenant-id: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
+          client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          account: ${{ vars.AZURE_SIGNING_ACCOUNT || secrets.AZURE_SIGNING_ACCOUNT }}
+          profile: ${{ vars.AZURE_SIGNING_PROFILE || secrets.AZURE_SIGNING_PROFILE }}
       - name: Package Electron NSIS installer
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          SIGNING_ENABLED: ${{ steps.signing.outputs.enabled }}
+          AZURE_TENANT_ID: ${{ steps.signing.outputs.enabled == 'true' && (secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID) || '' }}
+          AZURE_CLIENT_ID: ${{ steps.signing.outputs.enabled == 'true' && (secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID) || '' }}
+          AZURE_CLIENT_SECRET: ${{ steps.signing.outputs.enabled == 'true' && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_SIGNING_ENDPOINT: ${{ steps.signing.outputs.enabled == 'true' && (vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT) || '' }}
+          AZURE_SIGNING_ACCOUNT: ${{ steps.signing.outputs.enabled == 'true' && (vars.AZURE_SIGNING_ACCOUNT || secrets.AZURE_SIGNING_ACCOUNT) || '' }}
+          AZURE_SIGNING_PROFILE: ${{ steps.signing.outputs.enabled == 'true' && (vars.AZURE_SIGNING_PROFILE || secrets.AZURE_SIGNING_PROFILE) || '' }}
+          AZURE_SIGNING_DLIB_PATH: ${{ steps.signing.outputs.enabled == 'true' && steps.signing.outputs.dlib || '' }}
         run: |
           EMBERHUT_SERVER_BIN="$(node -p "require('node:path').resolve('target/dist/emberhut-server.exe')")"
           export EMBERHUT_SERVER_BIN
@@ -253,6 +300,9 @@ jobs:
             -c.extraMetadata.emberhutBuild="$EMBERHUT_BUILD"
           exe="apps/desktop/release/Emberhut-${EMBERHUT_VERSION}-windows-x64.exe"
           test -f "$exe" || { echo "::error::$exe is missing"; exit 1; }
+          if [ "$SIGNING_ENABLED" = true ]; then
+            node apps/desktop/scripts/sign-windows.cjs --verify "$exe"
+          fi
           mkdir -p dist
           cp "$exe" dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -476,8 +526,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The publish stage, started by `release mac` once the draft has every asset. It scans and
-  # sums every asset on the draft, whichever job put it there. The only job with secrets: the
-  # update key and the private-word scan rules, from the tag-only environment.
+  # sums every asset on the draft, whichever job put it there. Holds the update key and the
+  # private-word scan rules from the tag-only `release` environment (which also holds optional
+  # Azure Trusted Signing credentials for tagged Windows builds).
   publish:
     name: publish
     needs: plan
@@ -602,6 +653,25 @@ jobs:
           "$RUNNER_TEMP/gitleaks-bin/gitleaks" dir --no-banner --config "$RUNNER_TEMP/private-words.toml" --redact "$meta"
       - name: Publish
         run: |
+          win_signed=false
+          if python3 -c '
+          import os, struct, sys
+          p = sys.argv[1]; sz = os.path.getsize(p)
+          with open(p, "rb") as f:
+              if f.read(2) != b"MZ": sys.exit(1)
+              f.seek(0x3C); (pe,) = struct.unpack("<I", f.read(4))
+              f.seek(pe)
+              if f.read(4) != b"PE\x00\x00": sys.exit(1)
+              opt = pe + 24; f.seek(opt); (m,) = struct.unpack("<H", f.read(2))
+              dd = opt + (92 if m == 0x10B else 108 if m == 0x20B else -1)
+              if dd < opt: sys.exit(1)
+              f.seek(dd); (n,) = struct.unpack("<I", f.read(4))
+              if n <= 4: sys.exit(1)
+              f.seek(dd + 36); off, csz = struct.unpack("<II", f.read(8))
+          sys.exit(0 if off > 0 and csz > 0 and off + csz <= sz else 1)
+          ' "dist/Emberhut-$VERSION-windows-x64.exe" 2> /dev/null; then
+            win_signed=true
+          fi
           {
             case "$CHANNEL" in
               alpha) echo "> Alpha: early and changing fast; expect rough edges." ;;
@@ -616,9 +686,13 @@ jobs:
             echo "## Install"
             echo
             echo "- **macOS 13 or later**: open \`Emberhut-$VERSION-macos-arm64.dmg\` (Apple silicon) or \`Emberhut-$VERSION-macos-x64.dmg\` (Intel) and drag Emberhut to Applications. Both are signed and notarized by Apple."
-            echo "- **Windows 10 (version 2004) or later, x64**: run \`Emberhut-$VERSION-windows-x64.exe\`. It installs for your account only, with no administrator prompt."
-            echo
-            echo "  Windows: this preview installer isn't code-signed yet, so Microsoft Defender SmartScreen may show 'Windows protected your PC'. Choose More info → Run anyway. Check the download against SHA256SUMS first."
+            if [ "$win_signed" = true ]; then
+              echo "- **Windows 10 (version 2004) or later, x64**: run \`Emberhut-$VERSION-windows-x64.exe\`. It installs for your account only, with no administrator prompt, and is Authenticode-signed."
+            else
+              echo "- **Windows 10 (version 2004) or later, x64**: run \`Emberhut-$VERSION-windows-x64.exe\`. It installs for your account only, with no administrator prompt."
+              echo
+              echo "  Windows: this preview installer isn't code-signed yet, so Microsoft Defender SmartScreen may show 'Windows protected your PC'. Choose More info → Run anyway. Check the download against SHA256SUMS first."
+            fi
             echo "- **The server alone** (the hut, for a computer without the app): the \`emberhut-server-$VERSION-*\` archives for Linux (x64, arm64), macOS (universal) and Windows (x64)."
             echo "- **Checking a download**: \`sha256sum --check --ignore-missing SHA256SUMS\`. SHA256SUMS is signed with the update key: \`minisign -Vm SHA256SUMS -P $UPDATE_PUBLIC_KEY\`."
             echo

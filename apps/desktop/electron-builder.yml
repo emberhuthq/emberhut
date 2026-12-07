@@ -61,6 +61,10 @@ win:
   icon: build/AppIcon.ico
   verifyUpdateCodeSignature: false
   artifactName: Emberhut-${version}-windows-${arch}.${ext}
+  signtoolOptions:
+    signingHashAlgorithms:
+      - sha256
+    sign: scripts/sign-windows.cjs
   target:
     - target: nsis
       arch:

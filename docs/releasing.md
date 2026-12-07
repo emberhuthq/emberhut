@@ -205,7 +205,7 @@ V is the full version (`0.1.0-alpha.1`).
 | Asset | What it is | Made by |
 | --- | --- | --- |
 | `Emberhut-V-macos-arm64.dmg`, `…-macos-x64.dmg` | The desktop app for macOS 13+, Apple silicon and Intel, with the server inside (ADR 0030); signed, notarized and stapled | the Mac |
-| `Emberhut-V-windows-x64.exe` | The desktop installer for Windows 10 2004+ x64, per-user install, with the server; not code-signed yet | CI |
+| `Emberhut-V-windows-x64.exe` | The desktop installer for Windows 10 2004+ x64, per-user install, with the server (Authenticode-signed when Azure Trusted Signing is configured in `release`, else unsigned preview) | CI |
 | `emberhut-server-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz` | The server alone, for Linux | CI |
 | `emberhut-server-V-macos-universal.tar.gz` | The server alone, for macOS; signed and notarized | the Mac |
 | `emberhut-server-V-windows-x64.zip` | The server alone, for Windows | CI |
@@ -249,8 +249,9 @@ or throw away.
 
 ## Secrets and keys
 
-The GitHub environment **`release`** holds the workflow's only secrets, and its deployment rule
-admits `v*` tags only. Only the publish job uses it. No Apple credential is in GitHub.
+The GitHub environment **`release`** holds the workflow's secrets, and its deployment rule admits
+`v*` tags only. Tagged Windows builds (`server` on `windows-x64`, `windows`) and `publish` bind to
+it (`pull_request` dry runs bind to no environment and run unsigned). No Apple credential is in GitHub.
 
 - **`UPDATE_SIGNING_KEY`**: the update key's secret half, an unencrypted minisign secret key
   file. Its public half is in `apps/desktop/electron/updater.ts` (`TRUSTED_UPDATE_KEYS`) and in
@@ -269,6 +270,7 @@ admits `v*` tags only. Only the publish job uses it. No Apple credential is in G
   next release.
 - **`PRIVATE_WORDS_TOML`**: the gitleaks rules for words that must not appear in a release. To
   change them: `gh secret set PRIVATE_WORDS_TOML --env release < private-words.toml`.
+- **`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`** (optional, in the `release` environment): Microsoft Artifact Signing (formerly Azure Trusted Signing) credentials and account metadata for Windows Authenticode signing. Store the tenant/client/secret values as environment secrets (`gh secret set <NAME> --env release`) and the endpoint/account/profile as environment variables or secrets. When all six are set on a tagged build, `release.yml` signs `emberhut-server.exe` and the Electron NSIS installer; when absent, builds fail open to unsigned preview binaries.
 - **On the Mac, not in GitHub**: the Developer ID Application certificate (renewed in Apple's
   developer account and imported into the Keychain; set the new name in `EMBERHUT_SIGN_IDENTITY`)
   and the App Store Connect API key used for notarization (revoked and made anew in App Store
@@ -282,13 +284,16 @@ admits `v*` tags only. Only the publish job uses it. No Apple credential is in G
 
 ## Signing the Windows installer
 
-The Windows installer and its executables aren't Authenticode signed yet, so SmartScreen warns
-on first run and the release notes say how to get past it. Once there is a certificate (Azure
-Trusted Signing, or an OV or EV code signing certificate):
+`.github/workflows/release.yml` and `apps/desktop/scripts/sign-windows.cjs` wire fail-open
+Authenticode signing using Microsoft Artifact Signing (formerly Azure Trusted Signing) via
+`signtool.exe` and `Azure.CodeSigning.Dlib.dll` (`.github/actions/setup-azure-signing`):
 
-1. in the `windows` job of `release.yml`, sign `emberhut-server.exe` and the packaged Electron NSIS
-   installer `.exe` with `signtool sign /fd sha256 /tr <timestamp URL> /td sha256` (or the
-   Trusted Signing action), its credentials in the `release` environment and the job bound to it on tags;
-2. in the updater, check the downloaded installer's Authenticode signature and publisher as well
-   as its minisign signature before running it;
-3. drop the SmartScreen note from the release notes in `release.yml`.
+1. When all six `AZURE_*` settings are configured in the `release` environment on a tagged build,
+   the `server` (`windows-x64`) and `windows` jobs sign `emberhut-server.exe`, `Emberhut.exe`, the
+   NSIS uninstaller, and `Emberhut-<version>-windows-x64.exe` with SHA-256 and Microsoft's RFC 3161
+   timestamp server (`http://timestamp.acs.microsoft.com`), then verify with `signtool verify /pa /v`.
+2. When those settings are absent (dry runs, forks, or before Azure Identity Validation completes),
+   signing is skipped cleanly and `publish` keeps the SmartScreen preview note on the release page;
+   once a signed installer is present, `publish` omits the SmartScreen warning automatically.
+3. Follow-up: in `apps/desktop/electron/updater.ts`, verify the downloaded Windows installer's
+   Authenticode signature and publisher as well as its minisign signature before launching it.
