@@ -44,6 +44,8 @@ export function formatPinnedClock(at?: string | null): string {
 
 export interface ChatTopInsetParams {
   barsTop: number;
+  hasConnectionPill?: boolean;
+  connectionPillHeight?: number;
   hasRuntimeBar: boolean;
   runtimeBarHeight: number;
   hasThreadBar: boolean;
@@ -53,23 +55,32 @@ export interface ChatTopInsetParams {
 }
 
 export interface ChatTopInsetLayout {
+  effectiveConnectionHeight: number;
   effectiveRuntimeHeight: number;
   effectiveThreadHeight: number;
   effectivePinnedHeight: number;
+  runtimeBarTop: number;
+  threadBarTop: number;
   pinnedBarTop: number;
   topInset: number;
 }
 
 /** Computes floating bar positions and cumulative list `topInset` without overlapping messages. */
 export function computeChatTopInset(params: ChatTopInsetParams): ChatTopInsetLayout {
+  const effectiveConnectionHeight = params.hasConnectionPill ? Math.max(params.connectionPillHeight || 36, 32) : 0;
   const effectiveRuntimeHeight = params.hasRuntimeBar ? Math.max(params.runtimeBarHeight || 36, 34) : 0;
   const effectiveThreadHeight = params.hasThreadBar ? params.threadBarHeight : 0;
   const effectivePinnedHeight = params.pinnedCount > 0 ? Math.max(params.pinnedBarHeight || 36, 36) : 0;
-  const pinnedBarTop = params.barsTop + effectiveRuntimeHeight + effectiveThreadHeight;
+  const runtimeBarTop = params.barsTop + effectiveConnectionHeight;
+  const threadBarTop = runtimeBarTop + effectiveRuntimeHeight;
+  const pinnedBarTop = threadBarTop + effectiveThreadHeight;
   return {
+    effectiveConnectionHeight,
     effectiveRuntimeHeight,
     effectiveThreadHeight,
     effectivePinnedHeight,
+    runtimeBarTop,
+    threadBarTop,
     pinnedBarTop,
     topInset: pinnedBarTop + effectivePinnedHeight,
   };

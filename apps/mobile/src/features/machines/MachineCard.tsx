@@ -28,11 +28,21 @@ const presenceInk: Record<Presence, keyof Palette> = { online: "done", quiet: "w
 const roomColor: Record<RoomTone, keyof Palette> = { fine: "done", low: "warning", out: "danger", unknown: "textSecondary" };
 
 /**
- * One hut as an iOS grouped section: its kind's icon, name and whether it is online or asleep (said once, in the pill);
- * its sessions and resources (an asleep hut's dimmed, with their age); a refusal or warning only for a hut that should be
+ * One device as an iOS grouped section: its kind's icon, name (plus a Home badge when it is primary), online/asleep pill,
+ * its sessions and resources (an asleep device's dimmed, with their age); a refusal or warning only for a device that should be
  * there; its accounts with the room each has left; and folded under Details its bars and the sessions on it.
  */
-export function MachineCard({ machine, limits, accounts }: { machine: Machine; limits: MachineThresholds; accounts: ClaudeAccount[] }) {
+export function MachineCard({
+  machine,
+  limits,
+  accounts,
+  isHome = false,
+}: {
+  machine: Machine;
+  limits: MachineThresholds;
+  accounts: ClaudeAccount[];
+  isHome?: boolean;
+}) {
   const { spacing } = useTheme();
   const [open, setOpen] = useState(false);
   const presence = presenceOf(machine);
@@ -43,7 +53,7 @@ export function MachineCard({ machine, limits, accounts }: { machine: Machine; l
   const skip = there && !machine.placeable ? `Not taking new sessions: ${machine.skipWhy ?? "it isn't reachable"}` : null;
   return (
     <Section>
-      <Head key="head" machine={machine} />
+      <Head key="head" machine={machine} isHome={isHome} />
       <Fact key="sessions" label="Sessions" value={sessionsLine(machine)} />
       {resources ? <Fact key="resources" label="Resources" value={age ? `${resources} · ${age}` : resources} dim={asleep} /> : null}
       {skip || (there && machine.warnings.length > 0) ? (
@@ -63,7 +73,7 @@ export function MachineCard({ machine, limits, accounts }: { machine: Machine; l
       {accounts.length === 0 ? (
         <View key="no-accounts" style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.md }}>
           <Text variant="callout" tone="secondary">
-            No assistant accounts on this hut
+            No assistant accounts on this device
           </Text>
         </View>
       ) : (
@@ -75,27 +85,44 @@ export function MachineCard({ machine, limits, accounts }: { machine: Machine; l
   );
 }
 
-/** The hut's head: its kind's icon on a neutral tile, its name, kind and host (and that an asleep one waits), and the pill. */
-function Head({ machine }: { machine: Machine }) {
+/** The device's head: its kind's icon on a neutral tile, its name (+ Home badge), kind and host, and the status pill. */
+function Head({ machine, isHome }: { machine: Machine; isHome: boolean }) {
   const { colors, spacing, radius } = useTheme();
   const kind = hutKind(machine);
   const presence = presenceOf(machine);
   const pill = pillLine(machine);
   const { fill, text } = tinted(colors[presenceInk[presence]], colors.surface);
+  const homeBadge = tinted(colors.accent, colors.surface);
   const subtitle = machine.host && machine.host !== machine.name ? `${kindWord[kind]} · ${machine.host}` : kindWord[kind];
   return (
     <View
       accessible
-      accessibilityLabel={`${machine.name}, ${kindWord[kind]}, ${pill}`}
+      accessibilityLabel={[machine.name, isHome ? "Home" : null, kindWord[kind], pill].filter(Boolean).join(", ")}
       style={[styles.row, { gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md }]}
     >
       <View style={[styles.tile, { borderRadius: radius.sm, backgroundColor: colors.surfaceRaised }]}>
         <Icon name={kindIcon(kind, machine.battery !== null)} size={22} color={colors.textSecondary} />
       </View>
       <View style={styles.grow}>
-        <Text variant="headline" numberOfLines={1}>
-          {machine.name}
-        </Text>
+        <View style={[styles.row, { gap: spacing.xs, flexWrap: "wrap" }]}>
+          <Text variant="headline" numberOfLines={1} style={styles.shrink}>
+            {machine.name}
+          </Text>
+          {isHome ? (
+            <View
+              style={[
+                styles.row,
+                styles.pill,
+                { gap: 4, paddingHorizontal: spacing.sm, borderRadius: radius.pill, backgroundColor: homeBadge.fill },
+              ]}
+            >
+              <Icon name="home" size={12} color={homeBadge.text} />
+              <Text variant="caption" weight="600" style={{ color: homeBadge.text }}>
+                Home
+              </Text>
+            </View>
+          ) : null}
+        </View>
         <Text variant="footnote" tone="secondary" numberOfLines={1}>
           {subtitle}
         </Text>
@@ -296,6 +323,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center" },
   row: { flexDirection: "row", alignItems: "center" },
   grow: { flex: 1 },
+  shrink: { flexShrink: 1 },
   right: { textAlign: "right" },
   tile: { width: 38, height: 38, alignItems: "center", justifyContent: "center" },
   pill: { paddingVertical: 2 },

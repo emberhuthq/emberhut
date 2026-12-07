@@ -97,4 +97,14 @@ describe("app.config", () => {
     ];
     expect(enabledPlugin[1]).toEqual({ enableExtension: true });
   });
+
+  it("forwards valid EMBERHUT_LITE_URL into config.extra and rejects invalid URLs", () => {
+    const dev = createExpoConfig({}, {});
+    expect(dev.extra).toBeUndefined();
+
+    const custom = createExpoConfig({}, { EMBERHUT_LITE_URL: "https://lite.example.com/v1/chat/completions" });
+    expect(custom.extra).toEqual({ emberhutLiteUrl: "https://lite.example.com/v1/chat/completions" });
+
+    expect(() => createExpoConfig({}, { EMBERHUT_LITE_URL: "not-a-url" })).toThrow(/EMBERHUT_LITE_URL/);
+  });
 });

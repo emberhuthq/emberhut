@@ -29,9 +29,21 @@ import {
 } from "@/api";
 import { isOlderServer } from "@/features/diary/store";
 import { renameEmber, type RenameOutcome } from "@/features/ember/name";
+import { resolveHomeDeviceName } from "@/features/machines/huts";
 import { inBackground } from "@/log";
 import { syncRoomNotificationChannels, syncRoomNotificationChannelsFromState } from "@/push/native";
-import { api, chatStore, connectionStore, diaryStore, liveStore, roomNotificationsStore, talkStore, themeStore } from "@/services";
+import {
+  api,
+  chatStore,
+  connectionStore,
+  diaryStore,
+  liveStore,
+  prefsStore,
+  roomNotificationsStore,
+  sessionStore,
+  talkStore,
+  themeStore,
+} from "@/services";
 import { delivered } from "./talk";
 import { clearPolledRoomLive, reconcilePolledState } from "./live";
 import { usePrefs, useServerInUse, useSession } from "./hooks";
@@ -133,8 +145,11 @@ export function useTaskViewChange() {
   };
 }
 
+export const useHasServer = () => useSession((s) => s.status !== "starting" && s.serverUrl !== null);
+
 export function useFacts() {
-  return useQuery({ queryKey: queryKeys.facts, queryFn: () => api.settings.facts() });
+  const hasServer = useHasServer();
+  return useQuery({ queryKey: queryKeys.facts, queryFn: () => api.settings.facts(), enabled: hasServer });
 }
 
 /**
@@ -143,16 +158,19 @@ export function useFacts() {
  * older code, without the diary) isn't asked again until the screen opens again.
  */
 export function useNotes() {
+  const hasServer = useHasServer();
   return useQuery({
     queryKey: queryKeys.notes,
     queryFn: () => diaryStore.getState().sync(),
+    enabled: hasServer,
     staleTime: 0,
     retry: (failures, error) => !isOlderServer(error) && failures < 2,
   });
 }
 
 export function useSwitches() {
-  return useQuery({ queryKey: queryKeys.switches, queryFn: () => api.settings.switches() });
+  const hasServer = useHasServer();
+  return useQuery({ queryKey: queryKeys.switches, queryFn: () => api.settings.switches(), enabled: hasServer });
 }
 
 /** The model provider saved for the agent; `enabled` false asks nothing (not signed in). */
@@ -406,19 +424,44 @@ export function useMessagePin(room: number) {
 }
 
 export function useEnvironments() {
-  return useQuery({ queryKey: queryKeys.environments, queryFn: () => api.settings.environments(), refetchInterval: 10_000 });
+  const hasServer = useHasServer();
+  return useQuery({
+    queryKey: queryKeys.environments,
+    queryFn: () => api.settings.environments(),
+    enabled: hasServer,
+    refetchInterval: 10_000,
+  });
 }
 
 const notThere = (error: unknown) => error instanceof ApiError && error.status === 404;
+
+function cacheHomeName(machines: Parameters<typeof resolveHomeDeviceName>[0]): void {
+  if (!machines || machines.length === 0) return;
+  const session = sessionStore.getState();
+  const resolved = resolveHomeDeviceName(machines, {
+    homeMachineId: session.machineId,
+    serverHost: session.serverUrl,
+    cachedName: prefsStore.getState().homeDeviceName,
+  });
+  if (resolved && prefsStore.getState().homeDeviceName !== resolved) {
+    prefsStore.getState().setHomeDeviceName(resolved);
+  }
+}
 
 /**
  * Each runner machine's live capacity, every 10 s while `polling` (its screen in front). A 404 (a server on older code)
  * isn't asked again until the screen opens again.
  */
 export function useMachines(polling: boolean) {
+  const hasServer = useHasServer();
   return useQuery({
     queryKey: queryKeys.machines,
-    queryFn: ({ signal }) => api.machines.list(signal),
+    queryFn: async ({ signal }) => {
+      const page = await api.machines.list(signal);
+      cacheHomeName(page.machines);
+      return page;
+    },
+    enabled: hasServer,
     refetchInterval: (query) => (polling && !notThere(query.state.error) ? 10_000 : false),
     retry: (failures, error) => !notThere(error) && failures < 2,
   });
@@ -429,9 +472,15 @@ export function useMachines(polling: boolean) {
  * change, so by default they're asked again only after 5 minutes; New session asks for a fresh one.
  */
 export function useMachineSummary(staleTime = 5 * 60_000) {
+  const hasServer = useHasServer();
   return useQuery({
     queryKey: queryKeys.machineSummary,
-    queryFn: ({ signal }) => api.machines.list(signal, { history: false }),
+    queryFn: async ({ signal }) => {
+      const page = await api.machines.list(signal, { history: false });
+      cacheHomeName(page.machines);
+      return page;
+    },
+    enabled: hasServer,
     staleTime,
     retry: (failures, error) => !notThere(error) && failures < 2,
   });

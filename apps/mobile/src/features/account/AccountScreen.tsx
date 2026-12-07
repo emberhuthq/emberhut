@@ -2,20 +2,21 @@ import { useAuth, useUser } from "@clerk/expo";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, View } from "react-native";
+import { Alert, Linking, View } from "react-native";
 import { DirectoryError, type DirectoryMachine } from "@/account/directory";
+import { EMBERHUT_DOWNLOAD_URL } from "@/config";
 import { relative } from "@/format/time";
 import { inBackground, logError } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
-import { accountDirectory, sessionStore } from "@/services";
+import { accountDirectory, liteStore, sessionStore } from "@/services";
 import { useSession } from "@/state/hooks";
 import { queryKeys } from "@/state/query";
 import { needsSignIn } from "@/state/session";
 import { useTheme } from "@/theme";
-import { Button, ErrorState, ListRow, Loading, Screen, Section, Text } from "@/ui";
+import { Button, Card, ErrorState, ListRow, Loading, Screen, Section, Text } from "@/ui";
 import { AccountSignIn } from "./AccountSignIn";
 import { deleteAccount, deleteConfirmationSteps } from "./deleteAccount";
-import { onboardingSkipStore } from "./onboardingGate";
+import { NO_COMPUTER_YET_SUBTITLE, NO_COMPUTER_YET_TITLE, onboardingSkipStore } from "./onboardingGate";
 
 /** How often the list is asked for again while it is on screen: whether each machine is connected changes. */
 const refreshMs = 30_000;
@@ -32,7 +33,7 @@ export function AccountScreen({ route, navigation }: RootScreenProps<"Account">)
   return (
     <Screen scroll>
       {isSignedIn ? (
-        <AccountMachines />
+        <AccountMachines reason={route.params?.reason} />
       ) : (
         <AccountSignIn
           reason={route.params?.reason}
@@ -50,14 +51,15 @@ export function AccountScreen({ route, navigation }: RootScreenProps<"Account">)
   );
 }
 
-function AccountMachines() {
-  const { spacing } = useTheme();
+function AccountMachines({ reason }: { reason?: "setupEnvironment" | "startLite" }) {
+  const { colors, spacing } = useTheme();
   const { getToken, signOut } = useAuth();
   const { user } = useUser();
   const client = useQueryClient();
   const navigation = useNavigation();
   const focused = useIsFocused();
   const paired = useSession((s) => s.machineId);
+  const sessionStatus = useSession((s) => s.status);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deletingRef = useRef(false);
@@ -79,11 +81,20 @@ function AccountMachines() {
   const leave = useCallback(
     () =>
       inBackground(
-        signOut().then(() => client.removeQueries({ queryKey: queryKeys.accountMachines })),
+        signOut().then(() => {
+          client.removeQueries({ queryKey: queryKeys.accountMachines });
+          if (sessionStore.getState().serverUrl === null) liteStore.getState().exitLiteMode();
+        }),
         "AccountScreen: sign out",
       ),
     [signOut, client],
   );
+
+  useEffect(() => {
+    if (reason === "startLite" && sessionStatus !== "signedIn") {
+      liteStore.getState().enterLiteMode();
+    }
+  }, [reason, sessionStatus]);
 
   // The directory says the account's sign-in is over: sign out of the account (never of a machine). A busy directory
   // (429, 503) is only "try again later".
@@ -93,7 +104,7 @@ function AccountMachines() {
   }, [signedOutError, deleting, leave]);
 
   const confirmSignOut = () =>
-    Alert.alert("Sign out of your account?", "This phone stops listing your huts. It stays paired with its server.", [
+    Alert.alert("Sign out of your account?", "This phone stops listing your devices. It stays paired with its Home computer.", [
       { text: "Cancel", style: "cancel" },
       { text: "Sign out", style: "destructive", onPress: leave },
     ]);
@@ -189,12 +200,27 @@ function AccountMachines() {
 
   return (
     <>
-      <Section title="Your huts" footer="Tap one to pair this phone with it: it still takes a code or QR code from that hut.">
+      {sessionStatus !== "signedIn" ? (
+        <Card accent={colors.accent}>
+          <Text variant="headline">{NO_COMPUTER_YET_TITLE}</Text>
+          <Text variant="callout" tone="secondary">
+            {NO_COMPUTER_YET_SUBTITLE}
+          </Text>
+          <Button label="Continue in Ember Lite" icon="sparkles-outline" onPress={() => liteStore.getState().enterLiteMode()} block />
+          <Button
+            label="Download Emberhut for computer"
+            icon="download-outline"
+            variant="plain"
+            onPress={() => inBackground(Linking.openURL(EMBERHUT_DOWNLOAD_URL), "AccountScreen: download")}
+          />
+        </Card>
+      ) : null}
+      <Section title="Your devices" footer="Tap one to pair this phone with it: it still takes a code or QR code from that device.">
         {machines.data?.length === 0 ? (
           <ListRow
             key="none"
             icon="desktop-outline"
-            title="No huts yet"
+            title="No devices yet"
             subtitle="Add one from the desktop app, or with emberhut-server link."
           />
         ) : null}
@@ -230,7 +256,7 @@ function AccountMachines() {
       <Section
         title="Danger zone"
         tone="danger"
-        footer="Deleting your emberhut.com account unlinks all connected huts from the directory and permanently deletes the account. Local data on your self-hosted huts stays on your machines."
+        footer="Deleting your emberhut.com account unlinks all connected devices from the directory and permanently deletes the account. Local data on your self-hosted devices stays on your computers."
       >
         <View key="delete-account" style={{ padding: spacing.lg, gap: spacing.md }}>
           <Button

@@ -80,8 +80,8 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
 
   const activeTarget = targetPage.data?.current ?? targetBadge ?? null;
   const offline = isTargetOffline(activeTarget);
-  const targetLabel = activeTarget?.label ?? "Server";
-  const targetDetail = activeTarget?.folder ? activeTarget.folder : activeTarget?.machine ? "Pinned runner hut" : "Direct server execution";
+  const targetLabel = activeTarget?.label ?? "Home";
+  const targetDetail = activeTarget?.folder ? activeTarget.folder : activeTarget?.machine ? "Pinned device" : "Direct Home execution";
 
   const errorMessage =
     chooseModel.error?.message ??

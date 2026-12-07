@@ -114,12 +114,12 @@ export function NewSessionScreen({ navigation }: RootScreenProps<"NewSession">) 
   };
 
   if (machine === "") {
-    if (machines.isPending) return <Loading label="Asking the huts…" />;
+    if (machines.isPending) return <Loading label="Asking your devices…" />;
     if (isOlderServer(machines.error) || machines.data)
-      return <EmptyState icon="hardware-chip-outline" title="No hut to start on" message={noMachineText(machines.data !== undefined)} />;
+      return <EmptyState icon="hardware-chip-outline" title="No device to start on" message={noMachineText(machines.data !== undefined)} />;
     return (
       <ErrorState
-        message={machines.error?.message ?? "Can't read the huts"}
+        message={machines.error?.message ?? "Can't read your devices"}
         onRetry={() => inBackground(machines.refetch(), "NewSessionScreen: refetch")}
       />
     );
@@ -265,5 +265,5 @@ export function NewSessionScreen({ navigation }: RootScreenProps<"NewSession">) 
 /** Why there's nothing to pick: the server lists no machine it places work on, or doesn't list machines at all yet. */
 const noMachineText = (listed: boolean): string =>
   listed
-    ? "None of the server's huts takes new sessions now. The Huts page says why."
-    : "Emberhut's server is on older code: it doesn't list its huts, so a session can't be started here yet.";
+    ? "None of your devices takes new sessions now. The Devices page says why."
+    : "Emberhut's server is on older code: it doesn't list its devices, so a session can't be started here yet.";

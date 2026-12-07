@@ -74,7 +74,7 @@ const facetNames: Record<string, string> = {
   hard: "Deadline kind",
   decide: "Decide by",
   goal: "Goal",
-  hut: "Hut",
+  hut: "Device",
   fresh: "Freshness",
   plan: "Plan",
   size: "Size",
@@ -112,7 +112,7 @@ const words: Record<string, Record<string, string>> = {
   project: { none: "No project" },
   area: { none: "No area" },
   goal: { none: "No goal" },
-  hut: { none: "No hut" },
+  hut: { none: "No device" },
 };
 
 /** Words for facets and values, from the server's answers first (they name projects and huts), then known words. */

@@ -62,7 +62,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
           icon="book-outline"
           iconWeight="duotone"
           title="Diary"
-          subtitle="Your quick notes by day, and a few lines from your ember each evening"
+          subtitle="Your quick notes by day, and a few lines from Ember each evening"
           onPress={() => navigation.navigate("Diary")}
         />
         <ListRow
@@ -95,8 +95,8 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
           key="machines"
           icon="hardware-chip-outline"
           iconWeight="duotone"
-          title="Huts"
-          subtitle="Your computers: online or asleep, accounts' room, what runs there"
+          title="Devices"
+          subtitle="Your Home computer and other devices: online or asleep, accounts, what runs there"
           onPress={() => navigation.navigate("Machines")}
         />
       </Section>
@@ -106,7 +106,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
           icon="settings-outline"
           iconWeight="duotone"
           title="Settings"
-          subtitle="Search them, or pick a group: your ember, devices, connections…"
+          subtitle="Search them, or browse General, Runtime, Safety & Memory, System"
           onPress={() => navigation.navigate("Settings")}
         />
         {accountConfig ? (
@@ -117,8 +117,8 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
             title="Account"
             subtitle={
               accountAuth.isSignedIn
-                ? "Your emberhut.com account and the huts it finds"
-                : "Sign in to set up an environment or find your huts"
+                ? "Your emberhut.com account and the devices it finds"
+                : "Sign in to start with Ember Lite or find your devices"
             }
             onPress={() => navigation.navigate("Account")}
           />

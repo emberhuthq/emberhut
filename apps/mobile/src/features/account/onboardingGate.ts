@@ -1,15 +1,25 @@
 import { createStore } from "zustand/vanilla";
-import type { PairRole } from "@/state/session";
+import { needsSignIn, type PairRole, type SessionState } from "@/state/session";
 
 export const ENVIRONMENT_SETUP_SIGN_IN_TITLE = "Sign in to set up your environment";
 
 export const ENVIRONMENT_SETUP_SIGN_IN_MESSAGE =
   "Setting up a new environment on mobile requires signing in to your emberhut.com account first. Sign in with Apple, Google, GitHub, or email to continue.";
 
+export const NO_COMPUTER_YET_TITLE = "Don't have Emberhut on a computer yet?";
+
+export const NO_COMPUTER_YET_SUBTITLE =
+  "Sign in with your account to start right away in Ember Lite — capture notes and tasks on your phone and link a computer later.";
+
+export const LITE_START_SIGN_IN_TITLE = "Sign in to start with Ember Lite";
+
+export const LITE_START_SIGN_IN_MESSAGE =
+  "Sign in or create an emberhut.com account to chat immediately in Ember Lite, save notes and tasks on your phone, and link a computer later.";
+
 export const SKIP_TO_PAIR_LABEL = "Skip for now — pair an existing server";
 
 export const SKIP_TO_PAIR_SUBTITLE =
-  "Already running a self-hosted hut? Pair directly via QR code, pairing link, or server address and one-time code.";
+  "Already running a self-hosted device? Pair directly via QR code, pairing link, or server address and one-time code.";
 
 export type UnpairedStartView = "welcome" | "pair";
 
@@ -33,6 +43,46 @@ export function unpairedStartView(input: UnpairedStartInput): UnpairedStartView 
     return "pair";
   }
   return "welcome";
+}
+
+/** Whether RootStack should show the SignIn gate instead of main Tabs (bypassed in mobile-first Ember Lite mode). */
+export function shouldShowSignIn(session: Pick<SessionState, "status" | "required" | "later">, mobileFirstLite: boolean): boolean {
+  if (mobileFirstLite) return false;
+  return needsSignIn(session as SessionState);
+}
+
+export type LiteStartDecision =
+  | { allowed: true; action: "enterLite" }
+  | { allowed: false; reason: "accountDisabled"; message: string }
+  | {
+      allowed: false;
+      reason: "signInRequired";
+      title: string;
+      message: string;
+      screen: "Account";
+      params: { reason: "startLite" };
+    };
+
+/** Routes phone-first users into Clerk sign-in if needed before entering mobile-first Ember Lite. */
+export function checkMobileLiteStart(state: { accountEnabled: boolean; accountSignedIn: boolean }): LiteStartDecision {
+  if (!state.accountEnabled) {
+    return {
+      allowed: false,
+      reason: "accountDisabled",
+      message: "Ember Lite needs an emberhut.com account in this build. Download Emberhut for your computer and pair instead.",
+    };
+  }
+  if (!state.accountSignedIn) {
+    return {
+      allowed: false,
+      reason: "signInRequired",
+      title: LITE_START_SIGN_IN_TITLE,
+      message: LITE_START_SIGN_IN_MESSAGE,
+      screen: "Account",
+      params: { reason: "startLite" },
+    };
+  }
+  return { allowed: true, action: "enterLite" };
 }
 
 export type EnvironmentSetupDecision =
@@ -60,7 +110,7 @@ export function checkMobileEnvironmentSetup(state: {
     return {
       allowed: false,
       reason: "accountDisabled",
-      message: "This build has no emberhut.com account enabled. Pair with an existing self-hosted hut instead.",
+      message: "This build has no emberhut.com account enabled. Pair with an existing self-hosted device instead.",
     };
   }
   if (!state.accountSignedIn) {

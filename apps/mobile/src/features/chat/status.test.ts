@@ -36,7 +36,7 @@ describe("emberhutStatus", () => {
       false,
       { provider: "claude", model: "claude-opus-5-5", label: "Claude Opus 5.5", own: false, available: true },
     );
-    expect(out).toEqual({ text: "Watching · 82% of 5-hour used", tone: "warning" });
+    expect(out).toEqual({ text: "Ready · 82% of 5-hour used", tone: "warning" });
   });
 
   it("suppresses quota warnings on non-usage providers such as Gemini", () => {
@@ -61,6 +61,13 @@ describe("emberhutStatus", () => {
       false,
       { provider: "gemini", model: "gemini-pro-orchestrator-neon", label: "Gemini Neon", own: true, available: true },
     );
-    expect(out).toEqual({ text: "Watching", tone: "secondary" });
+    expect(out).toEqual({ text: "Ready", tone: "secondary" });
+  });
+
+  it("shows Ember Lite when running stateless fallback even while Home is asleep or unlinked", () => {
+    expect(emberhutStatus(undefined, false, true, null, Date.now(), { active: true })).toEqual({
+      text: "Ember Lite",
+      tone: "secondary",
+    });
   });
 });

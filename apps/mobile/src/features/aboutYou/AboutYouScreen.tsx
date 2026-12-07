@@ -5,6 +5,7 @@ import type { Fact, TrialRule } from "@/api";
 import { parseInstant, shortDate } from "@/format/time";
 import { inBackground } from "@/log";
 import { useFacts } from "@/state/queries";
+import { useSession } from "@/state/hooks";
 import { minTap, useTheme } from "@/theme";
 import { EmptyState, ErrorState, Icon, type IconName, Loading, Screen, Section, Text, TextField, usePullRefresh } from "@/ui";
 import {
@@ -34,6 +35,7 @@ import { useFactChange } from "./useFactChange";
  * pencil) fixes a fact, the bin forgets it everywhere after asking once.
  */
 export function AboutYouScreen() {
+  const hasServer = useSession((s) => s.serverUrl !== null);
   const facts = useFacts();
   const pull = usePullRefresh(facts.refetch);
   const [query, setQuery] = useState("");
@@ -41,6 +43,17 @@ export function AboutYouScreen() {
   const open = useLearningFold((s) => s.open);
   const toggle = useLearningFold((s) => s.toggle);
   const change = useFactChange();
+  if (!hasServer) {
+    return (
+      <Screen>
+        <EmptyState
+          icon="person-circle-outline"
+          title="Link a Home computer"
+          message="Ember learns facts and lessons about you once a Home computer is linked."
+        />
+      </Screen>
+    );
+  }
   if (facts.isPending) return <Loading />;
   if (facts.isError)
     return <ErrorState message={facts.error.message} onRetry={() => inBackground(facts.refetch(), "AboutYouScreen: refetch")} />;
@@ -56,7 +69,7 @@ export function AboutYouScreen() {
       { text: "Forget", style: "destructive", onPress: () => change.mutate({ factDrop: fact.id }) },
     ]);
   const drop = (rule: TrialRule) =>
-    Alert.alert("Drop this lesson?", "Your ember stops following it.", [
+    Alert.alert("Drop this lesson?", "Ember stops following it.", [
       { text: "Cancel", style: "cancel" },
       { text: "Drop", style: "destructive", onPress: () => change.mutate({ trialDrop: rule.id }) },
     ]);
@@ -74,7 +87,7 @@ export function AboutYouScreen() {
         <EmptyState
           icon="person-circle-outline"
           title="Nothing yet"
-          message="As your ember learns about you, short facts show up here, and you can fix or forget any of them."
+          message="As Ember learns about you, short facts show up here, and you can fix or forget any of them."
         />
       ) : null}
       {change.isError ? (
@@ -180,8 +193,7 @@ function LessonRow({ rule, onKeep, onDrop }: { rule: TrialRule; onKeep: () => vo
       ) : null}
       <Text tone={said ? "secondary" : "primary"}>{lesson}</Text>
       <Text variant="caption" tone="tertiary">
-        On trial until {ends ? shortDate(ends) : "?"}. If you don&rsquo;t choose, your ember keeps it then, unless the same mistake came
-        back.
+        On trial until {ends ? shortDate(ends) : "?"}. If you don&rsquo;t choose, Ember keeps it then, unless the same mistake came back.
       </Text>
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
         {(
@@ -299,7 +311,7 @@ function FactRow({ fact, onForget, onConfirm }: { fact: Fact; onForget: () => vo
             {fact.title}
           </Text>
           {fact.profile === "pin" ? (
-            <Icon name="pin" size={13} color={colors.textTertiary} accessibilityLabel="Always in what your ember knows" />
+            <Icon name="pin" size={13} color={colors.textTertiary} accessibilityLabel="Always in what Ember knows" />
           ) : null}
           {fact.important ? (
             <Icon name="notifications" size={13} color={colors.warning} accessibilityLabel="Tells you right away when they write" />

@@ -1,8 +1,10 @@
 import { useLayoutEffect, useState } from "react";
 import { Alert, Platform, Pressable, RefreshControl, SectionList, StyleSheet, View } from "react-native";
 import type { Note } from "@/api";
+import { ConnectionPill } from "@/features/connection/ConnectionPill";
 import { emberName } from "@/features/ember/name";
 import { useEmberTint } from "@/features/ember/useEmberTint";
+import { inBackground } from "@/log";
 import { headerItems } from "@/navigation/headerButtons";
 import type { RootScreenProps } from "@/navigation/types";
 import { diaryStore } from "@/services";
@@ -65,31 +67,31 @@ export function DiaryScreen({ navigation }: RootScreenProps<"Diary">) {
     );
   }, [navigation, colors.text]);
 
-  if (groups.length === 0 && notes.isPending) return <Loading label="Reading your diary…" />;
+  if (groups.length === 0 && notes.isLoading) return <Loading label="Reading your diary…" />;
 
-  const banner =
-    problem !== null ? (
-      <Pressable
-        onPress={() => diaryStore.getState().dismissProblem()}
-        accessibilityRole="button"
-        accessibilityHint="Hides this"
-        style={[styles.banner, { gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surface }]}
-      >
-        <Icon name="warning-outline" size={18} color={colors.danger} />
-        <Text variant="footnote" tone="danger" style={styles.fill} accessibilityLiveRegion="polite">
-          {problem}
+  const banner = (
+    <View style={{ gap: spacing.xs }}>
+      <ConnectionPill onRetry={() => inBackground(notes.refetch(), "DiaryScreen: refetch")} />
+      {problem !== null ? (
+        <Pressable
+          onPress={() => diaryStore.getState().dismissProblem()}
+          accessibilityRole="button"
+          accessibilityHint="Hides this"
+          style={[styles.banner, { gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surface }]}
+        >
+          <Icon name="warning-outline" size={18} color={colors.danger} />
+          <Text variant="footnote" tone="danger" style={styles.fill} accessibilityLiveRegion="polite">
+            {problem}
+          </Text>
+          <Icon name="close" size={16} color={colors.textTertiary} />
+        </Pressable>
+      ) : older ? (
+        <Text variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.xs }}>
+          {olderServerText}
         </Text>
-        <Icon name="close" size={16} color={colors.textTertiary} />
-      </Pressable>
-    ) : older ? (
-      <Text variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.xs }}>
-        {olderServerText}
-      </Text>
-    ) : notes.isError && notes.error ? (
-      <Text variant="footnote" tone="warning" style={{ paddingHorizontal: spacing.xs }}>
-        {`Can't refresh: ${notes.error.message}`}
-      </Text>
-    ) : null;
+      ) : null}
+    </View>
+  );
 
   return (
     <>

@@ -3,6 +3,7 @@ import type { CompositeScreenProps, NavigatorScreenParams } from "@react-navigat
 import type { NativeStackNavigationOptions, NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { ChatFile } from "@/api";
 import type { GroupId as SettingsGroupId } from "@/features/settings/entries";
+import type { PairRole } from "@/state/session";
 
 export type TabParamList = {
   /** A room's chat; without `room`, the one last open. `draft` starts the message box with it (Talk on a task). */
@@ -18,10 +19,10 @@ export type TabParamList = {
 
 export type RootStackParamList = {
   SignIn: undefined;
-  /** Pairing with another server: a new one, this one kept as the fallback ("switch"), or a fallback server. */
-  AddServer: { role: "switch" | "fallback" };
-  /** The emberhut.com account: sign in, its huts (only in builds with the account on). */
-  Account: { reason?: "setupEnvironment" } | undefined;
+  /** Pairing with a server: linking Home (`server`), moving (`switch`), or adding a fallback (`fallback`). */
+  AddServer: { role: PairRole };
+  /** The emberhut.com account: sign in, start Ember Lite, or list devices (only in builds with the account on). */
+  Account: { reason?: "setupEnvironment" | "startLite" } | undefined;
   Tabs: NavigatorScreenParams<TabParamList> | undefined;
   /** The room switcher. */
   Rooms: undefined;

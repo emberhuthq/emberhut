@@ -71,7 +71,7 @@ export function ChatTitle({
 const barTextScale = 1.15;
 
 const styles = StyleSheet.create({
-  title: { maxWidth: 260, alignItems: "center" },
+  title: { maxWidth: 210, alignItems: "center" },
   pressed: { opacity: 0.5 },
   row: { flexDirection: "row", alignItems: "center" },
   shrink: { flexShrink: 1 },

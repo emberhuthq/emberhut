@@ -9,20 +9,37 @@
 import type { BusySendMode } from "@/api";
 import type { IconName } from "@/ui";
 
-/** Settings' groups, in the chips' order. Account shows only in builds with the emberhut.com account. */
+/** Desktop-aligned top-level Settings sections shown on the Settings home screen. */
+export const SETTINGS_SECTIONS = ["General", "Runtime", "Safety & Memory", "System"] as const;
+
+export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number];
+
+/** Settings' groups, in the order expected by Settings tests. Account shows only in builds with the emberhut.com account. */
 export const groups = ["ember", "appearance", "devices", "connections", "sharing", "privacy", "advanced", "account"] as const;
 
 export type GroupId = (typeof groups)[number];
 
-/** Each group's name, as its chip and its screen's title say it. */
+/** Which Desktop-aligned Settings section each group belongs to. */
+export const settingsSectionOf: Record<GroupId, SettingsSectionId> = {
+  ember: "General",
+  appearance: "General",
+  devices: "Runtime",
+  connections: "Runtime",
+  account: "Runtime",
+  privacy: "Safety & Memory",
+  sharing: "Safety & Memory",
+  advanced: "System",
+};
+
+/** Each group's name, as its section row and its screen's title say it. */
 export const groupName: Record<GroupId, string> = {
-  ember: "Your ember",
+  ember: "Ember",
   appearance: "Appearance",
   devices: "Devices",
   connections: "Connections",
   sharing: "Sharing",
   privacy: "Privacy",
-  advanced: "Advanced",
+  advanced: "System",
   account: "Account",
 };
 
@@ -41,7 +58,7 @@ export const groupIcon: Record<GroupId, IconName> = {
 /** How the things Settings speaks of stand now: what the live lines, the suggestions and the status lines read. */
 export interface Now {
   onDuty: boolean;
-  /** Your own name for the ember; undefined while it is "Your ember". */
+  /** Your own name for Ember; undefined while it is "Ember". */
   emberName?: string;
   /** Whether it is at work on something now. */
   working: boolean;
@@ -158,7 +175,7 @@ export const entries: readonly Entry[] = [
   {
     id: "ember-name",
     title: "Name",
-    line: (now) => (now.emberName ? `Called ${now.emberName} · rename it` : "Give your ember a name of your own"),
+    line: (now) => (now.emberName ? `Called ${now.emberName} · rename it` : "Give Ember a name of your own"),
     group: "ember",
     synonyms: ["name", "rename", "call it", "nickname", "what to call", "assistant name", "change name"],
     // Its group's card, its name open to type a new one.
@@ -185,7 +202,7 @@ export const entries: readonly Entry[] = [
   },
   {
     id: "thinks-with",
-    title: "What your ember thinks with",
+    title: "What Ember thinks with",
     line: (now) => now.provider ?? "Claude, OpenAI, DeepSeek, OpenRouter, Ollama…",
     group: "ember",
     place: "What it thinks with",
@@ -195,7 +212,7 @@ export const entries: readonly Entry[] = [
   },
   {
     id: "ember-model",
-    title: "Your ember's model",
+    title: "Ember's model",
     line: (now) => now.model ?? "Claude or Gemini, for every room or just one",
     group: "ember",
     place: "What it thinks with",
@@ -216,7 +233,7 @@ export const entries: readonly Entry[] = [
   {
     id: "usage",
     title: "Claude usage",
-    line: "How much of each account's week is used, and which one your ember runs on",
+    line: "How much of each account's week is used, and which one Ember runs on",
     group: "ember",
     place: "What it thinks with",
     synonyms: ["limits", "quota", "accounts", "auto", "pin", "week", "5-hour", "check now", "refresh"],
@@ -225,7 +242,7 @@ export const entries: readonly Entry[] = [
   },
   {
     id: "about-you",
-    title: "What your ember knows about you",
+    title: "What Ember knows about you",
     line: (now) => (now.facts === undefined ? "Fix or forget any of it" : `${counted(now.facts, "thing")} · fix or forget any`),
     group: "ember",
     place: "What it knows",
@@ -255,7 +272,7 @@ export const entries: readonly Entry[] = [
   {
     id: "ember-look",
     title: "Look",
-    line: "Your ember's theme, picked by how it looks",
+    line: "Ember's theme, picked by how it looks",
     group: "ember",
     synonyms: ["theme", "colour", "color", "look", "style", "dark", "tint"],
     to: { group: "ember" },
@@ -353,18 +370,18 @@ export const entries: readonly Entry[] = [
     id: "devices",
     title: "Devices",
     line: (now) =>
-      now.devices === undefined ? "Each device, when it was last seen, Sign out" : `${now.devices} can reach your ember · sign one out`,
+      now.devices === undefined ? "Each device, when it was last seen, Sign out" : `${now.devices} can reach Ember · sign one out`,
     group: "devices",
-    synonyms: ["phone", "computer", "sign out", "signed in", "iphone", "android", "mac"],
+    synonyms: ["phone", "computer", "sign out", "signed in", "iphone", "android", "mac", "home"],
     to: { group: "devices" },
     icon: "phone-portrait-outline",
   },
   {
     id: "pair",
-    title: "Add a phone or a hut",
+    title: "Add a phone or computer",
     line: "One code (and QR), works once for 10 minutes",
     group: "devices",
-    synonyms: ["pair", "qr", "code", "link", "new device", "pair another", "add a hut", "add a computer", "add a machine"],
+    synonyms: ["pair", "qr", "code", "link", "new device", "pair another", "add a hut", "add a computer", "add a machine", "add a device"],
     to: { group: "devices" },
     icon: "qr-code-outline",
   },
@@ -379,11 +396,24 @@ export const entries: readonly Entry[] = [
   },
   {
     id: "machines",
-    title: "Huts",
-    line: "The computers your ember works on: online or asleep, how much each account has used",
+    title: "Devices & Home",
+    line: "Your Home computer and other devices: online or asleep, how much each account has used",
     group: "devices",
-    place: "Huts your ember works on",
-    synonyms: ["machines", "computers", "add a hut", "runner", "helpers", "accounts", "cpu", "gpu", "memory"],
+    place: "Devices Ember works on",
+    synonyms: [
+      "huts",
+      "machines",
+      "computers",
+      "home",
+      "add a hut",
+      "add a device",
+      "runner",
+      "helpers",
+      "accounts",
+      "cpu",
+      "gpu",
+      "memory",
+    ],
     to: { screen: "Machines" },
     icon: "hardware-chip-outline",
   },
@@ -399,7 +429,7 @@ export const entries: readonly Entry[] = [
   {
     id: "chrome",
     title: "Chrome profiles",
-    line: "Your ember reads and clicks only in its own tab group",
+    line: "Ember reads and clicks only in its own tab group",
     group: "connections",
     place: "Chrome",
     synonyms: ["chrome", "browser", "profile", "tab group", "pair a profile"],
@@ -420,7 +450,7 @@ export const entries: readonly Entry[] = [
   {
     id: "skills",
     title: "Skills",
-    line: "What your ember knows how to do, each with a switch",
+    line: "What Ember knows how to do, each with a switch",
     group: "connections",
     place: "Skills",
     synonyms: ["abilities", "know how"],
@@ -431,7 +461,7 @@ export const entries: readonly Entry[] = [
   {
     id: "sharing",
     title: "Sharing",
-    line: "Only you can talk to your ember · early preview",
+    line: "Only you can talk to Ember · early preview",
     group: "sharing",
     synonyms: ["share", "invite", "others", "people", "team", "access"],
     to: { group: "sharing" },
@@ -475,10 +505,10 @@ export const entries: readonly Entry[] = [
   },
   {
     id: "server",
-    title: "Your ember's home",
-    line: "The server's address",
+    title: "Ember's Home",
+    line: "The Home computer's address",
     group: "advanced",
-    synonyms: ["server", "address", "url", "host", "port"],
+    synonyms: ["server", "address", "url", "host", "port", "home"],
     technical: true,
     to: { group: "advanced" },
     icon: "server-outline",
@@ -495,17 +525,17 @@ export const entries: readonly Entry[] = [
   {
     id: "diagnostics",
     title: "Diagnostics",
-    line: "Sign-in mode, the hut id this phone pairs with, the connection",
+    line: "Sign-in mode, the device id this phone pairs with, the connection",
     group: "advanced",
     place: "Diagnostics",
-    synonyms: ["sign-in mode", "metrics", "poll", "debug", "machine id", "hut id", "logs"],
+    synonyms: ["sign-in mode", "metrics", "poll", "debug", "machine id", "hut id", "device id", "logs"],
     technical: true,
     to: { group: "advanced" },
     icon: "pulse-outline",
   },
   {
     id: "workplaces",
-    title: "Where your ember works",
+    title: "Where Ember works",
     line: "Runners, workers, its browser, coding apps",
     group: "advanced",
     synonyms: ["runner", "worker", "browser", "coding app", "environment", "repair", "start"],
@@ -525,18 +555,18 @@ export const entries: readonly Entry[] = [
 ];
 
 /**
- * What the agent is doing, as Your ember's card says it under its name and the front door under the group: `Watching`,
- * `Working…`, `Watching · 2 jobs`, `Off duty`. The same words as the chat's header.
+ * What the agent is doing, as Ember's card says it under its name and the front door under the group: `Ready`,
+ * `Working…`, `Ready · 2 jobs`, `Off duty`. The same words as the chat's header.
  */
 export function doingWord(now: Now): string {
   if (!now.onDuty) return "Off duty";
   const jobs = now.jobs > 0 ? ` · ${counted(now.jobs, "job")}` : "";
-  return `${now.working ? "Working…" : "Watching"}${jobs}`;
+  return `${now.working ? "Working…" : "Ready"}${jobs}`;
 }
 
-/** What the ember is called mid-sentence: your name for it, or "your ember". */
+/** What Ember is called mid-sentence: your name for it, or "Ember". */
 export function calledIn(now: Pick<Now, "emberName">): string {
-  return now.emberName ?? "your ember";
+  return now.emberName ?? "Ember";
 }
 
 /** Whether a group shows now: Account only in builds with the account. */

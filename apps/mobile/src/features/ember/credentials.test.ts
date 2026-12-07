@@ -124,7 +124,7 @@ describe("the saved line", () => {
   it("says when what is saved isn't what the agent thinks with", () => {
     expect(savedStatus(saved())).toBeUndefined();
     expect(savedStatus(saved({ inUse: false }))).toBe("Saved, not in use: this server's own accounts come first.");
-    expect(savedStatus(saved({ provider: "openai", usable: false, inUse: false }))).toBe("Saved. Your ember can't think with it yet.");
+    expect(savedStatus(saved({ provider: "openai", usable: false, inUse: false }))).toBe("Saved. Ember can't think with it yet.");
     expect(savedStatus(nothing)).toBeUndefined();
   });
 });
@@ -345,7 +345,7 @@ describe("another service", () => {
     const unbridged = saved({ provider: "openai-compatible", usable: false });
     expect(canTest(openAiStyle, unbridged)).toBe(false);
     expect(pickerReducer(openAiStyle, { type: "testStarted", saved: unbridged })).toBe(openAiStyle);
-    expect(comingNextFor("openai-compatible")).toBe("Coming next: your ember can't think with an OpenAI-style service yet.");
+    expect(comingNextFor("openai-compatible")).toBe("Coming next: Ember can't think with an OpenAI-style service yet.");
     expect(canTest(openAiStyle, undefined)).toBe(true);
   });
 
@@ -385,7 +385,7 @@ describe("a local Ollama", () => {
   });
 
   it("tags its row with where it was found", () => {
-    expect(rowTag(ollama, undefined, found().ollama)).toBe("Found on your ember's computer");
+    expect(rowTag(ollama, undefined, found().ollama)).toBe("Found on Ember's computer");
     expect(rowTag(ollama, undefined, { step: "missing" })).toBeUndefined();
     expect(rowTag(ROWS[0]!, undefined, found().ollama)).toBe("Recommended");
   });

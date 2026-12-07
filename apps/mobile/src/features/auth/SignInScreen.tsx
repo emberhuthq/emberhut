@@ -1,16 +1,20 @@
 import { useNavigation } from "@react-navigation/native";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Linking, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 import { useAccountAuth } from "@/account/accountStatus";
 import { checkServerAddress } from "@/api";
+import { EMBERHUT_DOWNLOAD_URL } from "@/config";
 import { accountConfig } from "@/config/account";
 import { linkErrorText, pairingLinkBase, parsePairingLink, type PairingLink } from "@/connect/pairingLink";
 import {
   checkMobileEnvironmentSetup,
+  checkMobileLiteStart,
   ENVIRONMENT_SETUP_SIGN_IN_MESSAGE,
+  NO_COMPUTER_YET_SUBTITLE,
+  NO_COMPUTER_YET_TITLE,
   onboardingSkipStore,
   SKIP_TO_PAIR_LABEL,
   SKIP_TO_PAIR_SUBTITLE,
@@ -18,7 +22,7 @@ import {
 } from "@/features/account/onboardingGate";
 import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
-import { sessionStore } from "@/services";
+import { liteStore, sessionStore } from "@/services";
 import type { PairRole } from "@/state/session";
 import { useSession } from "@/state/hooks";
 import { useTheme } from "@/theme";
@@ -113,6 +117,22 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
 
   const skipToPair = () => onboardingSkipStore.getState().skip();
 
+  const startMobileLite = () => {
+    const decision = checkMobileLiteStart({
+      accountEnabled: accountConfig !== null,
+      accountSignedIn: accountAuth.isSignedIn,
+    });
+    if (decision.allowed) {
+      liteStore.getState().enterLiteMode();
+      return;
+    }
+    if (decision.reason === "signInRequired") {
+      navigation.navigate(decision.screen, decision.params);
+    }
+  };
+
+  const openDownloadUrl = () => inBackground(Linking.openURL(EMBERHUT_DOWNLOAD_URL), "SignInScreen: download");
+
   if (view === "welcome") {
     return (
       <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]} edges={["top", "bottom"]}>
@@ -123,22 +143,39 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
               Welcome to Emberhut
             </Text>
             <Text tone="secondary" align="center">
-              Sign in to set up your environment and connect your huts, or skip to pair an existing self-hosted server.
+              Sign in to start with Ember Lite or connect your devices, or skip to pair an existing self-hosted computer.
             </Text>
           </View>
           <Card accent={colors.accent}>
-            <Text variant="headline">Sign in or create an account</Text>
-            <Text variant="callout">
-              Continue with Apple, Google, GitHub, or email to set up your environment and discover or connect your huts across devices.
-            </Text>
-            <Button label="Sign in or create account" icon="person-circle-outline" onPress={openEnvironmentSetup} block />
+            <Text variant="headline">{NO_COMPUTER_YET_TITLE}</Text>
+            <Text variant="callout">{NO_COMPUTER_YET_SUBTITLE}</Text>
+            <Button
+              label={accountAuth.isSignedIn ? "Start in Ember Lite" : "Sign in & start in Ember Lite"}
+              icon="sparkles-outline"
+              onPress={startMobileLite}
+              block
+            />
+            <Button label="Download Emberhut for computer" icon="download-outline" variant="plain" onPress={openDownloadUrl} />
           </Card>
           <Card>
-            <Text variant="headline">Already have a self-hosted hut?</Text>
+            <Text variant="headline">Sign in or find your devices</Text>
+            <Text variant="callout">
+              Continue with Apple, Google, GitHub, or email to discover linked devices or manage your emberhut.com account.
+            </Text>
+            <Button
+              label="Sign in or create account"
+              icon="person-circle-outline"
+              variant="secondary"
+              onPress={openEnvironmentSetup}
+              block
+            />
+          </Card>
+          <Card>
+            <Text variant="headline">Already have a self-hosted computer?</Text>
             <Text variant="callout">{SKIP_TO_PAIR_SUBTITLE}</Text>
             <Button label={SKIP_TO_PAIR_LABEL} icon="qr-code-outline" variant="secondary" onPress={skipToPair} block />
             <Text variant="footnote" tone="secondary">
-              Setting up a new environment on mobile requires signing in first.
+              Discovering your devices from your account requires signing in first.
             </Text>
           </Card>
         </ScrollView>
@@ -196,10 +233,12 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
           <View style={{ alignItems: "center", gap: spacing.sm }}>
             <Icon name={signIn ? "key" : "swap-horizontal"} size={44} color={colors.accent} weight="duotone" />
             <Text variant="title" align="center" accessibilityRole="header">
-              {headings[role].title}
+              {signIn && onPaired ? "Link a computer" : headings[role].title}
             </Text>
             <Text tone="secondary" align="center">
-              {headings[role].detail}
+              {signIn && onPaired
+                ? "Pair this phone with your Home computer: scan its pairing QR code, or paste a pairing link from it."
+                : headings[role].detail}
             </Text>
           </View>
           {signIn && pin ? <Pinned name={pin.name} /> : null}
@@ -288,7 +327,7 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
           {signIn && accountConfig ? (
             accountAuth.isSignedIn ? (
               <Button
-                label="Find your huts in your account"
+                label="Find your devices in your account"
                 icon="person-circle-outline"
                 variant="secondary"
                 onPress={() => navigation.navigate("Account")}
@@ -296,7 +335,7 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
               />
             ) : (
               <Card>
-                <Text variant="headline">Set up an environment or find your huts</Text>
+                <Text variant="headline">Set up an environment or find your devices</Text>
                 <Text variant="callout" tone="secondary">
                   {ENVIRONMENT_SETUP_SIGN_IN_MESSAGE}
                 </Text>
@@ -310,6 +349,24 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
                 <Button label="Sign in or create account" variant="plain" onPress={() => navigation.navigate("Account")} />
               </Card>
             )
+          ) : null}
+          {signIn && !onPaired ? (
+            <Card>
+              <Text variant="headline">{NO_COMPUTER_YET_TITLE}</Text>
+              <Text variant="callout" tone="secondary">
+                {NO_COMPUTER_YET_SUBTITLE}
+              </Text>
+              {accountConfig ? (
+                <Button
+                  label={accountAuth.isSignedIn ? "Start in Ember Lite" : "Sign in & start in Ember Lite"}
+                  icon="sparkles-outline"
+                  variant="secondary"
+                  onPress={startMobileLite}
+                  block
+                />
+              ) : null}
+              <Button label="Download Emberhut for computer" icon="download-outline" variant="plain" onPress={openDownloadUrl} />
+            </Card>
           ) : null}
           {!signIn || required || kept === null ? null : <Button label="Not now" variant="plain" onPress={later} />}
         </ScrollView>
@@ -332,9 +389,9 @@ function Pinned({ name }: { name: string }) {
       </View>
       <Text variant="callout">
         Scan its QR code or type a code from it. Your account found it; the pairing still needs a code from {name}, and must prove it is
-        that hut.
+        that device.
       </Text>
-      <Button label="Pair with any hut" variant="plain" onPress={() => sessionStore.getState().pinMachine(null)} />
+      <Button label="Pair with any device" variant="plain" onPress={() => sessionStore.getState().pinMachine(null)} />
     </Card>
   );
 }

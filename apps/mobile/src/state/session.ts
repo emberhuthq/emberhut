@@ -257,7 +257,7 @@ export function createSessionStore({
       if (get().pairing) return false;
       const pin = get().pin;
       if (pin !== null && pin.id !== link.id) {
-        set({ pairError: `That pairing link is for another hut, not ${pin.name}.` });
+        set({ pairError: `That pairing link is for another device, not ${pin.name}.` });
         return false;
       }
       const routes = directRoutes(link.routes);
@@ -280,7 +280,7 @@ export function createSessionStore({
         if (sealedPair && relayUrls.length > 0 && role === "server") {
           const named = { ...device, name: name?.trim() || device.name };
           const install = await auth.installId();
-          let lastError = "Can't reach the hut over the relay or its addresses.";
+          let lastError = "Can't reach the device over the relay or its addresses.";
           for (const relayUrl of relayUrls) {
             try {
               const paired = await sealedPair({
@@ -311,7 +311,7 @@ export function createSessionStore({
           set({ pairError: lastError });
           return false;
         }
-        set({ pairError: "Can't reach the hut at any address in the link. Is this phone on its network?" });
+        set({ pairError: "Can't reach the device at any address in the link. Is this phone on its network?" });
         return false;
       } finally {
         set({ pairing: false });

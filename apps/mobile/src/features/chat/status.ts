@@ -12,7 +12,7 @@ function supportsUsage(badge: RoomAccountBadge): boolean {
 }
 
 /**
- * "Watching", "Working…", "Paused", with running jobs and a quota warning once 80% of a window is used.
+ * "Ready", "Working…", "Paused", "Ember Lite", with running jobs and a quota warning once 80% of a window is used.
  * Reads `state.roomAccount` when available (0..100 percentages) and suppresses quota text for non-Claude or
  * non-usage providers such as Gemini ACP.
  */
@@ -22,11 +22,13 @@ export function emberhutStatus(
   offline: boolean,
   model?: ModelBadge | null,
   now = Date.now(),
+  lite?: { active: boolean },
 ): EmberhutStatus {
+  if (lite?.active) return { text: "Ember Lite", tone: "secondary" };
   if (state === undefined) return { text: "Connecting…", tone: "secondary" };
   if (offline) return { text: "Offline", tone: "warning" };
   const jobs = (state.tasks ?? []).filter((t) => t.status === "running").length;
-  const base = (!state.on ? "Paused" : working ? "Working…" : "Watching") + (jobs > 0 ? ` · ${jobs} job${jobs === 1 ? "" : "s"}` : "");
+  const base = (!state.on ? "Paused" : working ? "Working…" : "Ready") + (jobs > 0 ? ` · ${jobs} job${jobs === 1 ? "" : "s"}` : "");
 
   const roomAccount = state.roomAccount;
   if (roomAccount) {

@@ -156,7 +156,7 @@ export function ContextDetailSheet({ visible, usage, onClose, onHide }: ContextD
         ) : null}
 
         <Text variant="footnote" tone="secondary">
-          You can show or hide this indicator anytime in Settings → Your ember.
+          You can show or hide this indicator anytime in Settings → Ember.
         </Text>
       </ScrollView>
     </Sheet>

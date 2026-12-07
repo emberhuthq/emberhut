@@ -8,8 +8,10 @@ import {
   asOf,
   countLine,
   hutKind,
+  isHomeDevice,
   kindIcon,
   pillLine,
+  resolveHomeDeviceName,
   resourcesLine,
   room,
   sessionsLine,
@@ -200,9 +202,26 @@ describe("an account's room", () => {
 });
 
 describe("the page's line", () => {
-  it("counts the huts and the asleep ones", () => {
-    expect(countLine([machine()])).toBe("1 hut");
-    expect(countLine([machine(), machine({ id: "b", state: "offline" })])).toBe("2 huts · 1 asleep");
+  it("counts the devices and the asleep ones", () => {
+    expect(countLine([machine()])).toBe("1 device");
+    expect(countLine([machine(), machine({ id: "b", state: "offline" })])).toBe("2 devices · 1 asleep");
+  });
+
+  it("identifies the primary Home device and resolves its display name", () => {
+    const mac = machine({ id: "mac-1", name: "MacBook Pro", host: "macbook.local", platform: "darwin" });
+    const mini = machine({ id: "local", name: "Mac mini", host: "mini.local", platform: "darwin" });
+    const list = [mac, mini];
+
+    expect(isHomeDevice(mac, { homeMachineId: "mac-1", all: list })).toBe(true);
+    expect(isHomeDevice(mini, { homeMachineId: "mac-1", all: list })).toBe(false);
+    expect(isHomeDevice(mini, { serverHost: "https://mini.local:18990", all: list })).toBe(true);
+    expect(isHomeDevice(mini, { all: list })).toBe(true);
+    expect(isHomeDevice(mac, { all: [mac] })).toBe(true);
+
+    expect(resolveHomeDeviceName(list, { homeMachineId: "mac-1" })).toBe("MacBook Pro");
+    expect(resolveHomeDeviceName([], { cachedName: "Home Studio", serverHost: "http://server.invalid" })).toBe("Home Studio");
+    expect(resolveHomeDeviceName([], { serverHost: "https://home.example.com:18990" })).toBe("home.example.com");
+    expect(resolveHomeDeviceName([], { serverHost: "http://server.invalid" })).toBe("Home");
   });
 });
 

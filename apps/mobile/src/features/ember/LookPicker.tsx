@@ -68,7 +68,7 @@ export function LookPicker({ variant = "settings", onPick }: LookPickerProps) {
   );
   const faces =
     tints.length > 0 ? (
-      <View accessibilityRole="radiogroup" accessibilityLabel="Your ember" style={[styles.wrap, { gap: setup ? spacing.xs : spacing.sm }]}>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Ember" style={[styles.wrap, { gap: setup ? spacing.xs : spacing.sm }]}>
         {tints.map((tint) => (
           <TintButton key={tint.id} tint={tint} named={!setup} onPress={() => pick(tintChange(tint.id))} />
         ))}
@@ -118,7 +118,7 @@ export function LookPicker({ variant = "settings", onPick }: LookPickerProps) {
         <>
           <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.outline }} />
           <View style={{ gap: spacing.sm }}>
-            <Label>Your ember</Label>
+            <Label>Ember</Label>
             {faces}
           </View>
         </>

@@ -19,6 +19,8 @@ import {
 import {
   ENVIRONMENT_SETUP_SIGN_IN_MESSAGE,
   ENVIRONMENT_SETUP_SIGN_IN_TITLE,
+  LITE_START_SIGN_IN_MESSAGE,
+  LITE_START_SIGN_IN_TITLE,
   SKIP_TO_PAIR_LABEL,
   SKIP_TO_PAIR_SUBTITLE,
 } from "./onboardingGate";
@@ -33,7 +35,7 @@ const modeOptions: readonly { value: AuthMode; label: string }[] = [
 ];
 
 export interface AccountSignInProps {
-  reason?: "setupEnvironment";
+  reason?: "setupEnvironment" | "startLite";
   onSkipToPair?: () => void;
 }
 
@@ -177,9 +179,20 @@ export function AccountSignIn({ reason, onSkipToPair }: AccountSignInProps = {})
           <Text variant="callout">{ENVIRONMENT_SETUP_SIGN_IN_MESSAGE}</Text>
         </Card>
       ) : null}
+      {reason === "startLite" && sent === null ? (
+        <Card accent={colors.accent}>
+          <View style={[styles.bannerHeader, { gap: spacing.sm }]}>
+            <Icon name="sparkles-outline" size={20} color={colors.accent} weight="duotone" />
+            <Text variant="headline" style={styles.bannerTitle}>
+              {LITE_START_SIGN_IN_TITLE}
+            </Text>
+          </View>
+          <Text variant="callout">{LITE_START_SIGN_IN_MESSAGE}</Text>
+        </Card>
+      ) : null}
       <Section
         title={sectionTitle}
-        footer="Your account lets you set up your environment and lists your huts on each device you sign in on. It never lets anyone into a hut: pairing still takes a code from the hut."
+        footer="Your account lets you start in Ember Lite and lists your devices on each phone or computer you sign in on. It never lets anyone into a device: pairing still takes a code from that computer."
       >
         <View key="form" style={{ padding: spacing.lg, gap: spacing.md }}>
           {sent ? (

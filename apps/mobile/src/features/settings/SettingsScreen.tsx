@@ -1,21 +1,29 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { RootScreenProps } from "@/navigation/types";
-import { useRoomNotificationsStore } from "@/state/hooks";
+import { usePrefs, useRoomNotificationsStore } from "@/state/hooks";
 import { useTheme } from "@/theme";
-import { Icon, ListRow, Section, SectionHeading, Text, TextField } from "@/ui";
-import { groupName, groupShown, groups, groupStatus, pathOf, type Destination, type Now } from "./entries";
+import { Icon, ListRow, Section, SectionHeading, Text, TextField, type IconName } from "@/ui";
+import { groupName, groupStatus, pathOf, SETTINGS_SECTIONS, type Destination, type SettingsSectionId } from "./entries";
 import { search, suggestions, type Row } from "./find";
 import { useSettingsNow } from "./useSettingsNow";
 
+interface SectionItem {
+  key: string;
+  icon: IconName;
+  title: string;
+  subtitle: string;
+  to: Destination;
+}
+
 /**
- * Settings asks first: a search over every setting, the groups as chips (they scroll sideways, the edge fading) that open
- * their screens, and Suggested, a handful of plain verbs worked out from how things stand. Typing narrows the list to
- * what matches, each saying where it lives; a tap opens that place and changes nothing by itself.
+ * Settings front door: a search over every setting, Desktop-aligned grouped sections (`General`, `Runtime`,
+ * `Safety & Memory`, `System`), and `Suggested` quick actions.
  */
 export function SettingsScreen({ navigation }: RootScreenProps<"Settings">) {
   const { colors, spacing } = useTheme();
   const now = useSettingsNow();
+  const homeDeviceName = usePrefs((s) => s.homeDeviceName);
   const customRoomCount = useRoomNotificationsStore((s) => Object.keys(s.byRoom).length);
   const [query, setQuery] = useState("");
   const typed = query.trim() !== "";
@@ -31,31 +39,115 @@ export function SettingsScreen({ navigation }: RootScreenProps<"Settings">) {
     customRoomCount === 0
       ? "Per-room alerts, sounds, previews, and custom icons"
       : `${customRoomCount} ${customRoomCount === 1 ? "room" : "rooms"} customized`;
+  const devicesSubtitle = [homeDeviceName ? `Home: ${homeDeviceName}` : null, groupStatus("devices", now) || "Phones, Home, and pairing"]
+    .filter(Boolean)
+    .join(" · ");
+
+  const sectionItems: Record<SettingsSectionId, SectionItem[]> = {
+    General: [
+      {
+        key: "ember",
+        icon: "flame-outline",
+        title: groupName.ember,
+        subtitle: groupStatus("ember", now) || "Name, busy mode, and look",
+        to: { group: "ember" },
+      },
+      {
+        key: "appearance",
+        icon: "sunny-outline",
+        title: groupName.appearance,
+        subtitle: groupStatus("appearance", now),
+        to: { group: "appearance" },
+      },
+    ],
+    Runtime: [
+      {
+        key: "devices",
+        icon: "hardware-chip-outline",
+        title: groupName.devices,
+        subtitle: devicesSubtitle,
+        to: { group: "devices" },
+      },
+      {
+        key: "connections",
+        icon: "git-network-outline",
+        title: groupName.connections,
+        subtitle: groupStatus("connections", now) || "Data sources, Chrome, tools, and skills",
+        to: { group: "connections" },
+      },
+      {
+        key: "credentials",
+        icon: "key-outline",
+        title: "Model & Credentials",
+        subtitle: now.provider ?? "Claude, OpenAI, DeepSeek, Ollama…",
+        to: { screen: "Credentials" },
+      },
+      ...(now.hasAccount
+        ? [
+            {
+              key: "account",
+              icon: "person-circle-outline" as const,
+              title: groupName.account,
+              subtitle: "Your emberhut.com account · optional",
+              to: { screen: "Account" as const },
+            },
+          ]
+        : []),
+    ],
+    "Safety & Memory": [
+      {
+        key: "agents",
+        icon: "people-outline",
+        title: "Agents & Approvals",
+        subtitle: "Personas, approvers, and approval policies",
+        to: { screen: "Agents" },
+      },
+      {
+        key: "about-you",
+        icon: "book-outline",
+        title: "About You & Memory",
+        subtitle:
+          now.facts === undefined
+            ? "Facts, and lessons from your corrections"
+            : `${now.facts} ${now.facts === 1 ? "thing" : "things"} known`,
+        to: { screen: "AboutYou" },
+      },
+      {
+        key: "notifications",
+        icon: "notifications-outline",
+        title: "Notifications",
+        subtitle: notificationsLine,
+        to: { screen: "Notifications" },
+      },
+      {
+        key: "privacy",
+        icon: "shield-outline",
+        title: groupName.privacy,
+        subtitle: "Where your data goes",
+        to: { group: "privacy" },
+      },
+      {
+        key: "sharing",
+        icon: "share-outline",
+        title: groupName.sharing,
+        subtitle: groupStatus("sharing", now),
+        to: { group: "sharing" },
+      },
+    ],
+    System: [
+      {
+        key: "advanced",
+        icon: "options-outline",
+        title: "Diagnostics & Updates",
+        subtitle: groupStatus("advanced", now),
+        to: { group: "advanced" },
+      },
+    ],
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
-        {now.hasAccount ? (
-          <Section>
-            <ListRow
-              key="account"
-              icon="person-circle-outline"
-              iconWeight="duotone"
-              title="Account"
-              subtitle="Your emberhut.com account · optional"
-              onPress={() => navigation.navigate("Account")}
-            />
-          </Section>
-        ) : null}
-        <Section>
-          <ListRow
-            key="notifications"
-            icon="notifications-outline"
-            iconWeight="duotone"
-            title="Notifications"
-            subtitle={notificationsLine}
-            onPress={() => navigation.navigate("Notifications")}
-          />
-        </Section>
         <View style={[styles.search, { gap: spacing.sm }]}>
           <TextField
             value={query}
@@ -72,63 +164,46 @@ export function SettingsScreen({ navigation }: RootScreenProps<"Settings">) {
             }}
           />
         </View>
-        <Chips now={now} onOpen={(group) => open({ group })} />
-        {found?.nothing ? <Text tone="secondary">Nothing called that. Try a group above.</Text> : null}
-        {rows.length > 0 ? (
-          <View style={{ gap: spacing.sm }}>
-            {typed ? null : <SectionHeading>Suggested</SectionHeading>}
-            <Section>
-              {rows.map((row) => (
-                <ResultRow key={row.entry.id} row={row} onPress={() => open(row.entry.to)} />
-              ))}
-            </Section>
-          </View>
-        ) : null}
+        {typed ? (
+          <>
+            {found?.nothing ? <Text tone="secondary">Nothing called that. Browse the sections below.</Text> : null}
+            {rows.length > 0 ? (
+              <Section>
+                {rows.map((row) => (
+                  <ResultRow key={row.entry.id} row={row} onPress={() => open(row.entry.to)} />
+                ))}
+              </Section>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {SETTINGS_SECTIONS.map((sectionTitle) => (
+              <Section key={sectionTitle} title={sectionTitle}>
+                {sectionItems[sectionTitle].map((item) => (
+                  <ListRow
+                    key={item.key}
+                    icon={item.icon}
+                    iconWeight="duotone"
+                    title={item.title}
+                    subtitle={item.subtitle}
+                    onPress={() => open(item.to)}
+                  />
+                ))}
+              </Section>
+            ))}
+            {rows.length > 0 ? (
+              <View style={{ gap: spacing.sm }}>
+                <SectionHeading>Suggested</SectionHeading>
+                <Section>
+                  {rows.map((row) => (
+                    <ResultRow key={row.entry.id} row={row} onPress={() => open(row.entry.to)} />
+                  ))}
+                </Section>
+              </View>
+            ) : null}
+          </>
+        )}
       </ScrollView>
-    </View>
-  );
-}
-
-/** The groups' chips, in a row that scrolls sideways, its right edge fading into the page. */
-function Chips({ now, onOpen }: { now: Now; onOpen: (group: (typeof groups)[number]) => void }) {
-  const { colors, radius, spacing } = useTheme();
-  // The account has its row at the top.
-  const shown = groups.filter((group) => group !== "account" && groupShown(group, now));
-  return (
-    <View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, paddingRight: 32 }}>
-        {shown.map((group) => {
-          const status = groupStatus(group, now);
-          return (
-            <Pressable
-              key={group}
-              accessibilityRole="button"
-              accessibilityLabel={status ? `${groupName[group]}, ${status}` : groupName[group]}
-              onPress={() => onOpen(group)}
-              style={({ pressed }) => ({
-                flexDirection: "row",
-                alignItems: "center",
-                gap: spacing.xs,
-                paddingHorizontal: spacing.md,
-                paddingVertical: spacing.xs + 2,
-                borderRadius: radius.pill,
-                borderWidth: StyleSheet.hairlineWidth,
-                borderColor: colors.border,
-                backgroundColor: pressed ? colors.surfaceRaised : colors.surface,
-              })}
-            >
-              <Text variant="callout">{groupName[group]}</Text>
-              <Icon name="chevron-forward" size={12} color={colors.textTertiary} />
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-      {/* The edge fade: the page's own colour over the chips' last few points, stronger to the edge. */}
-      <View pointerEvents="none" style={styles.fade}>
-        {[0.15, 0.35, 0.6, 0.85].map((opacity) => (
-          <View key={opacity} style={{ flex: 1, backgroundColor: colors.background, opacity }} />
-        ))}
-      </View>
     </View>
   );
 }
@@ -182,7 +257,6 @@ function marked(row: Row, accent: string) {
 
 const styles = StyleSheet.create({
   search: { flexDirection: "column" },
-  fade: { position: "absolute", right: 0, top: 0, bottom: 0, width: 32, flexDirection: "row" },
   row: { flexDirection: "row", alignItems: "center" },
   text: { flex: 1, gap: 2 },
 });

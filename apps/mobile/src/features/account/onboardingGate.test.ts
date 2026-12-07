@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   checkMobileEnvironmentSetup,
+  checkMobileLiteStart,
   createOnboardingSkipStore,
   ENVIRONMENT_SETUP_SIGN_IN_MESSAGE,
   ENVIRONMENT_SETUP_SIGN_IN_TITLE,
+  LITE_START_SIGN_IN_MESSAGE,
+  LITE_START_SIGN_IN_TITLE,
+  shouldShowSignIn,
   unpairedStartView,
 } from "./onboardingGate";
 
@@ -107,5 +111,43 @@ describe("createOnboardingSkipStore", () => {
 
     store.getState().reset();
     expect(store.getState().skipped).toBe(false);
+  });
+});
+
+describe("shouldShowSignIn", () => {
+  it("bypasses the blocking SignIn gate when mobile-first Ember Lite mode is active", () => {
+    expect(shouldShowSignIn({ status: "signedOut", required: true, later: false }, true)).toBe(false);
+    expect(shouldShowSignIn({ status: "signedOut", required: false, later: false }, false)).toBe(true);
+    expect(shouldShowSignIn({ status: "signedOut", required: false, later: true }, false)).toBe(false);
+    expect(shouldShowSignIn({ status: "signedIn", required: true, later: false }, false)).toBe(false);
+  });
+});
+
+describe("checkMobileLiteStart", () => {
+  it("requires Clerk sign-in before entering Ember Lite when account is signed out", () => {
+    expect(checkMobileLiteStart({ accountEnabled: true, accountSignedIn: false })).toEqual({
+      allowed: false,
+      reason: "signInRequired",
+      title: LITE_START_SIGN_IN_TITLE,
+      message: LITE_START_SIGN_IN_MESSAGE,
+      screen: "Account",
+      params: { reason: "startLite" },
+    });
+  });
+
+  it("enters Ember Lite immediately when signed in", () => {
+    expect(checkMobileLiteStart({ accountEnabled: true, accountSignedIn: true })).toEqual({
+      allowed: true,
+      action: "enterLite",
+    });
+  });
+
+  it("refuses Ember Lite in self-hosted builds without an account", () => {
+    const decision = checkMobileLiteStart({ accountEnabled: false, accountSignedIn: false });
+    expect(decision.allowed).toBe(false);
+    if (!decision.allowed) {
+      expect(decision.reason).toBe("accountDisabled");
+      expect(decision.message).toContain("emberhut.com account");
+    }
   });
 });

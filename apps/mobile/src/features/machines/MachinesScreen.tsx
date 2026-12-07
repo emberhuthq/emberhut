@@ -1,30 +1,38 @@
 import { useIsFocused, useNavigation } from "@react-navigation/native";
-import { Pressable, View } from "react-native";
+import { useEffect } from "react";
+import { Linking, Pressable, View } from "react-native";
 import { useAccountAuth } from "@/account/accountStatus";
+import { EMBERHUT_DOWNLOAD_URL } from "@/config";
 import { accountConfig } from "@/config/account";
 import { checkMobileEnvironmentSetup, ENVIRONMENT_SETUP_SIGN_IN_MESSAGE } from "@/features/account/onboardingGate";
 import { inBackground } from "@/log";
+import { prefsStore } from "@/services";
+import { useSession } from "@/state/hooks";
 import { useEmberhutState, useMachines } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, Card, EmptyState, ErrorState, Icon, Loading, Screen, Text, usePullRefresh } from "@/ui";
-import { accountsOn, countLine, updatedLine } from "./huts";
+import { accountsOn, countLine, isHomeDevice, resolveHomeDeviceName, updatedLine } from "./huts";
 import { MachineCard } from "./MachineCard";
 import { isOlderServer, olderServerText } from "./machines";
 
 /**
- * Huts: each computer the assistant works on, as the server lists them (asked every 10 s while the page is in front), with
- * the accounts kept on each from the state. Add a hut opens the pairing code in Settings › Devices.
+ * Devices: each computer Ember works on, marking the primary computer as Home (asked every 10 s while the page is in
+ * front), with the accounts kept on each from the state. Add a device opens the pairing code in Settings › Devices.
  */
 export function MachinesScreen() {
   const focused = useIsFocused();
-  const page = useMachines(focused);
+  const serverUrl = useSession((s) => s.serverUrl);
+  const homeMachineId = useSession((s) => s.machineId);
+  const hasServer = serverUrl !== null;
+  const page = useMachines(focused && hasServer);
   const state = useEmberhutState();
   const navigation = useNavigation();
   const accountAuth = useAccountAuth();
   const { colors, radius, spacing } = useTheme();
   const pull = usePullRefresh(page.refetch);
-  // What "Add a hut" does, from the button and the dashed row alike: the pairing code in Settings › Devices.
-  const addHut = () => navigation.navigate("SettingsGroup", { group: "devices" });
+  const addDevice = () =>
+    hasServer ? navigation.navigate("SettingsGroup", { group: "devices" }) : navigation.navigate("AddServer", { role: "server" });
+  const openDownload = () => inBackground(Linking.openURL(EMBERHUT_DOWNLOAD_URL), "MachinesScreen: download");
   const openEnvironmentSetup = () => {
     const decision = checkMobileEnvironmentSetup({
       accountEnabled: accountConfig !== null,
@@ -33,12 +41,65 @@ export function MachinesScreen() {
     if (decision.allowed) navigation.navigate(decision.screen);
     else if (decision.reason === "signInRequired") navigation.navigate(decision.screen, decision.params);
   };
-  if (page.isPending) return <Loading label="Asking the huts…" />;
+
+  const listedMachines = page.data?.machines;
+  useEffect(() => {
+    if (!listedMachines || listedMachines.length === 0) return;
+    const homeName = resolveHomeDeviceName(listedMachines, {
+      homeMachineId,
+      serverHost: serverUrl,
+      cachedName: prefsStore.getState().homeDeviceName,
+    });
+    if (homeName && prefsStore.getState().homeDeviceName !== homeName) {
+      prefsStore.getState().setHomeDeviceName(homeName);
+    }
+  }, [listedMachines, homeMachineId, serverUrl]);
+
+  const accountSection = accountConfig ? (
+    <Card>
+      {accountAuth.isSignedIn ? (
+        <>
+          <Text variant="headline">Your account devices</Text>
+          <Text variant="callout" tone="secondary">
+            View or unlink devices connected through your emberhut.com account.
+          </Text>
+          <Button label="Open account devices" icon="person-circle-outline" variant="secondary" onPress={openEnvironmentSetup} block />
+        </>
+      ) : (
+        <>
+          <Text variant="headline">Set up a device</Text>
+          <Text variant="callout" tone="secondary">
+            {ENVIRONMENT_SETUP_SIGN_IN_MESSAGE}
+          </Text>
+          <Button label="Sign in to set up devices" icon="cloud-outline" variant="secondary" onPress={openEnvironmentSetup} block />
+        </>
+      )}
+    </Card>
+  ) : null;
+
+  if (!hasServer) {
+    return (
+      <Screen scroll>
+        <Card accent={colors.accent}>
+          <Text variant="headline">Set up a Home computer</Text>
+          <Text variant="callout" tone="secondary">
+            You&apos;re using Ember Lite on your phone. Link a Mac, Windows, or Linux computer as Home for full tools, files, and background
+            tasks.
+          </Text>
+          <Button label="Link a computer" icon="qr-code-outline" onPress={addDevice} block />
+          <Button label="Download for computer" icon="download-outline" variant="secondary" onPress={openDownload} block />
+        </Card>
+        {accountSection}
+      </Screen>
+    );
+  }
+
+  if (page.isPending) return <Loading label="Checking your devices…" />;
   if (!page.data) {
     if (isOlderServer(page.error)) return <EmptyState icon="hardware-chip-outline" title="Not yet" message={olderServerText} />;
     return (
       <ErrorState
-        message={page.error?.message ?? "Can't read the huts"}
+        message={page.error?.message ?? "Can't read your devices"}
         onRetry={() => inBackground(page.refetch(), "MachinesScreen: refetch")}
       />
     );
@@ -49,13 +110,19 @@ export function MachinesScreen() {
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
         <View style={{ flex: 1 }}>
           <Text variant="footnote" tone="secondary">
-            {page.data.machines.length === 0 ? "No huts have reported yet" : countLine(page.data.machines)}
+            {page.data.machines.length === 0 ? "No devices have reported yet" : countLine(page.data.machines)}
           </Text>
           <Text variant="caption" tone="secondary">
             {updatedLine(new Date(page.dataUpdatedAt))}
           </Text>
         </View>
-        <Button label="Add a hut" icon="add" variant="plain" onPress={addHut} accessibilityLabel="Add a hut: pair another computer" />
+        <Button
+          label="Add a device"
+          icon="add"
+          variant="plain"
+          onPress={addDevice}
+          accessibilityLabel="Add a device: pair another computer"
+        />
       </View>
       {page.isError ? (
         <Text variant="footnote" tone="warning">
@@ -63,12 +130,18 @@ export function MachinesScreen() {
         </Text>
       ) : null}
       {page.data.machines.map((m) => (
-        <MachineCard key={m.id} machine={m} limits={page.data.thresholds} accounts={accountsOn(accounts, m)} />
+        <MachineCard
+          key={m.id}
+          machine={m}
+          limits={page.data.thresholds}
+          accounts={accountsOn(accounts, m)}
+          isHome={isHomeDevice(m, { homeMachineId, serverHost: serverUrl, all: page.data.machines })}
+        />
       ))}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Add a hut: pair another computer"
-        onPress={addHut}
+        accessibilityLabel="Add a device: pair another computer"
+        onPress={addDevice}
         style={({ pressed }) => ({
           flexDirection: "row",
           alignItems: "center",
@@ -83,29 +156,18 @@ export function MachinesScreen() {
         })}
       >
         <Icon name="add-circle-outline" size={18} color={colors.textSecondary} />
-        <Text tone="secondary">Add a hut</Text>
+        <Text tone="secondary">Add a device</Text>
       </Pressable>
-      {accountConfig ? (
-        <Card>
-          {accountAuth.isSignedIn ? (
-            <>
-              <Text variant="headline">Your account huts</Text>
-              <Text variant="callout" tone="secondary">
-                View or unlink huts connected through your emberhut.com account.
-              </Text>
-              <Button label="Open account huts" icon="person-circle-outline" variant="secondary" onPress={openEnvironmentSetup} block />
-            </>
-          ) : (
-            <>
-              <Text variant="headline">Set up an environment</Text>
-              <Text variant="callout" tone="secondary">
-                {ENVIRONMENT_SETUP_SIGN_IN_MESSAGE}
-              </Text>
-              <Button label="Sign in to set up environment" icon="cloud-outline" variant="secondary" onPress={openEnvironmentSetup} block />
-            </>
-          )}
-        </Card>
-      ) : null}
+      <Card>
+        <Text variant="headline">Keep Ember awake 24/7</Text>
+        <Text variant="callout" tone="secondary">
+          Tip: Add an always-on computer (like a Mac mini or Linux desktop) in Devices so Ember stays awake with full tools when your laptop
+          sleeps.
+        </Text>
+        <Button label="Pair a computer" icon="hardware-chip-outline" variant="secondary" onPress={addDevice} block />
+        <Button label="Download for computer" icon="download-outline" variant="plain" onPress={openDownload} />
+      </Card>
+      {accountSection}
     </Screen>
   );
 }

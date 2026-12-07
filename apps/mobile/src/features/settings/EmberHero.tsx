@@ -16,9 +16,9 @@ const WHERE = "Shows in the tab bar, chats, notifications and on your computer."
 const SAVED_FOR = 2000;
 
 /**
- * Your ember's card: its face, its name as the title, what it is doing (`Watching · 1 job`) and what being on duty means,
+ * Ember's card: its face, its name as the title, what it is doing (`Ready · 1 job`) and what being on duty means,
  * with the On duty switch. A tap on the name (or opening the Name setting, `renaming`) edits it in place: Done or leaving
- * the field keeps it, Cancel keeps the old one, blank goes back to "Your ember". The new name shows at once everywhere;
+ * the field keeps it, Cancel keeps the old one, blank goes back to "Ember". The new name shows at once everywhere;
  * one the server refuses goes back, with the reason under the title.
  */
 export function EmberHero({ now, renaming = false }: { now: Now; renaming?: boolean }) {
@@ -97,7 +97,7 @@ export function EmberHero({ now, renaming = false }: { now: Now; renaming?: bool
               onBlur={leave}
               autoFocus
               selectTextOnFocus
-              placeholder="Your ember"
+              placeholder="Ember"
               autoCorrect={false}
               returnKeyType="done"
               accessibilityLabel="Name"

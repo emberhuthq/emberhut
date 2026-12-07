@@ -88,7 +88,7 @@ function TraceDetailBody({ trace }: { trace: MessageTrace }) {
       {trace.cut ? (
         <Text variant="caption" tone="tertiary" style={traceLayout.wrapText}>
           {trace.session
-            ? `Some details were trimmed to fit. Full transcript stays on the hut (${trace.session}).`
+            ? `Some details were trimmed to fit. Full transcript stays on the device (${trace.session}).`
             : "Some details were trimmed to fit."}
         </Text>
       ) : null}

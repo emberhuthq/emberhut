@@ -268,12 +268,17 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 59, right: 0, bottom: 34, left: 0 }),
 }));
 
+vi.mock("@/features/connection/ConnectionPill", () => ({
+  ConnectionPill: () => null,
+}));
+
 vi.mock("@/state/connection", () => ({
   offlineReason: () => null,
 }));
 
 vi.mock("@/state/queries", () => ({
   useEmberhutState: () => ({ data: mockState.emberState, isError: false, refetch: vi.fn(async () => undefined) }),
+  useHasServer: () => true,
 }));
 
 vi.mock("@/state/hooks", () => ({

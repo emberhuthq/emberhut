@@ -1,19 +1,24 @@
 import { useNavigation } from "@react-navigation/native";
 import { useLayoutEffect, useMemo, useState } from "react";
-import { Platform, Pressable, View } from "react-native";
-import { taskKey, type EmberhutState, type Issue, type Project, type TaskFilter, type TaskSort, type TaskView } from "@/api";
+import { Linking, Platform, Pressable, View } from "react-native";
+import { ApiError, taskKey, type EmberhutState, type Issue, type Project, type TaskFilter, type TaskSort, type TaskView } from "@/api";
+import { EMBERHUT_DOWNLOAD_URL } from "@/config";
+import { ConnectionPill } from "@/features/connection/ConnectionPill";
 import { needsSummary } from "@/features/needsYou/model";
 import { inBackground } from "@/log";
 import type { TabScreenProps } from "@/navigation/types";
+import { syncQueueStore } from "@/services";
 import { selectActionGone } from "@/state/actions";
-import { useActions, useConnection, usePrefs } from "@/state/hooks";
+import { useActions, useConnection, useLite, usePrefs, useSession, useSyncQueue } from "@/state/hooks";
 import { offlineReason } from "@/state/connection";
 import { selectSetTaskLocus, selectTaskLocus } from "@/state/prefs";
 import { useApplySettings, useEmberhutState, useTaskQuery, useTasks, useTaskViewChange } from "@/state/queries";
+import type { QueuedCaptureItem } from "@/state/syncQueue";
 import { useTheme } from "@/theme";
 import {
   ActionSheet,
   Button,
+  EmptyState,
   ErrorState,
   FoldRow,
   Icon,
@@ -74,6 +79,12 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
   const state = useEmberhutState();
   const pull = usePullRefresh(state.refetch);
   const offline = useConnection(offlineReason);
+  const hasServer = useSession((s) => s.serverUrl !== null);
+  const mobileFirstLite = useLite((s) => s.mobileFirstMode);
+  const homeName = usePrefs((s) => s.homeDeviceName) ?? "Home";
+  const queueItems = useSyncQueue((s) => s.items);
+  const queuedTasks = useMemo(() => queueItems.filter((item) => item.kind === "task"), [queueItems]);
+  const queueMode = !hasServer || offline !== null;
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const search = useDebounced(query.trim(), 300);
@@ -111,12 +122,53 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
   }, [navigation, viewName]);
 
   if (!state.data) {
+    if (mobileFirstLite || !hasServer || offline !== null) {
+      return (
+        <Screen scroll {...pull}>
+          <ConnectionPill onRetry={hasServer ? () => inBackground(state.refetch(), "TasksScreen: refetch") : undefined} />
+          {adding ? <NewTask hidden queueMode homeName={homeName} onDone={() => setAdding(false)} /> : null}
+          {queuedTasks.length > 0 ? <QueuedTasksSection items={queuedTasks} hasServer={hasServer} homeName={homeName} /> : null}
+          {!adding && queuedTasks.length === 0 ? (
+            <EmptyState
+              icon="checkbox-outline"
+              title={!hasServer ? "Capture tasks on your phone" : `${homeName} is asleep`}
+              message={
+                !hasServer
+                  ? "Add tasks anytime. They stay saved on this phone and sync automatically once you link a computer."
+                  : `Add tasks while ${homeName} sleeps. They sync automatically the moment ${homeName} wakes up.`
+              }
+              action={
+                <View style={{ gap: spacing.sm, width: "100%" }}>
+                  <Button label="Capture a task" icon="add" onPress={() => setAdding(true)} block />
+                  {!hasServer ? (
+                    <>
+                      <Button
+                        label="Link a computer"
+                        icon="qr-code-outline"
+                        variant="secondary"
+                        onPress={() => navigation.navigate("AddServer", { role: "server" })}
+                        block
+                      />
+                      <Button
+                        label="Download for computer"
+                        variant="plain"
+                        onPress={() => inBackground(Linking.openURL(EMBERHUT_DOWNLOAD_URL), "TasksScreen: download")}
+                      />
+                    </>
+                  ) : null}
+                </View>
+              }
+            />
+          ) : null}
+        </Screen>
+      );
+    }
     return (
       <Screen>
         {state.isError && offline ? (
           <ErrorState message={offline} onRetry={() => inBackground(state.refetch(), "TasksScreen: refetch")} />
         ) : (
-          <Loading label="Reaching Emberhut" />
+          <Loading label="Reaching Ember" />
         )}
       </Screen>
     );
@@ -132,7 +184,11 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
   };
   const top = (
     <>
-      {adding && <NewTask hidden={state.data.ui?.hideProjects === true} onDone={() => setAdding(false)} />}
+      <ConnectionPill onRetry={hasServer ? () => inBackground(state.refetch(), "TasksScreen: refetch") : undefined} />
+      {adding && (
+        <NewTask hidden={state.data.ui?.hideProjects === true} queueMode={queueMode} homeName={homeName} onDone={() => setAdding(false)} />
+      )}
+      {queuedTasks.length > 0 ? <QueuedTasksSection items={queuedTasks} hasServer={hasServer} homeName={homeName} /> : null}
       <LocusBar locus={locus} agentName={agentName} counts={locusCounts} onChange={handleLocusChange} />
       {withViews && filters.line ? (
         <Text variant="footnote" tone="secondary" style={{ marginTop: -spacing.xs, paddingHorizontal: spacing.xs }}>
@@ -526,21 +582,102 @@ export function Found({ query, plans = false }: { query: string; plans?: boolean
   );
 }
 
-/** A new task of yours; Emberhut puts it in a project. */
-function NewTask({ hidden, onDone }: { hidden: boolean; onDone: () => void }) {
+function QueuedTasksSection({ items, hasServer, homeName }: { items: readonly QueuedCaptureItem[]; hasServer: boolean; homeName: string }) {
+  const { colors, spacing } = useTheme();
+  const hasFailed = items.some((item) => item.status === "failed");
+  const destination = hasServer ? homeName : "your Home computer";
+  return (
+    <Section
+      title={`Queued for ${destination}`}
+      count={items.length}
+      footer={
+        hasServer
+          ? `Stored safely on this phone and flushed automatically when ${homeName} wakes.`
+          : "Stored safely on this phone until you link a Home computer."
+      }
+    >
+      {items.map((item) => (
+        <View
+          key={item.id}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.sm,
+            paddingHorizontal: spacing.lg,
+            paddingVertical: spacing.sm + 2,
+          }}
+        >
+          <Icon
+            name={item.status === "failed" ? "warning-outline" : "time-outline"}
+            size={18}
+            color={item.status === "failed" ? colors.danger : colors.warning}
+          />
+          <View style={{ flex: 1 }}>
+            <Text variant="callout" numberOfLines={2}>
+              {item.text}
+            </Text>
+            <Text variant="caption" tone={item.status === "failed" ? "danger" : "secondary"}>
+              {item.status === "syncing"
+                ? `Syncing to ${destination}…`
+                : item.status === "failed"
+                  ? (item.lastError ?? "Refused by server")
+                  : hasServer
+                    ? `Waiting for ${homeName}`
+                    : "Waiting for Home computer"}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => syncQueueStore.getState().remove(item.id)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`Remove queued task ${item.text}`}
+          >
+            <Icon name="close" size={16} color={colors.textTertiary} />
+          </Pressable>
+        </View>
+      ))}
+      {hasFailed ? (
+        <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.sm }}>
+          <Button
+            label="Retry failed tasks"
+            variant="secondary"
+            onPress={() => inBackground(syncQueueStore.getState().retryFailed(), "TasksScreen: retryFailed")}
+          />
+        </View>
+      ) : null}
+    </Section>
+  );
+}
+
+/** A new task of yours; creates immediately when Home answers, or queues durably on-device while asleep/unpaired. */
+function NewTask({ hidden, queueMode, homeName, onDone }: { hidden: boolean; queueMode: boolean; homeName: string; onDone: () => void }) {
   const { spacing } = useTheme();
   const [title, setTitle] = useState("");
   const apply = useApplySettings();
   const ready = title.trim() !== "" && !apply.isPending;
   const add = () => {
     // The keyboard's Enter too: nothing to add, or one already on its way.
-    if (!ready) return;
+    const trimmed = title.trim();
+    if (!ready || trimmed === "") return;
+    if (queueMode) {
+      syncQueueStore.getState().enqueue("task", trimmed);
+      setTitle("");
+      onDone();
+      return;
+    }
     apply.mutate(
-      { taskCreate: title.trim() },
+      { taskCreate: trimmed },
       {
         onSuccess: () => {
           setTitle("");
           onDone();
+        },
+        onError: (err) => {
+          if (err instanceof ApiError && err.unreachable) {
+            syncQueueStore.getState().enqueue("task", trimmed);
+            setTitle("");
+            onDone();
+          }
         },
       },
     );
@@ -556,15 +693,19 @@ function NewTask({ hidden, onDone }: { hidden: boolean; onDone: () => void }) {
         onSubmitEditing={add}
       />
       <Text variant="footnote" tone="secondary">
-        {hidden ? "It's yours." : "It's yours. Emberhut puts it in a project."}
+        {queueMode
+          ? `Saves on this phone and syncs to ${homeName} when it wakes.`
+          : hidden
+            ? "It's yours."
+            : "It's yours. Ember puts it in a project."}
       </Text>
-      {apply.isError ? (
+      {apply.isError && !(apply.error instanceof ApiError && apply.error.unreachable) ? (
         <Text variant="footnote" tone="danger">
           Not added: {apply.error.message}
         </Text>
       ) : null}
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
-        <Button label="Add" onPress={add} disabled={!ready} loading={apply.isPending} />
+        <Button label={queueMode ? "Queue task" : "Add"} onPress={add} disabled={!ready} loading={apply.isPending} />
         <Button label="Cancel" variant="plain" onPress={onDone} />
       </View>
     </View>

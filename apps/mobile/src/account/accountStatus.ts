@@ -4,9 +4,34 @@ import { createContext, useContext } from "react";
 export interface AccountAuthState {
   isLoaded: boolean;
   isSignedIn: boolean;
+  getToken: () => Promise<string | null>;
 }
 
-export const AccountAuthContext = createContext<AccountAuthState>({ isLoaded: true, isSignedIn: false });
+const noToken = async (): Promise<string | null> => null;
+
+export const AccountAuthContext = createContext<AccountAuthState>({
+  isLoaded: true,
+  isSignedIn: false,
+  getToken: noToken,
+});
+
+let registeredTokenGetter: (() => Promise<string | null>) | null = null;
+
+/** Registers the active account Bearer token getter (used only by ClerkAccountProvider when Clerk is enabled). */
+export function registerAccountTokenGetter(getter: (() => Promise<string | null>) | null): void {
+  registeredTokenGetter = getter;
+}
+
+/** Reads the current account Bearer JWT for stateless Ember Lite requests; null when signed out or Clerk is off. */
+export async function getAccountBearerToken(): Promise<string | null> {
+  if (!registeredTokenGetter) return null;
+  try {
+    const token = await registeredTokenGetter();
+    return token && token.trim() !== "" ? token : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Reads whether the user is signed in to an emberhut.com account; always signed out in builds without the account. */
 export function useAccountAuth(): AccountAuthState {

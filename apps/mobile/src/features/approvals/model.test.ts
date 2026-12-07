@@ -222,7 +222,7 @@ describe("agents", () => {
     expect(agentLine(agent("client-a"))).toBe("Works for Example Ltd");
     expect(agentLine(agent("client-a", { enabled: false }))).toBe("Works for Example Ltd · Off");
     expect(agentCaption(agent("client-a"), "Working…")).toBe("Working… · works for Example Ltd");
-    expect(agentCaption(agent("client-a", { enabled: false }), "Watching")).toBe("Off · works for Example Ltd");
+    expect(agentCaption(agent("client-a", { enabled: false }), "Ready")).toBe("Off · works for Example Ltd");
   });
 });
 

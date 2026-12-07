@@ -8,3 +8,6 @@ export const isAppLink = (url: string): boolean => linkSchemes.some((scheme) => 
 
 /** Main, the room every install starts in. */
 export const mainRoom = 1;
+
+/** Where phone-first users can download the desktop app to link a Home computer. */
+export const EMBERHUT_DOWNLOAD_URL = "https://emberhut.com/download/";

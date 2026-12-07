@@ -22,23 +22,23 @@ import {
 const pip: EmberName = { name: "Pip", custom: true, at: "2026-11-28T10:00:00.000Z" };
 
 describe("the ember's name in a state", () => {
-  it("is yours when you gave one, else Your ember", () => {
+  it("is yours when you gave one, else Ember", () => {
     expect(emberName({ emberName: pip })).toBe("Pip");
     expect(customEmberName({ emberName: pip })).toBe("Pip");
-    expect(emberName({ emberName: defaultEmberName })).toBe("Your ember");
+    expect(emberName({ emberName: defaultEmberName })).toBe("Ember");
     expect(customEmberName({ emberName: defaultEmberName })).toBeUndefined();
   });
 
-  it("is called by its name mid-sentence, else your ember", () => {
+  it("is called by its name mid-sentence, else Ember", () => {
     expect(emberCalled({ emberName: pip })).toBe("Pip");
-    expect(emberCalled({ emberName: defaultEmberName })).toBe("your ember");
-    expect(emberCalled(undefined)).toBe("your ember");
+    expect(emberCalled({ emberName: defaultEmberName })).toBe("Ember");
+    expect(emberCalled(undefined)).toBe("Ember");
   });
 
-  it("is Your ember from an older server", () => {
-    expect(emberName({})).toBe("Your ember");
-    expect(emberName({ emberName: null })).toBe("Your ember");
-    expect(emberName(undefined)).toBe("Your ember");
+  it("is Ember from an older server", () => {
+    expect(emberName({})).toBe("Ember");
+    expect(emberName({ emberName: null })).toBe("Ember");
+    expect(emberName(undefined)).toBe("Ember");
   });
 });
 
@@ -49,7 +49,8 @@ describe("a name as the server keeps it", () => {
   });
 
   it("goes back to the default when blank or the default's words", () => {
-    for (const blank of ["", "   ", "\n", "Your ember", " YOUR EMBER "]) expect(cleanEmberName(blank)).toEqual({ ok: true, name: null });
+    for (const blank of ["", "   ", "\n", "Ember", " EMBER ", "Your ember", " YOUR EMBER "])
+      expect(cleanEmberName(blank)).toEqual({ ok: true, name: null });
   });
 
   it("has 24 characters at most, counted as people see them", () => {
@@ -169,7 +170,7 @@ describe("renaming", () => {
 
   it("goes back when the server can't be reached", async () => {
     const { io, now } = world(() => Promise.reject(new ApiError(0, "timed out")), pip);
-    expect(await renameEmber("Juniper", io)).toEqual({ ok: false, error: "Can't reach your ember" });
+    expect(await renameEmber("Juniper", io)).toEqual({ ok: false, error: "Can't reach Ember" });
     expect(now()).toEqual(pip);
   });
 
@@ -180,11 +181,11 @@ describe("renaming", () => {
     expect(shown).toEqual([]);
   });
 
-  it("sends null to go back to Your ember", async () => {
+  it("sends null to go back to Ember", async () => {
     const { io, shown, sent } = world(async () => ({ ok: true, ...defaultEmberName, at: "later" }), pip);
     const outcome = await renameEmber("", io);
     expect(sent).toEqual([null]);
-    expect(shown).toEqual(["Your ember", "Your ember"]);
+    expect(shown).toEqual(["Ember", "Ember"]);
     expect(outcome.ok).toBe(true);
   });
 });
@@ -192,10 +193,10 @@ describe("renaming", () => {
 describe("the chat's title", () => {
   it("names Main as you named the ember", () => {
     expect(chatTitle({ main: true, name: "Main" }, undefined, "Pip")).toBe("Pip");
-    expect(chatTitle({ main: true, name: "Main" }, undefined, undefined)).toBe("Your ember");
+    expect(chatTitle({ main: true, name: "Main" }, undefined, undefined)).toBe("Ember");
     expect(chatTitle({ main: false, name: "Garden" }, undefined, "Pip")).toBe("Garden");
     expect(chatTitle({ main: false, name: "Garden" }, "Helper", "Pip")).toBe("Helper");
-    expect(chatTitle({ main: true }, undefined, undefined)).toBe("Your ember");
+    expect(chatTitle({ main: true }, undefined, undefined)).toBe("Ember");
   });
 });
 
@@ -203,7 +204,7 @@ describe("the message box's prompt", () => {
   it("names the ember, cut when long, and the project's room; an agent's room names the agent", () => {
     expect(composerPrompt(undefined, undefined, "Juniper")).toBe("Message Juniper");
     expect(composerPrompt(undefined, "Garden", "Juniper")).toBe("Message Juniper in Garden");
-    expect(composerPrompt(undefined, undefined, "your ember")).toBe("Message your ember");
+    expect(composerPrompt(undefined, undefined, "Ember")).toBe("Message Ember");
     expect(composerPrompt(undefined, undefined, "Juniper the Bravest Ember")).toBe("Message Juniper the Bra…");
     expect(composerPrompt("Helper", "Garden", "Juniper")).toBe("Message Helper");
   });

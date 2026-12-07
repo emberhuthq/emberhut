@@ -29,7 +29,7 @@ import { useSettingsNow } from "./useSettingsNow";
 
 /** Where the agent's model sends what it reads, said once on Privacy. */
 const dataFlow =
-  "Your messages, and what your ember reads to answer them (facts about you, mail, pages), go to the model you picked. " +
+  "Your messages, and what Ember reads to answer them (facts about you, mail, pages), go to the model you picked. " +
   "Gmail and Slack are read from their own servers. Phone alerts pass through Apple's push service.";
 
 /** One group of Settings on a screen of its own, built of the rows Settings had: how it stands first, then its rows. */
@@ -78,12 +78,7 @@ function GroupRows({ group, now, renaming }: { group: GroupId; now: Now; renamin
     case "devices":
       return <DevicesRows />;
     case "connections":
-      return (
-        <>
-          <Environments show="sources" />
-          <Switches />
-        </>
-      );
+      return <ConnectionsRows />;
     case "sharing":
       return <SharingRows />;
     case "privacy":
@@ -166,11 +161,37 @@ function useNavigate() {
     navigation.navigate(screen);
 }
 
-/** Devices: this phone's alerts, the signed-in devices, pairing another, the huts. */
+function ConnectionsRows() {
+  const serverUrl = useSession((s) => s.serverUrl);
+  const navigation = useNavigation();
+  if (serverUrl === null) {
+    return (
+      <Section title="Connections" footer="Data sources, Chrome profiles, and tool servers connect through your Home computer.">
+        <ListRow
+          key="link-home"
+          icon="qr-code-outline"
+          title="Link a Home computer"
+          subtitle="Pair your Mac, Windows, or Linux computer to connect Gmail, Slack, and tools"
+          onPress={() => navigation.navigate("AddServer", { role: "server" })}
+        />
+      </Section>
+    );
+  }
+  return (
+    <>
+      <Environments show="sources" />
+      <Switches />
+    </>
+  );
+}
+
+/** Devices: this phone's alerts, the signed-in devices, pairing another, and Home/connected devices. */
 function DevicesRows() {
   const called = emberCalled(useEmberhutState().data);
   const signedIn = useSession((s) => s.status === "signedIn");
+  const serverUrl = useSession((s) => s.serverUrl);
   const state = useEmberhutState();
+  const navigation = useNavigation();
   const navigate = useNavigate();
   return (
     <>
@@ -189,12 +210,21 @@ function DevicesRows() {
       ) : null}
       <Devices auth={state.data?.auth} />
       {signedIn ? <PairAnother /> : null}
-      <Section title={`Huts ${called} works on`}>
+      <Section title={`Devices ${called} works on`}>
+        {serverUrl === null ? (
+          <ListRow
+            key="link-home"
+            icon="qr-code-outline"
+            title="Link a Home computer"
+            subtitle="Pair your Mac, Windows, or Linux computer for full tools"
+            onPress={() => navigation.navigate("AddServer", { role: "server" })}
+          />
+        ) : null}
         <ListRow
           key="machines"
           icon="hardware-chip-outline"
-          title="Huts"
-          subtitle="Online or asleep, accounts' room, CPU, memory, sessions"
+          title="Devices"
+          subtitle="Home and other computers: online or asleep, accounts, CPU, memory, sessions"
           onPress={() => navigate("Machines")}
         />
       </Section>
@@ -259,7 +289,12 @@ function AdvancedRows() {
   return (
     <>
       <Section title={`Where ${called} lives`}>
-        <ListRow key="server" icon="server-outline" title="Server" subtitle={serverUrl ?? "None yet: it's set when this phone pairs"} />
+        <ListRow
+          key="server"
+          icon="server-outline"
+          title="Home computer"
+          subtitle={serverUrl ?? "None yet: using Ember Lite on this phone"}
+        />
         <ListRow
           key="version"
           icon="information-circle-outline"
@@ -274,7 +309,15 @@ function AdvancedRows() {
         <ListRow
           key="connection"
           icon={offline ? "cloud-offline-outline" : "cloud-done-outline"}
-          title={offline ? `Can't reach ${called}` : state.data ? "Connected" : `Reaching ${called}…`}
+          title={
+            offline
+              ? `Can't reach ${called}`
+              : state.data
+                ? "Connected"
+                : serverUrl !== null
+                  ? `Reaching ${called}…`
+                  : "Ember Lite (no Home linked)"
+          }
           subtitle={offline ?? undefined}
         />
         {mode ? (
@@ -287,10 +330,10 @@ function AdvancedRows() {
         ) : null}
         {machineId ? (
           // The id its key proved at pairing, to compare with the one the server prints.
-          <ListRow key="machine" icon="finger-print-outline" title="Hut id" subtitle={machineId} />
+          <ListRow key="machine" icon="finger-print-outline" title="Device id" subtitle={machineId} />
         ) : null}
       </Section>
-      <Environments show="workplaces" />
+      {serverUrl !== null ? <Environments show="workplaces" /> : null}
       {signedIn ? <Button label="Sign out" variant="destructive" icon="log-out-outline" onPress={signOut} /> : null}
     </>
   );

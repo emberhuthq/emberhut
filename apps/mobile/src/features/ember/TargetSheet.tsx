@@ -52,7 +52,7 @@ export function TargetSheet({
             Run target in {roomName}
           </Text>
           <Text variant="footnote" tone="secondary">
-            Chooses whether turns run on the server or a pinned runner hut.
+            Chooses whether turns run on Home or a pinned device.
           </Text>
         </View>
         {page.data ? (
@@ -132,11 +132,11 @@ function TargetSheetForm({
       </Pressable>
 
       <Text variant="caption" tone="tertiary" style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.xs }}>
-        HUTS
+        DEVICES
       </Text>
       {page.huts.length === 0 ? (
         <Text variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.lg }}>
-          No huts connected yet.
+          No devices connected yet.
         </Text>
       ) : (
         page.huts.map((hut) => {
@@ -179,7 +179,7 @@ function TargetSheetForm({
       {machine ? (
         <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.sm, gap: spacing.sm }}>
           <Text variant="caption" tone="tertiary">
-            FOLDER ON HUT
+            FOLDER ON DEVICE
           </Text>
           <TextField
             value={cwd}
@@ -187,7 +187,7 @@ function TargetSheetForm({
             placeholder="~/repo"
             autoCapitalize="none"
             autoCorrect={false}
-            accessibilityLabel="Folder on hut"
+            accessibilityLabel="Folder on device"
           />
           {suggestions.length > 0 ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>

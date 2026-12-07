@@ -10,12 +10,14 @@ import {
   diaryStore,
   fallbackStore,
   healthStore,
+  liteStore,
   liveStore,
   needsUiStore,
   prefsStore,
   pushStore,
   roomNotificationsStore,
   sessionStore,
+  syncQueueStore,
   talkStore,
   themeStore,
 } from "@/services";
@@ -23,10 +25,12 @@ import type { ActionsState } from "./actions";
 import type { ChatState } from "./chat";
 import type { ConnectionState } from "./connection";
 import type { FallbackState } from "./fallback";
+import type { LiteState } from "./lite";
 import type { LiveState } from "./live";
 import type { PrefsState } from "./prefs";
 import type { RoomNotificationsState } from "./roomNotifications";
 import type { SessionState } from "./session";
+import type { SyncQueueState } from "./syncQueue";
 import type { TalkState } from "./talk";
 import type { ThemeState } from "./theme";
 
@@ -46,3 +50,5 @@ export const useTalk = <T>(select: (s: TalkState) => T): T => useStore(talkStore
 export const useThemeStore = <T>(select: (s: ThemeState) => T): T => useStore(themeStore, select);
 export const useDiary = <T>(select: (s: DiaryState) => T): T => useStore(diaryStore, select);
 export const useNeedsUi = <T>(select: (s: NeedsUiState) => T): T => useStore(needsUiStore, select);
+export const useLite = <T>(select: (s: LiteState) => T): T => useStore(liteStore, select);
+export const useSyncQueue = <T>(select: (s: SyncQueueState) => T): T => useStore(syncQueueStore, select);

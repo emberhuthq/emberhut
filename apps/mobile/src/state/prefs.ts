@@ -45,6 +45,10 @@ export interface PrefsState {
   sessionDetails: boolean;
   /** A session's screen shows its thinking in the calm view too. */
   sessionThinking: boolean;
+  /** Last known display name of the user's Home computer, shown when it goes to sleep. */
+  homeDeviceName: string | null;
+  /** Whether the one-time HealthKit data-scope explanation sheet has been shown and accepted. */
+  healthScopeExplained: boolean;
   setTheme: (theme: ThemePreference) => void;
   setThemeCache: (page: ThemePage | null) => void;
   setThemePending: (change: ThemeChange | null) => void;
@@ -58,6 +62,8 @@ export interface PrefsState {
   setTaskPlans: (on: boolean) => void;
   setSessionDetails: (on: boolean) => void;
   setSessionThinking: (on: boolean) => void;
+  setHomeDeviceName: (name: string | null) => void;
+  setHealthScopeExplained: () => void;
 }
 
 /** What this device keeps for itself (not secrets: those are in secure storage). */
@@ -78,6 +84,8 @@ export function createPrefsStore(storage: StateStorage) {
         taskPlans: false,
         sessionDetails: false,
         sessionThinking: false,
+        homeDeviceName: null,
+        healthScopeExplained: false,
         setTheme: (theme) => set({ theme }),
         setThemeCache: (themeCache) => set({ themeCache }),
         setThemePending: (themePending) => set({ themePending }),
@@ -91,6 +99,8 @@ export function createPrefsStore(storage: StateStorage) {
         setTaskPlans: (taskPlans) => set({ taskPlans }),
         setSessionDetails: (sessionDetails) => set({ sessionDetails }),
         setSessionThinking: (sessionThinking) => set({ sessionThinking }),
+        setHomeDeviceName: (homeDeviceName) => set({ homeDeviceName }),
+        setHealthScopeExplained: () => set({ healthScopeExplained: true }),
       }),
       {
         name: "emberhut.prefs",
@@ -119,6 +129,8 @@ export function createPrefsStore(storage: StateStorage) {
           taskPlans,
           sessionDetails,
           sessionThinking,
+          homeDeviceName,
+          healthScopeExplained,
         }) => ({
           theme,
           themeCache,
@@ -133,6 +145,8 @@ export function createPrefsStore(storage: StateStorage) {
           taskPlans,
           sessionDetails,
           sessionThinking,
+          homeDeviceName,
+          healthScopeExplained,
         }),
       },
     ),

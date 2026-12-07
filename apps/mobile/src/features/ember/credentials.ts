@@ -65,8 +65,8 @@ export const ROWS: readonly ProviderRow[] = [
   {
     kind: "ollama",
     name: "Ollama",
-    line: "Runs on the computer your ember lives on. Free and private, but slower.",
-    hint: "Nothing leaves the computer your ember lives on. Smaller models handle tools less well.",
+    line: "Runs on the computer Ember lives on. Free and private, but slower.",
+    hint: "Nothing leaves the computer Ember lives on. Smaller models handle tools less well.",
   },
   {
     kind: "openai-compatible",
@@ -116,14 +116,13 @@ export const canPickRow = (row: ProviderRow, saved: AgentProvider | undefined): 
 export const speaksLabel = (kind: ProviderKind): string => (kind === "anthropic-compatible" ? "Anthropic-style" : "OpenAI-style");
 
 /** The words under a two-way row's choice while the agent can't run on the one chosen. */
-export const comingNextFor = (kind: ProviderKind): string =>
-  `${COMING_NEXT}: your ember can't think with an ${speaksLabel(kind)} service yet.`;
+export const comingNextFor = (kind: ProviderKind): string => `${COMING_NEXT}: Ember can't think with an ${speaksLabel(kind)} service yet.`;
 
 /**
- * Where a local Ollama found was: the computer the ember lives on. A phone never is that computer, and the app doesn't
+ * Where a local Ollama found was: the computer Ember lives on. A phone never is that computer, and the app doesn't
  * know its name, so it is named by what it is.
  */
-export const FOUND_ON = "your ember's computer";
+export const FOUND_ON = "Ember's computer";
 
 /** How long the look for a local Ollama waits as the picker opens: it only says whether one answers. */
 export const LOOK_MS = 3_000;
@@ -167,7 +166,7 @@ export function savedLine(saved: AgentProvider | undefined): string {
 /** Why what is saved isn't what the agent thinks with now, when it isn't. */
 export function savedStatus(saved: AgentProvider | undefined): string | undefined {
   if (!saved?.provider) return undefined;
-  if (!saved.usable) return "Saved. Your ember can't think with it yet.";
+  if (!saved.usable) return "Saved. Ember can't think with it yet.";
   if (!saved.inUse) return "Saved, not in use: this server's own accounts come first.";
   return undefined;
 }

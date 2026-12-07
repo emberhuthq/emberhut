@@ -27,9 +27,19 @@ import { inBackground } from "@/log";
 import { useOpenLink } from "@/navigation/links";
 import { useTaskPlans } from "@/features/tasks/useTaskPlans";
 import type { TabScreenProps } from "@/navigation/types";
-import { api, chatStore, prefsStore, talkStore } from "@/services";
+import { api, chatStore, liteStore, prefsStore, talkStore } from "@/services";
 import { offlineReason } from "@/state/connection";
-import { useChat, useConnection, useFallback, useLive, usePrefs, useRoomNotificationsStore, useTalk } from "@/state/hooks";
+import {
+  useChat,
+  useConnection,
+  useFallback,
+  useLite,
+  useLive,
+  usePrefs,
+  useRoomNotificationsStore,
+  useSession,
+  useTalk,
+} from "@/state/hooks";
 import { isRoomWorking, liveLine } from "@/state/live";
 import { useApplySettings, useEmberhutState, useMessagePin, useRoomLive, useSetRoomTarget } from "@/state/queries";
 import { queryKeys } from "@/state/query";
@@ -38,8 +48,11 @@ import { delivered } from "@/state/talk";
 import { useTheme } from "@/theme";
 import { ErrorState, Icon, Loading, Screen, Text, useBarInsets, useSeeThrough } from "@/ui";
 import { isDefaultRoomNotificationPrefs, isRoomMuted } from "@/features/notifications/model";
-import { FallbackBanner, HandoffBanner, HutOfflineBanner, OfflineBanner, PausedBanner } from "./Banners";
+import { ConnectionPill, useConnectionStatus } from "@/features/connection/ConnectionPill";
+import { EmberLiteView, LiteRepliesTray } from "@/features/lite/EmberLiteView";
+import { HandoffBanner, PausedBanner } from "./Banners";
 import { BranchSheet } from "./BranchSheet";
+import { chatHeaderLeftState, countUnreadOtherRooms } from "./chatHeader";
 import { ChatTitle } from "./ChatTitle";
 import { headerItems } from "@/navigation/headerButtons";
 import { Composer } from "./Composer";
@@ -76,6 +89,11 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   useRoomLive(room);
   const offline = useConnection(offlineReason);
   const onFallback = useFallback((s) => s.using === "fallback");
+  const hasServer = useSession((s) => s.serverUrl !== null);
+  const mobileFirstLite = useLite((s) => s.mobileFirstMode);
+  const liteSending = useLite((s) => s.sending);
+  const homeName = usePrefs((s) => s.homeDeviceName) ?? "Home";
+  const emberLiteActive = mobileFirstLite || !hasServer || (offline !== null && !onFallback);
   const data = state.data;
   // Just switched, the state on hand is the last room's until the next answer.
   const here = data !== undefined && (data.room === null || data.room === undefined || data.room === room);
@@ -120,7 +138,10 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const roomAccount = here ? data?.roomAccount : null;
   const roomContext = here ? (data?.roomContext ?? live?.context ?? null) : null;
   const showContextIndicator = data?.showContextIndicator ?? true;
-  const status = useMemo(() => emberhutStatus(data, working, offline !== null, model), [data, working, offline, model]);
+  const status = useMemo(
+    () => emberhutStatus(data, working, offline !== null, model, undefined, { active: emberLiteActive }),
+    [data, working, offline, model, emberLiteActive],
+  );
   // The room's unified runtime strip (target, model, account/usage) & node details.
   const [runtimeOpen, setRuntimeOpen] = useState(false);
   const [pickingTarget, setPickingTarget] = useState(false);
@@ -143,6 +164,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const roomNotifMuted = isRoomMuted(roomNotifPrefs);
   const roomNotifCustomized = !isDefaultRoomNotificationPrefs(roomNotifPrefs);
   const linksCount = here ? (data?.nodeLinks?.length ?? 0) : 0;
+  const unreadOtherRooms = useMemo(() => countUnreadOtherRooms(data?.rooms, room), [data?.rooms, room]);
   const setTarget = useSetRoomTarget(room);
   const openRoom = useCallback(
     (targetRoom: number) => {
@@ -162,6 +184,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     openRoomNotifications,
     roomNotifMuted,
     roomNotifCustomized,
+    unreadOtherRooms,
     thread,
     thread ? () => openRoom(thread.parent) : undefined,
     thread ? () => navigation.navigate("Task", { id: thread.task, details: true }) : undefined,
@@ -219,6 +242,11 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
 
   const send = useCallback(
     (words: string, files: ChatFile[]) => {
+      if (emberLiteActive) {
+        inBackground(liteStore.getState().send(words), "ChatScreen: send lite");
+        clearQuotes();
+        return;
+      }
       inBackground(
         talkStore
           .getState()
@@ -227,7 +255,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
       );
       clearQuotes();
     },
-    [room, activeQuotes, clearQuotes, thread],
+    [emberLiteActive, room, activeQuotes, clearQuotes, thread],
   );
   const explain = useCallback(
     (m: ChatMsg) => {
@@ -255,6 +283,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const seeThrough = useSeeThrough();
   const { colors } = useTheme();
   const [dock, setDock] = useState(0);
+  const [connectionPillHeight, setConnectionPillHeight] = useState(40);
   const [runtimeBarHeight, setRuntimeBarHeight] = useState(36);
   const [threadBarHeight, setThreadBarHeight] = useState(0);
   const [pinnedRoom, setPinnedRoom] = useState(room);
@@ -288,10 +317,14 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   }, []);
   const showContextPill = showContextIndicator && hasDisplayableContext(roomContext);
   const hasRuntimeBar = Boolean(model || target || roomAccount || showContextPill);
+  const targetOfflineName = here && isTargetOffline(target) && target ? target.label : null;
+  const connectionStatus = useConnectionStatus(targetOfflineName, target?.waiting === true);
   const keyboardOffset = useMemo(() => ({ closed: 0, opened: tabBar }), [tabBar]);
   const { bottomInset } = computeChatBottomInset({ barsBottom: bars.bottom, dockHeight: dock });
-  const { effectiveRuntimeHeight, pinnedBarTop, topInset } = computeChatTopInset({
+  const { runtimeBarTop, threadBarTop, pinnedBarTop, topInset } = computeChatTopInset({
     barsTop: bars.top,
+    hasConnectionPill: connectionStatus !== null,
+    connectionPillHeight,
     hasRuntimeBar,
     runtimeBarHeight,
     hasThreadBar: Boolean(thread),
@@ -304,7 +337,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   // frame (MessageList). The message box is mounted too, hidden, so its height is known before the first message: the
   // newest one then lands above it instead of moving up once the box is measured.
   const waiting =
-    data === undefined && chat === undefined ? (
+    !emberLiteActive && data === undefined && chat === undefined ? (
       state.isError && offline ? (
         <ErrorState message={offline} onRetry={() => inBackground(state.refetch(), "ChatScreen: refetch")} />
       ) : (
@@ -314,46 +347,73 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
 
   return (
     <Screen padded={false} underBars>
-      <MessageList
-        room={room}
-        noticer={noticer}
-        chat={chat}
-        pending={pending}
-        delivered={sent}
-        working={working}
-        doing={live?.doing ?? null}
-        doingSeq={doingSeq}
-        steps={live?.steps}
-        groups={live?.groups}
-        subagents={live?.subagents}
-        liveText={live?.text ?? ""}
-        thinking={live?.thinking ?? null}
-        thinkingHeading={live?.thinkingHeading ?? thinkingHeading}
-        startedAt={live?.startedAt ?? null}
-        turnId={live?.turn ?? null}
-        handedOffId={handedOffId}
-        queuedIds={queuedIds}
-        hasEarlier={here && data?.earlier === true && !complete}
-        onLoadEarlier={() => chatStore.getState().loadEarlier(room)}
-        onReply={handleReply}
-        onQuoteText={setQuoteMsg}
-        onRetry={() => inBackground(talkStore.getState().retry(room), "ChatScreen: retry")}
-        onLink={openLink}
-        onExplain={explain}
-        onBranch={setBranchMsg}
-        onOpenThread={openRoom}
-        pinnedIds={pinnedIds}
-        onPin={(m) => pin.mutate(m)}
-        onUnpin={(m) => unpin.mutate(m.id)}
-        jumpTarget={jumpTarget}
-        onStarter={setText}
-        taskStatus={taskStatus}
-        keyboardOffset={tabBar}
-        insets={{ top: topInset, bottom: bottomInset }}
-        waiting={waiting}
-      />
-      {hasRuntimeBar ? (
+      {emberLiteActive && chat === undefined ? (
+        <EmberLiteView
+          mode={hasServer ? "asleep" : "mobileFirst"}
+          homeName={homeName}
+          topInset={topInset}
+          bottomInset={bottomInset}
+          onQuickNote={() => navigation.navigate("QuickNote")}
+          onOpenDevices={() => navigation.navigate("Machines")}
+          onLinkComputer={() => navigation.navigate("AddServer", { role: "server" })}
+          onOpenAccount={() => navigation.navigate("Account")}
+          onStarter={setText}
+        />
+      ) : (
+        <MessageList
+          room={room}
+          noticer={noticer}
+          chat={chat}
+          pending={pending}
+          delivered={sent}
+          working={working}
+          doing={live?.doing ?? null}
+          doingSeq={doingSeq}
+          steps={live?.steps}
+          groups={live?.groups}
+          subagents={live?.subagents}
+          liveText={live?.text ?? ""}
+          thinking={live?.thinking ?? null}
+          thinkingHeading={live?.thinkingHeading ?? thinkingHeading}
+          startedAt={live?.startedAt ?? null}
+          turnId={live?.turn ?? null}
+          handedOffId={handedOffId}
+          queuedIds={queuedIds}
+          hasEarlier={here && data?.earlier === true && !complete}
+          onLoadEarlier={() => chatStore.getState().loadEarlier(room)}
+          onReply={handleReply}
+          onQuoteText={setQuoteMsg}
+          onRetry={() => inBackground(talkStore.getState().retry(room), "ChatScreen: retry")}
+          onLink={openLink}
+          onExplain={explain}
+          onBranch={setBranchMsg}
+          onOpenThread={openRoom}
+          pinnedIds={pinnedIds}
+          onPin={(m) => pin.mutate(m)}
+          onUnpin={(m) => unpin.mutate(m.id)}
+          jumpTarget={jumpTarget}
+          onStarter={setText}
+          taskStatus={taskStatus}
+          keyboardOffset={tabBar}
+          insets={{ top: topInset, bottom: bottomInset }}
+          waiting={waiting}
+        />
+      )}
+      {connectionStatus ? (
         <View style={{ position: "absolute", left: 0, right: 0, top: bars.top }}>
+          <ConnectionPill
+            targetOfflineName={targetOfflineName}
+            targetWaiting={target?.waiting === true}
+            busy={setTarget.isPending}
+            onRetry={hasServer ? () => inBackground(state.refetch(), "ChatScreen: refetch") : undefined}
+            onServerOnce={() => setTarget.mutate({ serverOnce: true })}
+            onChangeTarget={openTarget}
+            onHeightChange={setConnectionPillHeight}
+          />
+        </View>
+      ) : null}
+      {hasRuntimeBar ? (
+        <View style={{ position: "absolute", left: 0, right: 0, top: runtimeBarTop }}>
           <RuntimeBar
             model={model}
             target={target}
@@ -367,7 +427,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         </View>
       ) : null}
       {thread ? (
-        <View style={{ position: "absolute", left: 0, right: 0, top: bars.top + effectiveRuntimeHeight }}>
+        <View style={{ position: "absolute", left: 0, right: 0, top: threadBarTop }}>
           <TaskThreadBar
             thread={thread}
             stateIssue={threadIssue}
@@ -412,18 +472,9 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
       >
         <View style={styles.accessory}>
           {here && data?.on === false && <PausedBanner onResume={() => settings.mutate({ on: true })} resuming={settings.isPending} />}
-          {here && isTargetOffline(target) && target ? (
-            <HutOfflineBanner
-              target={target}
-              busy={setTarget.isPending}
-              onServerOnce={() => setTarget.mutate({ serverOnce: true })}
-              onChangeTarget={openTarget}
-            />
-          ) : null}
-          {onFallback && <FallbackBanner />}
-          {offline && <OfflineBanner reason={offline} />}
           {handoff && <HandoffBanner line={handoff} onOpen={() => navigation.navigate("Browser")} />}
           {live?.plan && live.plan.length > 0 ? <LivePlanDock items={live.plan} /> : null}
+          {emberLiteActive && chat !== undefined ? <LiteRepliesTray onOpenAccount={() => navigation.navigate("Account")} /> : null}
           {queued.length > 0 ? (
             <QueuedTray
               items={queued}
@@ -437,16 +488,16 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           text={text}
           setText={setText}
           inputRef={composerInputRef}
-          placeholder={prompt}
+          placeholder={emberLiteActive ? "Message Ember Lite…" : prompt}
           quotes={activeQuotes}
           onRemoveQuote={removeQuote}
           onClearQuotes={clearQuotes}
           dictation={data?.voice === true}
-          working={working}
+          working={emberLiteActive ? liteSending : working}
           busySendMode={busySendMode}
           onStop={stop}
           onSend={send}
-          disabled={waiting !== undefined}
+          disabled={waiting !== undefined || (emberLiteActive && liteSending)}
           hidden={waiting !== undefined}
           onQuickNote={() => navigation.navigate("QuickNote")}
         />
@@ -521,11 +572,12 @@ function useChatHeader(
   onRoomNotifications: () => void,
   roomNotifMuted: boolean,
   roomNotifCustomized: boolean,
+  unreadOtherRooms: number,
   thread: ThreadMeta | null,
   onBackToParent?: () => void,
   onOpenThreadTask?: () => void,
 ) {
-  const { colors, spacing } = useTheme();
+  const { colors, radius, spacing } = useTheme();
   const running = runningNow(data);
   const waiting = agent ? agentWaitingOnYou(data, agent.id) : 0;
   // While the server keeps task plans the Sessions list isn't a tab: the button opens it as a page.
@@ -606,27 +658,61 @@ function useChatHeader(
         />
       </Pressable>
     );
+    const leftState = chatHeaderLeftState(thread && onBackToParent ? thread : null, unreadOtherRooms);
     navigation.setOptions({
       // The title is a button with its chevron, centred as on iOS. Android's toolbar starts a custom title at its left,
       // where the title's own centred row (ChatTitle) left a short room name floating part way across the bar.
       headerTitleAlign: "center",
       headerLeft:
-        thread && onBackToParent
+        leftState.kind === "threadBack" && onBackToParent
           ? () => (
               <Pressable
                 onPress={onBackToParent}
                 accessibilityRole="button"
-                accessibilityLabel={`Back to ${thread.parentName}`}
+                accessibilityLabel={leftState.accessibilityLabel}
                 hitSlop={8}
                 style={{ flexDirection: "row", alignItems: "center", gap: 2, paddingLeft: ios ? 4 : 0 }}
               >
                 <Icon name="chevron-back" size={18} color={colors.accent} />
                 <Text variant="callout" tone="accent" numberOfLines={1} style={{ maxWidth: 110 }}>
-                  {thread.parentName}
+                  {leftState.label}
                 </Text>
               </Pressable>
             )
-          : undefined,
+          : () => (
+              <Pressable
+                onPress={() => navigation.navigate("Rooms")}
+                testID="chat-header-rooms-button"
+                accessibilityRole="button"
+                accessibilityLabel={leftState.accessibilityLabel}
+                accessibilityHint="Opens the room switcher"
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.roomsBtn,
+                  {
+                    backgroundColor: colors.surfaceRaised,
+                    borderColor: colors.border,
+                    borderRadius: radius.pill,
+                    paddingHorizontal: spacing.sm + 2,
+                    paddingVertical: 5,
+                    marginLeft: ios ? 4 : 0,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Icon name="albums-outline" size={15} color={colors.text} />
+                <Text variant="footnote" weight="600" numberOfLines={1}>
+                  {leftState.label}
+                </Text>
+                {leftState.kind === "rooms" && leftState.unreadCount > 0 ? (
+                  <View style={[styles.roomsUnreadBadge, { backgroundColor: colors.accent }]}>
+                    <Text variant="caption" weight="700" style={[styles.badgeText, { color: colors.onAccent }]}>
+                      {leftState.unreadCount > 99 ? "99+" : leftState.unreadCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            ),
       headerTitle: () => (
         <ChatTitle
           name={name}
@@ -697,6 +783,7 @@ function useChatHeader(
     status,
     running,
     colors,
+    radius,
     spacing,
     agent,
     waiting,
@@ -706,6 +793,7 @@ function useChatHeader(
     onRoomNotifications,
     roomNotifMuted,
     roomNotifCustomized,
+    unreadOtherRooms,
     thread,
     onBackToParent,
     onOpenThreadTask,
@@ -730,6 +818,20 @@ const styles = StyleSheet.create({
   hidden: { opacity: 0 },
   accessory: { gap: 8, paddingHorizontal: 12 },
   actions: { flexDirection: "row", alignItems: "center" },
+  roomsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  roomsUnreadBadge: {
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
   badge: {
     position: "absolute",
     top: -6,

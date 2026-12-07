@@ -1,10 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
 import * as Device from "expo-device";
 import { File, UploadType } from "expo-file-system";
 import { fetch } from "expo/fetch";
 import * as SecureStore from "expo-secure-store";
 import { AppState, Platform } from "react-native";
+import { getAccountBearerToken } from "@/account/accountStatus";
 import {
   AuthSession,
   createApi,
@@ -21,11 +23,14 @@ import {
 } from "@/api";
 import { createDirectory, type Directory } from "@/account/directory";
 import { accountConfig } from "@/config/account";
+import { resolveLiteUrl } from "@/config/lite";
 import { hasUnsent } from "@/features/diary/book";
 import { createDiaryStore } from "@/features/diary/store";
+import { resolveHomeDeviceName } from "@/features/machines/huts";
 import { createNeedsUiStore } from "@/features/needsYou/store";
 import { appleHealth } from "@/health/native";
 import { createHealthStore, type HealthKept } from "@/health/sharing";
+import { createLiteClient } from "@/lite/client";
 import { inBackground, logError } from "@/log";
 import { expoPush } from "@/push/native";
 import { createPushStore } from "@/push/registration";
@@ -34,13 +39,15 @@ import { createMobileTransport } from "@/connect/mobileTransport";
 import { createRelayStore } from "@/connect/relayStore";
 import { createActionsStore } from "@/state/actions";
 import { createChatStore } from "@/state/chat";
-import { createConnectionStore } from "@/state/connection";
+import { createConnectionStore, offlineReason } from "@/state/connection";
 import { createFallbackStore } from "@/state/fallback";
+import { createLiteStore } from "@/state/lite";
 import { createLiveStore } from "@/state/live";
 import { createPrefsStore } from "@/state/prefs";
 import { queryClient, queryKeys } from "@/state/query";
 import { createRoomNotificationsStore } from "@/state/roomNotifications";
 import { createSessionStore } from "@/state/session";
+import { createSyncQueueStore } from "@/state/syncQueue";
 import { createTalkStore } from "@/state/talk";
 import { createThemeStore } from "@/state/theme";
 
@@ -192,18 +199,78 @@ export const actionsStore = createActionsStore(api, {
 
 // The diary and the quick note: kept on this phone with what the server hasn't taken yet (src/features/diary/store.ts).
 export const diaryStore = createDiaryStore({ notes: api.notes, storage: AsyncStorage, newId: Crypto.randomUUID });
-// Notes written offline go once the app is back in front, and at launch once the diary is read from storage.
+
+const extraLiteUrl =
+  typeof Constants.expoConfig?.extra?.emberhutLiteUrl === "string" ? Constants.expoConfig.extra.emberhutLiteUrl : undefined;
+const configuredLiteUrl = resolveLiteUrl({
+  publicUrl: process.env.EXPO_PUBLIC_EMBERHUT_LITE_URL,
+  liteUrl: process.env.EMBERHUT_LITE_URL,
+  extraUrl: extraLiteUrl,
+});
+const liteClient = createLiteClient({
+  url: configuredLiteUrl,
+  fetch: nativeFetch,
+  getToken: getAccountBearerToken,
+});
+export const liteStore = createLiteStore({
+  client: liteClient,
+  storage: AsyncStorage,
+  newId: Crypto.randomUUID,
+});
+
+const canFlushQueue = () => sessionStore.getState().status === "signedIn" && offlineReason(connectionStore.getState()) === null;
+export const syncQueueStore = createSyncQueueStore({
+  storage: AsyncStorage,
+  newId: Crypto.randomUUID,
+  canFlush: canFlushQueue,
+  sendTask: (title) => api.settings.apply({ taskCreate: title }),
+  sendNote: (note) => api.notes.save(note),
+  onSynced: (kind) => {
+    if (kind === "task") {
+      inBackground(queryClient.invalidateQueries({ queryKey: queryKeys.allStates }), "services: syncQueue task");
+    } else {
+      diaryStore.getState().kick();
+      inBackground(queryClient.invalidateQueries({ queryKey: queryKeys.notes }), "services: syncQueue note");
+    }
+  },
+});
+
+// Notes and queued captures written offline go once Home answers again, and at launch once read from storage.
 const sendWaitingNotes = () => {
   if (hasUnsent(diaryStore.getState().book) && sessionStore.getState().status === "signedIn") diaryStore.getState().kick();
 };
+const flushWaitingCaptures = () => {
+  if (canFlushQueue() && syncQueueStore.getState().items.some((item) => item.status === "pending")) {
+    inBackground(syncQueueStore.getState().flush(), "services: flush syncQueue");
+  }
+};
 diaryStore.persist.onFinishHydration(sendWaitingNotes);
+syncQueueStore.persist.onFinishHydration(flushWaitingCaptures);
+connectionStore.subscribe((now, before) => {
+  if (before.failingSince !== null && now.failingSince === null && sessionStore.getState().status === "signedIn") {
+    sendWaitingNotes();
+    flushWaitingCaptures();
+  }
+});
 sessionStore.subscribe((now, before) => {
   if (before.status !== "signedIn" && now.status === "signedIn") {
+    liteStore.getState().exitLiteMode();
+    if (before.pin?.name) {
+      prefsStore.getState().setHomeDeviceName(before.pin.name);
+    } else if (prefsStore.getState().homeDeviceName === null && now.serverUrl) {
+      const host = resolveHomeDeviceName(undefined, { serverHost: now.serverUrl });
+      if (host !== "Home") prefsStore.getState().setHomeDeviceName(host);
+    }
     sendWaitingNotes();
+    flushWaitingCaptures();
     inBackground(refreshConnectRoutes(), "services: refreshConnectRoutes");
   }
 });
-AppState.addEventListener("change", (state) => state === "active" && sendWaitingNotes());
+AppState.addEventListener("change", (state) => {
+  if (state !== "active") return;
+  sendWaitingNotes();
+  flushWaitingCaptures();
+});
 
 // What the server held for a session that left belongs to nobody now.
 sessionStore.subscribe((now, before) => {

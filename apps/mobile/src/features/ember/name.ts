@@ -1,13 +1,13 @@
 /**
- * What you call your ember ("Pip", "Juniper"): one name on every device, kept by the server per person (`POST
- * /api/ember/name`) and carried in the state as `emberName`. Without one it is "Your ember". The rules here are the
+ * What you call Ember ("Pip", "Juniper"): one name on every device, kept by the server per person (`POST
+ * /api/ember/name`) and carried in the state as `emberName`. Without one it is "Ember". The rules here are the
  * server's (`emberhut_api::ember_name::clean_name`), so a name it would refuse is refused before it is sent.
  */
 
 import { ApiError, type EmberName, type EmberNameReply, type EmberhutState } from "@/api";
 
-/** What the ember is called when you gave it no name. */
-export const DEFAULT_EMBER_NAME = "Your ember";
+/** What Ember is called when you gave it no name. */
+export const DEFAULT_EMBER_NAME = "Ember";
 
 /** The most characters a name may have. */
 export const EMBER_NAME_MAX = 24;
@@ -15,20 +15,21 @@ export const EMBER_NAME_MAX = 24;
 /** The default, never changed. */
 export const defaultEmberName: EmberName = { name: DEFAULT_EMBER_NAME, custom: false, at: null };
 
-/** Your own name for the ember in a state; undefined while it is "Your ember" (or the server is older). */
+/** Your own name for Ember in a state; undefined while it is the default (or the server is older). */
 export function customEmberName(state: Pick<EmberhutState, "emberName"> | undefined): string | undefined {
   const ember = state?.emberName;
-  return ember?.custom ? ember.name : undefined;
+  if (!ember?.custom) return undefined;
+  return ember.name.trim().toLowerCase() === "your ember" ? undefined : ember.name;
 }
 
-/** What the ember is called in a state: your name for it, or "Your ember". */
+/** What Ember is called in a state: your name for it, or "Ember". */
 export function emberName(state: Pick<EmberhutState, "emberName"> | undefined): string {
   return customEmberName(state) ?? DEFAULT_EMBER_NAME;
 }
 
-/** What the ember is called mid-sentence ("Message Juniper", "What your ember knows"): your name for it, or "your ember". */
+/** What Ember is called mid-sentence ("Message Juniper", "What Ember knows"): your name for it, or "Ember". */
 export function emberCalled(state: Pick<EmberhutState, "emberName"> | undefined): string {
-  return customEmberName(state) ?? DEFAULT_EMBER_NAME.toLowerCase();
+  return customEmberName(state) ?? DEFAULT_EMBER_NAME;
 }
 
 /** A name as the server keeps it (null: the default), or why it wouldn't take it. */
@@ -115,7 +116,8 @@ export function cleanEmberName(text: string): CleanName {
   if (name === "") return { ok: true, name: null };
   if (breaks.test(name) || graphemes(name).some(hides)) return { ok: false, error: "One line of plain text" };
   const one = name.replace(spaces, " ");
-  if (one.toLowerCase() === DEFAULT_EMBER_NAME.toLowerCase()) return { ok: true, name: null };
+  const lower = one.toLowerCase();
+  if (lower === DEFAULT_EMBER_NAME.toLowerCase() || lower === "your ember") return { ok: true, name: null };
   if (graphemes(one).length > EMBER_NAME_MAX) return { ok: false, error: `${EMBER_NAME_MAX} characters at most` };
   return { ok: true, name: one };
 }
@@ -146,7 +148,7 @@ export function leaving(typed: string, custom: string | undefined): Leaving {
 
 /** The server's reason without the field's name it starts with (`name: 24 characters at most`). */
 function reasonOf(cause: unknown): string {
-  if (cause instanceof ApiError && cause.unreachable) return "Can't reach your ember";
+  if (cause instanceof ApiError && cause.unreachable) return "Can't reach Ember";
   const message = cause instanceof Error ? cause.message : "no reason given";
   const words = message.replace(/^name:\s*/u, "");
   return words.charAt(0).toUpperCase() + words.slice(1);

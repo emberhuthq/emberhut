@@ -297,7 +297,7 @@ export function Appearance() {
       </Section>
 
       {tints.length > 0 ? (
-        <Section title="Ember Tint" footer="The glowing face tint shown across your ember mark.">
+        <Section title="Ember Tint" footer="The glowing face tint shown across Ember's mark.">
           <View key="tints" style={{ padding: spacing.md, gap: spacing.sm }}>
             <ControlLabel icon="flame-outline" label="Face tint" accent />
             <View accessibilityRole="radiogroup" accessibilityLabel="Ember tint" style={[styles.row, styles.wrap, { gap: spacing.sm }]}>

@@ -3,6 +3,7 @@ import { cidrOf, privateIpv4Ranges, privateIpv6Ranges } from "./src/api/localNet
 import { dialect } from "./src/api/dialect.ts";
 import { PUSH_CHANNEL } from "./src/api/wire.ts";
 import { readAccountSettings } from "./src/config/account.ts";
+import { checkLiteUrl } from "./src/config/lite.ts";
 import { readReleaseBuild, type ReleaseBuildConfig } from "./src/config/release.ts";
 
 // android/ and ios/ are generated from this file by `expo prebuild` (Expo CNG) and never committed.
@@ -80,6 +81,15 @@ const plainHttpExceptions = Object.fromEntries(
   [...privateIpv4Ranges.map(cidrOf), ...privateIpv6Ranges].map((range) => [range, { NSExceptionAllowsInsecureHTTPLoads: true }]),
 );
 
+/** Validates optional Ember Lite endpoint overrides at config time. */
+export function checkLiteSettings(env: Record<string, string | undefined>): string | undefined {
+  const raw = env.EXPO_PUBLIC_EMBERHUT_LITE_URL ?? env.EMBERHUT_LITE_URL;
+  if (!raw || raw.trim() === "") return undefined;
+  const checked = checkLiteUrl(raw);
+  if (!checked.ok) throw new Error(checked.error);
+  return checked.url;
+}
+
 /**
  * Builds the Expo config from `config` and `env`.
  * Tag-driven release builds set EMBERHUT_BUILD and EMBERHUT_VERSION (ADR 0032); local dev builds leave them unset.
@@ -87,6 +97,7 @@ const plainHttpExceptions = Object.fromEntries(
 export function createExpoConfig(config: ConfigContext["config"], env: Record<string, string | undefined> = process.env): ExpoConfig {
   checkAccountSettings(env);
   const release = checkReleaseBuild(env);
+  const emberhutLiteUrl = checkLiteSettings(env);
   // What differs between builders comes from the environment (env.example): the Firebase file, the Apple team and, at
   // Gradle time, the release keystore (plugins/withReleaseSigning.js). The server is typed in at pairing, never built in.
   const googleServicesFile = env.GOOGLE_SERVICES_FILE;
@@ -94,6 +105,7 @@ export function createExpoConfig(config: ConfigContext["config"], env: Record<st
 
   return {
     ...config,
+    ...(emberhutLiteUrl ? { extra: { ...(config.extra ?? {}), emberhutLiteUrl } } : {}),
     name: BRAND.name,
     slug: "emberhut",
     scheme,

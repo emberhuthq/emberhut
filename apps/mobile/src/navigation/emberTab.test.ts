@@ -5,11 +5,11 @@ import { EMBER_TITLE, emberTabOptions, tintedFaces } from "./emberTab";
 
 const faces = { on: "ember", off: "ember off duty" };
 
-describe("your ember's tab", () => {
-  it("is titled Your ember and draws the ember untinted", () => {
+describe("Ember's tab", () => {
+  it("is titled Ember and draws the ember untinted", () => {
     const options = emberTabOptions(true, faces);
-    expect(options.title).toBe("Your ember");
-    expect(EMBER_TITLE).toBe("Your ember");
+    expect(options.title).toBe("Ember");
+    expect(EMBER_TITLE).toBe("Ember");
     expect(options.tabBarIconRenderingMode).toBe("original");
     expect(options.tabBarIcon()).toBe("ember");
   });
@@ -34,9 +34,9 @@ describe("a rename made elsewhere", () => {
     const polled = (name: EmberhutState["emberName"]): Pick<EmberhutState, "emberName"> => ({ emberName: name });
     const before = polled({ name: "Your ember", custom: false, at: null });
     const after = polled({ name: "Juniper", custom: true, at: "2026-11-28T10:00:00.000Z" });
-    expect(emberTabOptions(true, faces, emberName(before)).title).toBe("Your ember");
+    expect(emberTabOptions(true, faces, emberName(before)).title).toBe("Ember");
     expect(emberTabOptions(true, faces, emberName(after)).title).toBe("Juniper");
-    expect(emberTabOptions(true, faces, emberName(polled(null))).title).toBe("Your ember");
+    expect(emberTabOptions(true, faces, emberName(polled(null))).title).toBe("Ember");
   });
 });
 

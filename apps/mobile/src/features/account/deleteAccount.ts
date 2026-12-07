@@ -57,7 +57,7 @@ export function isReverificationError(error: unknown): boolean {
   return /reverify|reverification|re-?authenticate|recent(?:ly)?\s+(?:signed|logged)\s+in/i.test(text);
 }
 
-/** Two-step confirmation copy explaining directory unlinking, permanent deletion, and self-hosted hut retention. */
+/** Two-step confirmation copy explaining directory unlinking, permanent deletion, and self-hosted device retention. */
 export function deleteConfirmationSteps({
   email,
   directoryUnreachable = false,
@@ -66,13 +66,13 @@ export function deleteConfirmationSteps({
   directoryUnreachable?: boolean;
 }): DeleteConfirmationSteps {
   const baseWarning =
-    "Deleting your emberhut.com account unlinks all connected huts from the directory and permanently deletes the account. Local data on your self-hosted huts stays on your machines.";
+    "Deleting your emberhut.com account unlinks all connected devices from the directory and permanently deletes the account. Local data on your self-hosted devices stays on your computers.";
   const firstMessage = directoryUnreachable
-    ? `${baseWarning} The directory can't be reached right now, so huts may not be unlinked automatically, but your account will still be deleted.`
+    ? `${baseWarning} The directory can't be reached right now, so devices may not be unlinked automatically, but your account will still be deleted.`
     : baseWarning;
   const secondMessage = email
-    ? `This will permanently delete ${email} and cannot be undone. Local data on your self-hosted huts stays on your machines.`
-    : "This will permanently delete your emberhut.com account and cannot be undone. Local data on your self-hosted huts stays on your machines.";
+    ? `This will permanently delete ${email} and cannot be undone. Local data on your self-hosted devices stays on your computers.`
+    : "This will permanently delete your emberhut.com account and cannot be undone. Local data on your self-hosted devices stays on your computers.";
 
   return {
     first: {

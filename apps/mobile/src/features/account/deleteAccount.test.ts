@@ -3,12 +3,12 @@ import { DirectoryError } from "@/account/directory";
 import { deleteAccount, deleteConfirmationSteps, isReverificationError, REVERIFICATION_MESSAGE } from "./deleteAccount";
 
 describe("account deletion confirmation and error detection", () => {
-  it("builds a two-step confirmation explaining directory unlinking and self-hosted hut retention", () => {
+  it("builds a two-step confirmation explaining directory unlinking and self-hosted device retention", () => {
     const steps = deleteConfirmationSteps({ email: "user@example.com" });
     expect(steps.first.title).toBe("Delete your account?");
-    expect(steps.first.message).toContain("unlinks all connected huts from the directory");
+    expect(steps.first.message).toContain("unlinks all connected devices from the directory");
     expect(steps.first.message).toContain("permanently deletes the account");
-    expect(steps.first.message).toContain("stays on your machines");
+    expect(steps.first.message).toContain("stays on your computers");
     expect(steps.first.confirmLabel).toBe("Continue");
 
     expect(steps.second.title).toBe("Permanently delete account?");

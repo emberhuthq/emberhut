@@ -207,11 +207,63 @@ export function room(account: ClaudeAccount, now: Date = new Date(), asleep = fa
   return said(null, usedTone(Math.max(h5 ?? 0, week ?? 0)));
 }
 
-/** The line over the cards: "2 huts · 1 asleep", "1 hut". */
+/** Context used to identify which device in the list is the user's primary Home computer. */
+export interface HomeDeviceContext {
+  homeMachineId?: string | null;
+  serverHost?: string | null;
+  all?: readonly Machine[];
+}
+
+function normalizeHost(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = trimmed.includes("://") ? new URL(trimmed) : new URL(`https://${trimmed}`);
+    const host = parsed.hostname.toLowerCase();
+    return host === "" || host.endsWith(".invalid") ? null : host;
+  } catch {
+    const bare = trimmed.split("/")[0]?.split(":")[0]?.toLowerCase() ?? "";
+    return bare === "" || bare.endsWith(".invalid") ? null : bare;
+  }
+}
+
+function directHomeMatch(machine: Machine, homeMachineId: string | null | undefined, host: string | null): boolean {
+  if (homeMachineId && machine.id === homeMachineId) return true;
+  const machineHost = normalizeHost(machine.host);
+  return Boolean(host && machineHost && machineHost === host);
+}
+
+/** Whether `machine` is the primary Home computer for this workspace. */
+export function isHomeDevice(machine: Machine, ctx: HomeDeviceContext): boolean {
+  const host = normalizeHost(ctx.serverHost);
+  if (directHomeMatch(machine, ctx.homeMachineId, host)) return true;
+  const all = ctx.all;
+  if (!all || all.length === 0) return false;
+  if (all.some((m) => directHomeMatch(m, ctx.homeMachineId, host))) return false;
+  const local = all.find((m) => m.id === "local" || m.id === "home");
+  if (local) return machine.id === local.id;
+  return all[0]?.id === machine.id;
+}
+
+/** Best human-readable display name for the user's Home computer. */
+export function resolveHomeDeviceName(
+  machines: readonly Machine[] | undefined,
+  ctx: { homeMachineId?: string | null; serverHost?: string | null; cachedName?: string | null },
+): string {
+  const list = machines ?? [];
+  const home = list.find((m) => isHomeDevice(m, { ...ctx, all: list }));
+  if (home && home.name.trim() !== "") return home.name.trim();
+  const cached = ctx.cachedName?.trim();
+  if (cached) return cached;
+  return normalizeHost(ctx.serverHost) ?? "Home";
+}
+
+/** The line over the cards: "2 devices · 1 asleep", "1 device". */
 export function countLine(machines: readonly Machine[]): string {
   const asleep = machines.filter((m) => presenceOf(m) === "asleep").length;
-  const huts = machines.length === 1 ? "1 hut" : `${machines.length} huts`;
-  return asleep === 0 ? huts : `${huts} · ${asleep} asleep`;
+  const devices = machines.length === 1 ? "1 device" : `${machines.length} devices`;
+  return asleep === 0 ? devices : `${devices} · ${asleep} asleep`;
 }
 
 /** A soft tint of `ink` over `ground` for a pill, and `ink` taken darker (lighter on a dark ground) until it reads on it at 4.5:1. */

@@ -15,6 +15,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Approval } from "@/api";
 import { approvalGroups, approvalsSummary } from "@/features/approvals/model";
+import { ConnectionPill } from "@/features/connection/ConnectionPill";
 import { agentDisplayName } from "@/features/tasks/locus";
 import { inBackground } from "@/log";
 import { openTask, resolveThreadRoom } from "@/navigation/openTask";
@@ -23,7 +24,7 @@ import { selectActionGone } from "@/state/actions";
 import { offlineReason } from "@/state/connection";
 import { useActions, useConnection, useNeedsUi, usePrefs } from "@/state/hooks";
 import { selectNeedsGrouping, selectSetNeedsGrouping } from "@/state/prefs";
-import { useEmberhutState } from "@/state/queries";
+import { useEmberhutState, useHasServer } from "@/state/queries";
 import { useTheme } from "@/theme";
 import {
   Button,
@@ -87,6 +88,8 @@ import {
 export function NeedsYouScreen() {
   const { colors, radius, spacing } = useTheme();
   const state = useEmberhutState();
+  const hasServer = useHasServer();
+  const homeName = usePrefs((s) => s.homeDeviceName) ?? "Home";
   const pull = usePullRefresh(state.refetch);
   const gone = useActions(selectActionGone);
   const offline = useConnection(offlineReason);
@@ -188,8 +191,27 @@ export function NeedsYouScreen() {
   );
 
   if (!state.data) {
+    if (!hasServer || offline !== null) {
+      return (
+        <SafeAreaView edges={["top"]} style={[styles.fill, { backgroundColor: colors.background }]}>
+          <ConnectionPill onRetry={hasServer ? () => inBackground(state.refetch(), "NeedsYouScreen: refetch") : undefined} />
+          <View style={[styles.fill, { paddingBottom: viewport.bottomClearance }]}>
+            <EmptyState
+              icon="checkmark-circle-outline"
+              title={!hasServer ? "Nothing waiting yet" : `${homeName} is asleep`}
+              message={
+                !hasServer
+                  ? "Link a computer when you're ready so approvals and tasks needing your decision arrive here."
+                  : `Approvals and decisions from ${homeName} appear here once it wakes up.`
+              }
+            />
+          </View>
+        </SafeAreaView>
+      );
+    }
     return (
       <SafeAreaView edges={["top"]} style={[styles.fill, { backgroundColor: colors.background }]}>
+        <ConnectionPill onRetry={() => inBackground(state.refetch(), "NeedsYouScreen: refetch")} />
         <View style={[styles.fill, { paddingBottom: viewport.bottomClearance }]}>
           {state.isError && offline ? (
             <ErrorState message={offline} onRetry={() => inBackground(state.refetch(), "NeedsYouScreen: refetch")} />
@@ -307,6 +329,7 @@ export function NeedsYouScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={[styles.fill, { backgroundColor: colors.background }]}>
+      <ConnectionPill onRetry={() => inBackground(state.refetch(), "NeedsYouScreen: refetch")} />
       <NeedsTopBar
         activeProjectKey={activeProjectKey}
         activeProjectName={activeProjectName}

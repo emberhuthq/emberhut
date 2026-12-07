@@ -35,9 +35,9 @@ import { RenameTaskScreen } from "@/features/tasks/RenameTaskScreen";
 import { TaskRunScreen } from "@/features/tasks/TaskRunScreen";
 import { TaskScreen } from "@/features/tasks/TaskScreen";
 import { TodayScreen } from "@/features/tasks/TodayScreen";
+import { shouldShowSignIn } from "@/features/account/onboardingGate";
 import { notificationLinking } from "@/push/native";
-import { useSession } from "@/state/hooks";
-import { needsSignIn } from "@/state/session";
+import { useLite, useSession } from "@/state/hooks";
 import { useTheme } from "@/theme";
 import { Tabs } from "./Tabs";
 import type { RootStackParamList } from "./types";
@@ -79,7 +79,11 @@ export const linking: LinkingOptions<RootStackParamList> = {
 
 export function RootStack() {
   const { colors } = useTheme();
-  const signIn = useSession(needsSignIn);
+  const status = useSession((s) => s.status);
+  const required = useSession((s) => s.required);
+  const later = useSession((s) => s.later);
+  const mobileFirstLite = useLite((s) => s.mobileFirstMode);
+  const signIn = shouldShowSignIn({ status, required, later }, mobileFirstLite);
   // The account's screen, in builds that have one: from More, and from sign-in to find a machine to pair with.
   // Registered only when the account is on too: a key of white space alone requires the screen but mounts no Clerk.
   const account =
@@ -143,20 +147,27 @@ export function RootStack() {
           <Stack.Screen name="AboutYou" component={AboutYouScreen} options={{ title: aboutYouTitle }} />
           <Stack.Screen name="Fact" component={FactScreen} options={{ title: "Fix a fact", presentation: "modal" }} />
           <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: "Settings" }} />
-          <Stack.Screen name="AddServer" component={AddServerScreen} options={{ title: "Pair with a server", presentation: "modal" }} />
+          <Stack.Screen
+            name="AddServer"
+            component={AddServerScreen}
+            options={({ route }) => ({
+              title: route.params.role === "server" ? "Link a computer" : "Pair with a device",
+              presentation: "modal",
+            })}
+          />
           <Stack.Screen
             name="SettingsGroup"
             component={SettingsGroupScreen}
             options={({ route }) => ({ title: groupName[route.params.group] })}
           />
-          <Stack.Screen name="Credentials" component={CredentialsScreen} options={{ title: "What your ember thinks with" }} />
+          <Stack.Screen name="Credentials" component={CredentialsScreen} options={{ title: "What Ember thinks with" }} />
           <Stack.Screen name="Agents" component={AgentsScreen} options={{ title: "Agents" }} />
           <Stack.Screen
             name="AgentDetail"
             component={AgentDetailScreen}
             options={({ route }) => ({ title: route.params.name ?? route.params.id })}
           />
-          <Stack.Screen name="EmberModel" component={EmberModelScreen} options={{ title: "Your ember's model" }} />
+          <Stack.Screen name="EmberModel" component={EmberModelScreen} options={{ title: "Ember's model" }} />
           <Stack.Screen name="TasksModel" component={TasksModelScreen} options={{ title: "Default tasks model" }} />
           <Stack.Screen name="Notifications" component={NotificationsSettingsScreen} options={{ title: "Notifications" }} />
           <Stack.Screen
@@ -166,7 +177,7 @@ export function RootStack() {
               title: route.params.roomName ? `${route.params.roomName} notifications` : "Room notifications",
             })}
           />
-          <Stack.Screen name="Machines" component={MachinesScreen} options={{ title: "Huts" }} />
+          <Stack.Screen name="Machines" component={MachinesScreen} options={{ title: "Devices" }} />
           {account}
           <Stack.Screen name="Approvals" component={ApprovalsScreen} options={{ title: "Approvals" }} />
           <Stack.Screen name="Approval" component={ApprovalScreen} options={{ title: "Approval" }} />

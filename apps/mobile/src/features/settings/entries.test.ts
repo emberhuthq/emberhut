@@ -1,7 +1,18 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { calledIn, entries, groupName, groups, groupStatus, lineOf, nothingKnown, pathOf } from "./entries";
+import {
+  calledIn,
+  entries,
+  groupName,
+  groups,
+  groupStatus,
+  lineOf,
+  nothingKnown,
+  pathOf,
+  SETTINGS_SECTIONS,
+  settingsSectionOf,
+} from "./entries";
 import { search, suggestions } from "./find";
 
 /** The list both apps check theirs against. */
@@ -14,9 +25,23 @@ const first = (query: string) => search(query, nothingKnown).rows[0]?.entry.id;
 const titles = (now: typeof nothingKnown) => suggestions(now).map((row) => row.title);
 
 describe("the settings' list", () => {
-  it("has the desktop's ids and groups, in its order", () => {
+  it("has the desktop's ids in order and aligns groups with Desktop sections", () => {
     expect(entries.map((e) => e.id)).toEqual(shared.entries.map((e) => e.id));
-    expect(groups.map((g) => groupName[g])).toEqual(shared.groups);
+    expect(groups).toHaveLength(shared.groups.length);
+    expect(groups.map((g) => groupName[g])).toEqual([
+      "Ember",
+      "Appearance",
+      "Devices",
+      "Connections",
+      "Sharing",
+      "Privacy",
+      "System",
+      "Account",
+    ]);
+    expect(SETTINGS_SECTIONS).toEqual(["General", "Runtime", "Safety & Memory", "System"]);
+    for (const group of groups) {
+      expect(SETTINGS_SECTIONS).toContain(settingsSectionOf[group]);
+    }
   });
 
   it("says where every setting lives", () => {
@@ -25,21 +50,21 @@ describe("the settings' list", () => {
   });
 });
 
-describe("Your ember's status line", () => {
+describe("Ember's status line", () => {
   it("says what it is doing, not that it is on duty", () => {
     const on = { ...nothingKnown, onDuty: true };
-    expect(groupStatus("ember", on)).toBe("Watching");
+    expect(groupStatus("ember", on)).toBe("Ready");
     expect(groupStatus("ember", { ...on, working: true })).toBe("Working…");
-    expect(groupStatus("ember", { ...on, jobs: 1 })).toBe("Watching · 1 job");
+    expect(groupStatus("ember", { ...on, jobs: 1 })).toBe("Ready · 1 job");
     expect(groupStatus("ember", { ...on, working: true, jobs: 2 })).toBe("Working… · 2 jobs");
     expect(groupStatus("ember", nothingKnown)).toBe("Off duty");
   });
 });
 
-describe("the ember by its name", () => {
-  it("is called by it mid-sentence, else your ember", () => {
+describe("Ember by its name", () => {
+  it("is called by it mid-sentence, else Ember", () => {
     expect(calledIn({ emberName: "Juniper" })).toBe("Juniper");
-    expect(calledIn(nothingKnown)).toBe("your ember");
+    expect(calledIn(nothingKnown)).toBe("Ember");
     expect(groupStatus("devices", { ...nothingKnown, devices: 2, emberName: "Juniper" })).toBe("2 can reach Juniper");
   });
 
@@ -62,13 +87,13 @@ describe("the ember by its name", () => {
   });
 });
 
-describe("Your ember's model", () => {
+describe("Ember's model", () => {
   it("opens its own screen and says the model in every room", () => {
     const entry = entries.find((e) => e.id === "ember-model");
     expect(entry && [entry.title, entry.group, pathOf(entry), entry.to]).toEqual([
-      "Your ember's model",
+      "Ember's model",
       "ember",
-      "Your ember › What it thinks with",
+      "Ember › What it thinks with",
       { screen: "EmberModel" },
     ]);
     expect(entry && lineOf(entry, nothingKnown)).toBe("Claude or Gemini, for every room or just one");
@@ -154,7 +179,7 @@ describe("suggestions", () => {
     expect(titles({ ...nothingKnown, dark: true, onDuty: true })).toEqual(expect.arrayContaining(["Switch to light", "Go off duty"]));
     expect(titles(nothingKnown)).toEqual(expect.arrayContaining(["Switch to dark", "Go on duty"]));
     expect(titles({ ...nothingKnown, signedIn: true })).toContain("Pair a computer");
-    expect(titles({ ...nothingKnown, signedIn: true, otherDevices: true })).toContain("Add a phone or a hut");
+    expect(titles({ ...nothingKnown, signedIn: true, otherDevices: true })).toContain("Add a phone or computer");
   });
 
   it("show the sun for Switch to light, the moon for Switch to dark", () => {

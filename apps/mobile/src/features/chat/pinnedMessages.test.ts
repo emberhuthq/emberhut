@@ -72,5 +72,22 @@ describe("pinnedMessages helpers", () => {
     expect(stacked.effectivePinnedHeight).toBe(40);
     expect(stacked.pinnedBarTop).toBe(44 + 38 + 52);
     expect(stacked.topInset).toBe(44 + 38 + 52 + 40);
+
+    const withConnection = computeChatTopInset({
+      barsTop: 44,
+      hasConnectionPill: true,
+      connectionPillHeight: 42,
+      hasRuntimeBar: true,
+      runtimeBarHeight: 38,
+      hasThreadBar: true,
+      threadBarHeight: 52,
+      pinnedCount: 1,
+      pinnedBarHeight: 36,
+    });
+    expect(withConnection.effectiveConnectionHeight).toBe(42);
+    expect(withConnection.runtimeBarTop).toBe(44 + 42);
+    expect(withConnection.threadBarTop).toBe(44 + 42 + 38);
+    expect(withConnection.pinnedBarTop).toBe(44 + 42 + 38 + 52);
+    expect(withConnection.topInset).toBe(44 + 42 + 38 + 52 + 36);
   });
 });
