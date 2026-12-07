@@ -23,7 +23,14 @@ export interface RoomNotificationIconImage {
   path: string;
 }
 
-export type RoomNotificationIcon = RoomNotificationIconBadge | RoomNotificationIconImage;
+/** A geometric emblem by canonical shape key; `color` (`#RRGGBB`) tints it, omitted draws in the theme ink. */
+export interface RoomNotificationIconGeometry {
+  kind: "geometry";
+  shape: string;
+  color?: string | null;
+}
+
+export type RoomNotificationIcon = RoomNotificationIconBadge | RoomNotificationIconImage | RoomNotificationIconGeometry;
 
 export interface RoomNotificationPrefs {
   mode: NotificationMode;

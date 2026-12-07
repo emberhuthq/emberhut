@@ -1,0 +1,16 @@
+{
+  "room": 7,
+  "notifications": {
+    "mode": "all",
+    "priority": "normal",
+    "sound": "default",
+    "preview": "full",
+    "icon": {
+      "kind": "geometry",
+      "shape": "orbit",
+      "color": "#5B74A8"
+    }
+  },
+  "effectiveMode": "all",
+  "updatedAt": "2026-12-08T09:00:00.000Z"
+}

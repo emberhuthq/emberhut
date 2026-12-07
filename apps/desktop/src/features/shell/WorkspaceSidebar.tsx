@@ -3,6 +3,7 @@ import { PHASE_ROUTE_META, routeKey, type DesktopRoute } from "@/app/routes.ts";
 import {
   Badge,
   Button,
+  ContextMenu,
   DropdownMenu,
   IconButton,
   Input,
@@ -14,18 +15,13 @@ import {
   type ListRowProps,
 } from "@/design-system/index.ts";
 import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
+import { RoomNotificationModal } from "@/features/notifications/RoomNotificationModal.tsx";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { effectiveNotificationMode } from "@/state/roomNotifications.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { agentSubtitle, isArchived, isPaused, listSidebarRooms } from "./sidebarRooms.ts";
 import { SystemHealthPopover } from "./SystemHealthPopover.tsx";
 import { useShellCounts } from "./useShellCounts.ts";
-
-function goalDotColor(goal: number | null | undefined): string {
-  if (!goal || goal < 1) return "var(--eh-text-faint)";
-  const idx = ((goal - 1) % 7) + 1;
-  return `var(--eh-goal-${idx})`;
-}
 
 const GROUP_KEY_PREFIX = "emberhut:sidebar-group:";
 
@@ -131,6 +127,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const { openTaskCount, delegatedCount, myTasksCount, runningDelegated, pendingApprovals, needsCount } = useShellCounts();
 
   const [roomFilter, setRoomFilter] = useState("");
+  const [iconRoomId, setIconRoomId] = useState<number | null>(null);
   const [retryingPrimary, setRetryingPrimary] = useState(false);
   const navContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -305,7 +302,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             title={showAllSidebarSections ? (mainRoom?.name ?? emberName) : "Chat"}
             leading={
               !emberBusy && mainPrefs?.icon ? (
-                <RoomIconBadge icon={mainPrefs.icon} roomName={mainRoom?.name ?? emberName} size="xs" />
+                <RoomIconBadge icon={mainPrefs.icon} roomName={mainRoom?.name ?? emberName} roomKey={String(mainRoomId)} size="xs" />
               ) : (
                 <LivingEmberMark size={16} state={emberBusy ? "working" : "idle"} />
               )
@@ -360,34 +357,42 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               const roomPrefs = roomNotificationsByRoom[room.id] ?? room.notifications ?? null;
               const isMuted = effectiveNotificationMode(roomPrefs) === "muted";
               return (
-                <NavRow
+                <ContextMenu
                   key={room.id}
-                  data-testid={`sidebar-room-${room.id}`}
-                  title={room.name}
-                  subtitle={isPaused(room) ? "Paused" : undefined}
-                  selected={route.kind === "room" && room.id === activeRoom}
-                  unread={room.unread > 0}
-                  leading={
-                    room.busy ? (
-                      <LivingEmberMark size={14} state="working" />
-                    ) : roomPrefs?.icon ? (
-                      <RoomIconBadge icon={roomPrefs.icon} roomName={room.name} size="xs" />
-                    ) : (
-                      <span className="flex h-4 w-4 items-center justify-center" aria-hidden="true">
-                        <span style={{ backgroundColor: goalDotColor(room.goal) }} className="h-1.5 w-1.5 rounded-full" />
-                      </span>
-                    )
-                  }
-                  trailing={
-                    isMuted || room.needs > 0 ? (
-                      <span className="flex items-center gap-1.5">
-                        {isMuted && mutedIcon}
-                        <Count value={room.needs} waiting />
-                      </span>
-                    ) : undefined
-                  }
-                  onClick={() => store.getState().selectRoom(room.id)}
-                />
+                  aria-label={`${room.name} actions`}
+                  items={[
+                    {
+                      id: "room-icon",
+                      label: "Room icon & notifications…",
+                      icon: <Icon name="palette" className="h-3.5 w-3.5" />,
+                      onSelect: () => setIconRoomId(room.id),
+                    },
+                  ]}
+                >
+                  <NavRow
+                    data-testid={`sidebar-room-${room.id}`}
+                    title={room.name}
+                    subtitle={isPaused(room) ? "Paused" : undefined}
+                    selected={route.kind === "room" && room.id === activeRoom}
+                    unread={room.unread > 0}
+                    leading={
+                      room.busy ? (
+                        <LivingEmberMark size={14} state="working" />
+                      ) : (
+                        <RoomIconBadge icon={roomPrefs?.icon} roomName={room.name} roomKey={String(room.id)} size="xs" />
+                      )
+                    }
+                    trailing={
+                      isMuted || room.needs > 0 ? (
+                        <span className="flex items-center gap-1.5">
+                          {isMuted && mutedIcon}
+                          <Count value={room.needs} waiting />
+                        </span>
+                      ) : undefined
+                    }
+                    onClick={() => store.getState().selectRoom(room.id)}
+                  />
+                </ContextMenu>
               );
             })}
           </SidebarGroup>
@@ -430,7 +435,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                     room.busy ? (
                       <LivingEmberMark size={14} state="working" />
                     ) : roomPrefs?.icon ? (
-                      <RoomIconBadge icon={roomPrefs.icon} roomName={room.name} size="xs" />
+                      <RoomIconBadge icon={roomPrefs.icon} roomName={room.name} roomKey={String(room.id)} size="xs" />
                     ) : (
                       <Icon name="bot" className={ICON} aria-hidden="true" />
                     )
@@ -646,6 +651,13 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           {!isDegraded && <SystemHealthPopover />}
         </div>
       </div>
+      <RoomNotificationModal
+        roomId={iconRoomId}
+        open={iconRoomId !== null}
+        onOpenChange={(next) => {
+          if (!next) setIconRoomId(null);
+        }}
+      />
     </div>
   );
 }

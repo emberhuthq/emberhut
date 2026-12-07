@@ -40,6 +40,19 @@ vi.mock("react-native", () => ({
   },
 }));
 
+vi.mock("react-native-svg", () => {
+  const Svg = ({ children, testID }: { children?: ReactNode; testID?: string }) => <svg data-testid={testID}>{children}</svg>;
+  const shape = (tag: "circle" | "ellipse" | "rect" | "path") => {
+    function Shape(props: { fill?: string; stroke?: string }) {
+      const Tag = tag;
+      return <Tag fill={props.fill} stroke={props.stroke} />;
+    }
+    Shape.displayName = tag;
+    return Shape;
+  };
+  return { default: Svg, Svg, Circle: shape("circle"), Ellipse: shape("ellipse"), Rect: shape("rect"), Path: shape("path") };
+});
+
 vi.mock("expo-haptics", () => ({
   NotificationFeedbackType: { Success: "success" },
   notificationAsync: vi.fn(async () => undefined),
@@ -351,6 +364,81 @@ describe("RoomNotificationsScreen & NotificationsSettingsScreen UI", () => {
       imagePath: "../bad.png",
     });
     expect(invalid.imageError).not.toBeNull();
+  });
+
+  it("picks a geometry and quiet tint, previews it live, and saves a geometry patch", () => {
+    captured.roomPrefsPage = {
+      room: 2,
+      notifications: { mode: "all", priority: "normal", sound: "default", preview: "full" },
+      effectiveMode: "all",
+      updatedAt: "2026-12-03T11:30:00.000Z",
+    };
+    const initial = normalizeRoomNotificationPrefs(captured.roomPrefsPage.notifications);
+    const draft = draftFromPrefs(initial, "2");
+    expect(draft.iconKind).toBe("none");
+    expect(draft.geometryShape).toBe("arch");
+    expect(draft.geometryColor).toBeNull();
+
+    const mono = resolveDraftPrefs({ ...draft, iconKind: "geometry", geometryShape: "orbit" });
+    expect(buildRoomNotificationPatch(initial, mono.prefs)).toEqual({ icon: { kind: "geometry", shape: "orbit" } });
+    const tinted = resolveDraftPrefs({ ...draft, iconKind: "geometry", geometryShape: "hex", geometryColor: "#5B74A8" });
+    expect(buildRoomNotificationPatch(initial, tinted.prefs)).toEqual({ icon: { kind: "geometry", shape: "hex", color: "#5B74A8" } });
+
+    // The room shows its default geometry before any custom icon is chosen.
+    const html = renderToStaticMarkup(
+      <RoomNotificationsScreen
+        route={{ key: "rn-geo", name: "RoomNotifications", params: { room: 2, roomName: "Backend" } }}
+        navigation={mockNav() as never}
+      />,
+    );
+    expect(html).toContain("Geometry");
+    expect(html).toContain('data-testid="room-geometry-arch"');
+  });
+
+  it("renders the 4x4 geometry grid and tint swatches for a saved geometry icon", () => {
+    captured.roomPrefsPage = {
+      room: 2,
+      notifications: {
+        mode: "all",
+        priority: "normal",
+        sound: "default",
+        preview: "full",
+        icon: { kind: "geometry", shape: "prism", color: "#3E8A8F" },
+      },
+      effectiveMode: "all",
+      updatedAt: "2026-12-03T11:30:00.000Z",
+    };
+    const html = renderToStaticMarkup(
+      <RoomNotificationsScreen
+        route={{ key: "rn-geo2", name: "RoomNotifications", params: { room: 2, roomName: "Backend" } }}
+        navigation={mockNav() as never}
+      />,
+    );
+    for (const label of [
+      "Orb",
+      "Orbit",
+      "Ring",
+      "Concentric",
+      "Eclipse",
+      "Split",
+      "Prism",
+      "Diamond",
+      "Hex",
+      "Frame",
+      "Quad",
+      "Triad",
+      "Spark",
+      "Crosshair",
+      "Arch",
+      "Waves",
+    ]) {
+      expect(html).toContain(`aria-label="${label}"`);
+    }
+    for (const tint of ["Monochrome", "Clay tint", "Ochre tint", "Sage tint", "Tide tint", "Dusk tint", "Plum tint"]) {
+      expect(html).toContain(`aria-label="${tint}"`);
+    }
+    expect(html).toContain("Prism · Tinted");
+    expect(html).toContain('stroke="#3E8A8F"');
   });
 
   it("renders Settings > Notifications with all rooms, custom icons, summaries, and one-tap navigation", () => {

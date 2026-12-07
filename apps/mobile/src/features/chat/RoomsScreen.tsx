@@ -16,7 +16,7 @@ import { useActions, usePrefs, useRoomNotificationsStore } from "@/state/hooks";
 import { useEmberhutState } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { selectRoomNotificationPrefs } from "@/state/roomNotifications";
-import { goalColors, minTap, useTheme } from "@/theme";
+import { minTap, useTheme } from "@/theme";
 import { ActionSheet, Face, Icon, Loading, Screen, Text, type SheetAction } from "@/ui";
 import {
   dayFromNow,
@@ -25,7 +25,6 @@ import {
   isMain,
   isPaused,
   openRooms,
-  roomColor,
   mainRoomOf,
   roomNeeds,
   roomNeedsTo,
@@ -50,7 +49,7 @@ interface ListSection {
  * device's prefs). A tap opens that room.
  */
 export function RoomsScreen({ navigation }: RootScreenProps<"Rooms">) {
-  const { scheme, spacing } = useTheme();
+  const { spacing } = useTheme();
   const room = usePrefs((s) => s.room);
   const showAgents = usePrefs((s) => s.showAgents);
   const agentsPlace = usePrefs((s) => s.agentsPlace);
@@ -107,7 +106,6 @@ export function RoomsScreen({ navigation }: RootScreenProps<"Rooms">) {
             <RoomLine
               room={item}
               agent={agentOf.get(item.id)}
-              color={roomColor(item, state.data?.goals, goalColors(scheme))}
               needs={needs.get(item.id) ?? 0}
               current={item.id === room}
               muted={isRoomMuted(prefs)}
@@ -223,7 +221,6 @@ function RoomLine({
   room,
   agent,
   needs,
-  color,
   current,
   muted,
   customIcon,
@@ -235,7 +232,6 @@ function RoomLine({
   agent?: AgentRow;
   /** What waits on you there (roomNeeds). */
   needs: number;
-  color: string;
   current: boolean;
   muted: boolean;
   customIcon: RoomRow["notifications"] extends infer T ? (T extends { icon?: infer I } ? I : never) : never;
@@ -282,7 +278,7 @@ function RoomLine({
     >
       <View style={styles.mark}>
         {customIcon ? (
-          <RoomIconBadge icon={customIcon} roomName={room.name} size={28} muted={muted} />
+          <RoomIconBadge icon={customIcon} roomName={room.name} roomKey={String(room.id)} size={28} muted={muted} />
         ) : agent ? (
           <Icon
             name="person-circle-outline"
@@ -293,7 +289,7 @@ function RoomLine({
         ) : isMain(room) ? (
           <Face size={28} tint={tint} />
         ) : (
-          <View style={[styles.dot, { backgroundColor: color }]} />
+          <RoomIconBadge icon={null} roomName={room.name} roomKey={String(room.id)} size={28} />
         )}
       </View>
       <View style={styles.fill}>
@@ -352,6 +348,5 @@ const styles = StyleSheet.create({
   shrink: { flexShrink: 1 },
   sheetTitle: { textAlign: "center" },
   mark: { width: 28, alignItems: "center" },
-  dot: { width: 10, height: 10, borderRadius: 5 },
   small: { width: 7, height: 7, borderRadius: 4 },
 });

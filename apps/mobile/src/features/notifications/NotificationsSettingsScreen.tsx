@@ -1,21 +1,21 @@
 import { useMemo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { RoomRow } from "@/api";
-import { foldedRooms, openRooms, roomColor, splitAgentRooms } from "@/features/chat/rooms";
+import { foldedRooms, openRooms, splitAgentRooms } from "@/features/chat/rooms";
 import { customEmberName } from "@/features/ember/name";
 import { PushRow } from "@/features/settings/PushRow";
 import type { RootScreenProps } from "@/navigation/types";
 import { usePrefs, useRoomNotificationsStore } from "@/state/hooks";
 import { useEmberhutState } from "@/state/queries";
 import { selectRoomNotificationPrefs } from "@/state/roomNotifications";
-import { goalColors, minTap, useTheme } from "@/theme";
+import { minTap, useTheme } from "@/theme";
 import { Chip, Icon, Loading, Screen, Section, Text, usePullRefresh } from "@/ui";
 import { effectiveNotificationMode, isDefaultRoomNotificationPrefs, summarizeRoomNotifications } from "./model";
 import { RoomIconBadge } from "./RoomIconBadge";
 
 /** Settings > Notifications: phone push status plus every room with its badge, current mode, and one-tap edit. */
 export function NotificationsSettingsScreen({ navigation }: RootScreenProps<"Notifications">) {
-  const { scheme, colors, spacing } = useTheme();
+  const { colors, spacing } = useTheme();
   const state = useEmberhutState();
   const pull = usePullRefresh(state.refetch);
   const showAgents = usePrefs((s) => s.showAgents);
@@ -37,8 +37,6 @@ export function NotificationsSettingsScreen({ navigation }: RootScreenProps<"Not
   if (state.data === undefined && orderedRooms.length === 0) {
     return <Loading label="Loading rooms" />;
   }
-
-  const palette = goalColors(scheme);
 
   const openRoomSettings = (room: RoomRow, title: string) => {
     navigation.navigate("RoomNotifications", { room: room.id, roomName: title });
@@ -64,7 +62,6 @@ export function NotificationsSettingsScreen({ navigation }: RootScreenProps<"Not
               const muted = effectiveMode === "muted";
               const customized = !isDefaultRoomNotificationPrefs(prefs);
               const summary = summarizeRoomNotifications(prefs);
-              const accentColor = roomColor(room, state.data?.goals, palette);
 
               return (
                 <Pressable
@@ -83,7 +80,7 @@ export function NotificationsSettingsScreen({ navigation }: RootScreenProps<"Not
                     },
                   ]}
                 >
-                  <RoomIconBadge icon={prefs.icon} roomName={title} size={36} muted={muted} accentColor={accentColor} />
+                  <RoomIconBadge icon={prefs.icon} roomName={title} roomKey={String(room.id)} size={36} muted={muted} />
                   <View style={styles.textCol}>
                     <View style={[styles.titleRow, { gap: spacing.xs }]}>
                       <Text weight="500" numberOfLines={1} style={styles.shrink}>

@@ -4,21 +4,42 @@ import type { RoomNotificationIcon } from "@/api";
 import { api } from "@/services";
 import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
-import { accessibleBadgeTextColor, imageIconServerPath, isValidBadgeColor, roomBadgeFallback } from "./model";
+import { accessibleBadgeTextColor, imageIconServerPath, isValidBadgeColor } from "./model";
+import { RoomGeometryMark } from "./RoomGeometryMark";
+import { defaultRoomGeometry, parseRoomGeometryShape } from "./roomGeometries";
 
 export interface RoomIconBadgeProps {
   icon?: RoomNotificationIcon | null;
   roomName: string;
+  /** Stable key for the room's default geometry (its id); falls back to the room name. */
+  roomKey?: string;
   size?: number;
   muted?: boolean;
-  accentColor?: string;
 }
 
-/** Circular room avatar showing a custom glyph badge, cached/server room image, or room initial fallback. */
-export function RoomIconBadge({ icon, roomName, size = 36, muted = false, accentColor }: RoomIconBadgeProps) {
+/**
+ * Room avatar: a custom glyph badge, a cached/server room image, a geometric emblem (custom or the room's deterministic
+ * default), or a muted bell for a muted room without a custom icon.
+ */
+export function RoomIconBadge({ icon, roomName, roomKey, size = 36, muted = false }: RoomIconBadgeProps) {
   const { colors } = useTheme();
   const [failedPath, setFailedPath] = useState<string | null>(null);
   const radius = size / 2;
+  const defaultShape = defaultRoomGeometry(roomKey ?? roomName);
+
+  if (icon?.kind === "geometry") {
+    const shape = parseRoomGeometryShape(icon.shape) ?? defaultShape;
+    const tint = icon.color && isValidBadgeColor(icon.color) ? icon.color.trim().toUpperCase() : null;
+    return (
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={[styles.bare, { width: size, height: size }]}
+      >
+        <RoomGeometryMark shape={shape} size={Math.round(size * 0.86)} color={tint} muted={muted} />
+      </View>
+    );
+  }
 
   if (icon?.kind === "badge") {
     const bg = isValidBadgeColor(icon.color) ? icon.color : colors.accent;
@@ -87,39 +108,30 @@ export function RoomIconBadge({ icon, roomName, size = 36, muted = false, accent
     }
   }
 
-  const fallbackBg = accentColor ? `${accentColor}24` : colors.surfaceRaised;
-  const fallbackBorder = accentColor ?? colors.border;
-  const fallbackColor = accentColor ?? colors.textSecondary;
-  const initialSize = Math.max(12, Math.round(size * 0.42));
+  if (muted) {
+    return (
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={[
+          styles.circle,
+          { width: size, height: size, borderRadius: radius, backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+        ]}
+      >
+        <Icon name="notifications-off-outline" size={Math.max(14, Math.round(size * 0.46))} color={colors.textTertiary} />
+      </View>
+    );
+  }
 
   return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={[
-        styles.circle,
-        {
-          width: size,
-          height: size,
-          borderRadius: radius,
-          backgroundColor: fallbackBg,
-          borderColor: fallbackBorder,
-          opacity: muted ? 0.55 : 1,
-        },
-      ]}
-    >
-      {muted ? (
-        <Icon name="notifications-off-outline" size={Math.max(14, Math.round(size * 0.46))} color={colors.textTertiary} />
-      ) : (
-        <Text weight="600" style={{ color: fallbackColor, fontSize: initialSize, lineHeight: Math.round(initialSize * 1.15) }}>
-          {roomBadgeFallback(roomName)}
-        </Text>
-      )}
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.bare, { width: size, height: size }]}>
+      <RoomGeometryMark shape={defaultShape} size={Math.round(size * 0.86)} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  bare: { alignItems: "center", justifyContent: "center" },
   circle: {
     alignItems: "center",
     justifyContent: "center",

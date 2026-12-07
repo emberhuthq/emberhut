@@ -87,6 +87,20 @@ export const EMBER_RIM_FILL = "#F6E6D2";
 /** The default room badge colour: the ember's own orange. */
 export const ROOM_BADGE_DEFAULT_COLOR = "#E0501E";
 
+/** Quiet accent hues a room geometry emblem may be tinted with: calm mid-tones that read on light and dark panes. */
+export const ROOM_GEOMETRY_TINTS = [
+  { id: "clay", label: "Clay", color: "#C2643F" },
+  { id: "ochre", label: "Ochre", color: "#B08A35" },
+  { id: "sage", label: "Sage", color: "#5F8F6B" },
+  { id: "tide", label: "Tide", color: "#3E8A8F" },
+  { id: "dusk", label: "Dusk", color: "#5B74A8" },
+  { id: "plum", label: "Plum", color: "#8C6A9F" },
+] as const;
+
+/** Ink and plate for a monochrome room geometry rasterized into an OS notification icon. */
+export const ROOM_GEOMETRY_NOTIFICATION_INK = "#2A2420";
+export const ROOM_GEOMETRY_NOTIFICATION_PLATE = "#F4F0EA";
+
 /** Official four-colour sign-in mark. */
 export const GOOGLE_MARK_COLORS = {
   blue: "#4285F4",

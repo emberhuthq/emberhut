@@ -61,6 +61,33 @@ fn reads_and_round_trips_image_room_notifications_page() {
 }
 
 #[test]
+fn reads_and_round_trips_geometry_room_notifications_page() {
+    let page: RoomNotificationPage = assert_round_trip("room_notifications_geometry.json");
+    assert_eq!(page.room, RoomId::new(7));
+    assert_eq!(
+        page.notifications.icon,
+        Some(RoomNotificationIcon::Geometry {
+            shape: "orbit".to_owned(),
+            color: Some("#5B74A8".to_owned()),
+        })
+    );
+
+    let mono: RoomNotificationIcon =
+        serde_json::from_str(r#"{ "kind": "geometry", "shape": "hex" }"#).unwrap();
+    assert_eq!(
+        mono,
+        RoomNotificationIcon::Geometry {
+            shape: "hex".to_owned(),
+            color: None,
+        }
+    );
+    assert_eq!(
+        serde_json::to_string(&mono).unwrap(),
+        r#"{"kind":"geometry","shape":"hex"}"#
+    );
+}
+
+#[test]
 fn tolerates_unknown_fields_and_defaults_empty_prefs() {
     let mut body = fixture("room_notifications.json");
     with_unknown_fields(&mut body);

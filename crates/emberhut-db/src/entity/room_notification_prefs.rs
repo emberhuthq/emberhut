@@ -26,11 +26,11 @@ pub(crate) struct Model {
     pub(crate) preview: String,
     /// Optional custom title overriding the room name in notifications.
     pub(crate) custom_title: Option<String>,
-    /// Custom icon kind (`badge` or `image`), when set.
+    /// Custom icon kind (`badge`, `image` or `geometry`), when set.
     pub(crate) icon_kind: Option<String>,
-    /// Badge icon glyph, when `icon_kind == "badge"`.
+    /// Badge icon glyph when `icon_kind == "badge"`, or the geometry shape key when `icon_kind == "geometry"`.
     pub(crate) icon_glyph: Option<String>,
-    /// Badge icon `#RRGGBB` colour, when `icon_kind == "badge"`.
+    /// `#RRGGBB` colour: required for `badge`, optional for `geometry` (absent draws in monochrome ink).
     pub(crate) icon_color: Option<String>,
     /// Safe relative image path, when `icon_kind == "image"`.
     pub(crate) icon_path: Option<String>,

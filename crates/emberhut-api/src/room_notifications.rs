@@ -108,7 +108,7 @@ impl Default for NotificationPreview {
     }
 }
 
-/// Custom room notification icon: a coloured badge with a glyph or a safe relative image path.
+/// Custom room notification icon: a coloured glyph badge, a safe relative image path, or a geometric emblem.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -124,6 +124,15 @@ pub enum RoomNotificationIcon {
     Image {
         /// Relative path to an image asset (never traversal or absolute).
         path: String,
+    },
+    /// Geometric emblem drawn by the clients from a canonical shape key.
+    Geometry {
+        /// Canonical lowercase shape key: `orb`, `orbit`, `ring`, `concentric`, `eclipse`, `split`, `prism`,
+        /// `diamond`, `hex`, `frame`, `quad`, `triad`, `spark`, `crosshair`, `arch`, or `waves`.
+        shape: String,
+        /// Optional accent colour (`#RRGGBB`); omitted draws in the theme's monochrome ink.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
     },
 }
 

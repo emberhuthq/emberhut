@@ -8,15 +8,10 @@ import { RoomNotificationModal } from "@/features/notifications/RoomNotification
 import type { PlatformInfo } from "@/shared/ipc.ts";
 import { effectiveNotificationMode, formatMuteRemaining, isDefaultRoomNotificationPrefs } from "@/state/roomNotifications.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { listSidebarRooms } from "./sidebarRooms.ts";
 import { ThemePopover } from "./ThemePopover.tsx";
 
 const EMPTY_PINNED: readonly PinnedMessage[] = [];
-
-function goalDotColor(goal: number | null | undefined): string {
-  if (!goal || goal < 1) return "var(--eh-text-faint)";
-  const idx = ((goal - 1) % 7) + 1;
-  return `var(--eh-goal-${idx})`;
-}
 
 export interface WorkspaceHeaderProps {
   isMac: boolean;
@@ -41,6 +36,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
   const [notifModalOpen, setNotifModalOpen] = useState(false);
 
   const isRoom = route.kind === "room";
+  const mainRoomId = listSidebarRooms(state?.rooms ?? [], state?.agents).mainRoom?.id ?? 1;
   const room = state?.rooms?.find((r) => r.id === activeRoom) ?? state?.rooms?.[0];
   const roomNotifPrefs = isRoom ? (roomNotificationsByRoom[activeRoom] ?? room?.notifications ?? state?.roomNotifications ?? null) : null;
   const effNotifMode = effectiveNotificationMode(roomNotifPrefs);
@@ -89,11 +85,18 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
           />
         )}
 
-        {isRoom && roomNotifPrefs?.icon ? (
-          <RoomIconBadge icon={roomNotifPrefs.icon} roomName={titleText} size="xs" />
-        ) : isRoom && room?.goal ? (
-          <span aria-hidden="true" style={{ backgroundColor: goalDotColor(room.goal) }} className="h-2 w-2 shrink-0 rounded-full" />
-        ) : null}
+        {isRoom && (roomNotifPrefs?.icon || activeRoom !== mainRoomId) && (
+          <button
+            type="button"
+            data-testid="room-header-icon"
+            aria-label="Change room icon"
+            title="Change room icon"
+            onClick={() => setNotifModalOpen(true)}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--eh-radius-sm)] transition-colors duration-150 hover:bg-[var(--eh-nav-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]"
+          >
+            <RoomIconBadge icon={roomNotifPrefs?.icon} roomName={titleText} roomKey={String(activeRoom)} size="title" />
+          </button>
+        )}
 
         <h2 className="truncate text-body font-semibold tracking-[-0.012em] text-[var(--eh-text)]">{titleText}</h2>
 

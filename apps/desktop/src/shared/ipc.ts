@@ -66,7 +66,13 @@ export interface NotificationIconImagePayload {
   path: string;
 }
 
-export type NotificationIconPayload = NotificationIconBadgePayload | NotificationIconImagePayload;
+export interface NotificationIconGeometryPayload {
+  kind: "geometry";
+  shape: string;
+  color?: string | null;
+}
+
+export type NotificationIconPayload = NotificationIconBadgePayload | NotificationIconImagePayload | NotificationIconGeometryPayload;
 
 export interface NotificationPayload {
   title: string;

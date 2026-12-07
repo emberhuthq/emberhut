@@ -9,6 +9,7 @@ import type {
   RoomNotificationPatch,
   RoomNotificationPrefs,
 } from "@/api/types.ts";
+import { parseRoomGeometryShape, type RoomGeometryShape } from "@/features/notifications/roomGeometries.ts";
 
 export const MAX_CUSTOM_TITLE_CHARS = 80;
 export const MAX_CUSTOM_TITLE_BYTES = 512;
@@ -158,6 +159,12 @@ export function validateBadgeColor(raw: string): FieldValidationResult<string> {
   return { ok: true, value: trimmed.toUpperCase() };
 }
 
+/** Validates a geometry key against the sixteen canonical shapes (trimmed, lowercased). */
+export function validateGeometryShape(raw: string): FieldValidationResult<RoomGeometryShape> {
+  const shape = parseRoomGeometryShape(raw);
+  return shape ? { ok: true, value: shape } : { ok: false, error: "Pick one of the sixteen geometries." };
+}
+
 /** Validates a safe relative room icon image path matching server rules. */
 export function validateImagePath(raw: string): FieldValidationResult<string> {
   const trimmed = raw.trim();
@@ -222,8 +229,8 @@ export function validateRoomNotificationDraft(
   draft: RoomNotificationPrefs,
 ):
   | { ok: true; value: RoomNotificationPrefs }
-  | { ok: false; errors: Partial<Record<"customTitle" | "glyph" | "color" | "imagePath", string>> } {
-  const errors: Partial<Record<"customTitle" | "glyph" | "color" | "imagePath", string>> = {};
+  | { ok: false; errors: Partial<Record<"customTitle" | "glyph" | "color" | "imagePath" | "shape", string>> } {
+  const errors: Partial<Record<"customTitle" | "glyph" | "color" | "imagePath" | "shape", string>> = {};
   let cleanTitle: string | null = null;
   if (draft.customTitle) {
     const res = validateCustomTitle(draft.customTitle);
@@ -244,6 +251,14 @@ export function validateRoomNotificationDraft(
     const pathRes = validateImagePath(draft.icon.path);
     if (!pathRes.ok) errors.imagePath = pathRes.error;
     else cleanIcon = { kind: "image", path: pathRes.value };
+  } else if (draft.icon?.kind === "geometry") {
+    const shapeRes = validateGeometryShape(draft.icon.shape);
+    const colorRes = draft.icon.color ? validateBadgeColor(draft.icon.color) : null;
+    if (!shapeRes.ok) errors.shape = shapeRes.error;
+    if (colorRes && !colorRes.ok) errors.color = colorRes.error;
+    if (shapeRes.ok && (!colorRes || colorRes.ok)) {
+      cleanIcon = { kind: "geometry", shape: shapeRes.value, ...(colorRes?.ok ? { color: colorRes.value } : {}) };
+    }
   }
 
   if (Object.keys(errors).length > 0) {
@@ -265,6 +280,12 @@ function normalizeIcon(icon: RoomNotificationIcon | null | undefined): RoomNotif
   if (icon.kind === "badge") {
     const color = /^#[0-9a-fA-F]{6}$/.test(icon.color.trim()) ? icon.color.trim().toUpperCase() : icon.color.trim();
     return { kind: "badge", glyph: icon.glyph.trim(), color };
+  }
+  if (icon.kind === "geometry") {
+    const shape = icon.shape.trim().toLowerCase();
+    const rawColor = icon.color?.trim() ?? "";
+    const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor.toUpperCase() : rawColor;
+    return { kind: "geometry", shape, ...(color ? { color } : {}) };
   }
   return { kind: "image", path: icon.path.trim() };
 }
@@ -426,6 +447,9 @@ function sameIcon(a?: RoomNotificationIcon | null, b?: RoomNotificationIcon | nu
   }
   if (a.kind === "image" && b.kind === "image") {
     return a.path === b.path;
+  }
+  if (a.kind === "geometry" && b.kind === "geometry") {
+    return a.shape === b.shape && (a.color ?? "").toUpperCase() === (b.color ?? "").toUpperCase();
   }
   return false;
 }

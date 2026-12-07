@@ -146,6 +146,18 @@ describe("push notification metadata parsing", () => {
     expect(parseRoomIconMetadata("not json")).toBeNull();
   });
 
+  it("parses geometry room_icon with and without a tint", () => {
+    expect(parseRoomIconMetadata({ kind: "geometry", shape: "Orbit" })).toEqual({ kind: "geometry", shape: "orbit" });
+    expect(parseRoomIconMetadata('{"kind":"geometry","shape":"hex","color":"#5b74a8"}')).toEqual({
+      kind: "geometry",
+      shape: "hex",
+      color: "#5B74A8",
+    });
+    expect(parseRoomIconMetadata({ kind: "geometry", shape: "circle" })).toBeNull();
+    expect(parseRoomIconMetadata({ kind: "geometry", shape: "hex", color: "teal" })).toBeNull();
+    expect(parseRoomIconMetadata({ kind: "geometry" })).toBeNull();
+  });
+
   it("extracts room metadata from FCM remoteMessage.data and APNs trigger.payload", () => {
     const fcmMeta = parsePushMetadata(
       {},

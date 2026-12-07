@@ -200,6 +200,12 @@ fn encode_icon(
         Some(RoomNotificationIcon::Image { path }) => {
             (Some("image".to_owned()), None, None, Some(path.clone()))
         }
+        Some(RoomNotificationIcon::Geometry { shape, color }) => (
+            Some("geometry".to_owned()),
+            Some(shape.clone()),
+            color.clone(),
+            None,
+        ),
     }
 }
 
@@ -216,6 +222,9 @@ fn decode_icon(
         }
         (Some(kind), None, None, Some(path)) if kind == "image" => {
             Ok(Some(RoomNotificationIcon::Image { path }))
+        }
+        (Some(kind), Some(shape), color, None) if kind == "geometry" => {
+            Ok(Some(RoomNotificationIcon::Geometry { shape, color }))
         }
         (Some(kind), _, _, _) => Err(DbError::CorruptValue {
             column: "room_notification_prefs.icon_kind",

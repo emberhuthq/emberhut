@@ -14,6 +14,7 @@ import {
   IconButton,
   Input,
   ROOM_BADGE_DEFAULT_COLOR,
+  ROOM_GEOMETRY_TINTS,
   SegmentedControl,
   Select,
   cn,
@@ -48,7 +49,15 @@ import {
   validateImagePath,
 } from "@/state/roomNotifications.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { RoomGeometryMark } from "./RoomGeometryMark.tsx";
 import { RoomIconBadge } from "./RoomIconBadge.tsx";
+import {
+  ROOM_GEOMETRY_SHAPES,
+  defaultRoomGeometry,
+  parseRoomGeometryShape,
+  roomGeometryLabel,
+  type RoomGeometryShape,
+} from "./roomGeometries.ts";
 import { playNotificationSoundPreview, primeRoomIconImageCache, resolveRoomNotificationIconDataUrl } from "./roomIconRenderer.ts";
 
 export interface RoomNotificationModalProps {
@@ -57,13 +66,22 @@ export interface RoomNotificationModalProps {
   onOpenChange: (open: boolean) => void;
 }
 
-type IconKindChoice = "none" | "badge" | "image";
+type IconKindChoice = "geometry" | "badge" | "image";
 
 const MAX_UPLOAD_ICON_BYTES = 5 * 1024 * 1024;
 
+/** No icon is the automatic geometry, so the Geometry picker is where every room starts. */
 function toIconKind(icon: RoomNotificationIcon | null | undefined): IconKindChoice {
-  if (!icon) return "none";
+  if (!icon) return "geometry";
   return icon.kind;
+}
+
+function toGeometryShape(icon: RoomNotificationIcon | null | undefined): RoomGeometryShape | null {
+  return icon?.kind === "geometry" ? parseRoomGeometryShape(icon.shape) : null;
+}
+
+function toGeometryColor(icon: RoomNotificationIcon | null | undefined): string | null {
+  return icon?.kind === "geometry" && icon.color ? icon.color.toUpperCase() : null;
 }
 
 function toKnownMode(mode: string | undefined): KnownNotificationMode {
@@ -131,6 +149,10 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
     storePrefs.icon?.kind === "badge" ? storePrefs.icon.color : PRESET_BADGE_COLORS[0],
   );
   const [imagePath, setImagePath] = useState<string>(() => (storePrefs.icon?.kind === "image" ? storePrefs.icon.path : ""));
+  /** `null` keeps the room's automatic geometry. */
+  const [geometryShape, setGeometryShape] = useState<RoomGeometryShape | null>(() => toGeometryShape(storePrefs.icon));
+  /** `null` draws the geometry in the theme's monochrome ink. */
+  const [geometryColor, setGeometryColor] = useState<string | null>(() => toGeometryColor(storePrefs.icon));
   const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -160,6 +182,8 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
     } else {
       setImagePath("");
     }
+    setGeometryShape(toGeometryShape(norm.icon));
+    setGeometryColor(toGeometryColor(norm.icon));
     setUploadedPreviewUrl(null);
     setSubmitError(null);
   };
@@ -185,9 +209,16 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
   const hasFieldError =
     !titleCheck.ok || (iconKind === "badge" && (!glyphCheck.ok || !colorCheck.ok)) || (iconKind === "image" && !imageCheck.ok);
 
+  const autoShape = defaultRoomGeometry(String(effectiveRoomId));
+
   const draftPrefs = useMemo<RoomNotificationPrefs>(() => {
     let icon: RoomNotificationIcon | undefined;
-    if (iconKind === "badge") {
+    if (iconKind === "geometry") {
+      // The automatic, monochrome geometry is no icon at all: nothing to store.
+      if (geometryShape !== null || geometryColor !== null) {
+        icon = { kind: "geometry", shape: geometryShape ?? autoShape, ...(geometryColor ? { color: geometryColor } : {}) };
+      }
+    } else if (iconKind === "badge") {
       icon = {
         kind: "badge",
         glyph: glyphCheck.ok ? glyphCheck.value : badgeGlyph.trim(),
@@ -209,8 +240,11 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
       ...(icon ? { icon } : {}),
     });
   }, [
+    autoShape,
     badgeColor,
     badgeGlyph,
+    geometryColor,
+    geometryShape,
     colorCheck,
     glyphCheck,
     iconKind,
@@ -289,7 +323,9 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
     setSound(def.sound);
     setPreview(toKnownPreview(def.preview));
     setCustomTitleInput("");
-    setIconKind("none");
+    setIconKind("geometry");
+    setGeometryShape(null);
+    setGeometryColor(null);
     setUploadedPreviewUrl(null);
     setSubmitError(null);
   };
@@ -381,8 +417,8 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
       open={open}
       onOpenChange={onOpenChange}
       size="lg"
-      title={`Notification settings · ${roomName}`}
-      description="Customize delivery rules, alert sound, banner privacy, and icon badge across Desktop and Mobile."
+      title={`Room icon & notifications · ${roomName}`}
+      description="Choose the room's emblem, delivery rules, alert sound and banner privacy across Desktop and Mobile."
       footer={
         <div className="flex w-full items-center justify-between gap-3">
           <Button
@@ -441,6 +477,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
             <RoomIconBadge
               icon={draftPrefs.preview === "hidden" ? null : (draftPrefs.icon ?? null)}
               roomName={roomName}
+              roomKey={String(effectiveRoomId)}
               size="lg"
               previewDataUrl={draftPrefs.preview === "hidden" ? null : uploadedPreviewUrl}
             />
@@ -494,113 +531,6 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
           </div>
         </div>
 
-        {/* Delivery Mode + Mute Duration Presets */}
-        <div className="flex flex-col gap-2">
-          <div className="text-caption font-medium text-[var(--eh-text)]">Delivery mode</div>
-          <SegmentedControl<KnownNotificationMode>
-            fullWidth
-            aria-label="Notification delivery mode"
-            value={mode}
-            onChange={handleModeChange}
-            options={NOTIFICATION_MODE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
-          />
-          <p className="text-caption text-[var(--eh-text-muted)]">
-            {NOTIFICATION_MODE_OPTIONS.find((opt) => opt.value === mode)?.description}
-          </p>
-
-          {mode === "muted" && (
-            <div className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-              <div className="flex items-center justify-between text-caption font-medium text-[var(--eh-text-muted)]">
-                <span>Mute duration</span>
-                {muteRemainingLabel && <span className="text-[var(--eh-warn-text)]">{muteRemainingLabel}</span>}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {MUTE_DURATION_PRESETS.map((preset) => {
-                  const selected =
-                    activePresetId === preset.id || (preset.durationSecs === null && mutedUntil === undefined && activePresetId === null);
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      data-testid={`mute-preset-${preset.id}`}
-                      aria-pressed={selected}
-                      onClick={() => handleMutePreset(preset.id, preset.durationSecs)}
-                      className={cn(
-                        "rounded-[var(--eh-radius-sm)] border px-2.5 py-1 text-caption font-medium transition-colors",
-                        selected
-                          ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)] text-[var(--eh-accent)]"
-                          : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
-                      )}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Urgency */}
-        <div className="flex flex-col gap-1.5">
-          <div className="text-caption font-medium text-[var(--eh-text)]">Urgency</div>
-          <SegmentedControl<"passive" | "normal" | "time_sensitive">
-            fullWidth
-            aria-label="Notification urgency"
-            value={toKnownPriority(priority)}
-            onChange={(next) => setPriority(next)}
-            options={NOTIFICATION_PRIORITY_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
-          />
-          <p className="text-caption text-[var(--eh-text-muted)]">
-            {NOTIFICATION_PRIORITY_OPTIONS.find((opt) => opt.value === toKnownPriority(priority))?.description}
-          </p>
-        </div>
-
-        {/* Sound & Preview */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex items-end gap-2">
-            <Select
-              label="Sound"
-              value={sound}
-              onChange={handleSoundChange}
-              options={NOTIFICATION_SOUND_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
-            />
-            <IconButton
-              size="lg"
-              variant="secondary"
-              aria-label="Preview alert sound"
-              tooltip={sound === "silent" ? "Silent" : "Preview sound"}
-              disabled={sound === "silent"}
-              onClick={() => {
-                playNotificationSoundPreview(sound);
-              }}
-              icon={<Icon name="volume" className="h-4 w-4" />}
-            />
-          </div>
-
-          <Select
-            label="Banner preview"
-            value={preview}
-            onChange={(val) => setPreview(val)}
-            options={NOTIFICATION_PREVIEW_OPTIONS.map((opt) => ({
-              value: opt.value,
-              label: opt.label,
-              description: opt.description,
-            }))}
-          />
-        </div>
-
-        {/* Custom Title */}
-        <Input
-          label="Custom title (optional)"
-          value={customTitleInput}
-          onChange={(e) => setCustomTitleInput(e.target.value)}
-          onClear={() => setCustomTitleInput("")}
-          placeholder={roomName}
-          error={!titleCheck.ok ? titleCheck.error : undefined}
-          hint={`Overrides the room name in banners (${titleCharCount}/${MAX_CUSTOM_TITLE_CHARS}).`}
-        />
-
         {/* Room Icon Customization */}
         <div className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -611,12 +541,92 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
               value={iconKind}
               onChange={(next) => setIconKind(next)}
               options={[
-                { value: "none", label: "Default" },
+                { value: "geometry", label: "Geometry" },
                 { value: "badge", label: "Badge" },
                 { value: "image", label: "Image" },
               ]}
             />
           </div>
+
+          {iconKind === "geometry" && (
+            <div data-testid="room-geometry-picker" className="flex flex-col gap-3 sm:flex-row sm:items-start">
+              <div role="group" aria-label="Room geometry" className="grid w-fit shrink-0 grid-cols-4 gap-1.5">
+                {ROOM_GEOMETRY_SHAPES.map((shape) => (
+                  <button
+                    key={shape}
+                    type="button"
+                    data-testid={`room-geometry-${shape}`}
+                    aria-label={`Geometry ${roomGeometryLabel(shape)}`}
+                    aria-pressed={(geometryShape ?? autoShape) === shape}
+                    title={roomGeometryLabel(shape)}
+                    onClick={() => setGeometryShape(shape)}
+                    className={cn(
+                      "flex h-11 w-11 items-center justify-center rounded-[var(--eh-radius-md)] border active:scale-95",
+                      (geometryShape ?? autoShape) === shape
+                        ? "border-[var(--eh-text-tertiary)] bg-[var(--eh-surface-raised)] text-[var(--eh-text)]"
+                        : "border-transparent text-[var(--eh-text-secondary)] hover:bg-[var(--eh-hover)]",
+                    )}
+                  >
+                    <RoomGeometryMark shape={shape} size={24} color={geometryColor} />
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <span data-testid="room-geometry-name" className="text-list font-medium text-[var(--eh-text)]">
+                  {roomGeometryLabel(geometryShape ?? autoShape)}
+                  <span className="font-normal text-[var(--eh-text-muted)]">
+                    {geometryShape === null ? " · automatic" : ""}
+                    {" · "}
+                    {ROOM_GEOMETRY_TINTS.find((t) => t.color === geometryColor)?.label ?? "Monochrome"}
+                  </span>
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="room-geometry-mono"
+                    aria-pressed={geometryColor === null}
+                    onClick={() => setGeometryColor(null)}
+                    className={cn(
+                      "h-7 rounded-full border px-2.5 text-caption font-medium",
+                      geometryColor === null
+                        ? "border-[var(--eh-text-tertiary)] text-[var(--eh-text)]"
+                        : "border-[var(--eh-border)] text-[var(--eh-text-muted)]",
+                    )}
+                  >
+                    Monochrome
+                  </button>
+                  {ROOM_GEOMETRY_TINTS.map((tint) => (
+                    <button
+                      key={tint.id}
+                      type="button"
+                      data-testid={`room-geometry-tint-${tint.id}`}
+                      aria-label={`${tint.label} tint`}
+                      aria-pressed={geometryColor === tint.color}
+                      title={tint.label}
+                      onClick={() => setGeometryColor(tint.color)}
+                      style={{ backgroundColor: tint.color }}
+                      className={cn(
+                        "h-6 w-6 rounded-full active:scale-90",
+                        geometryColor === tint.color &&
+                          "ring-2 ring-[var(--eh-text-tertiary)] ring-offset-2 ring-offset-[var(--eh-surface)]",
+                      )}
+                    />
+                  ))}
+                </div>
+                {geometryShape !== null && (
+                  <button
+                    type="button"
+                    data-testid="room-geometry-auto"
+                    onClick={() => setGeometryShape(null)}
+                    className="w-fit text-caption text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]"
+                  >
+                    Use automatic ({roomGeometryLabel(autoShape)})
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {iconKind === "badge" && (
             <div className="flex flex-col gap-3">
@@ -744,6 +754,113 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
             </div>
           )}
         </div>
+
+        {/* Delivery Mode + Mute Duration Presets */}
+        <div className="flex flex-col gap-2">
+          <div className="text-caption font-medium text-[var(--eh-text)]">Delivery mode</div>
+          <SegmentedControl<KnownNotificationMode>
+            fullWidth
+            aria-label="Notification delivery mode"
+            value={mode}
+            onChange={handleModeChange}
+            options={NOTIFICATION_MODE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+          />
+          <p className="text-caption text-[var(--eh-text-muted)]">
+            {NOTIFICATION_MODE_OPTIONS.find((opt) => opt.value === mode)?.description}
+          </p>
+
+          {mode === "muted" && (
+            <div className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
+              <div className="flex items-center justify-between text-caption font-medium text-[var(--eh-text-muted)]">
+                <span>Mute duration</span>
+                {muteRemainingLabel && <span className="text-[var(--eh-warn-text)]">{muteRemainingLabel}</span>}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {MUTE_DURATION_PRESETS.map((preset) => {
+                  const selected =
+                    activePresetId === preset.id || (preset.durationSecs === null && mutedUntil === undefined && activePresetId === null);
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`mute-preset-${preset.id}`}
+                      aria-pressed={selected}
+                      onClick={() => handleMutePreset(preset.id, preset.durationSecs)}
+                      className={cn(
+                        "rounded-[var(--eh-radius-sm)] border px-2.5 py-1 text-caption font-medium transition-colors",
+                        selected
+                          ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)] text-[var(--eh-accent)]"
+                          : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
+                      )}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Urgency */}
+        <div className="flex flex-col gap-1.5">
+          <div className="text-caption font-medium text-[var(--eh-text)]">Urgency</div>
+          <SegmentedControl<"passive" | "normal" | "time_sensitive">
+            fullWidth
+            aria-label="Notification urgency"
+            value={toKnownPriority(priority)}
+            onChange={(next) => setPriority(next)}
+            options={NOTIFICATION_PRIORITY_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+          />
+          <p className="text-caption text-[var(--eh-text-muted)]">
+            {NOTIFICATION_PRIORITY_OPTIONS.find((opt) => opt.value === toKnownPriority(priority))?.description}
+          </p>
+        </div>
+
+        {/* Sound & Preview */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex items-end gap-2">
+            <Select
+              label="Sound"
+              value={sound}
+              onChange={handleSoundChange}
+              options={NOTIFICATION_SOUND_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+            />
+            <IconButton
+              size="lg"
+              variant="secondary"
+              aria-label="Preview alert sound"
+              tooltip={sound === "silent" ? "Silent" : "Preview sound"}
+              disabled={sound === "silent"}
+              onClick={() => {
+                playNotificationSoundPreview(sound);
+              }}
+              icon={<Icon name="volume" className="h-4 w-4" />}
+            />
+          </div>
+
+          <Select
+            label="Banner preview"
+            value={preview}
+            onChange={(val) => setPreview(val)}
+            options={NOTIFICATION_PREVIEW_OPTIONS.map((opt) => ({
+              value: opt.value,
+              label: opt.label,
+              description: opt.description,
+            }))}
+          />
+        </div>
+
+        {/* Custom Title */}
+        <Input
+          label="Custom title (optional)"
+          value={customTitleInput}
+          onChange={(e) => setCustomTitleInput(e.target.value)}
+          onClear={() => setCustomTitleInput("")}
+          placeholder={roomName}
+          error={!titleCheck.ok ? titleCheck.error : undefined}
+          hint={`Overrides the room name in banners (${titleCharCount}/${MAX_CUSTOM_TITLE_CHARS}).`}
+        />
 
         {submitError && (
           <div

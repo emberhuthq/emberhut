@@ -7,11 +7,13 @@ import { RoomIconBadge } from "./RoomIconBadge";
 
 export interface NotificationBannerPreviewProps {
   roomName: string;
+  /** Stable key for the room's default geometry (its id). */
+  roomKey?: string;
   prefs: Partial<RoomNotificationPrefs>;
 }
 
 /** Crisp live preview of how a room notification banner looks with the current title, preview, urgency, sound, and icon. */
-export function NotificationBannerPreview({ roomName, prefs }: NotificationBannerPreviewProps) {
+export function NotificationBannerPreview({ roomName, roomKey, prefs }: NotificationBannerPreviewProps) {
   const { colors, radius, spacing } = useTheme();
   const normalized = normalizeRoomNotificationPrefs(prefs);
   const banner = formatNotificationBannerPreview({ roomName, prefs: normalized });
@@ -38,7 +40,7 @@ export function NotificationBannerPreview({ roomName, prefs }: NotificationBanne
         },
       ]}
     >
-      <RoomIconBadge icon={normalized.icon} roomName={banner.title} size={42} muted={banner.muted} />
+      <RoomIconBadge icon={normalized.icon} roomName={banner.title} roomKey={roomKey} size={42} muted={banner.muted} />
       <View style={styles.content}>
         <View style={styles.headerRow}>
           <Text variant="callout" weight="600" numberOfLines={1} style={styles.title}>

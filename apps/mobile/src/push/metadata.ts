@@ -1,7 +1,7 @@
 import { LINK_SCHEME, type RoomNotificationIcon } from "@/api";
 import { dialect, type Dialect } from "@/api/dialect";
 import { isAppLink } from "@/config";
-import { validateBadgeColor, validateBadgeGlyph, validateImageIconPath } from "@/features/notifications/model";
+import { validateBadgeColor, validateBadgeGlyph, validateGeometryShape, validateImageIconPath } from "@/features/notifications/model";
 
 export interface PushNotificationMetadata {
   link: string | null;
@@ -90,6 +90,16 @@ export function parseRoomIconMetadata(raw: unknown): RoomNotificationIcon | null
     const path = validateImageIconPath(obj.path);
     if (!path.ok) return null;
     return { kind: "image", path: path.value };
+  }
+  if (obj.kind === "geometry") {
+    if (typeof obj.shape !== "string") return null;
+    const shape = validateGeometryShape(obj.shape);
+    if (!shape.ok) return null;
+    if (obj.color === undefined || obj.color === null) return { kind: "geometry", shape: shape.value };
+    if (typeof obj.color !== "string") return null;
+    const color = validateBadgeColor(obj.color);
+    if (!color.ok) return null;
+    return { kind: "geometry", shape: shape.value, color: color.value };
   }
   return null;
 }

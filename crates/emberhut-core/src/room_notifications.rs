@@ -27,6 +27,26 @@ pub const MAX_ICON_PATH_BYTES: usize = 256;
 /// Maximum slash-separated segments allowed in a custom icon image path.
 pub const MAX_ICON_PATH_SEGMENTS: usize = 4;
 
+/// Canonical room geometry emblem keys, in picker order (shared with the Desktop and Mobile apps).
+pub const ROOM_GEOMETRY_SHAPES: [&str; 16] = [
+    "orb",
+    "orbit",
+    "ring",
+    "concentric",
+    "eclipse",
+    "split",
+    "prism",
+    "diamond",
+    "hex",
+    "frame",
+    "quad",
+    "triad",
+    "spark",
+    "crosshair",
+    "arch",
+    "waves",
+];
+
 /// Fallback alert title when room/content details are hidden.
 pub const HIDDEN_TITLE: &str = "Emberhut";
 
@@ -73,6 +93,11 @@ pub enum NotificationPrefsError {
     /// Image icon path is empty, unsafe, traverses directories, or is not an image file.
     #[error("icon.path: safe relative image path required")]
     IconPath,
+    /// Geometry icon shape is not one of [`ROOM_GEOMETRY_SHAPES`].
+    #[error(
+        "icon.shape: one of orb, orbit, ring, concentric, eclipse, split, prism, diamond, hex, frame, quad, triad, spark, crosshair, arch, waves"
+    )]
+    GeometryShape,
 }
 
 /// Which notifications a room delivers.
@@ -367,7 +392,7 @@ pub enum NotificationImportance {
     Important,
 }
 
-/// Custom room notification icon: a coloured glyph badge or a safe relative image path.
+/// Custom room notification icon: a coloured glyph badge, a safe relative image path, or a geometric emblem.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum RoomNotificationIcon {
     /// Coloured circular badge containing a short glyph or emoji.
@@ -381,6 +406,13 @@ pub enum RoomNotificationIcon {
     Image {
         /// Validated relative image path (never absolute or containing `..`).
         path: String,
+    },
+    /// Geometric emblem drawn by the clients from a canonical shape key.
+    Geometry {
+        /// Canonical lowercase shape key (one of [`ROOM_GEOMETRY_SHAPES`]).
+        shape: String,
+        /// Optional canonical `#RRGGBB` accent; `None` draws in the theme's monochrome ink.
+        color: Option<String>,
     },
 }
 
@@ -398,6 +430,16 @@ impl RoomNotificationIcon {
                 "kind": "image",
                 "path": path,
             }),
+            Self::Geometry { shape, color } => {
+                let mut value = json!({
+                    "kind": "geometry",
+                    "shape": shape,
+                });
+                if let Some(color) = color {
+                    value["color"] = json!(color);
+                }
+                value
+            }
         }
     }
 }
@@ -619,6 +661,24 @@ pub fn clean_icon(
         RoomNotificationIcon::Image { path } => Ok(RoomNotificationIcon::Image {
             path: clean_image_path(&path)?,
         }),
+        RoomNotificationIcon::Geometry { shape, color } => Ok(RoomNotificationIcon::Geometry {
+            shape: clean_geometry_shape(&shape)?,
+            color: color.as_deref().map(clean_badge_color).transpose()?,
+        }),
+    }
+}
+
+/// Validates a geometry emblem key against [`ROOM_GEOMETRY_SHAPES`], trimmed and lowercased.
+///
+/// # Errors
+///
+/// [`NotificationPrefsError::GeometryShape`] when `shape` is not a known geometry key.
+pub fn clean_geometry_shape(shape: &str) -> Result<String, NotificationPrefsError> {
+    let key = shape.trim().to_ascii_lowercase();
+    if ROOM_GEOMETRY_SHAPES.contains(&key.as_str()) {
+        Ok(key)
+    } else {
+        Err(NotificationPrefsError::GeometryShape)
     }
 }
 
@@ -812,5 +872,71 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn validates_geometry_shape_and_optional_color() {
+        assert_eq!(ROOM_GEOMETRY_SHAPES.len(), 16);
+        for shape in ROOM_GEOMETRY_SHAPES {
+            assert_eq!(clean_geometry_shape(shape), Ok(shape.to_owned()));
+        }
+        assert_eq!(clean_geometry_shape("  Orbit "), Ok("orbit".to_owned()));
+        for bad in ["", "circle", "hexagon", "orb it", "../hex"] {
+            assert_eq!(
+                clean_geometry_shape(bad),
+                Err(NotificationPrefsError::GeometryShape),
+                "{bad}"
+            );
+        }
+
+        let mono = clean_icon(RoomNotificationIcon::Geometry {
+            shape: " HEX ".to_owned(),
+            color: None,
+        });
+        assert_eq!(
+            mono,
+            Ok(RoomNotificationIcon::Geometry {
+                shape: "hex".to_owned(),
+                color: None,
+            })
+        );
+        let tinted = clean_icon(RoomNotificationIcon::Geometry {
+            shape: "prism".to_owned(),
+            color: Some("#5b74a8".to_owned()),
+        });
+        assert_eq!(
+            tinted,
+            Ok(RoomNotificationIcon::Geometry {
+                shape: "prism".to_owned(),
+                color: Some("#5B74A8".to_owned()),
+            })
+        );
+        assert_eq!(
+            clean_icon(RoomNotificationIcon::Geometry {
+                shape: "prism".to_owned(),
+                color: Some("blue".to_owned()),
+            }),
+            Err(NotificationPrefsError::BadgeColor)
+        );
+    }
+
+    #[test]
+    fn geometry_icon_json_omits_missing_color() {
+        let mono = RoomNotificationIcon::Geometry {
+            shape: "orbit".to_owned(),
+            color: None,
+        };
+        assert_eq!(
+            mono.to_json_value(),
+            json!({ "kind": "geometry", "shape": "orbit" })
+        );
+        let tinted = RoomNotificationIcon::Geometry {
+            shape: "arch".to_owned(),
+            color: Some("#3F8A8C".to_owned()),
+        };
+        assert_eq!(
+            tinted.to_json_value(),
+            json!({ "kind": "geometry", "shape": "arch", "color": "#3F8A8C" })
+        );
     }
 }

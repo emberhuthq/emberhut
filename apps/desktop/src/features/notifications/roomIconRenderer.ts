@@ -1,10 +1,13 @@
 import type { EmberhutApiClient } from "@/api/client.ts";
 import type { NotificationSound, RoomNotificationIcon } from "@/api/types.ts";
+import { ROOM_GEOMETRY_NOTIFICATION_INK, ROOM_GEOMETRY_NOTIFICATION_PLATE } from "@/design-system/index.ts";
 import { badgeContrastColor, validateImagePath } from "@/state/roomNotifications.ts";
+import { FILL, ROOM_GEOMETRIES, ROOM_GEOMETRY_SOFT_OPACITY, SOFT, parseRoomGeometryShape } from "./roomGeometries.ts";
 
 const MAX_CACHE_ENTRIES = 64;
 
 const badgeDataUrlCache = new Map<string, string>();
+const geometryDataUrlCache = new Map<string, string>();
 const imageDataUrlCache = new Map<string, string>();
 
 function setBounded(map: Map<string, string>, key: string, value: string): void {
@@ -33,6 +36,7 @@ export function getCachedRoomIconImageDataUrl(imagePath: string, serverBaseUrl?:
 
 export function clearRoomIconCaches(): void {
   badgeDataUrlCache.clear();
+  geometryDataUrlCache.clear();
   imageDataUrlCache.clear();
 }
 
@@ -83,6 +87,68 @@ export function renderBadgeIconDataUrl(glyph: string, color: string, size = 128)
     const dataUrl = canvas.toDataURL("image/png");
     if (!dataUrl.startsWith("data:image/png;base64,")) return null;
     setBounded(badgeDataUrlCache, key, dataUrl);
+    return dataUrl;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Renders a room geometry emblem as a PNG for Electron `nativeImage`: the mark on a soft round plate, in dark ink when
+ * monochrome or in its tint (over a faint wash of the same hue) when a colour is set.
+ */
+export function renderGeometryIconDataUrl(shapeKey: string, color?: string | null, size = 128): string | null {
+  const shape = parseRoomGeometryShape(shapeKey);
+  if (!shape) return null;
+  const tint = color && /^#[0-9A-F]{6}$/i.test(color.trim()) ? color.trim().toUpperCase() : null;
+  const key = `${size}:${shape}:${tint ?? "mono"}`;
+  const cached = geometryDataUrlCache.get(key);
+  if (cached) return cached;
+
+  if (typeof document === "undefined" || (typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent))) {
+    return null;
+  }
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    const half = size / 2;
+    const ink = tint ?? ROOM_GEOMETRY_NOTIFICATION_INK;
+    ctx.clearRect(0, 0, size, size);
+    ctx.beginPath();
+    ctx.arc(half, half, half - 2, 0, Math.PI * 2);
+    ctx.fillStyle = ROOM_GEOMETRY_NOTIFICATION_PLATE;
+    ctx.fill();
+    if (tint) {
+      ctx.globalAlpha = 0.14;
+      ctx.fillStyle = tint;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // The 24-unit grid fills ~62% of the plate, centred.
+    const scale = (size * 0.62) / 24;
+    ctx.save();
+    ctx.translate(size * 0.19, size * 0.19);
+    ctx.scale(scale, scale);
+    ctx.lineWidth = 1.85;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = ink;
+    for (const [d, paint] of ROOM_GEOMETRIES[shape]) {
+      ctx.globalAlpha = paint === SOFT ? ROOM_GEOMETRY_SOFT_OPACITY : 1;
+      if (paint === FILL) ctx.fill(new Path2D(d));
+      else ctx.stroke(new Path2D(d));
+    }
+    ctx.restore();
+
+    const dataUrl = canvas.toDataURL("image/png");
+    if (!dataUrl.startsWith("data:image/png;base64,")) return null;
+    setBounded(geometryDataUrlCache, key, dataUrl);
     return dataUrl;
   } catch {
     return null;
@@ -166,6 +232,9 @@ export async function resolveRoomNotificationIconDataUrl(
   if (!icon) return null;
   if (icon.kind === "badge") {
     return renderBadgeIconDataUrl(icon.glyph, icon.color);
+  }
+  if (icon.kind === "geometry") {
+    return renderGeometryIconDataUrl(icon.shape, icon.color);
   }
 
   const valid = validateImagePath(icon.path);

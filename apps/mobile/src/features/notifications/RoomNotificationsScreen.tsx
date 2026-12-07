@@ -12,6 +12,7 @@ import { Button, Icon, Loading, PickChip, Screen, Section, Segmented, Text, Text
 import {
   BADGE_COLOR_PRESETS,
   BADGE_GLYPH_PRESETS,
+  GEOMETRY_TINT_PRESETS,
   DEFAULT_ROOM_NOTIFICATION_PREFS,
   MAX_CUSTOM_TITLE_CHARS,
   MODE_OPTIONS,
@@ -33,8 +34,16 @@ import {
   type NormalizedRoomNotificationPrefs,
 } from "./model";
 import { NotificationBannerPreview } from "./NotificationBannerPreview";
+import { RoomGeometryMark } from "./RoomGeometryMark";
+import {
+  roomGeometryLabel,
+  ROOM_GEOMETRY_SHAPES,
+  defaultRoomGeometry,
+  parseRoomGeometryShape,
+  type RoomGeometryShape,
+} from "./roomGeometries";
 
-type IconKindChoice = "none" | "badge" | "image";
+type IconKindChoice = "geometry" | "none" | "badge" | "image";
 
 interface NotificationDraft {
   mode: KnownNotificationMode;
@@ -47,17 +56,23 @@ interface NotificationDraft {
   badgeGlyph: string;
   badgeColor: string;
   imagePath: string;
+  geometryShape: RoomGeometryShape;
+  /** `null` draws in the theme's monochrome ink. */
+  geometryColor: string | null;
   mutePreset: MutePresetId | null;
 }
 
 const ICON_KIND_OPTIONS: readonly { value: IconKindChoice; label: string }[] = [
+  { value: "geometry", label: "Geometry" },
   { value: "none", label: "Default" },
   { value: "badge", label: "Badge" },
   { value: "image", label: "Image" },
 ];
 
-export function draftFromPrefs(prefs: NormalizedRoomNotificationPrefs): NotificationDraft {
+/** The editable draft for `prefs`; `roomKey` (the room id) picks the geometry a room shows by default. */
+export function draftFromPrefs(prefs: NormalizedRoomNotificationPrefs, roomKey = ""): NotificationDraft {
   const iconKind: IconKindChoice = prefs.icon?.kind ?? "none";
+  const geometry = prefs.icon?.kind === "geometry" ? prefs.icon : null;
   return {
     mode: prefs.mode,
     mutedUntil: prefs.mutedUntil,
@@ -69,6 +84,8 @@ export function draftFromPrefs(prefs: NormalizedRoomNotificationPrefs): Notifica
     badgeGlyph: prefs.icon?.kind === "badge" ? prefs.icon.glyph : "🔥",
     badgeColor: prefs.icon?.kind === "badge" ? prefs.icon.color : BADGE_COLOR_PRESETS[0]!,
     imagePath: prefs.icon?.kind === "image" ? prefs.icon.path : "",
+    geometryShape: (geometry && parseRoomGeometryShape(geometry.shape)) ?? defaultRoomGeometry(roomKey),
+    geometryColor: geometry?.color ?? null,
     mutePreset: prefs.mode === "muted" && prefs.mutedUntil === null ? "forever" : null,
   };
 }
@@ -100,6 +117,11 @@ export function resolveDraftPrefs(draft: NotificationDraft): {
     const imageCheck = validateImageIconPath(draft.imagePath);
     if (!imageCheck.ok) imageError = imageCheck.error;
     else icon = { kind: "image", path: imageCheck.value };
+  } else if (draft.iconKind === "geometry") {
+    const tint = draft.geometryColor ? validateBadgeColor(draft.geometryColor) : null;
+    icon = tint?.ok
+      ? { kind: "geometry", shape: draft.geometryShape, color: tint.value }
+      : { kind: "geometry", shape: draft.geometryShape };
   }
 
   return {
@@ -122,7 +144,7 @@ export function resolveDraftPrefs(draft: NotificationDraft): {
 /** Per-room notification rules, mute timer presets, sound, preview privacy, custom title, and custom room icon. */
 export function RoomNotificationsScreen({ route, navigation }: RootScreenProps<"RoomNotifications">) {
   const { room, roomName: paramRoomName } = route.params;
-  const { colors, spacing } = useTheme();
+  const { colors, radius, spacing } = useTheme();
 
   const stateQuery = useEmberhutState(room);
   const prefsQuery = useRoomNotifications(room);
@@ -143,13 +165,14 @@ export function RoomNotificationsScreen({ route, navigation }: RootScreenProps<"
 
   // `localDraft` stays null until the user edits, so live SSE updates from other devices apply immediately.
   const [localDraft, setLocalDraft] = useState<NotificationDraft | null>(null);
-  const draft = useMemo(() => localDraft ?? draftFromPrefs(serverPrefs), [localDraft, serverPrefs]);
+  const roomKey = String(room);
+  const draft = useMemo(() => localDraft ?? draftFromPrefs(serverPrefs, roomKey), [localDraft, roomKey, serverPrefs]);
 
   const updateDraft = useCallback(
     (updater: (prev: NotificationDraft) => NotificationDraft) => {
-      setLocalDraft((prev) => updater(prev ?? draftFromPrefs(serverPrefs)));
+      setLocalDraft((prev) => updater(prev ?? draftFromPrefs(serverPrefs, roomKey)));
     },
-    [serverPrefs],
+    [roomKey, serverPrefs],
   );
 
   const resolved = useMemo(() => resolveDraftPrefs(draft), [draft]);
@@ -234,7 +257,7 @@ export function RoomNotificationsScreen({ route, navigation }: RootScreenProps<"
       <View style={{ gap: spacing.lg, paddingBottom: spacing.xl }}>
         <Section title="Preview" subtitle="Updates live as you adjust title, preview privacy, urgency, sound, and icon.">
           <View key="preview" style={{ padding: spacing.md }}>
-            <NotificationBannerPreview roomName={roomName} prefs={resolved.prefs} />
+            <NotificationBannerPreview roomName={roomName} roomKey={roomKey} prefs={resolved.prefs} />
           </View>
         </Section>
 
@@ -388,6 +411,67 @@ export function RoomNotificationsScreen({ route, navigation }: RootScreenProps<"
               onChange={(iconKind) => updateDraft((prev) => ({ ...prev, iconKind }))}
               accessibilityLabel="Room icon style"
             />
+            {draft.iconKind === "geometry" ? (
+              <View style={{ gap: spacing.md }}>
+                <View style={styles.geometryGrid}>
+                  {ROOM_GEOMETRY_SHAPES.map((shape) => {
+                    const selected = draft.geometryShape === shape;
+                    return (
+                      <View key={shape} style={styles.geometryCell}>
+                        <Pressable
+                          onPress={() => updateDraft((prev) => ({ ...prev, geometryShape: shape }))}
+                          accessibilityRole="button"
+                          accessibilityLabel={roomGeometryLabel(shape)}
+                          accessibilityState={{ selected }}
+                          style={({ pressed }) => [
+                            styles.geometryTile,
+                            {
+                              borderRadius: radius.md,
+                              borderColor: selected ? colors.text : colors.border,
+                              backgroundColor: selected || pressed ? colors.surfaceRaised : "transparent",
+                            },
+                          ]}
+                        >
+                          <RoomGeometryMark shape={shape} size={26} color={draft.geometryColor} />
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </View>
+                <View style={{ gap: spacing.xs }}>
+                  <Text variant="footnote" weight="600" tone="secondary">
+                    {roomGeometryLabel(draft.geometryShape)} · {draft.geometryColor ? "Tinted" : "Monochrome"}
+                  </Text>
+                  <View style={[styles.chipWrap, { gap: spacing.sm }]}>
+                    <Pressable
+                      onPress={() => updateDraft((prev) => ({ ...prev, geometryColor: null }))}
+                      accessibilityRole="button"
+                      accessibilityLabel="Monochrome"
+                      accessibilityState={{ selected: draft.geometryColor === null }}
+                      style={[styles.swatchOuter, { borderColor: draft.geometryColor === null ? colors.text : "transparent" }]}
+                    >
+                      <View style={[styles.swatchInner, styles.monoSwatch, { borderColor: colors.textSecondary }]} />
+                    </Pressable>
+                    {GEOMETRY_TINT_PRESETS.map((tint) => {
+                      const selected = draft.geometryColor?.toUpperCase() === tint.color;
+                      return (
+                        <Pressable
+                          key={tint.id}
+                          onPress={() => updateDraft((prev) => ({ ...prev, geometryColor: tint.color }))}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${tint.label} tint`}
+                          accessibilityState={{ selected }}
+                          style={[styles.swatchOuter, { borderColor: selected ? colors.text : "transparent" }]}
+                        >
+                          <View style={[styles.swatchInner, { backgroundColor: tint.color }]} />
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              </View>
+            ) : null}
+
             {draft.iconKind === "badge" ? (
               <View style={{ gap: spacing.md }}>
                 <View style={{ gap: spacing.xs }}>
@@ -543,6 +627,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   glyphText: { fontSize: 20, lineHeight: 24 },
+  geometryGrid: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -4 },
+  geometryCell: { width: "25%", padding: 4 },
+  geometryTile: {
+    aspectRatio: 1,
+    minHeight: minTap,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  monoSwatch: { borderWidth: 2, backgroundColor: "transparent" },
   swatchOuter: {
     width: 36,
     height: 36,

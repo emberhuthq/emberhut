@@ -11,6 +11,7 @@ import type {
   RoomNotificationPatch,
   RoomNotificationPrefs,
 } from "@/api";
+import { parseRoomGeometryShape } from "./roomGeometries";
 
 export const MAX_CUSTOM_TITLE_CHARS = 80;
 export const MAX_CUSTOM_TITLE_BYTES = 512;
@@ -114,6 +115,16 @@ export const BADGE_COLOR_PRESETS: readonly string[] = [
   "#475569",
 ];
 
+/** Quiet accent hues a room geometry emblem may be tinted with (the same six as Desktop). */
+export const GEOMETRY_TINT_PRESETS: readonly { id: string; label: string; color: string }[] = [
+  { id: "clay", label: "Clay", color: "#C2643F" },
+  { id: "ochre", label: "Ochre", color: "#B08A35" },
+  { id: "sage", label: "Sage", color: "#5F8F6B" },
+  { id: "tide", label: "Tide", color: "#3E8A8F" },
+  { id: "dusk", label: "Dusk", color: "#5B74A8" },
+  { id: "plum", label: "Plum", color: "#8C6A9F" },
+];
+
 const KNOWN_MODES = new Set<KnownNotificationMode>(["all", "important", "muted"]);
 const KNOWN_PRIORITIES = new Set<KnownNotificationPriority>(["passive", "normal", "time_sensitive"]);
 const KNOWN_SOUNDS = new Set<KnownNotificationSound>(["default", "silent", "chime", "ember", "pulse", "glass", "knock"]);
@@ -148,6 +159,12 @@ export function normalizeIcon(icon: RoomNotificationIcon | null | undefined): Ro
     const path = typeof icon.path === "string" ? icon.path.trim() : "";
     return path ? { kind: "image", path } : null;
   }
+  if (icon.kind === "geometry") {
+    const shape = typeof icon.shape === "string" ? parseRoomGeometryShape(icon.shape) : null;
+    if (!shape) return null;
+    const color = typeof icon.color === "string" ? icon.color.trim().toUpperCase() : "";
+    return /^#[0-9A-F]{6}$/.test(color) ? { kind: "geometry", shape, color } : { kind: "geometry", shape };
+  }
   return null;
 }
 
@@ -174,6 +191,9 @@ export function sameRoomNotificationIcon(a: RoomNotificationIcon | null | undefi
   if (a == null || b == null || a.kind !== b.kind) return false;
   if (a.kind === "badge" && b.kind === "badge") return a.glyph === b.glyph && a.color.toUpperCase() === b.color.toUpperCase();
   if (a.kind === "image" && b.kind === "image") return a.path === b.path;
+  if (a.kind === "geometry" && b.kind === "geometry") {
+    return a.shape === b.shape && (a.color ?? "").toUpperCase() === (b.color ?? "").toUpperCase();
+  }
   return false;
 }
 
@@ -378,6 +398,11 @@ export function validateBadgeColor(color: string): ValidationResult<string> {
 
 export function isValidBadgeColor(color: string): boolean {
   return validateBadgeColor(color).ok;
+}
+
+export function validateGeometryShape(shape: string): ValidationResult<string> {
+  const key = parseRoomGeometryShape(shape);
+  return key ? { ok: true, value: key } : { ok: false, error: "Choose one of the room geometries" };
 }
 
 export function validateImageIconPath(path: string): ValidationResult<string> {

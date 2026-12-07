@@ -103,6 +103,53 @@ pub(crate) async fn get_and_patch_persist_validate_and_sync_state_and_sse() {
 
     let patched = assert_patch_syncs_state_and_sse(&app, &session, ops.id, &route).await;
     assert_partial_patch_and_validation_errors(&app, &session, &route, &patched).await;
+    assert_geometry_icon_round_trips(&app, &session, &route).await;
+}
+
+async fn assert_geometry_icon_round_trips(app: &TestApp, session: &Session, route: &str) {
+    let mono: RoomNotificationPage = app
+        .call(Call::patch(route).token(session).json(&json!({
+            "icon": { "kind": "geometry", "shape": " Orbit " }
+        })))
+        .await
+        .read_as();
+    assert_eq!(
+        mono.notifications.icon,
+        Some(RoomNotificationIcon::Geometry {
+            shape: "orbit".to_owned(),
+            color: None,
+        })
+    );
+    let wire = serde_json::to_value(&mono.notifications).unwrap();
+    assert_eq!(wire["icon"], json!({ "kind": "geometry", "shape": "orbit" }));
+
+    let tinted: RoomNotificationPage = app
+        .call(Call::patch(route).token(session).json(&json!({
+            "icon": { "kind": "geometry", "shape": "hex", "color": "#5b74a8" }
+        })))
+        .await
+        .read_as();
+    assert_eq!(
+        tinted.notifications.icon,
+        Some(RoomNotificationIcon::Geometry {
+            shape: "hex".to_owned(),
+            color: Some("#5B74A8".to_owned()),
+        })
+    );
+    let reloaded: RoomNotificationPage = app.call(Call::get(route).token(session)).await.read_as();
+    assert_eq!(reloaded.notifications.icon, tinted.notifications.icon);
+
+    for body in [
+        json!({ "icon": { "kind": "geometry", "shape": "circle" } }),
+        json!({ "icon": { "kind": "geometry", "shape": "" } }),
+        json!({ "icon": { "kind": "geometry", "shape": "hex", "color": "teal" } }),
+        json!({ "icon": { "kind": "geometry" } }),
+    ] {
+        let resp = app.call(Call::patch(route).token(session).json(&body)).await;
+        assert_eq!(resp.status, 400, "expected 400 for {body}, got {}", resp.text);
+    }
+    let still: RoomNotificationPage = app.call(Call::get(route).token(session)).await.read_as();
+    assert_eq!(still.notifications.icon, tinted.notifications.icon);
 }
 
 async fn assert_auth_and_error_cases(app: &TestApp, route: &str) {

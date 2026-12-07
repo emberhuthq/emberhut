@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  defaultRoomGeometry,
+  isRoomGeometryShape,
+  parseRoomGeometryShape,
+  ROOM_GEOMETRIES,
+  ROOM_GEOMETRY_SHAPES,
+  roomGeometryLabel,
+} from "./roomGeometries";
+import {
   DEFAULT_ROOM_NOTIFICATION_PREFS,
   HIDDEN_TITLE,
   REDACTED_BODY,
@@ -18,6 +26,8 @@ import {
   validateBadgeColor,
   validateBadgeGlyph,
   validateCustomTitle,
+  validateGeometryShape,
+  sameRoomNotificationIcon,
   validateImageIconPath,
 } from "./model";
 
@@ -179,5 +189,68 @@ describe("room notification policy, mute expiry & banner preview", () => {
     expect(roomBadgeFallback("backend")).toBe("B");
     expect(roomBadgeFallback("   ")).toBe("E");
     expect(imageIconServerPath("avatars/ops team.png")).toBe("/uploads/avatars/ops%20team.png");
+  });
+});
+
+describe("room geometry emblems", () => {
+  it("keeps the sixteen canonical keys in the shared order, each with drawable parts", () => {
+    expect([...ROOM_GEOMETRY_SHAPES]).toEqual([
+      "orb",
+      "orbit",
+      "ring",
+      "concentric",
+      "eclipse",
+      "split",
+      "prism",
+      "diamond",
+      "hex",
+      "frame",
+      "quad",
+      "triad",
+      "spark",
+      "crosshair",
+      "arch",
+      "waves",
+    ]);
+    for (const shape of ROOM_GEOMETRY_SHAPES) {
+      expect(ROOM_GEOMETRIES[shape].length).toBeGreaterThan(0);
+    }
+    expect(roomGeometryLabel("orbit")).toBe("Orbit");
+    expect(isRoomGeometryShape("Orbit")).toBe(false);
+    expect(parseRoomGeometryShape("  Orbit ")).toBe("orbit");
+    expect(parseRoomGeometryShape("circle")).toBeNull();
+  });
+
+  it("picks a deterministic default geometry per room key", () => {
+    expect(defaultRoomGeometry("1")).toBe("diamond");
+    expect(defaultRoomGeometry("2")).toBe("arch");
+    expect(defaultRoomGeometry("3")).toBe("split");
+    expect(defaultRoomGeometry("4")).toBe("spark");
+    expect(defaultRoomGeometry("5")).toBe("concentric");
+    const firstSixteen = new Set(Array.from({ length: 16 }, (_, i) => defaultRoomGeometry(String(i + 1))));
+    expect(firstSixteen.size).toBe(16);
+    expect(defaultRoomGeometry("Design System")).toBe(defaultRoomGeometry("Design System"));
+    expect(isRoomGeometryShape(defaultRoomGeometry("Design System"))).toBe(true);
+  });
+
+  it("normalizes, compares, validates and patches geometry icons", () => {
+    const tinted = normalizeRoomNotificationPrefs({ icon: { kind: "geometry", shape: " HEX ", color: "#5b74a8" } });
+    expect(tinted.icon).toEqual({ kind: "geometry", shape: "hex", color: "#5B74A8" });
+    const mono = normalizeRoomNotificationPrefs({ icon: { kind: "geometry", shape: "orbit", color: null } });
+    expect(mono.icon).toEqual({ kind: "geometry", shape: "orbit" });
+    expect(normalizeRoomNotificationPrefs({ icon: { kind: "geometry", shape: "blob" } }).icon).toBeNull();
+
+    expect(sameRoomNotificationIcon({ kind: "geometry", shape: "hex", color: "#5b74a8" }, tinted.icon)).toBe(true);
+    expect(sameRoomNotificationIcon({ kind: "geometry", shape: "hex" }, tinted.icon)).toBe(false);
+    expect(sameRoomNotificationIcon({ kind: "geometry", shape: "orbit" }, mono.icon)).toBe(true);
+
+    expect(validateGeometryShape("Prism")).toEqual({ ok: true, value: "prism" });
+    expect(validateGeometryShape("circle").ok).toBe(false);
+
+    expect(buildRoomNotificationPatch(DEFAULT_ROOM_NOTIFICATION_PREFS, tinted)).toEqual({
+      icon: { kind: "geometry", shape: "hex", color: "#5B74A8" },
+    });
+    expect(buildRoomNotificationPatch(tinted, mono)).toEqual({ icon: { kind: "geometry", shape: "orbit" } });
+    expect(buildRoomNotificationPatch(mono, { icon: { kind: "geometry", shape: "orbit" } })).toBeNull();
   });
 });

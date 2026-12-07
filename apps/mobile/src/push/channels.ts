@@ -198,6 +198,7 @@ export function buildRoomChannelSpec(
   const enableVibrate = !muted && prefs.sound !== "silent" && prefs.priority !== "passive";
   const bypassDnd = !muted && prefs.priority === "time_sensitive";
 
+  const lightColor = prefs.icon?.kind === "badge" || prefs.icon?.kind === "geometry" ? prefs.icon.color : null;
   return {
     id: roomChannelId(room.id, words),
     name: prefs.customTitle ?? room.name,
@@ -207,7 +208,7 @@ export function buildRoomChannelSpec(
     sound,
     enableVibrate,
     bypassDnd,
-    ...(prefs.icon?.kind === "badge" ? { lightColor: prefs.icon.color } : {}),
+    ...(lightColor ? { lightColor } : {}),
   };
 }
 

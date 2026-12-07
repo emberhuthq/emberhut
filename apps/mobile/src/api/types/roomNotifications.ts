@@ -16,8 +16,14 @@ export type NotificationSound = KnownNotificationSound | (string & {});
 export type KnownNotificationPreview = "full" | "room_only" | "hidden";
 export type NotificationPreview = KnownNotificationPreview | (string & {});
 
-/** Custom room notification icon: a coloured glyph badge or a safe relative image path. */
-export type RoomNotificationIcon = { kind: "badge"; glyph: string; color: string } | { kind: "image"; path: string };
+/**
+ * Custom room notification icon: a coloured glyph badge, a safe relative image path, or a geometric emblem (a canonical
+ * shape key with an optional `#RRGGBB` tint; no colour draws in the theme's monochrome ink).
+ */
+export type RoomNotificationIcon =
+  | { kind: "badge"; glyph: string; color: string }
+  | { kind: "image"; path: string }
+  | { kind: "geometry"; shape: string; color?: string | null };
 
 /** Per-room notification preferences (`RoomRow.notifications`, `State.roomNotifications`, `RoomNotificationPage.notifications`). */
 export interface RoomNotificationPrefs {

@@ -31732,9 +31732,36 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Geometric emblem drawn by the clients from a canonical shape key.",
+            "required": [
+              "shape",
+              "kind"
+            ],
+            "properties": {
+              "shape": {
+                "type": "string",
+                "description": "Canonical lowercase shape key: `orb`, `orbit`, `ring`, `concentric`, `eclipse`, `split`, `prism`,\n`diamond`, `hex`, `frame`, `quad`, `triad`, `spark`, `crosshair`, `arch`, or `waves`."
+              },
+              "color": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Optional accent colour (`#RRGGBB`); omitted draws in the theme's monochrome ink."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "geometry"
+                ]
+              }
+            }
           }
         ],
-        "description": "Custom room notification icon: a coloured badge with a glyph or a safe relative image path."
+        "description": "Custom room notification icon: a coloured glyph badge, a safe relative image path, or a geometric emblem."
       },
       "RoomNotificationPage": {
         "type": "object",

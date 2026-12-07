@@ -238,6 +238,10 @@ fn icon_to_api(icon: &RoomNotificationIcon) -> ApiRoomNotificationIcon {
         RoomNotificationIcon::Image { path } => {
             ApiRoomNotificationIcon::Image { path: path.clone() }
         }
+        RoomNotificationIcon::Geometry { shape, color } => ApiRoomNotificationIcon::Geometry {
+            shape: shape.clone(),
+            color: color.clone(),
+        },
     }
 }
 
@@ -247,5 +251,8 @@ fn icon_from_api(icon: ApiRoomNotificationIcon) -> RoomNotificationIcon {
             RoomNotificationIcon::Badge { glyph, color }
         }
         ApiRoomNotificationIcon::Image { path } => RoomNotificationIcon::Image { path },
+        ApiRoomNotificationIcon::Geometry { shape, color } => {
+            RoomNotificationIcon::Geometry { shape, color }
+        }
     }
 }

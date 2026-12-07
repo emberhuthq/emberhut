@@ -71,6 +71,27 @@ async fn room_notification_prefs_crud_batch_and_snapshot() {
     assert_eq!(updated.updated_at, at(20));
     assert_eq!(store.get(ops.id).await.unwrap(), Some(updated));
 
+    // Geometry icons round-trip with and without an accent colour.
+    for icon in [
+        RoomNotificationIcon::Geometry {
+            shape: "orbit".to_owned(),
+            color: None,
+        },
+        RoomNotificationIcon::Geometry {
+            shape: "hex".to_owned(),
+            color: Some("#5B74A8".to_owned()),
+        },
+    ] {
+        let geometry_prefs = RoomNotificationPrefs {
+            icon: Some(icon),
+            ..image_prefs.clone()
+        };
+        let saved = store.upsert(ops.id, &geometry_prefs, at(25)).await.unwrap();
+        assert_eq!(saved.prefs, geometry_prefs);
+        assert_eq!(store.get_or_default(ops.id).await.unwrap(), geometry_prefs);
+    }
+    store.upsert(ops.id, &image_prefs, at(26)).await.unwrap();
+
     // Upsert defaults/none icon for web and check batch + list ordering.
     let web_prefs = RoomNotificationPrefs {
         sound: NotificationSound::Ember,

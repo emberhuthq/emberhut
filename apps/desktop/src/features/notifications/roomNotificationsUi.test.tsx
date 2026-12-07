@@ -142,7 +142,7 @@ describe("Per-room notification UI & Settings overview", () => {
     // Edit button opens RoomNotificationModal for room 2 ("Desktop Shell")
     fireEvent.click(screen.getByTestId("room-notif-edit-2"));
     expect(screen.getByTestId("room-notification-modal")).toBeInTheDocument();
-    expect(screen.getByText("Notification settings · Desktop Shell")).toBeInTheDocument();
+    expect(screen.getByText("Room icon & notifications · Desktop Shell")).toBeInTheDocument();
   });
 
   it("dispatches customized test notification via Electron bridge and renders sidebar room icon badges and mute indicator", async () => {
@@ -169,11 +169,14 @@ describe("Per-room notification UI & Settings overview", () => {
       </div>,
     );
 
-    // Preview rooms 2 and 5 include badge icons, and room 5 is muted in sidebar
-    expect(screen.getAllByTestId("room-icon-badge").length).toBeGreaterThanOrEqual(2);
+    // Preview rooms show chosen geometries (2, 3, 4, 5), a glyph badge (7) and an automatic geometry (6); room 5 is muted
+    expect(screen.getByTestId("sidebar-room-2").querySelector("[data-shape]")).toHaveAttribute("data-shape", "orbit");
+    expect(screen.getByTestId("sidebar-room-3").querySelector("[data-shape]")).toHaveAttribute("data-shape", "hex");
+    expect(screen.getByTestId("sidebar-room-6").querySelector("[data-testid='room-icon-default']")).toHaveAttribute("data-shape", "quad");
+    expect(screen.getAllByTestId("room-icon-badge").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByLabelText("Muted")).toBeInTheDocument();
 
-    // Select room 2 (Important only, Time-Sensitive, Chime, 🚀 badge) and click Send test inside modal
+    // Select room 2 (Important only, Time-Sensitive, Chime, orbit geometry) and click Send test inside modal
     store.getState().selectRoom(2);
     fireEvent.click(await screen.findByTestId("room-notifications-trigger"));
     fireEvent.click(screen.getByTestId("room-notif-test-btn"));
@@ -188,7 +191,50 @@ describe("Per-room notification UI & Settings overview", () => {
       silent: false,
       urgency: "critical",
       sound: "chime",
-      icon: { kind: "badge", glyph: "🚀", color: "#2563EB" },
+      icon: { kind: "geometry", shape: "orbit" },
     });
+  });
+
+  it("picks a geometry and tint in the modal, previews it live, and saves it; automatic geometry stores no icon", async () => {
+    const { store } = renderWithStore(<WorkspaceHeader isMac={false} />, (s) => s.getState().selectRoom(6));
+
+    // Room 6 has no icon: the header shows its automatic geometry and opens the picker.
+    expect(screen.getByTestId("room-header-icon").querySelector("[data-shape]")).toHaveAttribute("data-shape", "quad");
+    fireEvent.click(screen.getByTestId("room-header-icon"));
+    expect(screen.getByTestId("room-geometry-picker")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Geometry" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getAllByRole("button", { name: /^Geometry / })).toHaveLength(16);
+    expect(screen.getByTestId("room-geometry-quad")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("room-notif-save-btn")).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("room-geometry-arch"));
+    fireEvent.click(screen.getByTestId("room-geometry-tint-dusk"));
+    expect(screen.getByTestId("room-geometry-name")).toHaveTextContent("Arch");
+    const previewMark = screen.getByTestId("room-notif-preview-card").querySelector("[data-testid='room-icon-geometry']");
+    expect(previewMark).toHaveAttribute("data-shape", "arch");
+
+    fireEvent.click(screen.getByTestId("room-notif-save-btn"));
+    await vi.waitFor(() => {
+      expect(store.getState().roomNotificationsByRoom[6]?.icon).toEqual({ kind: "geometry", shape: "arch", color: "#5B74A8" });
+      expect(screen.queryByTestId("room-notification-modal")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("room-header-icon").querySelector("[data-shape]")).toHaveAttribute("data-shape", "arch");
+
+    // Back to the automatic, monochrome geometry clears the stored icon.
+    fireEvent.click(screen.getByTestId("room-header-icon"));
+    fireEvent.click(screen.getByTestId("room-geometry-auto"));
+    fireEvent.click(screen.getByTestId("room-geometry-mono"));
+    fireEvent.click(screen.getByTestId("room-notif-save-btn"));
+    await vi.waitFor(() => {
+      expect(store.getState().roomNotificationsByRoom[6]?.icon).toBeUndefined();
+    });
+  });
+
+  it("opens the room icon picker from a sidebar room's context menu", () => {
+    renderWithStore(<WorkspaceSidebar isMac={false} />);
+    fireEvent.contextMenu(screen.getByTestId("sidebar-room-3"));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Room icon & notifications/ }));
+    expect(screen.getByText("Room icon & notifications · Design System")).toBeInTheDocument();
+    expect(screen.getByTestId("room-geometry-hex")).toHaveAttribute("aria-pressed", "true");
   });
 });

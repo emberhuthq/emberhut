@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, LivingEmberMark, Tooltip, cn } from "@/design-system/index.ts";
+import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { listSidebarRooms } from "./sidebarRooms.ts";
 import { SystemHealthPopover } from "./SystemHealthPopover.tsx";
@@ -7,6 +8,9 @@ import { useShellCounts } from "./useShellCounts.ts";
 
 /** How long the rail's mark is hovered before it turns into the "open sidebar" glyph. */
 export const RAIL_MARK_SWAP_MS = 150;
+
+/** How many rooms the rail lists by their emblem before the rest fold behind the "More rooms" button. */
+export const RAIL_ROOM_LIMIT = 6;
 
 interface RailButtonProps {
   label: string;
@@ -66,6 +70,7 @@ export function WorkspaceRail({ isMac }: WorkspaceRailProps) {
   const route = useWorkspace((s) => s.route);
   const activeRoom = useWorkspace((s) => s.activeRoom);
   const liveTurn = useWorkspace((s) => s.liveTurn);
+  const roomNotificationsByRoom = useWorkspace((s) => s.roomNotificationsByRoom);
   const { needsCount, openTaskCount } = useShellCounts();
   const [markHover, setMarkHover] = useState(false);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -80,8 +85,10 @@ export function WorkspaceRail({ isMac }: WorkspaceRailProps) {
   const { mainRoom, regularRooms } = listSidebarRooms(state?.rooms ?? [], state?.agents);
   const mainRoomId = mainRoom?.id ?? 1;
   const emberBusy = Boolean(liveTurn || mainRoom?.busy);
-  const roomsUnread = regularRooms.some((r) => r.unread > 0);
-  const roomsNeedYou = regularRooms.some((r) => r.needs > 0);
+  const railRooms = regularRooms.slice(0, RAIL_ROOM_LIMIT);
+  const foldedRooms = regularRooms.slice(RAIL_ROOM_LIMIT);
+  const roomsUnread = foldedRooms.some((r) => r.unread > 0);
+  const roomsNeedYou = foldedRooms.some((r) => r.needs > 0);
   const mod = isMac ? "⌘" : "Ctrl+";
   const openSidebar = () => store.getState().setSidebarOpen(true);
 
@@ -147,11 +154,33 @@ export function WorkspaceRail({ isMac }: WorkspaceRailProps) {
         >
           <Icon name="check-square" className="h-[18px] w-[18px]" aria-hidden="true" />
         </RailButton>
-        {regularRooms.length > 0 && (
+        {railRooms.length > 0 && <div aria-hidden="true" className="my-1 h-px w-5 bg-[var(--eh-border-subtle)]" />}
+        {railRooms.map((room) => (
           <RailButton
-            label="Rooms"
+            key={room.id}
+            label={room.name}
+            testId={`rail-room-${room.id}`}
+            selected={route.kind === "room" && activeRoom === room.id}
+            dot={room.needs > 0 ? "warning" : room.unread > 0 ? "unread" : undefined}
+            onClick={() => store.getState().selectRoom(room.id)}
+          >
+            {room.busy ? (
+              <LivingEmberMark size={16} state="working" />
+            ) : (
+              <RoomIconBadge
+                icon={(roomNotificationsByRoom[room.id] ?? room.notifications)?.icon}
+                roomName={room.name}
+                roomKey={String(room.id)}
+                size="title"
+              />
+            )}
+          </RailButton>
+        ))}
+        {foldedRooms.length > 0 && (
+          <RailButton
+            label={`More rooms · ${foldedRooms.length}`}
             testId="rail-nav-rooms"
-            selected={route.kind === "room" && activeRoom !== mainRoomId}
+            selected={route.kind === "room" && foldedRooms.some((r) => r.id === activeRoom)}
             dot={roomsNeedYou ? "warning" : roomsUnread ? "unread" : undefined}
             onClick={openSidebar}
           >

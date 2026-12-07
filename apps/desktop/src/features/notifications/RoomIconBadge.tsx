@@ -1,36 +1,42 @@
 import { useEffect, useState } from "react";
 import type { RoomNotificationIcon } from "@/api/types.ts";
-import { ROOM_BADGE_DEFAULT_COLOR, cn, Icon } from "@/design-system/index.ts";
+import { ROOM_BADGE_DEFAULT_COLOR, cn } from "@/design-system/index.ts";
 import { badgeContrastColor } from "@/state/roomNotifications.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { RoomGeometryMark } from "./RoomGeometryMark.tsx";
+import { defaultRoomGeometry, parseRoomGeometryShape } from "./roomGeometries.ts";
 import { getCachedRoomIconImageDataUrl, resolveRoomNotificationIconDataUrl } from "./roomIconRenderer.ts";
 
-export type RoomIconBadgeSize = "xs" | "sm" | "md" | "lg";
+/** 16px sidebar/rail, 20px header, 24px card, 32px, 40px preview. */
+export type RoomIconBadgeSize = "xs" | "title" | "sm" | "md" | "lg";
 
 export interface RoomIconBadgeProps {
   icon?: RoomNotificationIcon | null;
   roomName: string;
+  /** Stable key for the room's default geometry (its id); falls back to the room name. */
+  roomKey?: string;
   size?: RoomIconBadgeSize;
   previewDataUrl?: string | null;
   className?: string;
 }
 
+const SIZE_PX: Record<RoomIconBadgeSize, number> = { xs: 16, title: 20, sm: 24, md: 32, lg: 40 };
+
 const SIZE_CLASSES: Record<RoomIconBadgeSize, string> = {
   xs: "h-4 w-4 text-micro",
+  title: "h-5 w-5 text-micro",
   sm: "h-6 w-6 text-caption",
   md: "h-8 w-8 text-body",
   lg: "h-10 w-10 text-section-title",
 };
 
-const DEFAULT_ICON_SIZES: Record<RoomIconBadgeSize, string> = {
-  xs: "h-2.5 w-2.5",
-  sm: "h-3.5 w-3.5",
-  md: "h-4 w-4",
-  lg: "h-5 w-5",
-};
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-/** Circular room icon badge displaying a custom glyph/color badge, cached room image, or subtle default monogram. */
-export function RoomIconBadge({ icon, roomName, size = "sm", previewDataUrl, className }: RoomIconBadgeProps) {
+/**
+ * A room's icon: its geometric emblem (chosen, or the quiet deterministic default when none is set), a glyph badge, or
+ * a cached room image. Geometry draws bare in the theme ink, or in its chosen quiet tint.
+ */
+export function RoomIconBadge({ icon, roomName, roomKey, size = "sm", previewDataUrl, className }: RoomIconBadgeProps) {
   const store = useWorkspaceStoreApi();
   const client = store.getState().getClient();
   const baseUrl = client?.getBaseUrl() ?? "preview";
@@ -70,7 +76,7 @@ export function RoomIconBadge({ icon, roomName, size = "sm", previewDataUrl, cla
   const sizeCls = SIZE_CLASSES[size];
 
   if (icon?.kind === "badge") {
-    const cleanColor = /^#[0-9a-fA-F]{6}$/.test(icon.color.trim()) ? icon.color.trim().toUpperCase() : ROOM_BADGE_DEFAULT_COLOR;
+    const cleanColor = HEX_COLOR.test(icon.color.trim()) ? icon.color.trim().toUpperCase() : ROOM_BADGE_DEFAULT_COLOR;
     const glyph = icon.glyph.trim() || roomName.trim().slice(0, 1).toUpperCase() || "•";
     return (
       <span
@@ -116,18 +122,35 @@ export function RoomIconBadge({ icon, roomName, size = "sm", previewDataUrl, cla
     );
   }
 
-  const initial = roomName.trim().slice(0, 1).toUpperCase();
+  const fallbackShape = defaultRoomGeometry(roomKey ?? roomName);
+  if (icon?.kind === "geometry") {
+    const shape = parseRoomGeometryShape(icon.shape) ?? fallbackShape;
+    const tint = icon.color && HEX_COLOR.test(icon.color.trim()) ? icon.color.trim().toUpperCase() : null;
+    return (
+      <span
+        data-testid="room-icon-geometry"
+        data-shape={shape}
+        aria-hidden="true"
+        className={cn(
+          "inline-flex shrink-0 select-none items-center justify-center",
+          !tint && "text-[var(--eh-text-secondary)]",
+          sizeCls,
+          className,
+        )}
+      >
+        <RoomGeometryMark shape={shape} size={SIZE_PX[size]} color={tint} />
+      </span>
+    );
+  }
+
   return (
     <span
       data-testid="room-icon-default"
+      data-shape={fallbackShape}
       aria-hidden="true"
-      className={cn(
-        "inline-flex shrink-0 select-none items-center justify-center rounded-full bg-[var(--eh-accent-soft)] font-semibold text-[var(--eh-accent)]",
-        sizeCls,
-        className,
-      )}
+      className={cn("inline-flex shrink-0 select-none items-center justify-center text-[var(--eh-text-tertiary)]", sizeCls, className)}
     >
-      {initial ? initial : <Icon name="bell" className={DEFAULT_ICON_SIZES[size]} />}
+      <RoomGeometryMark shape={fallbackShape} size={SIZE_PX[size]} />
     </span>
   );
 }
