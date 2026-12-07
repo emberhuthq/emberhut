@@ -35811,7 +35811,7 @@
         "properties": {
           "preset": {
             "type": "string",
-            "description": "The preset's id (`linear`, `raycast`, `paper`, `graphite`, ...)."
+            "description": "The preset's id (`monochrome`, `pure-black`, `liquid-glass`, `linear`, `paper`, ...)."
           },
           "appearance": {
             "$ref": "#/components/schemas/Appearance",
