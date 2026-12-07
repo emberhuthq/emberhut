@@ -11,10 +11,10 @@ use emberhut_plugin_sdk::KernelEventPublisher;
 use jisr_core::{BoxFuture, EventSink, SignalEvent, SignalKind, SinkError, Timestamp};
 use jisr_github::GitHubClock;
 use jisr_runtime::Clock as JisrClock;
-use jisr_sqlite::SqliteStore;
 use serde_json::json;
 
 use crate::dto::JisrSignalEventView;
+use crate::sqlite_store::JisrSqliteStore;
 
 const RECENT_RING_CAPACITY: usize = 128;
 
@@ -64,11 +64,11 @@ pub(crate) struct JisrTelemetryCounters {
     pub(crate) webhooks_ignored: AtomicU64,
 }
 
-/// [`EventSink`] enforcing commit-after-persist order: persists to `SqliteStore` first, then
-/// updates the bounded recent-events ring and emits `PluginEvent("signal_ingested", ...)`.
+/// [`EventSink`] enforcing commit-after-persist order: persists to `JisrSqliteStore` first,
+/// then updates the bounded recent-events ring and emits `PluginEvent("signal_ingested", ...)`.
 #[derive(Debug)]
 pub(crate) struct EmberhutBridgeSink {
-    sqlite: Arc<SqliteStore>,
+    sqlite: Arc<JisrSqliteStore>,
     publisher: Option<KernelEventPublisher>,
     counters: Arc<JisrTelemetryCounters>,
     recent_ring: RwLock<VecDeque<JisrSignalEventView>>,
@@ -76,7 +76,7 @@ pub(crate) struct EmberhutBridgeSink {
 
 impl EmberhutBridgeSink {
     pub(crate) fn new(
-        sqlite: Arc<SqliteStore>,
+        sqlite: Arc<JisrSqliteStore>,
         publisher: Option<KernelEventPublisher>,
         counters: Arc<JisrTelemetryCounters>,
         initial_recent: Vec<JisrSignalEventView>,

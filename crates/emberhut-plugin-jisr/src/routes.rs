@@ -166,7 +166,7 @@ async fn delete_connector(
         .map_err(map_op_err)
 }
 
-/// List recent canonical inbound signal events persisted in `jisr-sqlite` (newest first).
+/// List recent canonical inbound signal events persisted in Jisr SQLite (newest first).
 #[utoipa::path(
     get,
     path = "/events",
@@ -184,7 +184,11 @@ async fn get_events(
     Query(query): Query<JisrEventsQuery>,
 ) -> RouteResult<JisrEventsResponse> {
     validate_dto(&query)?;
-    service.list_events(&query).map(Json).map_err(map_op_err)
+    service
+        .list_events(&query)
+        .await
+        .map(Json)
+        .map_err(map_op_err)
 }
 
 /// Trigger a manual incremental cursor-pull cycle for one connection or all enabled connections.

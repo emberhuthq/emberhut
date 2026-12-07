@@ -519,9 +519,16 @@ mod tests {
     async fn the_migration_goes_down_and_up_again() {
         let (store, _dir) = store().await;
         let manager = SchemaManager::new(&store.conn);
-        migration::Migrator::down(&store.conn, None).await.unwrap();
+        // Run down and up inside write transactions (matching Store::open) so all DDL executes
+        // on one pooled connection; sea-orm-migration runs non-transactionally on SQLite, which
+        // otherwise lets a second connection retain a stale schema cache across CREATE INDEX.
+        let txn = store.begin_write().await.unwrap();
+        migration::Migrator::down(&txn, None).await.unwrap();
+        txn.commit().await.unwrap();
         assert!(!manager.has_table("machines").await.unwrap());
-        migration::Migrator::up(&store.conn, None).await.unwrap();
+        let txn = store.begin_write().await.unwrap();
+        migration::Migrator::up(&txn, None).await.unwrap();
+        txn.commit().await.unwrap();
         assert!(manager.has_table("machines").await.unwrap());
     }
 

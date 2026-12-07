@@ -1,6 +1,6 @@
 [package]
 name = "emberhut-plugin-jisr"
-description = "Built-in Jisr inbound connector bridge microkernel plugin (ADR 0043 / ADR 0042 Phase 2e) wrapping jisr-core, jisr-runtime, jisr-sqlite, and jisr-github."
+description = "Built-in Jisr inbound connector bridge microkernel plugin (ADR 0043 / ADR 0042 Phase 2e) wrapping jisr-core, jisr-runtime, and jisr-github with sqlx SQLite persistence."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,7 +20,7 @@ garde = { workspace = true, features = ["derive"] }
 jisr-core = { workspace = true }
 jisr-github = { workspace = true }
 jisr-runtime = { workspace = true }
-jisr-sqlite = { workspace = true }
+sea-orm = { workspace = true, features = ["runtime-tokio", "sqlx-sqlite"] }
 rustls = { workspace = true, features = ["ring", "std"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

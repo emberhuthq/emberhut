@@ -640,7 +640,7 @@ async fn jisr_github_rest_poll_etag_rate_limit_and_sqlite_cursor_resume() {
     let dir = tempfile::tempdir().unwrap();
     let sqlite_path = dir.path().join("jisr-state.db").display().to_string();
 
-    // Session 1: configure file-backed jisr-sqlite, poll issues/pulls/comments, persist ETags.
+    // Session 1: configure file-backed Jisr SQLite, poll issues/pulls/comments, persist ETags.
     {
         let (_assistant, state) = boot_state_in(dir.path()).await;
         let bearer = sign_in_bearer(&state).await;

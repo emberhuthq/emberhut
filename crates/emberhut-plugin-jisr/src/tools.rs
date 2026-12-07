@@ -102,6 +102,7 @@ impl PluginTool for JisrRecentTool {
                     source: args.source,
                     limit: Some(args.limit.unwrap_or(10)),
                 })
+                .await
                 .map_err(map_tool_err)?;
             PluginToolOutput::json(&resp)
         })

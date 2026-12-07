@@ -37,7 +37,6 @@ bunyan-perceive = { git = "https://github.com/aboudzein/bunyan", rev = "d479b192
 jisr-core = { git = "https://github.com/aboudzein/jisr", rev = "e9be524e04114940a2948a76854516854c365209", default-features = false }
 jisr-github = { git = "https://github.com/aboudzein/jisr", rev = "e9be524e04114940a2948a76854516854c365209", default-features = false }
 jisr-runtime = { git = "https://github.com/aboudzein/jisr", rev = "e9be524e04114940a2948a76854516854c365209", default-features = false }
-jisr-sqlite = { git = "https://github.com/aboudzein/jisr", rev = "e9be524e04114940a2948a76854516854c365209", default-features = false }
 anyhow = "1.0.100"
 axum = { version = "0.8.9", default-features = false }
 base64 = "0.23.1"

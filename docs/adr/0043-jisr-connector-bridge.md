@@ -8,7 +8,7 @@
 
 Emberhut needs a vendor-neutral, durable bridge for ingesting external signals (starting with GitHub issues, pull requests, issue comments, check/workflow updates, and notifications) into the microkernel event stream and operator views without bloating `emberhut-server`'s core service graph or coupling external provider protocols directly into `AppState`.
 
-To keep protocol normalization, retry semantics, lease fencing, and cursor checkpoints reusable across standalone CLI tools, workers, and embedded apps, the connector runtime lives in the external `jisr` library family (`jisr-core`, `jisr-runtime`, `jisr-sqlite`, and `jisr-github`). Wrapping those libraries in a dedicated built-in microkernel plugin (`crates/emberhut-plugin-jisr`) completes [ADR 0042](0042-microkernel-plugin-architecture.md) Phase 2e while upholding strict safety boundaries:
+To keep protocol normalization, retry semantics, lease fencing, and cursor checkpoints reusable across standalone CLI tools, workers, and embedded apps, the connector runtime lives in the external `jisr` library family (`jisr-core`, `jisr-runtime`, and `jisr-github`). Wrapping those libraries in a dedicated built-in microkernel plugin (`crates/emberhut-plugin-jisr`) with an async `sqlx` SQLite storage adapter completes [ADR 0042](0042-microkernel-plugin-architecture.md) Phase 2e while upholding strict safety boundaries:
 
 1. **Strictly inbound-only isolation.** External bridge connectors must never execute outbound mutations, post comments, modify tickets, or dispatch actions back to upstream providers.
 2. **Fail-open fresh installs.** Unconfigured servers, developer checkouts, and CI runs must boot cleanly with zero network traffic, zero required credentials, and `PluginHealthStatus::Healthy`.
@@ -17,7 +17,7 @@ To keep protocol normalization, retry semantics, lease fencing, and cursor check
 
 ## Decision
 
-We introduce `crates/emberhut-plugin-jisr` as the 8th built-in microkernel plugin (`plugin_id = "jisr"`), bridging `jisr-core`, `jisr-runtime`, `jisr-sqlite`, and `jisr-github` into Emberhut's microkernel.
+We introduce `crates/emberhut-plugin-jisr` as the 8th built-in microkernel plugin (`plugin_id = "jisr"`), bridging `jisr-core`, `jisr-runtime`, and `jisr-github` into Emberhut's microkernel alongside an async `sqlx` `StateStore`/`EventSink` adapter (`JisrSqliteStore`) using the canonical `jisr-sqlite` v1 schema.
 
 ### 1. Layered Architecture & Crate Dependencies
 
@@ -32,14 +32,14 @@ We introduce `crates/emberhut-plugin-jisr` as the 8th built-in microkernel plugi
 |                emberhut-plugin-jisr (ADR 0042 Phase 2e)           |
 |  - Manifest, SQLite config/connections (plugin_jisr_connections)  |
 |  - OpenApiRouter (/api/plugins/jisr/*) & MCP tools (jisr_*)       |
-|  - EmberhutBridgeSink -> jisr-sqlite + KernelEventBus -> LiveHub  |
+|  - JisrSqliteStore (sqlx) -> KernelEventBus -> LiveHub            |
 |  - EnvOrMemorySecretStore (env var names only, zero unsafe)       |
 +---------------------------------+---------------------------------+
                                   |
          +------------------------+------------------------+
          v                        v                        v
 +-----------------+    +--------------------+    +------------------+
-|  jisr-runtime   |    |    jisr-github     |    |   jisr-sqlite    |
+|  jisr-runtime   |    |    jisr-github     |    |  sqlx SqlitePool |
 | Hybrid push+pull|    | HMAC-SHA256 webhook|    | WAL StateStore + |
 | Leases & backoff|    | ETag/304 REST pull |    | EventSink tables |
 +--------+--------+    +---------+----------+    +--------+---------+
@@ -51,7 +51,7 @@ We introduce `crates/emberhut-plugin-jisr` as the 8th built-in microkernel plugi
                            +-----------+
 ```
 
-Workspace dependencies pin `jisr-core`, `jisr-runtime`, `jisr-sqlite`, and `jisr-github` to an immutable git commit revision in `Cargo.toml` and allow-list the upstream repository in `deny.toml` matching `bunyan-*`.
+Workspace dependencies pin `jisr-core`, `jisr-runtime`, and `jisr-github` to an immutable git commit revision in `Cargo.toml` and allow-list the upstream repository in `deny.toml` matching `bunyan-*`. `emberhut-plugin-jisr` implements `jisr_core::{StateStore, EventSink}` directly over Emberhut's workspace `sea_orm::sqlx::SqlitePool` (`libsqlite3-sys 0.40.0` / SQLite 3.54.1) rather than pulling `jisr-sqlite`/`rusqlite`, keeping a single SQLite driver across the workspace with zero advisory ignores.
 
 ### 2. Strictly Inbound-Only & Vendor-Neutral Boundary
 
@@ -63,7 +63,7 @@ Workspace dependencies pin `jisr-core`, `jisr-runtime`, `jisr-sqlite`, and `jisr
 
 On fresh installs and in tests:
 
-- Plugin config defaults to `enabled: false`, `backgroundPolling: false`, `injectTurnContext: false`, and in-memory `jisr_sqlite::SqliteStore::open_in_memory()`.
+- Plugin config defaults to `enabled: false`, `backgroundPolling: false`, `injectTurnContext: false`, and an in-memory `JisrSqliteStore::open_in_memory()`.
 - Registration (`EmberhutPlugin::init`) validates plugin metadata and opens the store without making any outbound HTTP requests or spawning background polling tasks when disabled or when zero connections are configured.
 - `EmberhutPlugin::health()` reports `PluginHealthStatus::Healthy` when disabled or idle with zero connections, ensuring `GET /api/plugins` reports all 8 built-in plugins healthy out of the box.
 - Explicit sync (`POST /api/plugins/jisr/sync`) and webhook ingestion (`POST /api/plugins/jisr/webhooks/github/{connection_id}`) return `503 Service Unavailable` when the plugin is disabled (after webhook signature authentication succeeds).
@@ -71,13 +71,13 @@ On fresh installs and in tests:
 ### 4. Storage Split & Secret Isolation
 
 - **Emberhut plugin storage (`PluginStoreHandle`):** Migration `0001_jisr_tables.sql` creates `plugin_jisr_connections` (`connection_id`, `connector_id`, `enabled`, `config_json`, `updated_at_secs`) and persists global plugin settings under `plugin:jisr:config`.
-- **Jisr operational storage (`jisr-sqlite`):** Manages `jisr_cursors`, `jisr_dedupe`, `jisr_leases`, `jisr_health`, and `jisr_events` in WAL mode (`foreign_keys = ON`, `busy_timeout = 5000`). When `sqlitePath` is configured, cursor checkpoints (`ETag`, `If-Modified-Since`, `since_utc`, pagination offsets) resume seamlessly across server restarts.
+- **Jisr operational storage (`JisrSqliteStore` over `sqlx`):** Manages the canonical `jisr_cursors`, `jisr_dedupe`, `jisr_leases`, `jisr_health`, and `jisr_events` tables in WAL mode (`foreign_keys = ON`, `busy_timeout = 5000`). When `sqlitePath` is configured, cursor checkpoints (`ETag`, `If-Modified-Since`, `since_utc`, pagination offsets) resume seamlessly across server restarts.
 - **Secret isolation:** Connection definitions store only environment variable names (`tokenEnv`, `webhookSecretEnv`). `EnvOrMemorySecretStore` resolves credentials at runtime from process environment variables or an ephemeral in-memory map (for deterministic tests without calling `unsafe` `std::env::set_var`). Raw secrets are never serialized in SQLite rows, OpenAPI payloads, logs, or SSE events.
 
 ### 5. Commit-After-Persist Event Stream & Webhook Authentication
 
-- **`EmberhutBridgeSink`:** Wraps `Arc<SqliteStore>` as a `jisr_core::EventSink`. When a batch arrives (from polling or webhooks):
-  1. `SqliteStore::emit_batch` persists events durably first (`INSERT OR IGNORE`).
+- **`EmberhutBridgeSink`:** Wraps `Arc<JisrSqliteStore>` as a `jisr_core::EventSink`. When a batch arrives (from polling or webhooks):
+  1. `JisrSqliteStore::emit_batch` persists events durably first (`INSERT OR IGNORE`).
   2. An in-memory bounded ring cache and telemetry counters update atomically.
   3. Compact metadata notifications emit onto `KernelEventBus` (`plugin_id = "jisr"`, topic `"signal_ingested"`), bridging automatically to `LiveHub` SSE `plugin_event` frames.
   4. Only after `emit_batch` succeeds does `jisr-runtime` or `jisr_github::ingest_webhook` invoke `mark_seen` and commit `put_cursor`.

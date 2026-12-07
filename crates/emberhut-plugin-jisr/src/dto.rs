@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{IntoParams, ToSchema};
 
-/// Persistence mode for `jisr-sqlite` cursor, dedupe, lease, health, and event tables.
+/// Persistence mode for Jisr SQLite cursor, dedupe, lease, health, and event tables.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum JisrStorageMode {
@@ -34,7 +34,7 @@ pub struct JisrConfigView {
     pub idle_poll_interval_secs: u64,
     /// Maximum tokens injected into `before_turn_context` (`32..=2048`).
     pub max_context_tokens: usize,
-    /// Optional SQLite database path for durable `jisr-sqlite` cursor/event persistence.
+    /// Optional SQLite database path for durable Jisr SQLite cursor/event persistence.
     #[serde(default)]
     pub sqlite_path: Option<String>,
 }
@@ -122,7 +122,7 @@ pub struct JisrStatusResponse {
     pub connectors: JisrConnectorSummaryView,
     /// Cumulative runtime counters.
     pub telemetry: JisrTelemetryView,
-    /// Total canonical events persisted in `jisr-sqlite`.
+    /// Total canonical events persisted in Jisr SQLite.
     pub stored_events_count: usize,
 }
 
@@ -152,7 +152,7 @@ pub struct JisrConnectorManifestView {
     pub capabilities: JisrCapabilitiesView,
 }
 
-/// Per-connection operational health tracked in `jisr-sqlite`.
+/// Per-connection operational health tracked in Jisr SQLite.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum JisrHealthBand {
@@ -189,7 +189,7 @@ pub struct JisrConnectionHealthView {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct JisrCursorSummaryView {
-    /// `true` when at least one cursor checkpoint is saved in `jisr-sqlite`.
+    /// `true` when at least one cursor checkpoint is saved in Jisr SQLite.
     pub has_cursor: bool,
     /// RFC 3339 timestamp when the cursor last advanced, if present.
     #[serde(default)]

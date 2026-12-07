@@ -1,6 +1,6 @@
 //! Built-in Emberhut microkernel plugin (`ADR 0043` / `ADR 0042` Phase 2e) wrapping
-//! `jisr-core`, `jisr-runtime`, `jisr-sqlite`, and `jisr-github` as a strictly inbound-only,
-//! vendor-neutral connector bridge.
+//! `jisr-core`, `jisr-runtime`, and `jisr-github` with async `sqlx` SQLite persistence as a
+//! strictly inbound-only, vendor-neutral connector bridge.
 
 mod bridge;
 pub mod dto;
@@ -8,6 +8,7 @@ mod hooks;
 mod routes;
 mod secrets;
 mod service;
+mod sqlite_store;
 mod store;
 mod tools;
 
@@ -64,7 +65,7 @@ pub const JISR_MANIFEST: PluginManifest = PluginManifest {
     name: "Jisr Bridges",
     version: env!("CARGO_PKG_VERSION"),
     description: "Strictly inbound-only external connector bridge wrapping jisr-core, \
-                  jisr-runtime, jisr-sqlite, and jisr-github.",
+                  jisr-runtime, and jisr-github with SQLite resume.",
     capabilities: JISR_CAPABILITIES,
     hooks: JISR_HOOKS,
     migrations: JISR_MIGRATIONS,
@@ -530,6 +531,7 @@ mod tests {
         let events = plugin_restarted
             .service
             .list_events(&JisrEventsQuery::default())
+            .await
             .unwrap();
         assert_eq!(events.total, 2);
 

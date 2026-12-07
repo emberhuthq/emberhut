@@ -14081,7 +14081,7 @@
         "tags": [
           "jisr-plugin"
         ],
-        "summary": "List recent canonical inbound signal events persisted in `jisr-sqlite` (newest first).",
+        "summary": "List recent canonical inbound signal events persisted in Jisr SQLite (newest first).",
         "operationId": "get_events",
         "parameters": [
           {
@@ -23627,7 +23627,7 @@
               "string",
               "null"
             ],
-            "description": "Optional SQLite database path for durable `jisr-sqlite` cursor/event persistence."
+            "description": "Optional SQLite database path for durable Jisr SQLite cursor/event persistence."
           }
         }
       },
@@ -23943,7 +23943,7 @@
         "properties": {
           "hasCursor": {
             "type": "boolean",
-            "description": "`true` when at least one cursor checkpoint is saved in `jisr-sqlite`."
+            "description": "`true` when at least one cursor checkpoint is saved in Jisr SQLite."
           },
           "updatedAtUtc": {
             "type": [
@@ -24008,7 +24008,7 @@
       },
       "JisrHealthBand": {
         "type": "string",
-        "description": "Per-connection operational health tracked in `jisr-sqlite`.",
+        "description": "Per-connection operational health tracked in Jisr SQLite.",
         "enum": [
           "ok",
           "warn",
@@ -24150,14 +24150,14 @@
           },
           "storedEventsCount": {
             "type": "integer",
-            "description": "Total canonical events persisted in `jisr-sqlite`.",
+            "description": "Total canonical events persisted in Jisr SQLite.",
             "minimum": 0
           }
         }
       },
       "JisrStorageMode": {
         "type": "string",
-        "description": "Persistence mode for `jisr-sqlite` cursor, dedupe, lease, health, and event tables.",
+        "description": "Persistence mode for Jisr SQLite cursor, dedupe, lease, health, and event tables.",
         "enum": [
           "in_memory",
           "file"

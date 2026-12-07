@@ -1,4 +1,4 @@
-//! Core stateful `JisrService` coordinating `PluginStoreHandle`, `jisr-sqlite`, `jisr-github`,
+//! Core stateful `JisrService` coordinating `PluginStoreHandle`, `JisrSqliteStore`, `jisr-github`,
 //! `jisr-runtime`, `EnvOrMemorySecretStore`, `KernelEventPublisher`, and lifecycle hooks.
 
 use std::collections::BTreeMap;
@@ -19,7 +19,6 @@ use jisr_github::{
     WebhookIngestError, WebhookIngestResult, github_manifest, ingest_webhook, verify_signature_256,
 };
 use jisr_runtime::{ConnectionBinding, JisrRuntime, RuntimeConfig, SyncOutcome};
-use jisr_sqlite::SqliteStore;
 use serde_json::json;
 use tokio::sync::{mpsc, watch};
 use url::{Host, Url};
@@ -35,6 +34,7 @@ use crate::dto::{
     JisrSyncResponse, JisrUpsertConnectionRequest, JisrWebhookResponse, JisrWebhookStatus,
 };
 use crate::secrets::{EnvOrMemorySecretStore, is_valid_env_var_name};
+use crate::sqlite_store::JisrSqliteStore;
 use crate::store::{JisrPluginStore, StoredConnectionRecord, default_config};
 
 const DEFAULT_API_BASE_URL: &str = "https://api.github.com";
@@ -60,7 +60,7 @@ pub(crate) enum JisrOpError {
 
 #[derive(Clone)]
 struct ActiveRuntime {
-    sqlite: Arc<SqliteStore>,
+    sqlite: Arc<JisrSqliteStore>,
     sink: Arc<EmberhutBridgeSink>,
     storage_mode: JisrStorageMode,
 }
@@ -178,7 +178,8 @@ impl JisrService {
         let config = plugin_store.load_config().await?;
         let records = plugin_store.list_connections().await?;
 
-        self.open_sqlite_runtime(config.sqlite_path.as_deref())?;
+        self.open_sqlite_runtime(config.sqlite_path.as_deref())
+            .await?;
 
         {
             let mut cfg_guard = self
@@ -221,6 +222,7 @@ impl JisrService {
         let total_events = runtime
             .sqlite
             .list_events_in_scope(&ScopeId::owner())
+            .await
             .map_or(0, |items| items.len());
 
         if !config.enabled {
@@ -264,6 +266,7 @@ impl JisrService {
         let stored_events_count = runtime
             .sqlite
             .list_events_in_scope(&ScopeId::owner())
+            .await
             .map_err(|err| PluginError::Storage(err.to_string()))?
             .len();
         let poller_active = self
@@ -327,7 +330,8 @@ impl JisrService {
 
         if next.sqlite_path != prev_path {
             self.stop_poller().await;
-            self.open_sqlite_runtime(next.sqlite_path.as_deref())?;
+            self.open_sqlite_runtime(next.sqlite_path.as_deref())
+                .await?;
         }
 
         store.save_config(&next).await?;
@@ -510,7 +514,7 @@ impl JisrService {
         })
     }
 
-    pub(crate) fn list_events(
+    pub(crate) async fn list_events(
         &self,
         query: &JisrEventsQuery,
     ) -> Result<JisrEventsResponse, JisrOpError> {
@@ -523,11 +527,13 @@ impl JisrService {
             runtime
                 .sqlite
                 .list_events(&TenantKey::owner(trimmed))
+                .await
                 .map_err(|err| PluginError::Storage(err.to_string()))?
         } else {
             runtime
                 .sqlite
                 .list_events_in_scope(&ScopeId::owner())
+                .await
                 .map_err(|err| PluginError::Storage(err.to_string()))?
         };
 
@@ -903,7 +909,7 @@ impl JisrService {
         runtime_state: &ActiveRuntime,
         config: &JisrConfigView,
         record: &StoredConnectionRecord,
-    ) -> Result<JisrRuntime<SqliteStore, EnvOrMemorySecretStore, EmberhutBridgeSink>, JisrOpError>
+    ) -> Result<JisrRuntime<JisrSqliteStore, EnvOrMemorySecretStore, EmberhutBridgeSink>, JisrOpError>
     {
         let connector = self.build_github_connector(record)?;
         let clock = self
@@ -992,7 +998,7 @@ impl JisrService {
 
     async fn build_connection_view(
         &self,
-        sqlite: &SqliteStore,
+        sqlite: &JisrSqliteStore,
         plugin_enabled: bool,
         record: &StoredConnectionRecord,
     ) -> Result<JisrConnectionView, PluginError> {
@@ -1029,6 +1035,7 @@ impl JisrService {
 
         let stored_events_count = sqlite
             .count_events(&tenant)
+            .await
             .map_err(|err| PluginError::Storage(err.to_string()))?;
 
         Ok(JisrConnectionView {
@@ -1064,7 +1071,7 @@ impl JisrService {
 
     async fn collect_connector_summary(
         &self,
-        sqlite: &SqliteStore,
+        sqlite: &JisrSqliteStore,
         records: &[StoredConnectionRecord],
     ) -> JisrConnectorSummaryView {
         let mut summary = JisrConnectorSummaryView {
@@ -1100,14 +1107,14 @@ impl JisrService {
         summary
     }
 
-    fn open_sqlite_runtime(&self, path: Option<&str>) -> Result<(), PluginError> {
+    async fn open_sqlite_runtime(&self, path: Option<&str>) -> Result<(), PluginError> {
         let (sqlite, storage_mode) = if let Some(p) = path {
-            let opened = SqliteStore::open(p).map_err(|err| {
+            let opened = JisrSqliteStore::open(p).await.map_err(|err| {
                 PluginError::Storage(format!("failed opening jisr sqlite: {err}"))
             })?;
             (Arc::new(opened), JisrStorageMode::File)
         } else {
-            let opened = SqliteStore::open_in_memory().map_err(|err| {
+            let opened = JisrSqliteStore::open_in_memory().await.map_err(|err| {
                 PluginError::Storage(format!("failed opening in-memory jisr sqlite: {err}"))
             })?;
             (Arc::new(opened), JisrStorageMode::InMemory)
@@ -1115,6 +1122,7 @@ impl JisrService {
 
         let existing_events = sqlite
             .list_events_in_scope(&ScopeId::owner())
+            .await
             .map_err(|err| PluginError::Storage(err.to_string()))?;
         let initial_recent: Vec<JisrSignalEventView> =
             existing_events.iter().rev().map(signal_to_view).collect();
