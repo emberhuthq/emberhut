@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { RoomNotificationIcon } from "@/api/types.ts";
-import { cn, Icon } from "@/design-system/index.ts";
+import { ROOM_BADGE_DEFAULT_COLOR, cn, Icon } from "@/design-system/index.ts";
 import { badgeContrastColor } from "@/state/roomNotifications.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { getCachedRoomIconImageDataUrl, resolveRoomNotificationIconDataUrl } from "./roomIconRenderer.ts";
@@ -16,10 +16,10 @@ export interface RoomIconBadgeProps {
 }
 
 const SIZE_CLASSES: Record<RoomIconBadgeSize, string> = {
-  xs: "h-4 w-4 text-[10px]",
-  sm: "h-6 w-6 text-[12px]",
-  md: "h-8 w-8 text-[15px]",
-  lg: "h-10 w-10 text-[19px]",
+  xs: "h-4 w-4 text-micro",
+  sm: "h-6 w-6 text-caption",
+  md: "h-8 w-8 text-body",
+  lg: "h-10 w-10 text-section-title",
 };
 
 const DEFAULT_ICON_SIZES: Record<RoomIconBadgeSize, string> = {
@@ -70,7 +70,7 @@ export function RoomIconBadge({ icon, roomName, size = "sm", previewDataUrl, cla
   const sizeCls = SIZE_CLASSES[size];
 
   if (icon?.kind === "badge") {
-    const cleanColor = /^#[0-9a-fA-F]{6}$/.test(icon.color.trim()) ? icon.color.trim().toUpperCase() : "#E0501E";
+    const cleanColor = /^#[0-9a-fA-F]{6}$/.test(icon.color.trim()) ? icon.color.trim().toUpperCase() : ROOM_BADGE_DEFAULT_COLOR;
     const glyph = icon.glyph.trim() || roomName.trim().slice(0, 1).toUpperCase() || "•";
     return (
       <span

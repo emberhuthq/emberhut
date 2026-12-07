@@ -258,7 +258,7 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
               <button
                 type="button"
                 onClick={() => store.getState().navigate({ kind: "job", jobId: job.id })}
-                className="truncate text-left text-[13.5px] font-semibold text-[var(--eh-text)] hover:text-[var(--eh-accent)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
+                className="truncate text-left text-list font-semibold text-[var(--eh-text)] hover:text-[var(--eh-accent)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
               >
                 {job.title ?? job.name ?? job.id}
               </button>
@@ -268,19 +268,19 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
                   type="button"
                   data-testid={`job-task-link-${job.id}`}
                   onClick={() => store.getState().navigate({ kind: "task", taskId: taskRef.id })}
-                  className="inline-flex items-center rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
+                  className="inline-flex items-center rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-micro font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
                 >
                   E-{taskRef.id} · {taskRef.title}
                 </button>
               )}
             </div>
             {activity && (
-              <div className="mt-0.5 truncate text-[12px] text-[var(--eh-text-muted)]">
+              <div className="mt-0.5 truncate text-caption text-[var(--eh-text-muted)]">
                 {activity.from === "file" ? "File: " : ""}
                 {activity.text}
               </div>
             )}
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] tabular-nums text-[var(--eh-text-faint)]">
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-caption tabular-nums text-[var(--eh-text-faint)]">
               <span className={cn(failed && "font-semibold text-[var(--eh-danger-text)]")}>
                 {failed
                   ? `Failed${job.exit ? ` · ${job.exit}` : ""}`
@@ -294,7 +294,7 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
                 type="button"
                 data-testid={`job-machine-link-${job.id}`}
                 onClick={() => store.getState().navigate({ kind: "machines" })}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-micro font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
               >
                 <Icon name="server" className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span>{job.place ?? job.machine ?? "Hut"}</span>
@@ -341,8 +341,8 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
       <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Activity</h1>
-            <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Activity</h1>
+            <p className="text-caption text-[var(--eh-text-muted)]">
               Live sessions, workers, background processes, and schedules across your machines · {runningCount} running
               {failedCount > 0 ? ` · ${failedCount} failed` : ""}
               {connectionMode !== "preview" ? " · live, every 10 s" : " · preview"}
@@ -388,7 +388,7 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
             {activeWorkers.length > 0 && (
               <Card>
                 <CardBody className="flex flex-col gap-2 py-3">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+                  <div className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
                     Active Task Workers ({activeWorkers.length})
                   </div>
                   {activeWorkers.map((w) => (
@@ -397,14 +397,14 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
                       className="flex items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 hover:bg-[var(--eh-hover)]"
                     >
                       <div className="min-w-0">
-                        <div className="truncate text-[13px] font-medium text-[var(--eh-text)]">{w.title}</div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--eh-text-muted)]">
+                        <div className="truncate text-list font-medium text-[var(--eh-text)]">{w.title}</div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-caption text-[var(--eh-text-muted)]">
                           <span className="truncate">{w.line ?? w.progress ?? w.state}</span>
                           {w.machine && (
                             <button
                               type="button"
                               onClick={() => store.getState().navigate({ kind: "machines" })}
-                              className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
+                              className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-micro font-medium text-[var(--eh-text-muted)] hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
                             >
                               <Icon name="server" className="h-3 w-3 shrink-0" aria-hidden="true" />
                               <span>{w.machine}</span>
@@ -506,7 +506,7 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
                         <button
                           type="button"
                           onClick={() => store.getState().navigate({ kind: "session", sessionId: sess.id })}
-                          className="truncate text-left text-[13.5px] font-semibold text-[var(--eh-text)] hover:text-[var(--eh-accent)] hover:underline"
+                          className="truncate text-left text-list font-semibold text-[var(--eh-text)] hover:text-[var(--eh-accent)] hover:underline"
                         >
                           {sess.title}
                         </button>
@@ -520,23 +520,23 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
                             type="button"
                             data-testid={`activity-session-task-${sess.id}-${taskId}`}
                             onClick={() => store.getState().navigate({ kind: "task", taskId })}
-                            className="inline-flex items-center rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
+                            className="inline-flex items-center rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-micro font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
                           >
                             Task #{taskId}
                           </button>
                         ))}
                       </div>
                       {(sess.ask || sess.doing || sess.statusLine || sess.last) && (
-                        <div className="mt-0.5 truncate text-[12px] text-[var(--eh-text-muted)]">
+                        <div className="mt-0.5 truncate text-caption text-[var(--eh-text-muted)]">
                           {sess.ask ?? sess.doing ?? sess.statusLine ?? sess.last}
                         </div>
                       )}
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--eh-text-faint)]">
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-caption text-[var(--eh-text-faint)]">
                         <button
                           type="button"
                           data-testid={`activity-session-machine-${sess.id}`}
                           onClick={() => store.getState().navigate({ kind: "machines" })}
-                          className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
+                          className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-micro font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
                         >
                           <Icon name="server" className="h-3 w-3 shrink-0" aria-hidden="true" />
                           <span>{sess.place || sess.machine}</span>
@@ -562,7 +562,7 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
 
           <TabPanel value="services" className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-[12.5px] text-[var(--eh-text-muted)]">Always-on servers, feeds, and listeners across your machines.</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Always-on servers, feeds, and listeners across your machines.</div>
               <div className="w-[240px]">
                 <Input
                   value={query}
@@ -592,7 +592,7 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
         </Tabs>
 
         {problem && activeTab !== "scheduled" && (
-          <div className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-[12px] text-[var(--eh-danger-text)]">{problem}</div>
+          <div className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">{problem}</div>
         )}
       </div>
 
@@ -630,7 +630,7 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
           </>
         }
       >
-        <p className="text-[12.5px] font-mono text-[var(--eh-text-muted)]">{confirmJob?.job.command ?? confirmJob?.job.id}</p>
+        <p className="text-caption font-mono text-[var(--eh-text-muted)]">{confirmJob?.job.command ?? confirmJob?.job.id}</p>
       </Dialog>
     </div>
   );

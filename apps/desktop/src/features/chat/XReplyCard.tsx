@@ -138,21 +138,19 @@ export function XReplyCard({ artifact, compact = false, onOpenExternal, onMarkPo
         }}
         className={cn("flex flex-col gap-0.5 text-left", postOpenable ? "cursor-pointer hover:opacity-85" : "cursor-default")}
       >
-        <div className="truncate text-[13px] font-semibold text-[var(--eh-text)]">
+        <div className="truncate text-list font-semibold text-[var(--eh-text)]">
           Reply to @{post.author ?? "post"}
           {post.author_name ? ` · ${post.author_name}` : ""}
         </div>
-        {facts && <div className="truncate text-[11.5px] text-[var(--eh-text-faint)]">{facts}</div>}
+        {facts && <div className="truncate text-caption text-[var(--eh-text-faint)]">{facts}</div>}
         {post.post_text && (
-          <p className={cn("mt-0.5 text-[13px] text-[var(--eh-text-muted)]", compact ? "line-clamp-2" : "line-clamp-6")}>
-            {post.post_text}
-          </p>
+          <p className={cn("mt-0.5 text-list text-[var(--eh-text-muted)]", compact ? "line-clamp-2" : "line-clamp-6")}>{post.post_text}</p>
         )}
       </button>
 
       {/* Pre-post verification callout */}
       {!posted && post.check && (
-        <div className="flex items-start gap-1.5 rounded-[8px] bg-[var(--eh-warn-soft)] px-2.5 py-2 text-[12px] font-medium text-[var(--eh-warn-text)]">
+        <div className="flex items-start gap-1.5 rounded-[8px] bg-[var(--eh-warn-soft)] px-2.5 py-2 text-caption font-medium text-[var(--eh-warn-text)]">
           <Icon name="alert-triangle" className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{post.check}</span>
         </div>
@@ -174,12 +172,12 @@ export function XReplyCard({ artifact, compact = false, onOpenExternal, onMarkPo
                 dimmed && "opacity-50",
               )}
             >
-              {metaLabel && <div className="text-[11.5px] font-semibold text-[var(--eh-text-muted)]">{metaLabel}</div>}
-              <div className="whitespace-pre-wrap text-[13.5px] text-[var(--eh-text)]">{option.text}</div>
-              {option.why && <div className="text-[12px] text-[var(--eh-text-muted)]">{option.why}</div>}
+              {metaLabel && <div className="text-caption font-semibold text-[var(--eh-text-muted)]">{metaLabel}</div>}
+              <div className="whitespace-pre-wrap text-list text-[var(--eh-text)]">{option.text}</div>
+              {option.why && <div className="text-caption text-[var(--eh-text-muted)]">{option.why}</div>}
 
               {used ? (
-                <div className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--eh-success-text)]">
+                <div className="inline-flex items-center gap-1.5 text-caption font-medium text-[var(--eh-success-text)]">
                   <Icon name="check-circle" className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Posted</span>
                 </div>
@@ -239,7 +237,7 @@ export function XReplyCard({ artifact, compact = false, onOpenExternal, onMarkPo
       {/* Top winning replies in the thread (expanded mode) */}
       {!compact && post.room && post.room.top_replies.length > 0 && (
         <div className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-          <div className="text-[11.5px] font-semibold text-[var(--eh-text-muted)]">
+          <div className="text-caption font-semibold text-[var(--eh-text-muted)]">
             {post.room.winners_pattern ? `Winning there: ${post.room.winners_pattern}` : "Winning there"}
           </div>
           {post.room.top_replies.slice(0, 3).map((top, idx) => {
@@ -253,7 +251,7 @@ export function XReplyCard({ artifact, compact = false, onOpenExternal, onMarkPo
                   if (top.url && canOpen) onOpenExternal(top.url);
                 }}
                 className={cn(
-                  "line-clamp-2 text-left text-[11.5px] text-[var(--eh-text-muted)]",
+                  "line-clamp-2 text-left text-caption text-[var(--eh-text-muted)]",
                   canOpen ? "cursor-pointer hover:text-[var(--eh-text)]" : "cursor-default",
                 )}
               >

@@ -20,8 +20,8 @@ export function PinnedMessagesBar({ pinned, variant = "pill", onJumpToMessage, o
   const popoverPanel = (close: () => void) => (
     <div data-testid="pinned-messages-popover" className="flex w-[360px] max-w-[90vw] flex-col gap-2">
       <div className="flex items-center justify-between border-b border-[var(--eh-border-subtle)] pb-1.5">
-        <span className="text-[12px] font-semibold text-[var(--eh-text)]">Pinned in this room</span>
-        <span className="text-[11px] text-[var(--eh-text-faint)]">{pinned.length} total</span>
+        <span className="text-caption font-semibold text-[var(--eh-text)]">Pinned in this room</span>
+        <span className="text-micro text-[var(--eh-text-faint)]">{pinned.length} total</span>
       </div>
       <div className="flex max-h-[280px] flex-col gap-1.5 overflow-y-auto">
         {pinned.map((entry) => (
@@ -29,11 +29,11 @@ export function PinnedMessagesBar({ pinned, variant = "pill", onJumpToMessage, o
             key={entry.id}
             className="flex flex-col gap-1.5 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5"
           >
-            <div className="flex items-center justify-between text-[11px] text-[var(--eh-text-faint)]">
+            <div className="flex items-center justify-between text-micro text-[var(--eh-text-faint)]">
               <span>{entry.mine ? "You" : "Ember"}</span>
               <span>#{entry.id}</span>
             </div>
-            <p className="line-clamp-3 text-[12.5px] leading-[1.45] text-[var(--eh-text)]">{entry.text}</p>
+            <p className="line-clamp-3 text-caption leading-[1.45] text-[var(--eh-text)]">{entry.text}</p>
             <div className="flex items-center justify-end gap-1.5">
               <Button
                 size="sm"
@@ -79,7 +79,7 @@ export function PinnedMessagesBar({ pinned, variant = "pill", onJumpToMessage, o
               type="button"
               onClick={toggle}
               aria-label={`View ${pinned.length} pinned message${pinned.length === 1 ? "" : "s"}`}
-              className="inline-flex h-6 items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)]/80 px-2 text-[11.5px] font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+              className="inline-flex h-6 items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)]/80 px-2 text-caption font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
               {...aria}
             >
               <Icon name="pin" weight="fill" className="h-3 w-3 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
@@ -109,8 +109,8 @@ export function PinnedMessagesBar({ pinned, variant = "pill", onJumpToMessage, o
             {...aria}
           >
             <Icon name="pin" weight="fill" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
-            <span className="text-[11.5px] font-semibold text-[var(--eh-text)]">Pinned</span>
-            <span className="truncate text-[12px] text-[var(--eh-text-muted)]">{latest.text}</span>
+            <span className="text-caption font-semibold text-[var(--eh-text)]">Pinned</span>
+            <span className="truncate text-caption text-[var(--eh-text-muted)]">{latest.text}</span>
             <Badge tone="accent" variant="soft">
               {pinned.length}
             </Badge>

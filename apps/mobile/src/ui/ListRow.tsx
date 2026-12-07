@@ -39,11 +39,12 @@ export function ListRow({
           gap: spacing.md,
           paddingHorizontal: spacing.lg,
           paddingVertical: spacing.md,
-          backgroundColor: pressed ? colors.surfaceRaised : colors.surface,
+          // A flat tint while pressed; no highlight colour.
+          backgroundColor: pressed ? colors.controlFill : colors.surface,
         },
       ]}
     >
-      {icon && <Icon name={icon} weight={iconWeight} color={destructive ? colors.danger : colors.textSecondary} />}
+      {icon && <Icon name={icon} weight={iconWeight} color={destructive ? colors.statusErrorText : colors.textSecondary} />}
       <View style={styles.text}>
         <Text tone={destructive ? "danger" : "primary"} numberOfLines={2}>
           {title}

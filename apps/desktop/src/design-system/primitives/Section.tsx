@@ -21,7 +21,7 @@ export function SectionHeader({ title, count, collapsible = false, expanded = tr
           type="button"
           aria-expanded={expanded}
           onClick={onToggle}
-          className="flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--eh-text-faint)] transition-colors hover:text-[var(--eh-text-muted)]"
+          className="flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-micro font-semibold uppercase tracking-[0.06em] text-[var(--eh-text-faint)] transition-colors hover:text-[var(--eh-text-muted)]"
         >
           <Icon
             name="chevron-right"
@@ -32,7 +32,7 @@ export function SectionHeader({ title, count, collapsible = false, expanded = tr
           {count !== undefined && <span className="tabular-nums opacity-80">{count}</span>}
         </button>
       ) : (
-        <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--eh-text-faint)]">
+        <div className="flex min-w-0 items-center gap-1.5 text-micro font-semibold uppercase tracking-[0.06em] text-[var(--eh-text-faint)]">
           <span className="truncate">{title}</span>
           {count !== undefined && <span className="tabular-nums opacity-80">{count}</span>}
         </div>

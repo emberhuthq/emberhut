@@ -491,7 +491,7 @@ function AppInner({ startup }: { startup: StartupParams }) {
       {isStandaloneRoute && (
         <Suspense
           fallback={
-            <div className="flex flex-1 items-center justify-center bg-[var(--eh-surface)] p-8 text-[13px] text-[var(--eh-text-muted)]">
+            <div className="flex flex-1 items-center justify-center bg-[var(--eh-surface)] p-8 text-list text-[var(--eh-text-muted)]">
               Loading…
             </div>
           }

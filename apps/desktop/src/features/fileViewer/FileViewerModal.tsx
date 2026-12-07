@@ -315,7 +315,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
   const renderPreviewSwitchBar = () => {
     if (connectionMode !== "preview") return null;
     return (
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-3 py-1.5 text-[11px]">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-3 py-1.5 text-micro">
         <span className="text-[var(--eh-text-faint)]">Preview samples:</span>
         {PREVIEW_SAMPLE_FILES.map((sample: ChatFile) => (
           <button
@@ -338,15 +338,15 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
 
   const renderBody = () => {
     if (loading) {
-      return <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-[var(--eh-text-muted)]">Loading file…</div>;
+      return <div className="flex flex-1 items-center justify-center p-8 text-list text-[var(--eh-text-muted)]">Loading file…</div>;
     }
 
     if (isProgram && kind !== "code") {
       return (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
           <Icon name="shield-alert" className="h-9 w-9 text-[var(--eh-warn)]" />
-          <div className="text-[15px] font-semibold text-[var(--eh-text)]">Executable file protected</div>
-          <p className="max-w-[420px] text-[13px] text-[var(--eh-text-muted)]">
+          <div className="text-body font-semibold text-[var(--eh-text)]">Executable file protected</div>
+          <p className="max-w-[420px] text-list text-[var(--eh-text-muted)]">
             This file runs as a program and is never launched directly. You can save it or reveal it safely in your file manager.
           </p>
         </div>
@@ -407,7 +407,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
     if (kind === "html") {
       if (!resolvedHtml) {
         return (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[var(--eh-text-muted)]">
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-list text-[var(--eh-text-muted)]">
             {loadError ?? "HTML report could not be loaded."}
           </div>
         );
@@ -422,7 +422,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
 
     if (loadError) {
       return (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[var(--eh-danger)]">
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-list text-[var(--eh-danger)]">
           {loadError}
         </div>
       );
@@ -434,7 +434,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
           <div style={{ fontSize: `${Math.round(14 * zoom)}px` }} className="mx-auto max-w-[740px]">
             <Markdown source={truncatedText.text} />
             {truncatedText.truncated && (
-              <p className="mt-4 text-[12px] text-[var(--eh-text-faint)]">
+              <p className="mt-4 text-caption text-[var(--eh-text-faint)]">
                 The rest of this file exceeds 1 MiB. Save it locally to inspect the full file.
               </p>
             )}
@@ -476,8 +476,8 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
         <Icon name="file-text" className="h-9 w-9 text-[var(--eh-text-muted)]" />
-        <div className="text-[15px] font-semibold text-[var(--eh-text)]">{file.name}</div>
-        <p className="max-w-[400px] text-[13px] text-[var(--eh-text-muted)]">
+        <div className="text-body font-semibold text-[var(--eh-text)]">{file.name}</div>
+        <p className="max-w-[400px] text-list text-[var(--eh-text-muted)]">
           This document previews natively when saved to Downloads or opened in its default OS application.
         </p>
       </div>
@@ -500,7 +500,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
       <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-4">
         <div className="flex min-w-0 items-center gap-2">
           <Icon name="file-text" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" />
-          <span className="truncate text-[13.5px] font-semibold">{file.name}</span>
+          <span className="truncate text-list font-semibold">{file.name}</span>
           <Badge tone="neutral">{kind}</Badge>
           {isProgram && <Badge tone="warn">Program guard</Badge>}
         </div>

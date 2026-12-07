@@ -36,7 +36,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
   const doneTodos = useMemo(() => goalTodos.filter((t) => Boolean(t.done)), [goalTodos]);
 
   if (!state) {
-    return <div className="p-8 text-[13px] text-[var(--eh-text-muted)]">Loading…</div>;
+    return <div className="p-8 text-list text-[var(--eh-text-muted)]">Loading…</div>;
   }
 
   if (!goal) {
@@ -105,21 +105,21 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
             label={`${goal.title}: ${doneCount} of ${totalCount} done`}
           />
           <div className="min-w-0 flex-1">
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">{goal.title}</h1>
-            <div className="mt-0.5 text-[13px] text-[var(--eh-text-muted)]">
+            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">{goal.title}</h1>
+            <div className="mt-0.5 text-list text-[var(--eh-text-muted)]">
               {totalCount === 0 ? "No tasks yet" : `${doneCount} of ${totalCount} done this week`} · {goal.week.owner} by you ·{" "}
               {goal.week.assistant} by Ember
             </div>
-            {goal.status && <p className="mt-1.5 text-[13px] font-medium text-[var(--eh-text)]">{goal.status}</p>}
-            <p className="mt-0.5 text-[12.5px] text-[var(--eh-text-muted)]">{goal.why}</p>
+            {goal.status && <p className="mt-1.5 text-list font-medium text-[var(--eh-text)]">{goal.status}</p>}
+            <p className="mt-0.5 text-caption text-[var(--eh-text-muted)]">{goal.why}</p>
           </div>
         </div>
 
         <Card>
           <CardBody className="flex flex-col gap-2">
-            <h2 className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">To do</h2>
+            <h2 className="text-caption font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">To do</h2>
             {openTodos.length === 0 ? (
-              <p className="py-2 text-[13px] text-[var(--eh-text-muted)]">Nothing listed yet. Ask Ember what’s next.</p>
+              <p className="py-2 text-list text-[var(--eh-text-muted)]">Nothing listed yet. Ask Ember what’s next.</p>
             ) : (
               <div className="flex flex-col gap-1">
                 {openTodos.map((todo) => {
@@ -146,7 +146,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
                             Ember
                           </Badge>
                         )}
-                        <span className="truncate text-[13px] text-[var(--eh-text)]">{todo.text}</span>
+                        <span className="truncate text-list text-[var(--eh-text)]">{todo.text}</span>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1">
@@ -187,7 +187,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
         {doneTodos.length > 0 && (
           <Card>
             <CardBody className="flex flex-col gap-2">
-              <h2 className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Done this week</h2>
+              <h2 className="text-caption font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Done this week</h2>
               {doneTodos.map((todo) => (
                 <div key={todo.id} className="flex items-center justify-between gap-2 px-2 py-1">
                   <div className="flex min-w-0 items-center gap-2">
@@ -195,9 +195,9 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
                     <Badge tone={todo.who !== "assistant" ? "info" : "warn"} variant="soft">
                       {todo.who !== "assistant" ? "You" : "Ember"}
                     </Badge>
-                    <span className={cn("truncate text-[13px] text-[var(--eh-text-muted)]")}>{todo.text}</span>
+                    <span className={cn("truncate text-list text-[var(--eh-text-muted)]")}>{todo.text}</span>
                   </div>
-                  <span className="text-[11.5px] text-[var(--eh-text-faint)]">{formatWeekday(todo.done)}</span>
+                  <span className="text-caption text-[var(--eh-text-faint)]">{formatWeekday(todo.done)}</span>
                 </div>
               ))}
             </CardBody>

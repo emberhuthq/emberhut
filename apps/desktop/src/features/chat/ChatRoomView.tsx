@@ -137,7 +137,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
                 aria-label={focusInspectorOpen ? "Hide Focus rail" : "Show Focus rail"}
                 onClick={() => toggleFocusInspector(!focusInspectorOpen)}
                 className={cn(
-                  "pointer-events-auto inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium shadow-xs backdrop-blur-xs transition-colors",
+                  "pointer-events-auto inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-caption font-medium shadow-xs backdrop-blur-xs transition-colors",
                   focusInspectorOpen
                     ? "border-[var(--eh-accent)]/40 bg-[var(--eh-accent-soft)] text-[var(--eh-accent-text)]"
                     : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]/90 text-[var(--eh-text-muted)] hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
@@ -152,7 +152,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
           {dragOver && (
             <div className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-[16px] border-2 border-dashed border-[var(--eh-accent)] bg-[var(--eh-surface-popover)]/95 text-[var(--eh-text)]">
               <Icon name="upload" className="h-6 w-6 text-[var(--eh-accent)]" />
-              <span className="text-[14px] font-semibold">Drop files to attach to {roomName}</span>
+              <span className="text-body font-semibold">Drop files to attach to {roomName}</span>
             </div>
           )}
 

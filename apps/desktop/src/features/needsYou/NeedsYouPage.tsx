@@ -69,13 +69,13 @@ function horizonDotColor(horizon: NeedsHorizon): string {
   }
 }
 
-const PILL_BASE_CLS = "inline-flex h-6.5 items-center gap-1.5 border px-2.5 text-[11.5px] font-medium transition-colors";
+const PILL_BASE_CLS = "inline-flex h-6.5 items-center gap-1.5 border px-2.5 text-caption font-medium transition-colors";
 const PILL_ACTIVE_CLS = "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text)] shadow-[var(--eh-shadow-xs)]";
 const PILL_IDLE_CLS = "border-transparent text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]";
 const SECTION_HEAD_CLS =
-  "inline-flex min-w-0 items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-muted)]";
+  "inline-flex min-w-0 items-center gap-1.5 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-muted)]";
 const PARKED_ROW_CLS =
-  "flex w-full items-center justify-between gap-2 rounded-[7px] px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--eh-hover)]";
+  "flex w-full items-center justify-between gap-2 rounded-[7px] px-2 py-1.5 text-left text-caption transition-colors hover:bg-[var(--eh-hover)]";
 const GOAL_DOT_CLS = "h-2 w-2 shrink-0 rounded-[2px]";
 const BAR_CLS = "flex items-center justify-between border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]";
 const PROG_FILL_CLS = "h-full rounded-full bg-[var(--eh-accent)] transition-[width] duration-200";
@@ -746,7 +746,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
         )}
       >
         <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--eh-text-faint)]">
+          <div className="flex min-w-0 items-center gap-1.5 text-micro text-[var(--eh-text-faint)]">
             <span
               aria-hidden="true"
               style={{ backgroundColor: horizonDotColor(item.horizon) }}
@@ -758,19 +758,19 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {item.tier === 3 && (
-              <Badge tone="danger" className="px-1.5 py-0 text-[10px]">
+              <Badge tone="danger" className="px-1.5 py-0 text-micro">
                 Tier 3
               </Badge>
             )}
-            <Badge tone={gate.tone} className="px-1.5 py-0 text-[10.5px]">
+            <Badge tone={gate.tone} className="px-1.5 py-0 text-micro">
               {gate.short}
             </Badge>
           </div>
         </div>
 
-        <div className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-[var(--eh-text)]">{item.title}</div>
+        <div className="line-clamp-2 text-caption font-semibold leading-snug text-[var(--eh-text)]">{item.title}</div>
 
-        <div className="flex items-center gap-1.5 truncate text-[11px] text-[var(--eh-text-muted)]">
+        <div className="flex items-center gap-1.5 truncate text-micro text-[var(--eh-text-muted)]">
           {item.askedAt && (
             <>
               <span className="shrink-0 text-[var(--eh-text-faint)]">{formatRelativeTime(item.askedAt)}</span>
@@ -815,7 +815,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
       data-testid={`focus-project-header-${projectKey}`}
       onClick={() => enterProjectFocus(projectKey)}
       className={cn(
-        "inline-flex h-5 shrink-0 items-center gap-1 rounded-full border px-2 text-[10.5px] font-medium transition-colors hover:border-[var(--eh-accent)]/40 hover:bg-[var(--eh-accent-soft)] hover:text-[var(--eh-accent)]",
+        "inline-flex h-5 shrink-0 items-center gap-1 rounded-full border px-2 text-micro font-medium transition-colors hover:border-[var(--eh-accent)]/40 hover:bg-[var(--eh-accent-soft)] hover:text-[var(--eh-accent)]",
         mutedStyle
           ? "border-transparent px-1.5 text-[var(--eh-text-faint)] opacity-75 group-hover/proj:border-[var(--eh-border-subtle)] group-hover/proj:bg-[var(--eh-surface)] group-hover/proj:opacity-100"
           : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] text-[var(--eh-text-muted)]",
@@ -852,7 +852,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
           )}
         >
           <div className="flex items-center gap-2">
-            <h1 className="text-[14.5px] font-semibold tracking-[-0.015em] text-[var(--eh-text)]">Needs you</h1>
+            <h1 className="text-body font-semibold tracking-[-0.015em] text-[var(--eh-text)]">Needs you</h1>
             {isCompletelyEmpty ? (
               <Badge tone="success" dot data-testid="header-urgent-count">
                 All clear
@@ -872,7 +872,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
             )}
           </div>
           {!isCompletelyEmpty && (
-            <span className="text-[11px] text-[var(--eh-text-faint)] tabular-nums">
+            <span className="text-micro text-[var(--eh-text-faint)] tabular-nums">
               {isFocused
                 ? focusedProjectMeta?.name
                 : totalLaterCount > 0
@@ -884,7 +884,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
 
         {!isCompletelyEmpty && (
           <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-2">
-            <span className="text-[11.5px] text-[var(--eh-text-faint)] tabular-nums">
+            <span className="text-caption text-[var(--eh-text-faint)] tabular-nums">
               {selectedActiveIndex >= 0
                 ? `${selectedActiveIndex + 1} of ${splitSections.orderedActiveItems.length} ${isFocused ? "in focus" : "active"}`
                 : singleProjectCleared && focusedProjectMeta
@@ -948,7 +948,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
               )}
             >
               <span>All</span>
-              {!isFocused && <span className="text-[10.5px] text-[var(--eh-text-faint)] tabular-nums">{totalActiveInWeight}</span>}
+              {!isFocused && <span className="text-micro text-[var(--eh-text-faint)] tabular-nums">{totalActiveInWeight}</span>}
             </button>
 
             {activeProjectPills.map((proj) => {
@@ -981,7 +981,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                   >
                     <span aria-hidden="true" style={{ backgroundColor: goalDotVar(proj.goalId) }} className="h-1.5 w-1.5 rounded-[2px]" />
                     <span>{proj.name}</span>
-                    {!mutedPill && <span className="text-[10.5px] text-[var(--eh-text-faint)] tabular-nums">{proj.items.length}</span>}
+                    {!mutedPill && <span className="text-micro text-[var(--eh-text-faint)] tabular-nums">{proj.items.length}</span>}
                   </button>
                   {filteredPill && (
                     <button
@@ -1018,7 +1018,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                 data-testid="needs-approvals-banner"
                 onClick={() => store.getState().navigate({ kind: "approvals" })}
                 className={cn(
-                  "inline-flex h-6.5 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium transition-colors",
+                  "inline-flex h-6.5 items-center gap-1.5 rounded-full border px-2.5 text-caption font-medium transition-colors",
                   approvalsSummary.yours > 0
                     ? "border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)]/70 text-[var(--eh-danger-text)] hover:bg-[var(--eh-danger-soft)]"
                     : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
@@ -1040,7 +1040,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
           className="relative z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--eh-accent)]/25 bg-[var(--eh-accent-soft)]/55 px-4 py-2"
         >
           <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--eh-accent)]">
+            <span className="inline-flex items-center gap-1.5 text-caption font-semibold text-[var(--eh-accent)]">
               <Icon name="target" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
                 Focus: {focusedProjectMeta.name} ·{" "}
@@ -1054,7 +1054,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
               <div className={PROG_FILL_CLS} style={{ width: `${focusedPct}%` }} />
             </div>
 
-            <span className="text-[11.5px] text-[var(--eh-text-muted)] tabular-nums">
+            <span className="text-caption text-[var(--eh-text-muted)] tabular-nums">
               {focusedDoneCount}/{focusedTotalInitial} handled
             </span>
           </div>
@@ -1066,7 +1066,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                 data-testid="parked-switcher-btn"
                 aria-expanded={parkedSwitcherOpen}
                 onClick={() => setParkedSwitcherOpen((prev) => !prev)}
-                className="inline-flex h-6.5 items-center gap-1.5 rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-[11.5px] font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-surface-raised)] hover:text-[var(--eh-text)]"
+                className="inline-flex h-6.5 items-center gap-1.5 rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-caption font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-surface-raised)] hover:text-[var(--eh-text)]"
               >
                 <span>
                   {parkedSummary.projectCount} other {parkedSummary.projectCount === 1 ? "project" : "projects"} parked (
@@ -1075,7 +1075,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                 <Icon name="chevron-down" className="h-3 w-3 shrink-0" aria-hidden="true" />
               </button>
             ) : (
-              <span className="text-[11.5px] text-[var(--eh-text-muted)]">All other projects clear</span>
+              <span className="text-caption text-[var(--eh-text-muted)]">All other projects clear</span>
             )}
 
             {parkedSwitcherOpen && (
@@ -1083,7 +1083,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                 data-testid="parked-switcher-popover"
                 className="absolute top-full right-0 z-30 mt-1.5 flex w-72 flex-col gap-1 rounded-[11px] border border-[var(--eh-outline)] bg-[var(--eh-surface-popover)] p-1.5 shadow-[var(--eh-shadow-lg)]"
               >
-                <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-[0.045em] text-[var(--eh-text-faint)]">
+                <div className="px-2 py-1 text-micro font-semibold uppercase tracking-[0.045em] text-[var(--eh-text-faint)]">
                   Switch focused project
                 </div>
                 {parkedSummary.projects.map((entry) => (
@@ -1098,9 +1098,9 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                       <span aria-hidden="true" style={{ backgroundColor: goalDotVar(entry.goalId) }} className={GOAL_DOT_CLS} />
                       <span className="truncate font-medium">{entry.name}</span>
                     </span>
-                    <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--eh-text-faint)]">
+                    <span className="inline-flex shrink-0 items-center gap-1.5 text-micro text-[var(--eh-text-faint)]">
                       <span>{entry.urgencyHint}</span>
-                      <Badge tone="neutral" className="px-1.5 py-0 text-[10px]">
+                      <Badge tone="neutral" className="px-1.5 py-0 text-micro">
                         {entry.count}
                       </Badge>
                     </span>
@@ -1136,7 +1136,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
             {/* Blocking Now group (in All view) */}
             {!activeSingleProjectKey && splitSections.blockingItems.length > 0 && (
               <div data-testid="needs-group-blocking" className="flex flex-col gap-1">
-                <div className="flex items-center justify-between px-2 py-1 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+                <div className="flex items-center justify-between px-2 py-1 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
                   <span className="inline-flex items-center gap-1.5">
                     <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-warn)]" />
                     <span>Blocking now</span>
@@ -1156,7 +1156,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                     <span className="truncate">{focusedProjectMeta?.name}</span>
                   </span>
                   {isFocused ? (
-                    <Badge tone={splitSections.orderedActiveItems.length === 0 ? "success" : "accent"} className="px-1.5 py-0 text-[10px]">
+                    <Badge tone={splitSections.orderedActiveItems.length === 0 ? "success" : "accent"} className="px-1.5 py-0 text-micro">
                       {splitSections.orderedActiveItems.length === 0 ? "Clear" : `${splitSections.orderedActiveItems.length} left`}
                     </Badge>
                   ) : (
@@ -1169,19 +1169,19 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                 ) : focusedHandledDecisions.length > 0 ? (
                   focusedHandledDecisions.map((d) => (
                     <div key={d.id} className="flex flex-col gap-1 rounded-[8px] px-2.5 py-2 opacity-75">
-                      <div className="flex items-center justify-between text-[11px] text-[var(--eh-text-faint)]">
+                      <div className="flex items-center justify-between text-micro text-[var(--eh-text-faint)]">
                         <span className="inline-flex items-center gap-1.5 font-mono">
                           <Icon name="check-circle" className="h-3 w-3 text-[var(--eh-success)]" aria-hidden="true" />
                           <span>{d.key}</span>
                         </span>
                         <Icon name="check" className="h-3 w-3 text-[var(--eh-success)]" aria-hidden="true" />
                       </div>
-                      <div className="truncate text-[12.5px] font-medium text-[var(--eh-text)]">{d.title}</div>
-                      <div className="truncate text-[11px] text-[var(--eh-text-muted)]">{d.outcomeLabel}</div>
+                      <div className="truncate text-caption font-medium text-[var(--eh-text)]">{d.title}</div>
+                      <div className="truncate text-micro text-[var(--eh-text-muted)]">{d.outcomeLabel}</div>
                     </div>
                   ))
                 ) : (
-                  <div className="px-2.5 py-2 text-[12px] text-[var(--eh-text-muted)]">No matching items in this filter.</div>
+                  <div className="px-2.5 py-2 text-caption text-[var(--eh-text-muted)]">No matching items in this filter.</div>
                 )}
               </div>
             ) : (
@@ -1211,11 +1211,11 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                   data-testid="later-accordion"
                   aria-expanded={laterOpen}
                   onClick={() => setLaterOpen((prev) => !prev)}
-                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-caption font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
                 >
                   <span>Later ({splitSections.laterItems.length})</span>
                   <span className="inline-flex items-center gap-1.5">
-                    <Badge tone="neutral" className="px-1.5 py-0 text-[10px]">
+                    <Badge tone="neutral" className="px-1.5 py-0 text-micro">
                       Quiet
                     </Badge>
                     <Icon name={laterOpen ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1277,7 +1277,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
               <Badge tone="accent" icon={<Icon name="target" className="h-3 w-3" aria-hidden="true" />}>
                 {isFocused && focusedProjectMeta ? `Focus: ${focusedProjectMeta.name}` : "Focus Sweep"}
               </Badge>
-              <span className="text-[12.5px] font-medium text-[var(--eh-text-muted)] tabular-nums">
+              <span className="text-caption font-medium text-[var(--eh-text-muted)] tabular-nums">
                 {singleProjectCleared && focusedProjectMeta
                   ? `${focusedProjectMeta.name} is clear`
                   : sweepPool.length === 0
@@ -1346,10 +1346,10 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center justify-center gap-4 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-4 py-2 text-[11.5px] text-[var(--eh-text-faint)]">
+          <div className="flex shrink-0 flex-wrap items-center justify-center gap-4 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-4 py-2 text-caption text-[var(--eh-text-faint)]">
             {SWEEP_SHORTCUTS.map(([kbd, label]) => (
               <span key={kbd} className="inline-flex items-center gap-1.5">
-                <kbd className="rounded border border-[var(--eh-border)] bg-[var(--eh-bg)] px-1.5 py-0.5 font-mono text-[10px]">{kbd}</kbd>
+                <kbd className="rounded border border-[var(--eh-border)] bg-[var(--eh-bg)] px-1.5 py-0.5 font-mono text-micro">{kbd}</kbd>
                 <span>{label}</span>
               </span>
             ))}

@@ -83,9 +83,9 @@ function CopyableCommand({ label, value }: { label: string; value: string }) {
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="text-[11.5px] font-medium text-[var(--eh-text-muted)]">{label}</div>
+      <div className="text-caption font-medium text-[var(--eh-text-muted)]">{label}</div>
       <div className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-1.5">
-        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11.5px] text-[var(--eh-text)] select-all">
+        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-caption text-[var(--eh-text)] select-all">
           {value}
         </code>
         <Button
@@ -526,10 +526,10 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
                 data-testid="gmail-oauth-client-step"
                 className="flex flex-col gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-warn)]/35 bg-[var(--eh-warn-soft)] p-3"
               >
-                <div className="text-[12.5px] font-semibold text-[var(--eh-text)]">
+                <div className="text-caption font-semibold text-[var(--eh-text)]">
                   Step 1: Save Google OAuth Client credentials on your Central Hut
                 </div>
-                <p className="text-[12px] text-[var(--eh-text-muted)]">
+                <p className="text-caption text-[var(--eh-text-muted)]">
                   This Hut needs <code className="font-mono">gmail-client-id</code> and{" "}
                   <code className="font-mono">gmail-client-secret</code> saved privately before OAuth sign-in can start.
                 </p>
@@ -598,7 +598,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
             {gmailPromptSent && (
               <div
                 data-testid="gmail-prompt-sent"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] bg-[var(--eh-success-soft)] px-3 py-2 text-[12px] text-[var(--eh-success-text)]"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] bg-[var(--eh-success-soft)] px-3 py-2 text-caption text-[var(--eh-success-text)]"
               >
                 <span>{gmailPromptSent}</span>
                 <Button size="sm" variant="secondary" onClick={() => store.getState().navigate({ kind: "room", roomId: 1 })}>
@@ -663,7 +663,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
             {slackPromptSent && (
               <div
                 data-testid="slack-prompt-sent"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] bg-[var(--eh-success-soft)] px-3 py-2 text-[12px] text-[var(--eh-success-text)]"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] bg-[var(--eh-success-soft)] px-3 py-2 text-caption text-[var(--eh-success-text)]"
               >
                 <span>{slackPromptSent}</span>
                 <Button size="sm" variant="secondary" onClick={() => store.getState().navigate({ kind: "room", roomId: 1 })}>
@@ -681,7 +681,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
       case "calendar":
         return (
           <div className="flex flex-col gap-3">
-            <p className="text-[12px] text-[var(--eh-text-muted)]">
+            <p className="text-caption text-[var(--eh-text-muted)]">
               Calendar syncs macOS Calendars &amp; Reminders via Emberhut Hands alongside your workspace deadlines and check-ins.
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -747,10 +747,10 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
                     className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="text-[12.5px] font-semibold text-[var(--eh-text)]">
+                      <div className="text-caption font-semibold text-[var(--eh-text)]">
                         {pair.label} · <span className="font-mono">{pair.code}</span>
                       </div>
-                      <div className="truncate font-mono text-[11.5px] text-[var(--eh-text-muted)]">{pair.link}</div>
+                      <div className="truncate font-mono text-caption text-[var(--eh-text-muted)]">{pair.link}</div>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Button
@@ -805,7 +805,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
           <div className="flex flex-col gap-3">
             {macStatus?.online ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2.5">
-                <div className="text-[12.5px] text-[var(--eh-text)]">
+                <div className="text-caption text-[var(--eh-text)]">
                   Mac Helper (Hands) is online · {macStatus.locked ? "Screen locked" : "Screen unlocked"}
                   {typeof macStatus.idle === "number" ? ` · idle ${Math.round(macStatus.idle)}s` : ""}
                 </div>
@@ -835,7 +835,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
               </div>
             ) : (
               <>
-                <p className="text-[12px] text-[var(--eh-text-muted)]">
+                <p className="text-caption text-[var(--eh-text-muted)]">
                   Install <strong>Emberhut Hands</strong> on your Mac, grant Accessibility &amp; Screen Recording permissions in macOS
                   System Settings, and configure your Central Hut with the helper URL and bearer token:
                 </p>
@@ -909,7 +909,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
         const failedServers = switches.mcp.filter((m) => m.state === "failed" || m.state === "needs-auth");
         return (
           <div className="flex flex-col gap-2.5">
-            <p className="text-[12px] text-[var(--eh-text-muted)]">
+            <p className="text-caption text-[var(--eh-text-muted)]">
               MCP tool servers run on your Central Hut and propagate toggle states to connected Runner/Worker machines. Use the switches in
               the <strong>MCP Servers</strong> section below to enable, disable, or reconnect any server.
             </p>
@@ -942,8 +942,8 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
       <Card>
         <CardBody className="flex flex-col gap-2.5 py-3.5">
           <div>
-            <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">{title}</div>
-            <div className="text-[12px] text-[var(--eh-text-muted)]">{subtitle}</div>
+            <div className="text-list font-semibold text-[var(--eh-text)]">{title}</div>
+            <div className="text-caption text-[var(--eh-text-muted)]">{subtitle}</div>
           </div>
           <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
             {items.map((item) => {
@@ -969,16 +969,16 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">{item.name}</span>
+                          <span className="text-list font-semibold text-[var(--eh-text)]">{item.name}</span>
                           <Badge data-testid={`connection-status-${item.id}`} tone={item.badgeTone} dot>
                             {item.statusLabel}
                           </Badge>
                           <Badge tone="neutral">Built-in · Zero install</Badge>
                         </div>
-                        <div className="mt-0.5 text-[12px] text-[var(--eh-text)]">{item.unlocks}</div>
+                        <div className="mt-0.5 text-caption text-[var(--eh-text)]">{item.unlocks}</div>
                         <div
                           className={cn(
-                            "mt-0.5 text-[11.5px]",
+                            "mt-0.5 text-caption",
                             item.errorText ? "text-[var(--eh-danger-text)]" : "text-[var(--eh-text-muted)]",
                           )}
                         >
@@ -1052,13 +1052,13 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Connections</h2>
+            <h2 className="text-chat font-semibold text-[var(--eh-text)]">Connections</h2>
             <Badge data-testid="connections-summary-badge" tone="accent">
               {connectedCount} of {hubItems.length} connected
             </Badge>
             <Badge tone="info">{MCP_PLUGIN_CATALOG.length} MCP plugins</Badge>
           </div>
-          <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          <p className="text-caption text-[var(--eh-text-muted)]">
             Capabilities plane: model accounts &amp; quotas, built-in integrations, Chrome profiles, curated MCP plugins, and skills.
           </p>
         </div>
@@ -1121,7 +1121,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
       {unknownDeepLinkId && (
         <div
           data-testid="unknown-plugin-banner"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/35 bg-[var(--eh-warn-soft)] px-3.5 py-2.5 text-[12.5px] text-[var(--eh-warn-text)]"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/35 bg-[var(--eh-warn-soft)] px-3.5 py-2.5 text-caption text-[var(--eh-warn-text)]"
         >
           <span>
             No built-in or curated plugin matched <code className="font-mono font-semibold">{unknownDeepLinkId}</code>.
@@ -1148,11 +1148,11 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
           <CardBody className="flex flex-col gap-2.5 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+                <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
                   <Icon name="user-circle" className="h-4 w-4 text-[var(--eh-accent)]" />
                   <span>Model Accounts &amp; Quotas</span>
                 </div>
-                <div className="text-[12px] text-[var(--eh-text-muted)]">Signed-in model credentials and 5-hour / 7-day quota health.</div>
+                <div className="text-caption text-[var(--eh-text-muted)]">Signed-in model credentials and 5-hour / 7-day quota health.</div>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button
@@ -1176,7 +1176,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
             </div>
 
             {accountRows.length === 0 ? (
-              <div className="text-[12px] text-[var(--eh-text-muted)]">
+              <div className="text-caption text-[var(--eh-text-muted)]">
                 No model accounts configured yet. Open Configure or Credentials to sign in.
               </div>
             ) : (
@@ -1193,13 +1193,13 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
                     <div key={acct.id} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0.5 last:pb-0.5">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[13px] font-medium text-[var(--eh-text)]">{acct.name}</span>
+                          <span className="text-list font-medium text-[var(--eh-text)]">{acct.name}</span>
                           <Badge tone={tone} dot>
                             {statusLabel}
                           </Badge>
                           {activeAccountId === acct.id && <Badge tone="accent">Active</Badge>}
                         </div>
-                        <div className={cn("text-[11.5px]", signedOut ? "text-[var(--eh-danger-text)]" : "text-[var(--eh-text-muted)]")}>
+                        <div className={cn("text-caption", signedOut ? "text-[var(--eh-danger-text)]" : "text-[var(--eh-text-muted)]")}>
                           {signedOut
                             ? "Sign in again to resume model routing."
                             : [pct5 !== null ? `${pct5}% 5h` : null, pct7 !== null ? `${pct7}% 7d` : null].filter(Boolean).join(" · ") ||
@@ -1231,8 +1231,8 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
         <Card data-testid="mcp-plugins-section">
           <CardBody className="flex flex-col gap-2.5 py-3.5">
             <div>
-              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Curated MCP Plugins</div>
-              <div className="text-[12px] text-[var(--eh-text-muted)]">
+              <div className="text-list font-semibold text-[var(--eh-text)]">Curated MCP Plugins</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">
                 Installable Model Context Protocol servers with Central Hut JSON templates and private env checklists.
               </div>
             </div>
@@ -1259,15 +1259,15 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">{entry.name}</span>
+                          <span className="text-list font-semibold text-[var(--eh-text)]">{entry.name}</span>
                           <Badge tone={live.badgeTone} dot>
                             {live.statusLabel}
                           </Badge>
                           <Badge tone="info">Installable MCP</Badge>
                           <Badge tone="neutral">{entry.transport}</Badge>
                         </div>
-                        <div className="mt-0.5 text-[12px] text-[var(--eh-text)]">{entry.unlocks}</div>
-                        <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
+                        <div className="mt-0.5 text-caption text-[var(--eh-text)]">{entry.unlocks}</div>
+                        <div className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
                           <code className="font-mono">{entry.packageOrEndpoint}</code>
                           {entry.envChecklist.length > 0 && ` · Env: ${entry.envChecklist.map((req) => req.name).join(", ")}`}
                         </div>
@@ -1330,7 +1330,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
         envPage.groups.map((grp) => (
           <Card key={grp.id}>
             <CardBody className="flex flex-col gap-2.5 py-3.5">
-              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">{grp.title}</div>
+              <div className="text-list font-semibold text-[var(--eh-text)]">{grp.title}</div>
               <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
                 {grp.items.map((item) => {
                   const errText = item.error ?? item.lastError?.error;
@@ -1340,7 +1340,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
                     <div key={item.id} className="flex flex-wrap items-center justify-between gap-2.5 py-2 first:pt-0.5 last:pb-0.5">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="text-[13px] font-medium text-[var(--eh-text)]">{item.name}</span>
+                          <span className="text-list font-medium text-[var(--eh-text)]">{item.name}</span>
                           <Badge
                             tone={
                               item.state === "ok"
@@ -1356,8 +1356,8 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
                             {item.status}
                           </Badge>
                         </div>
-                        <div className="truncate text-[12px] text-[var(--eh-text-muted)]">{item.detail}</div>
-                        {errText && <div className="truncate text-[11.5px] text-[var(--eh-danger-text)]">{errText}</div>}
+                        <div className="truncate text-caption text-[var(--eh-text-muted)]">{item.detail}</div>
+                        {errText && <div className="truncate text-caption text-[var(--eh-danger-text)]">{errText}</div>}
                       </div>
                       <div className="flex items-center gap-1.5">
                         <Button
@@ -1412,7 +1412,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
         <Card>
           <CardBody className="flex flex-col gap-2.5 py-3.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+              <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
                 <Icon name="plug" className="h-4 w-4 text-[var(--eh-accent)]" />
                 <span>MCP Servers ({switches.mcp.length})</span>
               </div>
@@ -1433,7 +1433,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
                 <div key={srv.name} className="flex flex-wrap items-center justify-between gap-2.5 py-2.5 first:pt-1 last:pb-1">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-[12.5px] font-medium text-[var(--eh-text)]">{srv.name}</span>
+                      <span className="font-mono text-caption font-medium text-[var(--eh-text)]">{srv.name}</span>
                       <Badge
                         tone={
                           srv.state === "connected"
@@ -1449,7 +1449,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
                       </Badge>
                     </div>
                     {(srv.note || srv.error) && (
-                      <div className="truncate text-[12px] text-[var(--eh-text-muted)]">{srv.error ?? srv.note}</div>
+                      <div className="truncate text-caption text-[var(--eh-text-muted)]">{srv.error ?? srv.note}</div>
                     )}
                   </div>
                   <div className="flex items-center gap-2">
@@ -1485,13 +1485,13 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
       {!hasQuery && category !== "mcp" && (
         <Card>
           <CardBody className="flex flex-col gap-2.5 py-3.5">
-            <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Agent Skills ({switches.skills.length})</div>
+            <div className="text-list font-semibold text-[var(--eh-text)]">Agent Skills ({switches.skills.length})</div>
             <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
               {switches.skills.map((skill) => (
                 <div key={skill.name} className="flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-1">
                   <div className="min-w-0">
-                    <div className="text-[13px] font-medium text-[var(--eh-text)]">{skill.name}</div>
-                    <div className="truncate text-[12px] text-[var(--eh-text-muted)]">{skill.description}</div>
+                    <div className="text-list font-medium text-[var(--eh-text)]">{skill.name}</div>
+                    <div className="truncate text-caption text-[var(--eh-text-muted)]">{skill.description}</div>
                   </div>
                   <Switch
                     checked={skill.on}
@@ -1631,8 +1631,8 @@ export function SettingsChromePane() {
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-chrome">
       <div>
-        <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Chrome Extension Profiles</h2>
-        <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+        <h2 className="text-chat font-semibold text-[var(--eh-text)]">Chrome Extension Profiles</h2>
+        <p className="text-caption text-[var(--eh-text-muted)]">
           Manage browser profiles allowed to share tabs, take over sessions, and hand control back to Ember.
         </p>
       </div>
@@ -1669,8 +1669,8 @@ export function SettingsChromePane() {
         <Card key={pair.code} className="border-[var(--eh-warn)]/40">
           <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div>
-              <div className="text-[13px] font-semibold text-[var(--eh-text)]">Pairing code for {pair.label}</div>
-              <div className="font-mono text-[12px] text-[var(--eh-text-muted)]">
+              <div className="text-list font-semibold text-[var(--eh-text)]">Pairing code for {pair.label}</div>
+              <div className="font-mono text-caption text-[var(--eh-text-muted)]">
                 {pair.code} · {pair.link}
               </div>
             </div>
@@ -1698,7 +1698,7 @@ export function SettingsChromePane() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Icon name="globe" className="h-4 w-4 text-[var(--eh-accent)]" />
-                    <span className="text-[14px] font-semibold text-[var(--eh-text)]">{prof.label}</span>
+                    <span className="text-body font-semibold text-[var(--eh-text)]">{prof.label}</span>
                     <Badge tone={prof.connected ? "success" : "neutral"} dot>
                       {prof.connected ? "Connected" : "Offline"}
                     </Badge>
@@ -1708,7 +1708,7 @@ export function SettingsChromePane() {
                   <Badge tone="neutral">{prof.control === "agent" ? "Agent control" : "Owner control"}</Badge>
                 </div>
 
-                <div className="text-[12px] text-[var(--eh-text-muted)]">
+                <div className="text-caption text-[var(--eh-text-muted)]">
                   {[prof.browser, prof.machine, prof.email, prof.version ? `v${prof.version}` : null].filter(Boolean).join(" · ")}
                 </div>
 

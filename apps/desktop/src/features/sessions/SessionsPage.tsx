@@ -57,7 +57,7 @@ function SessionCard({
             ) : (
               <Icon name="terminal" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
             )}
-            <span className="truncate text-[13.5px] font-semibold text-[var(--eh-text)]">{session.title}</span>
+            <span className="truncate text-list font-semibold text-[var(--eh-text)]">{session.title}</span>
             <Badge tone={sessionTone(session.status)} dot={isRunning}>
               {session.status}
             </Badge>
@@ -66,20 +66,20 @@ function SessionCard({
             {session.effort && <Badge tone="neutral">{session.effort}</Badge>}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--eh-text-muted)]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-[var(--eh-text-muted)]">
             <span className="inline-flex items-center gap-1">
               <Icon name="cpu" className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />
               {session.place || session.machine}
             </span>
             {session.accountName && <span>{session.accountName}</span>}
             {session.cwd && (
-              <span className="inline-flex items-center gap-1 font-mono text-[11px]">
+              <span className="inline-flex items-center gap-1 font-mono text-micro">
                 <Icon name="folder-git" className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />
                 {session.cwd}
               </span>
             )}
             {session.branch && (
-              <span className="inline-flex items-center gap-1 font-mono text-[11px]">
+              <span className="inline-flex items-center gap-1 font-mono text-micro">
                 <Icon name="git-branch" className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />
                 {session.branch}
               </span>
@@ -90,7 +90,7 @@ function SessionCard({
           </div>
 
           {(session.ask || session.doing || session.statusLine || session.last) && (
-            <p className={cn("truncate text-[12px]", session.ask ? "font-medium text-[var(--eh-accent)]" : "text-[var(--eh-text-muted)]")}>
+            <p className={cn("truncate text-caption", session.ask ? "font-medium text-[var(--eh-accent)]" : "text-[var(--eh-text-muted)]")}>
               {session.ask ?? session.doing ?? session.statusLine ?? session.last}
             </p>
           )}
@@ -256,7 +256,7 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
       {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-6 py-3.5">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-[17px] font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Sessions</h1>
+          <h1 className="text-chat font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Sessions</h1>
           <Badge tone={runningCount > 0 ? "info" : "neutral"} dot={runningCount > 0}>
             {runningCount > 0 ? `${runningCount} running` : `${allSessions.length} total`}
           </Badge>
@@ -344,12 +344,12 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
                       <Icon name="bot" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-info)]" aria-hidden="true" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="truncate text-[13px] font-semibold text-[var(--eh-text)]">{agent.name ?? "Agent"}</span>
+                          <span className="truncate text-list font-semibold text-[var(--eh-text)]">{agent.name ?? "Agent"}</span>
                           <Badge tone="accent">{agent.key}</Badge>
                           {agent.lead && <Badge tone="info">Lead</Badge>}
                         </div>
-                        {agent.line && <p className="mt-0.5 truncate text-[12px] text-[var(--eh-text-muted)]">{agent.line}</p>}
-                        <div className="mt-1 flex items-center gap-2 text-[11px] text-[var(--eh-text-faint)]">
+                        {agent.line && <p className="mt-0.5 truncate text-caption text-[var(--eh-text-muted)]">{agent.line}</p>}
+                        <div className="mt-1 flex items-center gap-2 text-micro text-[var(--eh-text-faint)]">
                           <span>{agent.place ?? agent.machine}</span>
                           {agent.tokens !== null && <span>{agent.tokens.toLocaleString()} tok</span>}
                           {agent.started && <span>{formatElapsedSince(agent.started)}</span>}
@@ -434,13 +434,13 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
                               <Icon name="chevron-right" className="h-4 w-4 shrink-0 text-[var(--eh-text-faint)]" />
                             )}
                             <Icon name="activity" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-info)]" aria-hidden="true" />
-                            <span className="truncate text-[13px] font-semibold text-[var(--eh-text)]">{thread.title}</span>
+                            <span className="truncate text-list font-semibold text-[var(--eh-text)]">{thread.title}</span>
                             <Badge tone="neutral">{thread.machine}</Badge>
                           </div>
                           <Badge tone={sessionTone(thread.status)}>{thread.status}</Badge>
                         </button>
                         {open && activity && (
-                          <div className="ml-6 flex flex-col gap-1 border-l border-[var(--eh-border-subtle)] pl-3 text-[12px]">
+                          <div className="ml-6 flex flex-col gap-1 border-l border-[var(--eh-border-subtle)] pl-3 text-caption">
                             {activity.items.map((item, idx) => (
                               <div key={`${thread.id}-act-${idx}`} className="flex items-baseline justify-between gap-2">
                                 <span className="text-[var(--eh-text)]">
@@ -448,7 +448,7 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
                                   {item.text}
                                 </span>
                                 {item.at && (
-                                  <span className="shrink-0 text-[11px] text-[var(--eh-text-faint)]">{formatRelativeTime(item.at)}</span>
+                                  <span className="shrink-0 text-micro text-[var(--eh-text-faint)]">{formatRelativeTime(item.at)}</span>
                                 )}
                               </div>
                             ))}

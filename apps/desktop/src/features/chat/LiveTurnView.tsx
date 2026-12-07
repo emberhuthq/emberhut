@@ -39,9 +39,9 @@ function SubagentCard({ agent, expanded, onToggle }: { agent: LiveSubagent; expa
         <Badge tone={tone} dot>
           {agent.status === "running" ? "Running" : agent.status === "done" ? "Done" : "Failed"}
         </Badge>
-        <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-[var(--eh-text)]">{agent.role}</span>
+        <span className="min-w-0 flex-1 truncate text-caption font-semibold text-[var(--eh-text)]">{agent.role}</span>
         {typeof agent.toolCount === "number" && (
-          <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{agent.toolCount} tools</span>
+          <span className="text-micro tabular-nums text-[var(--eh-text-faint)]">{agent.toolCount} tools</span>
         )}
         {expanded ? (
           <Icon name="chevron-down" className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
@@ -50,10 +50,10 @@ function SubagentCard({ agent, expanded, onToggle }: { agent: LiveSubagent; expa
         )}
       </button>
 
-      {agent.currentStep && <p className="mt-1 truncate text-[11.5px] text-[var(--eh-text-muted)]">{agent.currentStep}</p>}
+      {agent.currentStep && <p className="mt-1 truncate text-caption text-[var(--eh-text-muted)]">{agent.currentStep}</p>}
 
       {expanded && (
-        <div className="mt-2 flex flex-col gap-1 border-t border-[var(--eh-border-subtle)] pt-1.5 text-[11px] text-[var(--eh-text-faint)]">
+        <div className="mt-2 flex flex-col gap-1 border-t border-[var(--eh-border-subtle)] pt-1.5 text-micro text-[var(--eh-text-faint)]">
           {agent.model && <span className="font-mono">Model: {agent.model}</span>}
           {(agent.recentSteps ?? []).map((step, i) => (
             <div key={`${agent.id}-s-${i}`} className="truncate">
@@ -127,7 +127,7 @@ export function LiveTurnView({ live, onOpenLink, resolveTaskTitle }: LiveTurnVie
               type="button"
               onClick={() => setTrailOpen((v) => !v)}
               aria-expanded={trailOpen}
-              className="inline-flex shrink-0 items-center gap-1 rounded-[7px] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-[7px] px-2 py-0.5 text-micro font-medium text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
             >
               <span>{groups.length > 0 ? `${groups.length} groups` : `${visibleSteps.length} steps`}</span>
               {trailOpen ? <Icon name="chevron-down" className="h-3 w-3" /> : <Icon name="chevron-right" className="h-3 w-3" />}
@@ -153,15 +153,15 @@ export function LiveTurnView({ live, onOpenLink, resolveTaskTitle }: LiveTurnVie
         {trailOpen && hasDetails && (
           <div
             data-testid="chronicle-spine-drawer"
-            className="ml-2 flex flex-col gap-1.5 border-l-2 border-[var(--eh-border-subtle)] pl-3 text-[12px]"
+            className="ml-2 flex flex-col gap-1.5 border-l-2 border-[var(--eh-border-subtle)] pl-3 text-caption"
           >
             {live.thinking?.trim() && (
               <div className="rounded-[9px] bg-[var(--eh-surface-raised)]/60 px-3 py-2">
-                <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
+                <div className="mb-1 flex items-center gap-1.5 text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
                   <Icon name="sparkles" className="h-3 w-3 text-[var(--eh-info)]" />
                   <span>{live.thinkingHeading ?? "Reasoning"}</span>
                 </div>
-                <p className="whitespace-pre-wrap text-[12px] leading-[1.5] text-[var(--eh-text-muted)]">{live.thinking}</p>
+                <p className="whitespace-pre-wrap text-caption leading-[1.5] text-[var(--eh-text-muted)]">{live.thinking}</p>
               </div>
             )}
 
@@ -193,7 +193,7 @@ export function LiveTurnView({ live, onOpenLink, resolveTaskTitle }: LiveTurnVie
                     >
                       {step.label}
                     </span>
-                    <span className="shrink-0 text-[11px] text-[var(--eh-text-faint)]">{step.status}</span>
+                    <span className="shrink-0 text-micro text-[var(--eh-text-faint)]">{step.status}</span>
                   </div>
                 ))}
           </div>
@@ -202,7 +202,7 @@ export function LiveTurnView({ live, onOpenLink, resolveTaskTitle }: LiveTurnVie
 
       {/* Streaming Assistant Editorial Canvas Reply */}
       {revealedText.length > 0 && (
-        <div data-testid="streaming-bubble" className="w-full py-0.5 text-[14.5px] text-[var(--eh-text)]">
+        <div data-testid="streaming-bubble" className="w-full py-0.5 text-body text-[var(--eh-text)]">
           <Markdown source={revealedText} onOpenLink={onOpenLink} taskRefs resolveTaskTitle={resolveTaskTitle} />
         </div>
       )}

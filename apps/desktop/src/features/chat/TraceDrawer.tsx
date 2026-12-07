@@ -17,8 +17,8 @@ export function TraceDrawer() {
       subtitle={drawer?.trace ? formatTraceSummary(drawer.trace.summary) : undefined}
       widthPx={480}
     >
-      {drawer?.loading && <p className="text-[13px] text-[var(--eh-text-muted)]">Loading turn trace…</p>}
-      {drawer?.error && <p className="text-[13px] text-[var(--eh-danger)]">{drawer.error}</p>}
+      {drawer?.loading && <p className="text-list text-[var(--eh-text-muted)]">Loading turn trace…</p>}
+      {drawer?.error && <p className="text-list text-[var(--eh-danger)]">{drawer.error}</p>}
       {drawer?.trace && (
         <TraceStepsList
           steps={drawer.trace.steps}

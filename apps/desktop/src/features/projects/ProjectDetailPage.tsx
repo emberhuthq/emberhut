@@ -103,7 +103,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
   }, [state?.issues, doneIssues, projectId]);
 
   if (!state) {
-    return <div className="p-8 text-[13px] text-[var(--eh-text-muted)]">Loading…</div>;
+    return <div className="p-8 text-list text-[var(--eh-text-muted)]">Loading…</div>;
   }
 
   if (!project) {
@@ -202,7 +202,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">{project.name}</h1>
+                <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">{project.name}</h1>
                 <Badge tone={project.status === "active" ? "success" : project.status === "paused" ? "warn" : "neutral"} variant="soft">
                   {project.status}
                 </Badge>
@@ -212,7 +212,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                   </Badge>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-[12px] text-[var(--eh-text-muted)]">
+              <div className="flex flex-wrap items-center gap-3 text-caption text-[var(--eh-text-muted)]">
                 <div className="w-[180px]">
                   <ProgressBar value={pct} size="sm" tone={project.health === "late" ? "danger" : "success"} />
                 </div>
@@ -243,7 +243,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                 <button
                   type="button"
                   onClick={() => store.getState().navigate({ kind: "goal", goalId: goal.id })}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2.5 py-1 text-[12px] font-medium text-[var(--eh-text)] hover:bg-[var(--eh-hover)]"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2.5 py-1 text-caption font-medium text-[var(--eh-text)] hover:bg-[var(--eh-hover)]"
                 >
                   <ProgressRing
                     value={goal.week.owner + goal.week.assistant}
@@ -418,7 +418,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
         {projectNeeds.length > 0 && (
           <Card>
             <CardBody className="flex flex-col gap-1.5 py-2.5">
-              <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--eh-accent)]">
+              <div className="flex items-center gap-1.5 text-caption font-semibold text-[var(--eh-accent)]">
                 <Icon name="hand" className="h-3.5 w-3.5" />
                 <span>Needs you · {projectNeeds.length}</span>
               </div>
@@ -432,8 +432,8 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                   className="flex items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left hover:bg-[var(--eh-hover)]"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium text-[var(--eh-text)]">{row.action ?? row.ask ?? row.title}</div>
-                    <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">{row.title}</div>
+                    <div className="truncate text-list font-medium text-[var(--eh-text)]">{row.action ?? row.ask ?? row.title}</div>
+                    <div className="truncate text-caption text-[var(--eh-text-muted)]">{row.title}</div>
                   </div>
                   {row.decideBy && <Badge tone="accent">{formatShortDay(row.decideBy)}</Badge>}
                 </button>
@@ -459,9 +459,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             {areaFilter === "all" && looseTasks.length > 0 && (
               <Card>
                 <CardBody className="flex flex-col gap-1.5">
-                  <h3 className="text-[13px] font-semibold text-[var(--eh-text)]">
-                    {activeAreas.length === 0 ? "Tasks" : "Not in an area"}
-                  </h3>
+                  <h3 className="text-list font-semibold text-[var(--eh-text)]">{activeAreas.length === 0 ? "Tasks" : "Not in an area"}</h3>
                   {looseTasks.map((task) => (
                     <button
                       key={task.id}
@@ -469,10 +467,10 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                       onClick={() => store.getState().navigate({ kind: "task", taskId: task.id })}
                       className="flex items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left hover:bg-[var(--eh-hover)]"
                     >
-                      <span className={cn("truncate text-[13px]", task.status === "done" && "text-[var(--eh-text-faint)] line-through")}>
+                      <span className={cn("truncate text-list", task.status === "done" && "text-[var(--eh-text-faint)] line-through")}>
                         {task.title}
                       </span>
-                      <span className="font-mono text-[11px] text-[var(--eh-text-faint)]">{task.key}</span>
+                      <span className="font-mono text-micro text-[var(--eh-text-faint)]">{task.key}</span>
                     </button>
                   ))}
                 </CardBody>
@@ -491,7 +489,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                 <div key={area.id} className="flex flex-col gap-2">
                   <div className="flex items-center gap-2">
                     <AreaStageIcon state={area.state} />
-                    <h3 className="text-[13.5px] font-semibold text-[var(--eh-text)]">{area.name}</h3>
+                    <h3 className="text-list font-semibold text-[var(--eh-text)]">{area.name}</h3>
                   </div>
                   <div className="flex gap-3 overflow-x-auto pb-2">
                     {BOARD_STAGES.map((col) => {
@@ -511,7 +509,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                             onClick={() => {
                               if (isDoneCol) setBoardDoneOpen((v) => !v);
                             }}
-                            className="flex items-center justify-between text-left text-[12px] font-semibold text-[var(--eh-text)]"
+                            className="flex items-center justify-between text-left text-caption font-semibold text-[var(--eh-text)]"
                           >
                             <span className="flex items-center gap-1.5">
                               {col.key === "done" ? (
@@ -523,7 +521,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                               )}
                               <span>{col.label}</span>
                             </span>
-                            <span className="tabular-nums text-[11px] text-[var(--eh-text-faint)]">{colItems.length}</span>
+                            <span className="tabular-nums text-micro text-[var(--eh-text-faint)]">{colItems.length}</span>
                           </button>
                           {!folded && (
                             <div className="flex flex-col gap-1.5">
@@ -539,19 +537,19 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                                       onClick={() => store.getState().navigate({ kind: "task", taskId: card.id })}
                                       className="flex flex-col gap-1 text-left"
                                     >
-                                      <div className="flex items-center justify-between text-[10.5px] font-mono text-[var(--eh-text-faint)]">
+                                      <div className="flex items-center justify-between text-micro font-mono text-[var(--eh-text-faint)]">
                                         <span>E-{card.id}</span>
                                         {card.due && <span>{formatShortDay(card.due)}</span>}
                                       </div>
-                                      <div className="line-clamp-3 text-[12.5px] font-medium text-[var(--eh-text)]">{card.title}</div>
-                                      {card.action && <div className="line-clamp-2 text-[11px] text-[var(--eh-accent)]">{card.action}</div>}
+                                      <div className="line-clamp-3 text-caption font-medium text-[var(--eh-text)]">{card.title}</div>
+                                      {card.action && <div className="line-clamp-2 text-micro text-[var(--eh-accent)]">{card.action}</div>}
                                     </button>
                                     {card.kids.length > 0 && (
                                       <div className="border-t border-[var(--eh-border-subtle)] pt-1.5">
                                         <button
                                           type="button"
                                           onClick={() => setExpandedSteps((prev) => ({ ...prev, [card.id]: !prev[card.id] }))}
-                                          className="flex items-center gap-1 text-[11px] text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]"
+                                          className="flex items-center gap-1 text-micro text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]"
                                         >
                                           {stepsOpen ? (
                                             <Icon name="chevron-down" className="h-3 w-3" />
@@ -569,7 +567,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                                                 key={step.id}
                                                 type="button"
                                                 onClick={() => store.getState().navigate({ kind: "task", taskId: step.id })}
-                                                className="flex items-center gap-1.5 text-left text-[11.5px] text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]"
+                                                className="flex items-center gap-1.5 text-left text-caption text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]"
                                               >
                                                 <AreaStageIcon state={step.state} />
                                                 <span className="truncate">{step.title}</span>
@@ -600,7 +598,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             <button
               type="button"
               onClick={() => setQuietAreasOpen((v) => !v)}
-              className="flex w-full items-center justify-between text-[12px] font-medium text-[var(--eh-text-muted)]"
+              className="flex w-full items-center justify-between text-caption font-medium text-[var(--eh-text-muted)]"
             >
               <span>Paused and done areas · {quietAreas.length}</span>
               {quietAreasOpen ? (
@@ -612,7 +610,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             {quietAreasOpen && (
               <div className="mt-2 flex flex-col gap-1">
                 {quietAreas.map((qa) => (
-                  <div key={qa.id} className="flex items-center justify-between text-[12px] text-[var(--eh-text-muted)]">
+                  <div key={qa.id} className="flex items-center justify-between text-caption text-[var(--eh-text-muted)]">
                     <span>{qa.name}</span>
                     <Badge tone="neutral" variant="soft">
                       {qa.status}

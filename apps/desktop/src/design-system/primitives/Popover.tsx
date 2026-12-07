@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { cn } from "../utils/cn.ts";
 import type { FloatingAlign, FloatingSide } from "./floatingPosition.ts";
 import { floatingStyle, focusTrigger, renderPortal, useFloatingDismiss, useFloatingPosition } from "./useFloatingPosition.ts";
+import { OVERLAY_SURFACE } from "./fieldLook.ts";
 
 export interface PopoverProps {
   trigger: (props: { open: boolean; toggle: () => void; "aria-expanded": boolean; "aria-controls": string }) => ReactNode;
@@ -65,10 +66,7 @@ export function Popover({
       role="dialog"
       data-floating-side={position?.side ?? side}
       style={floatingStyle(position, { maxHeight: "calc(100vh - 16px)" })}
-      className={cn(
-        "eh-no-drag fixed z-[70] min-w-[220px] overflow-y-auto rounded-[12px] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] p-2 text-[var(--eh-text)] shadow-[var(--eh-shadow-lg)]",
-        className,
-      )}
+      className={cn("eh-no-drag fixed z-[70] min-w-[220px] overflow-y-auto p-2", OVERLAY_SURFACE, className)}
     >
       {typeof children === "function" ? children(() => setOpen(false)) : children}
     </div>

@@ -202,7 +202,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
       <div className="flex w-[280px] shrink-0 flex-col border-r border-[var(--eh-border-subtle)] bg-[var(--eh-bg)]">
         <div className="flex flex-col gap-2.5 border-b border-[var(--eh-border-subtle)] p-3.5">
           <div className="flex items-center justify-between">
-            <h1 className="text-[15px] font-bold text-[var(--eh-text)]">People</h1>
+            <h1 className="text-body font-semibold text-[var(--eh-text)]">People</h1>
             <Badge tone="neutral">{people.length}</Badge>
           </div>
           <Input
@@ -217,9 +217,9 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
 
         <div className="flex flex-1 flex-col gap-1 overflow-y-auto p-2">
           {loadingFacts && people.length === 0 ? (
-            <div className="p-3 text-[12.5px] text-[var(--eh-text-muted)]">Loading people…</div>
+            <div className="p-3 text-caption text-[var(--eh-text-muted)]">Loading people…</div>
           ) : people.length === 0 ? (
-            <div className="p-3 text-[12.5px] text-[var(--eh-text-muted)]">No matching people found.</div>
+            <div className="p-3 text-caption text-[var(--eh-text-muted)]">No matching people found.</div>
           ) : (
             people.map((person) => (
               <ListRow
@@ -228,7 +228,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
                 title={person.title}
                 subtitle={person.now ?? person.text}
                 leading={
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--eh-accent-soft)] text-[11px] font-bold text-[var(--eh-accent)]">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--eh-accent-soft)] text-micro font-semibold text-[var(--eh-accent)]">
                     {initials(person.title)}
                   </div>
                 }
@@ -252,12 +252,12 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
           <div className="mx-auto flex w-full max-w-[740px] flex-col gap-5">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--eh-border-subtle)] pb-4">
               <div className="flex items-center gap-3.5">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--eh-accent-soft)] text-[16px] font-bold text-[var(--eh-accent)]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--eh-accent-soft)] text-chat font-semibold text-[var(--eh-accent)]">
                   {initials(selected.title)}
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">{selected.title}</h2>
+                    <h2 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">{selected.title}</h2>
                     {selected.important && (
                       <Badge tone="warn" variant="soft">
                         <Icon name="bell" className="mr-1 h-3 w-3" />
@@ -265,7 +265,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
                       </Badge>
                     )}
                   </div>
-                  <div className="text-[12px] text-[var(--eh-text-muted)]">
+                  <div className="text-caption text-[var(--eh-text-muted)]">
                     {selected.source} · Updated {formatDay(selected.updated)}
                     {selected.project ? ` · ${selected.project}` : ""}
                   </div>
@@ -290,7 +290,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
                 <CardBody className="flex items-start gap-3 py-3">
                   <Icon name="sparkles" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-info-text)]" />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--eh-info-text)]">
+                    <div className="flex items-center justify-between text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-info-text)]">
                       <span>Now</span>
                       {selected.nowAt && <span className="font-normal">{formatDay(selected.nowAt)}</span>}
                     </div>
@@ -302,7 +302,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
                         className="mt-1.5"
                       />
                     ) : (
-                      <p className="mt-0.5 text-[13.5px] font-medium text-[var(--eh-text)]">{selected.now}</p>
+                      <p className="mt-0.5 text-list font-medium text-[var(--eh-text)]">{selected.now}</p>
                     )}
                   </div>
                 </CardBody>
@@ -353,7 +353,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
                     </div>
                   </>
                 ) : (
-                  <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed text-[var(--eh-text)]">{selected.text}</p>
+                  <p className="whitespace-pre-wrap text-list leading-relaxed text-[var(--eh-text)]">{selected.text}</p>
                 )}
               </CardBody>
             </Card>
@@ -393,9 +393,9 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
               </CardHeader>
               <CardBody>
                 {loadingTasks ? (
-                  <p className="text-[12.5px] text-[var(--eh-text-muted)]">Looking…</p>
+                  <p className="text-caption text-[var(--eh-text-muted)]">Looking…</p>
                 ) : relatedTasks.length === 0 ? (
-                  <p className="text-[12.5px] text-[var(--eh-text-muted)]">No task names them.</p>
+                  <p className="text-caption text-[var(--eh-text-muted)]">No task names them.</p>
                 ) : (
                   <div className="flex flex-col gap-1">
                     {relatedTasks.map((task) => (
@@ -406,8 +406,8 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
                         className="flex items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left hover:bg-[var(--eh-hover)]"
                       >
                         <div className="min-w-0">
-                          <div className="truncate text-[13px] font-medium text-[var(--eh-text)]">{task.title}</div>
-                          <div className="text-[11.5px] text-[var(--eh-text-muted)]">
+                          <div className="truncate text-list font-medium text-[var(--eh-text)]">{task.title}</div>
+                          <div className="text-caption text-[var(--eh-text-muted)]">
                             {task.key} · {task.project ?? task.status}
                           </div>
                         </div>

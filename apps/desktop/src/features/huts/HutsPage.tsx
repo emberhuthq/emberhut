@@ -93,8 +93,8 @@ export function HutsPage() {
       <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Devices</h1>
-            <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Devices</h1>
+            <p className="text-caption text-[var(--eh-text-muted)]">
               {machines.length === 1 ? "1 device" : `${machines.length} devices`}
               {asleepCount > 0 ? ` · ${asleepCount} asleep` : ""}
               {connectionMode !== "preview" ? " · live telemetry every 10s" : " · preview telemetry"}
@@ -122,17 +122,17 @@ export function HutsPage() {
           <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">This device</span>
+                <span className="text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">This device</span>
                 <Badge data-testid="machines-role-badge" tone={role.tone} dot>
                   {role.badge}
                 </Badge>
                 {!singleLocal && (
-                  <span className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--eh-text-muted)]">
+                  <span className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2 py-0.5 font-mono text-micro text-[var(--eh-text-muted)]">
                     {role.endpointDisplay}
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-[12px] text-[var(--eh-text-muted)]">{role.description}</p>
+              <p className="mt-1 text-caption text-[var(--eh-text-muted)]">{role.description}</p>
             </div>
             <Button
               size="sm"
@@ -147,7 +147,7 @@ export function HutsPage() {
         </Card>
 
         {!page && !problem ? (
-          <div className="flex items-center gap-2 text-[13px] text-[var(--eh-text-muted)]">
+          <div className="flex items-center gap-2 text-list text-[var(--eh-text-muted)]">
             <Icon name="refresh" className="h-4 w-4 animate-spin" />
             <span>Looking at your devices…</span>
           </div>
@@ -181,7 +181,7 @@ export function HutsPage() {
         )}
 
         {problem && page && (
-          <div className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-[12px] text-[var(--eh-danger-text)]">{problem}</div>
+          <div className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">{problem}</div>
         )}
 
         <button
@@ -189,11 +189,11 @@ export function HutsPage() {
           onClick={() => store.getState().navigate({ kind: "jobs" })}
           className="flex items-center justify-between rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-4 py-3 text-left transition-colors hover:bg-[var(--eh-hover)]"
         >
-          <span className="flex items-center gap-2 text-[13px] font-medium text-[var(--eh-text)]">
+          <span className="flex items-center gap-2 text-list font-medium text-[var(--eh-text)]">
             <Icon name="activity" className="h-4 w-4 text-[var(--eh-accent)]" />
             <span>Live sessions, workers &amp; schedules</span>
           </span>
-          <span className="text-[12px] text-[var(--eh-text-muted)]">Open Activity →</span>
+          <span className="text-caption text-[var(--eh-text-muted)]">Open Activity →</span>
         </button>
       </div>
 

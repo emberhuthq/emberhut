@@ -65,7 +65,7 @@ export interface ThemePreset {
   id: string;
   name: string;
   tagline?: string;
-  group?: "modern" | "classic" | (string & {});
+  group?: "quiet" | "modern" | "classic" | (string & {});
   light: ThemeTokens;
   dark: ThemeTokens;
 }

@@ -96,7 +96,7 @@ export function FocusCommandPalette({ context, events }: PluginSlotComponentProp
 
   return (
     <div data-testid="focus-command-palette" className="flex flex-col gap-0.5">
-      <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--eh-text-faint)]">Focus Plugin</div>
+      <div className="px-2.5 py-1 text-micro font-semibold uppercase tracking-[0.06em] text-[var(--eh-text-faint)]">Focus Plugin</div>
       {commands.map((cmd) => (
         <button
           key={cmd.id}
@@ -106,8 +106,8 @@ export function FocusCommandPalette({ context, events }: PluginSlotComponentProp
         >
           <Icon name="layers" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" />
           <div className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[13px] font-medium text-[var(--eh-text)]">{cmd.label}</span>
-            <span className="truncate text-[11.5px] text-[var(--eh-text-faint)]">{cmd.subtitle}</span>
+            <span className="truncate text-list font-medium text-[var(--eh-text)]">{cmd.label}</span>
+            <span className="truncate text-caption text-[var(--eh-text-faint)]">{cmd.subtitle}</span>
           </div>
           {cmd.badge && (
             <Badge tone="neutral" variant="soft">

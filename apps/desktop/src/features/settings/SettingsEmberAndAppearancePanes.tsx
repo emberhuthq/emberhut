@@ -29,6 +29,9 @@ import {
   useTheme,
   useToast,
   Icon,
+  QUIET_PALETTES,
+  QUIET_THEME_OPTIONS,
+  type QuietThemeOption,
 } from "@/design-system/index.ts";
 import { PREVIEW_ACCOUNTS, PREVIEW_USAGE } from "@/features/phase4PreviewData.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
@@ -219,8 +222,8 @@ export function SettingsEmberPane() {
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-ember">
       <div>
-        <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Ember &amp; Chat Behavior</h2>
-        <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+        <h2 className="text-chat font-semibold text-[var(--eh-text)]">Ember &amp; Chat Behavior</h2>
+        <p className="text-caption text-[var(--eh-text-muted)]">
           Assistant identity, busy turn handling, model defaults, and sidebar structure.
         </p>
       </div>
@@ -269,8 +272,8 @@ export function SettingsEmberPane() {
         <CardBody className="flex flex-col gap-2.5 py-3.5">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Sending while working</div>
-              <p className="text-[12px] text-[var(--eh-text-muted)]">
+              <div className="text-list font-semibold text-[var(--eh-text)]">Sending while working</div>
+              <p className="text-caption text-[var(--eh-text-muted)]">
                 Choose whether pressing Enter while Ember is mid-turn queues behind the turn or interrupts immediately.
               </p>
             </div>
@@ -313,7 +316,7 @@ export function SettingsEmberPane() {
       {/* Models */}
       <Card>
         <CardBody className="flex flex-col gap-3.5 py-3.5">
-          <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+          <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
             <Icon name="sparkles" weight="duotone" className="h-4 w-4 text-[var(--eh-accent)]" />
             <span>Models &amp; Room Overrides</span>
           </div>
@@ -354,10 +357,10 @@ export function SettingsEmberPane() {
 
           {emberModels && emberModels.rooms.length > 0 && (
             <div className="flex flex-col gap-2 border-t border-[var(--eh-border-subtle)] pt-3">
-              <div className="text-[12px] font-medium text-[var(--eh-text-muted)]">Per-room overrides</div>
+              <div className="text-caption font-medium text-[var(--eh-text-muted)]">Per-room overrides</div>
               {emberModels.rooms.map((rm) => (
                 <div key={rm.room} className="flex items-center justify-between gap-3">
-                  <span className="truncate text-[12.5px] text-[var(--eh-text)]">{rm.name}</span>
+                  <span className="truncate text-caption text-[var(--eh-text)]">{rm.name}</span>
                   <div className="w-[210px] shrink-0">
                     <Select
                       value={encodeModelKey(rm.own)}
@@ -380,7 +383,7 @@ export function SettingsEmberPane() {
       {/* Sidebar visibility */}
       <Card>
         <CardBody className="flex flex-col gap-3 py-3.5">
-          <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+          <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
             <Icon name="sliders" weight="duotone" className="h-4 w-4 text-[var(--eh-text-muted)]" />
             <span>Sidebar Sections</span>
           </div>
@@ -484,14 +487,71 @@ function PresetPreviewCard({ preset, active, scheme, onSelect }: PresetPreviewCa
 
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="truncate text-[13.5px] font-semibold text-[var(--eh-text)]">{preset.name}</div>
-          {preset.tagline && <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">{preset.tagline}</div>}
+          <div className="truncate text-list font-semibold text-[var(--eh-text)]">{preset.name}</div>
+          {preset.tagline && <div className="truncate text-caption text-[var(--eh-text-muted)]">{preset.tagline}</div>}
         </div>
         {active && (
           <Badge tone="accent" variant="solid" className="shrink-0">
             <Icon name="check" weight="bold" className="h-3 w-3" /> Active
           </Badge>
         )}
+      </div>
+    </button>
+  );
+}
+
+interface QuietThemeTileProps {
+  option: QuietThemeOption;
+  active: boolean;
+  onSelect: () => void;
+}
+
+/** One of the four themes: a miniature window drawn in the theme's own ladder and ink. */
+function QuietThemeTile({ option, active, onSelect }: QuietThemeTileProps) {
+  const p = QUIET_PALETTES[option.id];
+  const glass = option.id === "liquid-glass";
+  return (
+    <button
+      type="button"
+      data-testid={`theme-option-${option.id}`}
+      aria-pressed={active}
+      onClick={onSelect}
+      className={cn(
+        "group flex flex-col gap-2 rounded-[var(--eh-radius-card)] border p-2 text-left transition-colors",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--eh-focus-ring)]",
+        active
+          ? "border-[var(--eh-border-heavy)] bg-[var(--eh-brand-accent-bg)]"
+          : "border-[var(--eh-border-default)] hover:bg-[var(--eh-nav-hover)]",
+      )}
+    >
+      <div
+        aria-hidden="true"
+        className={cn("relative flex h-[76px] overflow-hidden rounded-[var(--eh-radius-field)]", glass && "eh-theme-tile-glass")}
+        style={{ background: glass ? undefined : p.desktopChrome, border: `1px solid ${p.borderDefault}` }}
+      >
+        <div className="flex w-[30%] flex-col gap-1 p-1.5" style={{ background: p.desktopSidebar }}>
+          <div className="h-1.5 w-3/4 rounded-full" style={{ background: p.textTertiary, opacity: 0.5 }} />
+          <div className="h-2.5 rounded-[4px]" style={{ background: p.brandAccentBg }} />
+          <div className="h-1.5 w-2/3 rounded-full" style={{ background: p.textTertiary, opacity: 0.35 }} />
+        </div>
+        <div className="m-1 ml-0 flex flex-1 flex-col justify-between rounded-[6px] p-1.5" style={{ background: p.desktopContent }}>
+          <div className="ml-auto h-2.5 w-1/2 rounded-full" style={{ background: p.surfaceL3 }} />
+          <div className="h-1.5 w-3/4 rounded-full" style={{ background: p.textSecondary, opacity: 0.6 }} />
+          <div
+            className="flex items-center justify-between rounded-full px-1 py-0.5"
+            style={{ background: p.surfaceL2, border: `1px solid ${p.borderDefault}` }}
+          >
+            <div className="h-1 w-1/3 rounded-full" style={{ background: p.textTertiary, opacity: 0.5 }} />
+            <div className="h-2.5 w-2.5 rounded-full" style={{ background: p.brand }} />
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="min-w-0">
+          <div className="truncate text-list font-semibold text-[var(--eh-text)]">{option.name}</div>
+          <div className="truncate text-micro text-[var(--eh-text-muted)]">{option.tagline}</div>
+        </div>
+        {active && <Icon name="check" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text)]" aria-hidden="true" />}
       </div>
     </button>
   );
@@ -506,6 +566,7 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
     choice,
     tokens,
     scheme,
+    quietTheme,
     presets,
     tints,
     density,
@@ -544,101 +605,136 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
   };
 
   const modernPresets = presets.filter((p) => p.group === "modern");
-  const classicPresets = presets.filter((p) => p.group !== "modern");
+  const classicPresets = presets.filter((p) => p.group !== "modern" && p.group !== "quiet");
+  const followsSystem = choice.appearance === "system";
   const activeContrast = scheme === "dark" ? page.contrast.dark : page.contrast.light;
 
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-appearance">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Appearance Studio</h2>
-          <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          <h2 className="text-chat font-semibold text-[var(--eh-text)]">Appearance Studio</h2>
+          <p className="text-caption text-[var(--eh-text-muted)]">
             Synced across desktop, mobile, and `/api/theme` with WCAG AA contrast checks.
           </p>
         </div>
         {saving && <Badge tone="neutral">Syncing…</Badge>}
       </div>
 
-      {/* Mode */}
-      <Card>
-        <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3.5">
-          <div>
-            <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Color appearance</div>
-            <div className="text-[12px] text-[var(--eh-text-muted)]">Match OS appearance or lock to light/dark.</div>
+      {/* Theme: the four quiet monochrome themes */}
+      <Card data-testid="theme-picker">
+        <CardBody className="flex flex-col gap-3 py-[var(--eh-card-pad)]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-body font-semibold text-[var(--eh-text)]">Theme</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Quiet monochrome. Color is kept for meaning.</div>
+            </div>
+            <Switch
+              label="Match system"
+              checked={followsSystem}
+              onCheckedChange={(on) => {
+                const next: Appearance = on ? "system" : scheme;
+                setAppearance(next);
+                persistTheme({ appearance: next }).catch(() => undefined);
+              }}
+            />
           </div>
-          <SegmentedControl<Appearance>
-            aria-label="Color appearance"
-            value={choice.appearance}
-            onChange={(val) => {
-              setAppearance(val);
-              persistTheme({ appearance: val }).catch(() => undefined);
-            }}
-            options={[
-              { value: "system", label: "System" },
-              { value: "light", label: "Light" },
-              { value: "dark", label: "Dark" },
-            ]}
-          />
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {QUIET_THEME_OPTIONS.map((option) => (
+              <QuietThemeTile
+                key={option.id}
+                option={option}
+                active={quietTheme === option.id}
+                onSelect={() => {
+                  setPreset(option.preset);
+                  setAppearance(option.appearance);
+                  persistTheme({ preset: option.preset, appearance: option.appearance }).catch(() => undefined);
+                }}
+              />
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-light)] pt-3">
+            <div className="text-caption text-[var(--eh-text-muted)]">Appearance</div>
+            <SegmentedControl<Appearance>
+              aria-label="Color appearance"
+              size="sm"
+              value={choice.appearance}
+              onChange={(val) => {
+                setAppearance(val);
+                persistTheme({ appearance: val }).catch(() => undefined);
+              }}
+              options={[
+                { value: "system", label: "System" },
+                { value: "light", label: "Light" },
+                { value: "dark", label: "Dark" },
+              ]}
+            />
+          </div>
         </CardBody>
       </Card>
 
-      {/* Visual Preset Cards */}
-      {modernPresets.length > 0 && (
-        <div className="flex flex-col gap-2.5">
-          <div className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Curated Modern Themes</div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {modernPresets.map((preset) => (
-              <PresetPreviewCard
-                key={preset.id}
-                preset={preset}
-                active={choice.preset === preset.id}
-                scheme={scheme}
-                onSelect={() => {
-                  setPreset(preset.id);
-                  persistTheme({ preset: preset.id }).catch(() => undefined);
-                }}
-              />
-            ))}
+      {/* Earlier accent palettes stay selectable so a saved choice keeps working */}
+      <details className="group flex flex-col gap-2.5" open={quietTheme === null}>
+        <summary className="cursor-pointer select-none text-micro font-medium uppercase tracking-[0.06em] text-[var(--eh-text-faint)]">
+          Earlier accent palettes
+        </summary>
+        {modernPresets.length > 0 && (
+          <div className="mt-2.5 flex flex-col gap-2.5">
+            <div className="text-micro font-medium uppercase tracking-[0.06em] text-[var(--eh-text-faint)]">Modern</div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {modernPresets.map((preset) => (
+                <PresetPreviewCard
+                  key={preset.id}
+                  preset={preset}
+                  active={choice.preset === preset.id}
+                  scheme={scheme}
+                  onSelect={() => {
+                    setPreset(preset.id);
+                    persistTheme({ preset: preset.id }).catch(() => undefined);
+                  }}
+                />
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {classicPresets.length > 0 && (
-        <div className="flex flex-col gap-2.5">
-          {modernPresets.length > 0 && (
-            <div className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Classic Palettes</div>
-          )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {classicPresets.map((preset) => (
-              <PresetPreviewCard
-                key={preset.id}
-                preset={preset}
-                active={choice.preset === preset.id}
-                scheme={scheme}
-                onSelect={() => {
-                  setPreset(preset.id);
-                  persistTheme({ preset: preset.id }).catch(() => undefined);
-                }}
-              />
-            ))}
+        {classicPresets.length > 0 && (
+          <div className="mt-2.5 flex flex-col gap-2.5">
+            {modernPresets.length > 0 && (
+              <div className="text-micro font-medium uppercase tracking-[0.06em] text-[var(--eh-text-faint)]">Classic</div>
+            )}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {classicPresets.map((preset) => (
+                <PresetPreviewCard
+                  key={preset.id}
+                  preset={preset}
+                  active={choice.preset === preset.id}
+                  scheme={scheme}
+                  onSelect={() => {
+                    setPreset(preset.id);
+                    persistTheme({ preset: preset.id }).catch(() => undefined);
+                  }}
+                />
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </details>
 
       {/* Interface & Typography Controls */}
       <Card>
         <CardBody className="flex flex-col gap-3.5 py-3.5">
           <div>
-            <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Interface &amp; Typography</div>
-            <div className="text-[12px] text-[var(--eh-text-muted)]">
+            <div className="text-list font-semibold text-[var(--eh-text)]">Interface &amp; Typography</div>
+            <div className="text-caption text-[var(--eh-text-muted)]">
               Live spacing, corner radius, typography, contrast, and chat framing synced across devices.
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
             <div>
-              <div className="text-[13px] font-medium text-[var(--eh-text)]">Density</div>
-              <div className="text-[11.5px] text-[var(--eh-text-muted)]">Control height, text scale, and card padding.</div>
+              <div className="text-list font-medium text-[var(--eh-text)]">Density</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Control height, text scale, and card padding.</div>
             </div>
             <SegmentedControl<Density>
               aria-label="Density"
@@ -657,8 +753,8 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
             <div>
-              <div className="text-[13px] font-medium text-[var(--eh-text)]">Corner radius</div>
-              <div className="text-[11.5px] text-[var(--eh-text-muted)]">Adjust crispness across cards, inputs, and buttons.</div>
+              <div className="text-list font-medium text-[var(--eh-text)]">Corner radius</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Adjust crispness across cards, inputs, and buttons.</div>
             </div>
             <SegmentedControl<Radius>
               aria-label="Corner radius"
@@ -677,8 +773,8 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
             <div>
-              <div className="text-[13px] font-medium text-[var(--eh-text)]">Font family</div>
-              <div className="text-[11.5px] text-[var(--eh-text-muted)]">Primary interface typeface across workspace views.</div>
+              <div className="text-list font-medium text-[var(--eh-text)]">Font family</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Primary interface typeface across workspace views.</div>
             </div>
             <SegmentedControl<FontFamily>
               aria-label="Font family"
@@ -698,8 +794,8 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
             <div>
-              <div className="text-[13px] font-medium text-[var(--eh-text)]">Contrast</div>
-              <div className="text-[11.5px] text-[var(--eh-text-muted)]">Boost borders, dividers, and secondary text legibility.</div>
+              <div className="text-list font-medium text-[var(--eh-text)]">Contrast</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Boost borders, dividers, and secondary text legibility.</div>
             </div>
             <SegmentedControl<ContrastMode>
               aria-label="Contrast"
@@ -717,8 +813,8 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
             <div>
-              <div className="text-[13px] font-medium text-[var(--eh-text)]">Chat style</div>
-              <div className="text-[11.5px] text-[var(--eh-text-muted)]">Open editorial flow or contained assistant bubbles.</div>
+              <div className="text-list font-medium text-[var(--eh-text)]">Chat style</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Open editorial flow or contained assistant bubbles.</div>
             </div>
             <SegmentedControl<ChatStyle>
               aria-label="Chat style"
@@ -741,8 +837,8 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
         <CardBody className="flex flex-col gap-4 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Living Ember mark tint</div>
-              <div className="text-[12px] text-[var(--eh-text-muted)]">Subtle personality tint across header and active indicators.</div>
+              <div className="text-list font-semibold text-[var(--eh-text)]">Living Ember mark tint</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Subtle personality tint across header and active indicators.</div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {tints.map((t) => {
@@ -805,9 +901,9 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
             </div>
 
             {normalizedDraft && draftContrastBg !== null && draftContrastSurface !== null && (
-              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[12px]">
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-caption">
                 <span
-                  className="inline-flex items-center rounded px-2 py-0.5 text-[11.5px] font-medium"
+                  className="inline-flex items-center rounded px-2 py-0.5 text-caption font-medium"
                   style={{ backgroundColor: normalizedDraft, color: readableOn(normalizedDraft) }}
                 >
                   Sample button
@@ -836,8 +932,8 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
             <div className="flex items-center gap-3">
               <LivingEmberMark size={26} state="idle" />
               <div>
-                <div className="text-[13px] font-semibold text-[var(--eh-text)]">Live Studio Preview</div>
-                <div className="text-[12px] text-[var(--eh-text-muted)]">
+                <div className="text-list font-semibold text-[var(--eh-text)]">Live Studio Preview</div>
+                <div className="text-caption text-[var(--eh-text-muted)]">
                   Contrast AA: {page.contrast.aa ? "Verified" : "Auto-adjusted"} · Surface contrast{" "}
                   {activeContrast.accentOnSurface.toFixed(1)}:1 · {density} · {radius} · {font} · {chatStyle}
                 </div>
@@ -851,21 +947,21 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
           <div className="flex flex-col gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-bg)] p-3">
             <div className="flex justify-end">
               <div
-                className="max-w-[78%] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3 py-1.5 text-[12.5px] text-[var(--eh-on-bubble-mine)]"
+                className="max-w-[78%] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3 py-1.5 text-caption text-[var(--eh-on-bubble-mine)]"
                 style={{ borderRadius: "var(--eh-radius-bubble)", borderBottomRightRadius: "var(--eh-radius-sm)" }}
               >
                 Show today&apos;s workspace summary
               </div>
             </div>
             <div className="flex flex-col items-start gap-1">
-              <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--eh-text)]">
+              <div className="flex items-center gap-1.5 text-caption font-semibold text-[var(--eh-text)]">
                 <LivingEmberMark size={13} state="idle" />
                 <span>Ember</span>
                 <span className="font-normal text-[var(--eh-text-faint)]">now</span>
               </div>
               <div
                 className={cn(
-                  "text-[12.5px] text-[var(--eh-text)]",
+                  "text-caption text-[var(--eh-text)]",
                   chatStyle === "bubbles" &&
                     "border border-[var(--eh-bubble-theirs-edge)] bg-[var(--eh-bubble-theirs)] px-3 py-1.5 shadow-[var(--eh-shadow-xs)]",
                 )}
@@ -959,8 +1055,8 @@ export function SettingsAccountPane() {
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Accounts &amp; Quotas</h2>
-          <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          <h2 className="text-chat font-semibold text-[var(--eh-text)]">Accounts &amp; Quotas</h2>
+          <p className="text-caption text-[var(--eh-text-muted)]">
             Automatic failover between signed-in accounts plus live 5-hour and 7-day utilization windows.
           </p>
         </div>
@@ -982,7 +1078,7 @@ export function SettingsAccountPane() {
         <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
           <div className="flex items-center gap-2.5">
             <Icon name="user-check" weight="duotone" className="h-4 w-4 text-[var(--eh-accent)]" />
-            <div className="text-[13px] text-[var(--eh-text)]">
+            <div className="text-list text-[var(--eh-text)]">
               <span className="font-semibold">Assistant routing:</span>{" "}
               <span className="text-[var(--eh-text-muted)]">
                 {pinAccount ? `Pinned to ${pinAccount}` : `Auto (${onAccount ?? "best available"})`}
@@ -1014,7 +1110,7 @@ export function SettingsAccountPane() {
               <CardBody className="flex flex-col gap-3 py-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-[14px] font-semibold text-[var(--eh-text)]">{item.name}</span>
+                    <span className="text-body font-semibold text-[var(--eh-text)]">{item.name}</span>
                     {item.scope && <Badge tone="neutral">{item.scope}</Badge>}
                     {isCurrent && (
                       <Badge tone="accent" dot>
@@ -1036,7 +1132,7 @@ export function SettingsAccountPane() {
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between text-[12px]">
+                    <div className="flex items-center justify-between text-caption">
                       <span className="text-[var(--eh-text-muted)]">5-hour window</span>
                       <span className="tabular-nums font-medium text-[var(--eh-text)]">
                         {pct5 !== null ? `${pct5}%` : "n/a"}{" "}
@@ -1050,7 +1146,7 @@ export function SettingsAccountPane() {
                   </div>
 
                   <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between text-[12px]">
+                    <div className="flex items-center justify-between text-caption">
                       <span className="text-[var(--eh-text-muted)]">7-day window</span>
                       <span className="tabular-nums font-medium text-[var(--eh-text)]">
                         {pct7 !== null ? `${pct7}%` : "n/a"}{" "}

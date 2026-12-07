@@ -102,13 +102,13 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
             type="button"
             data-testid="diagnostics-back-connections"
             onClick={() => store.getState().navigate({ kind: "settings", pane: "connections" })}
-            className="inline-flex w-fit items-center gap-1 text-[11.5px] font-medium text-[var(--eh-accent)] hover:underline"
+            className="inline-flex w-fit items-center gap-1 text-caption font-medium text-[var(--eh-accent)] hover:underline"
           >
             <Icon name="arrow-left" className="h-3 w-3" />
             <span>Connections</span>
           </button>
           <div className="flex items-center justify-between gap-2">
-            <h1 className="text-[14px] font-bold text-[var(--eh-text)]">Connection Diagnostics</h1>
+            <h1 className="text-body font-semibold text-[var(--eh-text)]">Connection Diagnostics</h1>
             {page && (
               <Badge tone={page.summary.down > 0 ? "danger" : page.summary.warn > 0 ? "warn" : "success"}>{page.summary.ok} ok</Badge>
             )}
@@ -117,7 +117,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
 
         {(page?.groups ?? []).map((grp) => (
           <div key={grp.id} className="flex flex-col gap-1">
-            <div className="px-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">{grp.title}</div>
+            <div className="px-1.5 text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">{grp.title}</div>
             {grp.items.map((item) => (
               <ListRow
                 key={item.id}
@@ -163,7 +163,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--eh-border-subtle)] pb-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-[20px] font-bold text-[var(--eh-text)]">{selected.name}</h2>
+                  <h2 className="text-section-title font-semibold text-[var(--eh-text)]">{selected.name}</h2>
                   {selected.legacy && <Badge tone="neutral">Legacy</Badge>}
                   <Badge
                     tone={
@@ -180,7 +180,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
                     {selected.status}
                   </Badge>
                 </div>
-                {selected.detail && <p className="mt-1 text-[13px] text-[var(--eh-text-muted)]">{selected.detail}</p>}
+                {selected.detail && <p className="mt-1 text-list text-[var(--eh-text-muted)]">{selected.detail}</p>}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -207,21 +207,21 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
             </div>
 
             {selected.hint && (
-              <div className="flex items-start gap-2 rounded-[9px] bg-[var(--eh-warn-soft)] px-3.5 py-2.5 text-[12.5px] text-[var(--eh-warn-text)]">
+              <div className="flex items-start gap-2 rounded-[9px] bg-[var(--eh-warn-soft)] px-3.5 py-2.5 text-caption text-[var(--eh-warn-text)]">
                 <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{selected.hint}</span>
               </div>
             )}
 
             {outcomeNote && (
-              <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-success-soft)] px-3.5 py-2 text-[12.5px] text-[var(--eh-success-text)]">
+              <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-success-soft)] px-3.5 py-2 text-caption text-[var(--eh-success-text)]">
                 <Icon name="check" className="h-4 w-4 shrink-0" />
                 <span>{outcomeNote}</span>
               </div>
             )}
 
             {outcomeLink && /^https?:\/\//i.test(outcomeLink) && (
-              <div className="flex items-center justify-between gap-2 rounded-[9px] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-3 py-2 text-[12px]">
+              <div className="flex items-center justify-between gap-2 rounded-[9px] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-3 py-2 text-caption">
                 <span className="truncate font-mono text-[var(--eh-text)]">{outcomeLink}</span>
                 <div className="flex shrink-0 gap-1.5">
                   <Button
@@ -258,7 +258,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
                 </CardHeader>
                 <CardBody className="flex flex-col gap-2">
                   {selected.facts.map((fact) => (
-                    <div key={fact.label} className="flex items-center justify-between gap-3 text-[13px]">
+                    <div key={fact.label} className="flex items-center justify-between gap-3 text-list">
                       <span className="text-[var(--eh-text-muted)]">{fact.label}</span>
                       <span className="font-mono text-[var(--eh-text)]">{fact.value}</span>
                     </div>
@@ -274,10 +274,10 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
                 </CardHeader>
                 <CardBody className="flex flex-col gap-1.5">
                   {list.items.length === 0 ? (
-                    <span className="text-[12.5px] text-[var(--eh-text-muted)]">{list.empty ?? "None"}</span>
+                    <span className="text-caption text-[var(--eh-text-muted)]">{list.empty ?? "None"}</span>
                   ) : (
                     list.items.map((item) => (
-                      <div key={item.name} className="flex items-center justify-between text-[13px]">
+                      <div key={item.name} className="flex items-center justify-between text-list">
                         <span className="text-[var(--eh-text)]">{item.name}</span>
                         {item.value && <span className="text-[var(--eh-text-muted)]">{item.value}</span>}
                       </div>
@@ -289,7 +289,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
 
             {(selected.error || selected.lastError) && (
               <Card className="border-[var(--eh-danger)]/35">
-                <CardBody className="flex items-start gap-2 text-[12.5px] text-[var(--eh-danger-text)]">
+                <CardBody className="flex items-start gap-2 text-caption text-[var(--eh-danger-text)]">
                   <Icon name="triangle-alert" className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{selected.error ?? selected.lastError?.error}</span>
                 </CardBody>
@@ -325,7 +325,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
           </>
         }
       >
-        <p className="text-[13px] text-[var(--eh-text-muted)]">You can re-connect at any time from Connections.</p>
+        <p className="text-list text-[var(--eh-text-muted)]">You can re-connect at any time from Connections.</p>
       </Dialog>
     </div>
   );

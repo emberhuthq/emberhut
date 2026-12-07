@@ -246,13 +246,13 @@ export function BrowserPage() {
             <Icon name="globe" className="h-5 w-5 text-[var(--eh-accent)]" />
           </div>
           <div className="flex max-w-[420px] flex-col gap-1.5">
-            <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">No browser session active</h2>
-            <p className="text-[12.5px] leading-relaxed text-[var(--eh-text-muted)]">
+            <h2 className="text-chat font-semibold text-[var(--eh-text)]">No browser session active</h2>
+            <p className="text-caption leading-relaxed text-[var(--eh-text-muted)]">
               Start a live browser session when you want Ember to browse alongside you or hand off a page for you to drive.
             </p>
           </div>
           {problem && (
-            <div className="rounded-[var(--eh-radius-md)] bg-[var(--eh-danger-soft)] px-3 py-1.5 text-[12px] text-[var(--eh-danger-text)]">
+            <div className="rounded-[var(--eh-radius-md)] bg-[var(--eh-danger-soft)] px-3 py-1.5 text-caption text-[var(--eh-danger-text)]">
               {problem}
             </div>
           )}
@@ -449,7 +449,7 @@ export function BrowserPage() {
           </div>
 
           {/* Status + Handoff + File Request Row */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-4 py-1.5 text-[12px]">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-4 py-1.5 text-caption">
             <div className="flex items-center gap-2">
               <Badge tone={isMine || isUnclaimed ? "accent" : info.driver ? "info" : "neutral"} dot>
                 {statusCopy}
@@ -484,7 +484,7 @@ export function BrowserPage() {
           </div>
 
           {problem && (
-            <div className="flex items-center gap-2 bg-[var(--eh-danger-soft)] px-4 py-1.5 text-[12px] text-[var(--eh-danger-text)]">
+            <div className="flex items-center gap-2 bg-[var(--eh-danger-soft)] px-4 py-1.5 text-caption text-[var(--eh-danger-text)]">
               <Icon name="triangle-alert" className="h-3.5 w-3.5" />
               <span>{problem}</span>
             </div>
@@ -510,11 +510,11 @@ export function BrowserPage() {
               />
             ) : (
               <div className="flex h-full w-full max-w-[960px] flex-col overflow-hidden rounded-[12px] border border-[var(--eh-border)] bg-[var(--eh-surface)] shadow-[var(--eh-shadow-md)]">
-                <div className="flex items-center justify-between border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2 text-[12px]">
+                <div className="flex items-center justify-between border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2 text-caption">
                   <div className="flex items-center gap-2 truncate">
                     <Icon name="globe" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />
                     <span className="truncate font-semibold text-[var(--eh-text)]">{info.title}</span>
-                    <span className="truncate font-mono text-[11px] text-[var(--eh-text-faint)]">{info.url}</span>
+                    <span className="truncate font-mono text-micro text-[var(--eh-text-faint)]">{info.url}</span>
                   </div>
                   <div className="flex items-center gap-1">
                     {tabs.map((t) => (
@@ -527,7 +527,7 @@ export function BrowserPage() {
                           sendInput({ kind: "tab", id: t.id }).catch(() => undefined);
                         }}
                         className={cn(
-                          "inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px]",
+                          "inline-flex items-center gap-1 rounded px-2 py-0.5 text-micro",
                           t.active
                             ? "bg-[var(--eh-accent-soft)] text-[var(--eh-accent)] font-medium"
                             : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
@@ -551,8 +551,8 @@ export function BrowserPage() {
 
                 <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
                   <Icon name="globe" className="h-8 w-8 text-[var(--eh-accent)]" />
-                  <div className="text-[15px] font-semibold text-[var(--eh-text)]">{info.title}</div>
-                  <p className="max-w-[460px] text-[12.5px] text-[var(--eh-text-muted)]">
+                  <div className="text-body font-semibold text-[var(--eh-text)]">{info.title}</div>
+                  <p className="max-w-[460px] text-caption text-[var(--eh-text-muted)]">
                     {!info.connected && !isPreview
                       ? "No remote browser session is active right now. Start a browser task or use Take over to launch one."
                       : isMine

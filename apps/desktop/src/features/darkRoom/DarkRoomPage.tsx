@@ -167,8 +167,8 @@ export function DarkRoomPage() {
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--eh-border-subtle)] px-5">
         <div className="flex items-center gap-2">
           <Icon name="lock" className="h-4 w-4 text-[var(--eh-accent)]" />
-          <span className="text-[14px] font-bold">Dark</span>
-          <span className="text-[12px] text-[var(--eh-text-muted)]">
+          <span className="text-body font-semibold">Dark</span>
+          <span className="text-caption text-[var(--eh-text-muted)]">
             · Off the record{room.model?.trim() ? ` · ${room.model.trim()}` : ""}
           </span>
         </div>
@@ -202,8 +202,8 @@ export function DarkRoomPage() {
               <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)]">
                 <Icon name="lock" className="h-5 w-5 text-[var(--eh-accent)]" />
               </div>
-              <h2 className="text-[18px] font-bold text-[var(--eh-text)]">Off the record</h2>
-              <p className="max-w-[460px] text-[13px] leading-relaxed text-[var(--eh-text-muted)]">
+              <h2 className="text-section-title font-semibold text-[var(--eh-text)]">Off the record</h2>
+              <p className="max-w-[460px] text-list leading-relaxed text-[var(--eh-text-muted)]">
                 Emberhut can’t see this room, and the model here has none of your data or tools. What you write goes to{" "}
                 {room.where?.trim() || room.model?.trim() || "the private model"} and stays only until you clear it.
               </p>
@@ -214,12 +214,12 @@ export function DarkRoomPage() {
               return (
                 <div key={msg.id} className={cn("group flex flex-col gap-1", mine ? "items-end" : "items-start")}>
                   {mine ? (
-                    <div className="max-w-[82%] rounded-[18px] bg-[var(--eh-surface-raised)] px-4 py-2.5 text-[13.5px] text-[var(--eh-text)]">
+                    <div className="max-w-[82%] rounded-[18px] bg-[var(--eh-surface-raised)] px-4 py-2.5 text-list text-[var(--eh-text)]">
                       {msg.text}
                     </div>
                   ) : (
                     <div className="flex w-full items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1 text-[14px] leading-relaxed text-[var(--eh-text)]">
+                      <div className="min-w-0 flex-1 text-body leading-relaxed text-[var(--eh-text)]">
                         <Markdown source={msg.text} />
                       </div>
                       <Button
@@ -248,7 +248,7 @@ export function DarkRoomPage() {
           )}
 
           {writing !== null && (
-            <div className="text-[14px] leading-relaxed text-[var(--eh-text)]">
+            <div className="text-body leading-relaxed text-[var(--eh-text)]">
               {thinking || !writing ? (
                 <ActivityLoader size="md" scheme="dark" label="Thinking…" data-testid="dark-room-activity-loader" />
               ) : (
@@ -257,9 +257,7 @@ export function DarkRoomPage() {
             </div>
           )}
 
-          {error && (
-            <div className="rounded-[9px] bg-[var(--eh-warn-soft)] px-3 py-2 text-[12.5px] text-[var(--eh-warn-text)]">{error}</div>
-          )}
+          {error && <div className="rounded-[9px] bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]">{error}</div>}
           <div ref={endRef} />
         </div>
       </div>
@@ -315,7 +313,7 @@ export function DarkRoomPage() {
           </>
         }
       >
-        <p className="text-[13px] text-[var(--eh-text-muted)]">The active model selection remains unchanged.</p>
+        <p className="text-list text-[var(--eh-text-muted)]">The active model selection remains unchanged.</p>
       </Dialog>
     </div>
   );

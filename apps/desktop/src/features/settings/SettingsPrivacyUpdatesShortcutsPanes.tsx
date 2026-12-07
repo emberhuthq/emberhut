@@ -201,8 +201,8 @@ export function SettingsAboutYouPane() {
     <div className="flex flex-col gap-5" data-testid="settings-pane-aboutYou">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">About You &amp; Memory</h2>
-          <p className="text-[12.5px] text-[var(--eh-text-muted)]">Facts, working trials, pinned profile items, and full memory export.</p>
+          <h2 className="text-chat font-semibold text-[var(--eh-text)]">About You &amp; Memory</h2>
+          <p className="text-caption text-[var(--eh-text-muted)]">Facts, working trials, pinned profile items, and full memory export.</p>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -253,15 +253,15 @@ export function SettingsAboutYouPane() {
       {factsPage.trials && factsPage.trials.length > 0 && (
         <Card>
           <CardBody className="flex flex-col gap-2.5 py-3.5">
-            <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Trial Rules ({factsPage.trials.length})</div>
+            <div className="text-list font-semibold text-[var(--eh-text)]">Trial Rules ({factsPage.trials.length})</div>
             {factsPage.trials.map((trial) => (
               <div
                 key={trial.id}
                 className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--eh-border-subtle)] p-2.5"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-medium text-[var(--eh-text)]">{trial.text}</div>
-                  <div className="text-[11.5px] text-[var(--eh-text-muted)]">From: {trial.said}</div>
+                  <div className="text-list font-medium text-[var(--eh-text)]">{trial.text}</div>
+                  <div className="text-caption text-[var(--eh-text-muted)]">From: {trial.said}</div>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Button
@@ -315,7 +315,7 @@ export function SettingsAboutYouPane() {
             placeholder="Filter facts & preferences..."
           />
         </div>
-        <span className="text-[12px] text-[var(--eh-text-muted)]">{filteredFacts.length} facts</span>
+        <span className="text-caption text-[var(--eh-text-muted)]">{filteredFacts.length} facts</span>
       </div>
 
       <div className="flex flex-col gap-2.5">
@@ -324,7 +324,7 @@ export function SettingsAboutYouPane() {
             <CardBody className="flex flex-col gap-2 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">{fact.title}</span>
+                  <span className="text-list font-semibold text-[var(--eh-text)]">{fact.title}</span>
                   <Badge tone="neutral">{fact.category}</Badge>
                   {fact.pending && <Badge tone="warn">Pending review</Badge>}
                   {fact.profile === "pin" && <Badge tone="accent">Pinned</Badge>}
@@ -375,7 +375,7 @@ export function SettingsAboutYouPane() {
                   </Button>
                 </div>
               </div>
-              <p className="text-[12.5px] text-[var(--eh-text-muted)]">{fact.text}</p>
+              <p className="text-caption text-[var(--eh-text-muted)]">{fact.text}</p>
             </CardBody>
           </Card>
         ))}
@@ -439,7 +439,7 @@ export function SettingsAboutYouPane() {
           </>
         }
       >
-        <div className="text-[12.5px] text-[var(--eh-text-muted)]">{forgetPreview?.fact.text}</div>
+        <div className="text-caption text-[var(--eh-text-muted)]">{forgetPreview?.fact.text}</div>
       </Dialog>
     </div>
   );
@@ -597,7 +597,7 @@ export function AgentPermissionsCard() {
         {permissions.overrideMode && (
           <div
             data-testid="agent-permissions-override-notice"
-            className="rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3 py-2 text-[12px] text-[var(--eh-warn-text)]"
+            className="rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]"
           >
             An explicit server override (<span className="font-mono">{permissions.overrideMode}</span>) is active via{" "}
             <span className="font-mono">--agent-permission-mode</span> or <span className="font-mono">EMBERHUT_AGENT_PERMISSION_MODE</span>.
@@ -639,13 +639,13 @@ export function AgentPermissionsCard() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">{option.title}</span>
+                    <span className="text-list font-semibold text-[var(--eh-text)]">{option.title}</span>
                     {option.recommended && <Badge tone="accent">Recommended</Badge>}
                     {option.defaultMode && <Badge tone="neutral">Default</Badge>}
-                    {busy && <span className="text-[11.5px] text-[var(--eh-text-muted)]">Saving...</span>}
+                    {busy && <span className="text-caption text-[var(--eh-text-muted)]">Saving...</span>}
                   </div>
-                  <p className="mt-1 text-[12px] text-[var(--eh-text-muted)]">{option.summary}</p>
-                  <div className="mt-1 font-mono text-[11px] text-[var(--eh-text-faint)]">{option.detail}</div>
+                  <p className="mt-1 text-caption text-[var(--eh-text-muted)]">{option.summary}</p>
+                  <div className="mt-1 font-mono text-micro text-[var(--eh-text-faint)]">{option.detail}</div>
                 </div>
               </button>
             );
@@ -743,8 +743,8 @@ export function SettingsPrivacyPane() {
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-privacy">
       <div>
-        <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Privacy &amp; Notifications</h2>
-        <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+        <h2 className="text-chat font-semibold text-[var(--eh-text)]">Privacy &amp; Notifications</h2>
+        <p className="text-caption text-[var(--eh-text-muted)]">
           Agent tool permissions, quiet hours schedule, desktop notification tests, and off-the-record isolation.
         </p>
       </div>
@@ -756,7 +756,7 @@ export function SettingsPrivacyPane() {
       <Card data-testid="settings-app-lock-card">
         <CardBody className="flex flex-col gap-3.5 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+            <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
               <Icon name="lock" className="h-4 w-4 text-[var(--eh-accent)]" />
               <span>App Lock &amp; Touch ID</span>
               <Badge tone={lockSnapshot?.biometricAvailable ? "success" : "neutral"}>
@@ -814,7 +814,7 @@ export function SettingsPrivacyPane() {
       <Card>
         <CardBody className="flex flex-col gap-3.5 py-3.5">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+            <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
               <Icon name="bell" className="h-4 w-4 text-[var(--eh-accent)]" />
               <span>Desktop Notifications &amp; Quiet Hours</span>
             </div>
@@ -872,8 +872,8 @@ export function SettingsPrivacyPane() {
           <div className="flex items-center gap-2.5">
             <Icon name="moon" className="h-4 w-4 text-[var(--eh-text-muted)]" />
             <div>
-              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Dark Room isolation</div>
-              <div className="text-[12px] text-[var(--eh-text-muted)]">Clear scratch off-the-record Dark Room conversation history.</div>
+              <div className="text-list font-semibold text-[var(--eh-text)]">Dark Room isolation</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Clear scratch off-the-record Dark Room conversation history.</div>
             </div>
           </div>
           <Button
@@ -899,17 +899,17 @@ export function SettingsPrivacyPane() {
       {/* Inactive/paused rooms */}
       <Card>
         <CardBody className="flex flex-col gap-2 py-3.5">
-          <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+          <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
             <Icon name="lock" className="h-4 w-4 text-[var(--eh-text-muted)]" />
             <span>Inactive &amp; Archived Rooms ({inactiveRooms.length})</span>
           </div>
           {inactiveRooms.length === 0 ? (
-            <div className="text-[12.5px] text-[var(--eh-text-muted)]">All rooms are currently active.</div>
+            <div className="text-caption text-[var(--eh-text-muted)]">All rooms are currently active.</div>
           ) : (
             inactiveRooms.map((r) => {
               const linkedPid = r.project ?? null;
               return (
-                <div key={r.id} className="flex items-center justify-between gap-2 py-1 text-[12.5px]">
+                <div key={r.id} className="flex items-center justify-between gap-2 py-1 text-caption">
                   <div className="flex items-center gap-2">
                     <span className="text-[var(--eh-text)]">{r.name}</span>
                     <Badge tone="neutral">{r.status ?? "inactive"}</Badge>
@@ -944,18 +944,18 @@ export function SettingsSharingPane() {
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-sharing">
       <div>
-        <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Sharing &amp; Collaboration</h2>
-        <p className="text-[12.5px] text-[var(--eh-text-muted)]">End-to-end encrypted room and project sharing for companion Huts.</p>
+        <h2 className="text-chat font-semibold text-[var(--eh-text)]">Sharing &amp; Collaboration</h2>
+        <p className="text-caption text-[var(--eh-text-muted)]">End-to-end encrypted room and project sharing for companion Huts.</p>
       </div>
 
       <Card>
         <CardBody className="flex flex-col gap-3 py-4">
           <div className="flex items-center gap-2">
             <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" />
-            <span className="text-[14px] font-semibold text-[var(--eh-text)]">Multi-Hut Shared Rooms (Early Preview)</span>
+            <span className="text-body font-semibold text-[var(--eh-text)]">Multi-Hut Shared Rooms (Early Preview)</span>
             <Badge tone="accent">Invite-only</Badge>
           </div>
-          <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          <p className="text-caption text-[var(--eh-text-muted)]">
             Collaborate selectively on specific project rooms while keeping personal notes, memory facts, and credentials local to your own
             Hut.
           </p>
@@ -1057,8 +1057,8 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-advanced">
       <div>
-        <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Keyboard Shortcuts &amp; Diagnostics</h2>
-        <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+        <h2 className="text-chat font-semibold text-[var(--eh-text)]">Keyboard Shortcuts &amp; Diagnostics</h2>
+        <p className="text-caption text-[var(--eh-text-muted)]">
           Complete desktop keymap plus server event-loop and connection diagnostics.
         </p>
       </div>
@@ -1067,7 +1067,7 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
       <Card>
         <CardBody className="flex flex-col gap-3 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+            <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
               <Icon name="keyboard" className="h-4 w-4 text-[var(--eh-accent)]" />
               <span>Keyboard Shortcuts ({filteredShortcuts.length})</span>
             </div>
@@ -1086,9 +1086,9 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
               <div key={`${item.combo}-${item.action}`} className="flex items-center justify-between gap-3 py-2 first:pt-1 last:pb-1">
                 <div className="flex items-center gap-2">
                   <Badge tone="neutral">{item.category}</Badge>
-                  <span className="text-[12.5px] text-[var(--eh-text)]">{item.action}</span>
+                  <span className="text-caption text-[var(--eh-text)]">{item.action}</span>
                 </div>
-                <kbd className="rounded border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 font-mono text-[11.5px] text-[var(--eh-text)]">
+                <kbd className="rounded border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 font-mono text-caption text-[var(--eh-text)]">
                   {item.combo}
                 </kbd>
               </div>
@@ -1101,7 +1101,7 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
       <Card>
         <CardBody className="flex flex-col gap-3 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+            <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
               <Icon name="activity" className="h-4 w-4 text-[var(--eh-info)]" />
               <span>Server Diagnostics &amp; Workplaces</span>
             </div>
@@ -1124,7 +1124,7 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
           </div>
 
           {loop && (
-            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3 text-[12px]">
+            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3 text-caption">
               <div className="font-medium text-[var(--eh-text)]">Event-loop lag: {loop.lag} ms</div>
               {loop.slow.length > 0 && (
                 <div className="mt-1 text-[var(--eh-text-muted)]">
@@ -1210,8 +1210,8 @@ export function SettingsUpdatesPane() {
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-updates">
       <div>
-        <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Updates &amp; Release Channel</h2>
-        <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+        <h2 className="text-chat font-semibold text-[var(--eh-text)]">Updates &amp; Release Channel</h2>
+        <p className="text-caption text-[var(--eh-text-muted)]">
           Signed Alpha, Beta, and Stable release channels verified with SHA-256 and Minisign Ed25519.
         </p>
       </div>
@@ -1220,13 +1220,13 @@ export function SettingsUpdatesPane() {
         <CardBody className="flex flex-col gap-4 py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">
+              <div className="text-list font-semibold text-[var(--eh-text)]">
                 Current version: <span className="font-mono">{status?.currentVersion ?? "0.1.0"}</span>
                 {status && status.currentBuild > 0 && (
-                  <span className="ml-2 text-[12px] font-normal text-[var(--eh-text-faint)]">build {status.currentBuild}</span>
+                  <span className="ml-2 text-caption font-normal text-[var(--eh-text-faint)]">build {status.currentBuild}</span>
                 )}
               </div>
-              <div className="text-[12px] text-[var(--eh-text-muted)]">
+              <div className="text-caption text-[var(--eh-text-muted)]">
                 {status?.staged
                   ? `Update ${status.availableVersion} staged and cryptographically verified.`
                   : status?.availableVersion
@@ -1280,15 +1280,15 @@ export function SettingsUpdatesPane() {
           {status?.downloading && <ProgressBar value={downloadPct} showValue label={`Downloading update (${downloadPct}%)`} />}
 
           {status?.notes && (
-            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3 text-[12.5px] whitespace-pre-wrap text-[var(--eh-text)]">
+            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3 text-caption whitespace-pre-wrap text-[var(--eh-text)]">
               {status.notes}
             </div>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
             <div>
-              <div className="text-[13px] font-medium text-[var(--eh-text)]">Release channel</div>
-              <div className="text-[12px] text-[var(--eh-text-muted)]">Alpha includes newest improvements immediately.</div>
+              <div className="text-list font-medium text-[var(--eh-text)]">Release channel</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Alpha includes newest improvements immediately.</div>
             </div>
             <SegmentedControl
               aria-label="Release channel"
@@ -1305,9 +1305,9 @@ export function SettingsUpdatesPane() {
           </div>
 
           {status && !status.supported && status.unsupportedReason && (
-            <div className="text-[12px] text-[var(--eh-text-faint)]">{status.unsupportedReason}</div>
+            <div className="text-caption text-[var(--eh-text-faint)]">{status.unsupportedReason}</div>
           )}
-          {status?.error && <div className="text-[12px] text-[var(--eh-danger-text)]">{status.error}</div>}
+          {status?.error && <div className="text-caption text-[var(--eh-danger-text)]">{status.error}</div>}
         </CardBody>
       </Card>
     </div>

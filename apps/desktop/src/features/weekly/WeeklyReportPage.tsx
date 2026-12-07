@@ -29,7 +29,7 @@ export function WeeklyReportPage() {
   );
 
   if (!state) {
-    return <div className="p-8 text-[13px] text-[var(--eh-text-muted)]">Loading…</div>;
+    return <div className="p-8 text-list text-[var(--eh-text-muted)]">Loading…</div>;
   }
 
   if (!report) {
@@ -51,8 +51,8 @@ export function WeeklyReportPage() {
       <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Weekly report</h1>
-            <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Weekly report</h1>
+            <p className="text-caption text-[var(--eh-text-muted)]">
               {thisWeekCount} finished this week · last {report.weeks.length} weeks
               {report.since ? ` · tracked since ${formatShortDay(report.since)}` : ""}
             </p>
@@ -66,14 +66,14 @@ export function WeeklyReportPage() {
         <Card className="border-[var(--eh-warn)]/35 bg-[var(--eh-warn-soft)]">
           <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3.5">
             <div className="min-w-0 flex-1">
-              <div className="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--eh-warn-text)]">Ultimate Concern</div>
+              <div className="text-micro font-semibold uppercase tracking-[0.06em] text-[var(--eh-warn-text)]">Ultimate Concern</div>
               {report.concern ? (
                 <>
-                  <div className="mt-0.5 text-[15px] font-bold text-[var(--eh-text)]">{report.concern.title}</div>
-                  <div className="text-[12.5px] text-[var(--eh-text-muted)]">{report.concern.why}</div>
+                  <div className="mt-0.5 text-body font-semibold text-[var(--eh-text)]">{report.concern.title}</div>
+                  <div className="text-caption text-[var(--eh-text-muted)]">{report.concern.why}</div>
                 </>
               ) : (
-                <div className="mt-0.5 text-[13px] text-[var(--eh-text-muted)]">Not set yet.</div>
+                <div className="mt-0.5 text-list text-[var(--eh-text-muted)]">Not set yet.</div>
               )}
             </div>
             {!report.concern && (
@@ -112,7 +112,7 @@ export function WeeklyReportPage() {
           <Card>
             <CardHeader>
               <CardTitle>Goal Movement &amp; Health</CardTitle>
-              <span className="text-[11.5px] text-[var(--eh-text-faint)]">Click any goal or project to drill in</span>
+              <span className="text-caption text-[var(--eh-text-faint)]">Click any goal or project to drill in</span>
             </CardHeader>
             <CardBody className="flex flex-col gap-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -130,8 +130,8 @@ export function WeeklyReportPage() {
                     >
                       <ProgressRing value={done} max={total || 1} size={46} strokeWidth={5.5} color={color} />
                       <div className="min-w-0">
-                        <div className="truncate text-[13px] font-semibold text-[var(--eh-text)]">{g.short ?? g.title}</div>
-                        <div className="text-[12px] tabular-nums text-[var(--eh-text-muted)]">
+                        <div className="truncate text-list font-semibold text-[var(--eh-text)]">{g.short ?? g.title}</div>
+                        <div className="text-caption tabular-nums text-[var(--eh-text-muted)]">
                           {total > 0 ? `${done} of ${total}` : "Nothing yet"}
                         </div>
                       </div>
@@ -149,7 +149,7 @@ export function WeeklyReportPage() {
                         onClick={() => store.getState().navigate({ kind: "goal", goalId: rg.id })}
                         className="mb-2 flex w-full items-center justify-between text-left"
                       >
-                        <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">{rg.title}</span>
+                        <span className="text-list font-semibold text-[var(--eh-text)]">{rg.title}</span>
                         <Badge tone={rg.done > 0 ? "success" : "warn"} variant="soft">
                           {rg.done > 0 ? `${rg.done} done` : "Stuck · 0 done"}
                         </Badge>
@@ -162,7 +162,7 @@ export function WeeklyReportPage() {
                             onClick={() => store.getState().navigate({ kind: "project", projectId: rp.id })}
                             className="flex items-center justify-between gap-2 rounded-[7px] px-2 py-1.5 text-left hover:bg-[var(--eh-hover)]"
                           >
-                            <span className="flex items-center gap-2 text-[12.5px] text-[var(--eh-text)]">
+                            <span className="flex items-center gap-2 text-caption text-[var(--eh-text)]">
                               <span
                                 aria-hidden="true"
                                 className={cn(
@@ -179,7 +179,7 @@ export function WeeklyReportPage() {
                                 <Icon name="alert-triangle" className="h-3 w-3 text-[var(--eh-warn)]" />
                               )}
                             </span>
-                            <span className="text-[11.5px] tabular-nums text-[var(--eh-text-muted)]">
+                            <span className="text-caption tabular-nums text-[var(--eh-text-muted)]">
                               {rp.doneWeek} done · {rp.open} open
                             </span>
                           </button>
@@ -205,7 +205,7 @@ export function WeeklyReportPage() {
             </CardHeader>
             <CardBody className="flex flex-col gap-1.5">
               {report.done.length === 0 ? (
-                <p className="text-[12.5px] text-[var(--eh-text-muted)]">No completed items logged this week yet.</p>
+                <p className="text-caption text-[var(--eh-text-muted)]">No completed items logged this week yet.</p>
               ) : (
                 report.done.map((item) => (
                   <button
@@ -215,9 +215,9 @@ export function WeeklyReportPage() {
                     className="flex items-start justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left hover:bg-[var(--eh-hover)]"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="text-[12.5px] font-medium text-[var(--eh-text)]">{item.title}</div>
+                      <div className="text-caption font-medium text-[var(--eh-text)]">{item.title}</div>
                       {!state.ui?.hideProjects && item.project && (
-                        <div className="text-[11px] text-[var(--eh-text-faint)]">{item.project}</div>
+                        <div className="text-micro text-[var(--eh-text-faint)]">{item.project}</div>
                       )}
                     </div>
                     <Badge tone={item.owner !== "assistant" ? "info" : "warn"} variant="soft">
@@ -239,7 +239,7 @@ export function WeeklyReportPage() {
             </CardHeader>
             <CardBody className="flex flex-col gap-1.5">
               {nextWeekProjects.length === 0 ? (
-                <p className="text-[12.5px] text-[var(--eh-text-muted)]">No active projects queued for next week.</p>
+                <p className="text-caption text-[var(--eh-text-muted)]">No active projects queued for next week.</p>
               ) : (
                 nextWeekProjects.map((proj) => (
                   <button
@@ -249,8 +249,8 @@ export function WeeklyReportPage() {
                     className="flex items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left hover:bg-[var(--eh-hover)]"
                   >
                     <div className="min-w-0">
-                      <div className="truncate text-[13px] font-medium text-[var(--eh-text)]">{proj.name}</div>
-                      <div className="text-[11.5px] tabular-nums text-[var(--eh-text-muted)]">
+                      <div className="truncate text-list font-medium text-[var(--eh-text)]">{proj.name}</div>
+                      <div className="text-caption tabular-nums text-[var(--eh-text-muted)]">
                         {proj.open} open · {proj.hoursLeft}h est
                         {proj.deadline ? ` · Due ${formatShortDay(proj.deadline)}${proj.hard ? " (hard)" : ""}` : ""}
                       </div>

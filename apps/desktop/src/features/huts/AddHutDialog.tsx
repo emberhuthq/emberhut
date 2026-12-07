@@ -31,9 +31,9 @@ function CopyableSnippet({ label, value }: { label: string; value: string }) {
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="text-[12px] text-[var(--eh-text-muted)]">{label}</div>
+      <div className="text-caption text-[var(--eh-text-muted)]">{label}</div>
       <Surface elevation="raised" padding="sm" className="flex items-center justify-between gap-2">
-        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11.5px] text-[var(--eh-text)]">{value}</code>
+        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-caption text-[var(--eh-text)]">{value}</code>
         <Button
           size="sm"
           variant="ghost"
@@ -160,7 +160,7 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
     >
       <div className="flex flex-col gap-3.5">
         {stage.kind === "making" && (
-          <div className="flex items-center gap-2 text-[13px] text-[var(--eh-text-muted)]">
+          <div className="flex items-center gap-2 text-list text-[var(--eh-text-muted)]">
             <Icon name="refresh" className="h-4 w-4 animate-spin" />
             <span>Making a one-time pairing code…</span>
           </div>
@@ -169,7 +169,7 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
         {stage.kind === "waiting" && (
           <>
             {!stage.code.reachable && (
-              <div className="flex items-start gap-2 rounded-[9px] bg-[var(--eh-warn-soft)] px-3 py-2 text-[12px] text-[var(--eh-warn-text)]">
+              <div className="flex items-start gap-2 rounded-[9px] bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]">
                 <Icon name="triangle-alert" className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   Only this computer can reach your Home device right now. Connect both devices to the same network or tailnet first.
@@ -181,7 +181,7 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
             <CopyableSnippet label="No Emberhut there yet? Install and pair:" value={stage.code.install.shell} />
             <CopyableSnippet label="On Windows, in PowerShell:" value={stage.code.install.powershell} />
 
-            <div className="flex items-center justify-between gap-2 pt-1 text-[12px] text-[var(--eh-text-muted)]">
+            <div className="flex items-center justify-between gap-2 pt-1 text-caption text-[var(--eh-text-muted)]">
               <span>
                 Code <strong className="font-mono text-[var(--eh-text)]">{stage.code.code}</strong> works once for 10 minutes.
               </span>
@@ -193,14 +193,14 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
         )}
 
         {stage.kind === "paired" && (
-          <div className="flex items-center gap-2 text-[13px] text-[var(--eh-text)]">
+          <div className="flex items-center gap-2 text-list text-[var(--eh-text)]">
             <Icon name="refresh" className="h-4 w-4 animate-spin text-[var(--eh-info)]" />
             <span>{stage.name} paired. Waiting for device service to connect…</span>
           </div>
         )}
 
         {stage.kind === "joined" && (
-          <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-success-soft)] px-3 py-2.5 text-[13px] text-[var(--eh-success-text)]">
+          <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-success-soft)] px-3 py-2.5 text-list text-[var(--eh-success-text)]">
             <Icon name="check-circle" className="h-4 w-4 shrink-0" />
             <span>{stage.name} joined and is online as one of your devices.</span>
           </div>
@@ -208,7 +208,7 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
 
         {(stage.kind === "expired" || stage.kind === "notStarted" || stage.kind === "failed") && (
           <div className="flex flex-col gap-3">
-            <div className="rounded-[9px] bg-[var(--eh-warn-soft)] px-3 py-2 text-[12.5px] text-[var(--eh-warn-text)]">
+            <div className="rounded-[9px] bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]">
               {stage.kind === "expired"
                 ? "The pairing code expired before a device joined."
                 : stage.kind === "notStarted"

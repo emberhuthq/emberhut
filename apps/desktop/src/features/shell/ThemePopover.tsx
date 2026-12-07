@@ -2,9 +2,12 @@ import {
   Icon,
   IconButton,
   Popover,
+  QUIET_PALETTES,
+  QUIET_THEME_OPTIONS,
   SegmentedControl,
   cn,
   useTheme,
+  type QuietThemeOption,
   type Appearance,
   type ChatStyle,
   type ContrastMode,
@@ -15,8 +18,7 @@ import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 /** Quick theme popover synced bidirectionally with `ThemeProvider` and `POST /api/theme`. */
 export function ThemePopover() {
   const store = useWorkspaceStoreApi();
-  const { choice, scheme, presets, tints, contrast, chatStyle, setPreset, setAppearance, setEmberTint, setContrast, setChatStyle } =
-    useTheme();
+  const { choice, quietTheme, tints, contrast, chatStyle, setPreset, setAppearance, setEmberTint, setContrast, setChatStyle } = useTheme();
 
   const handleAppearance = (next: Appearance) => {
     setAppearance(next);
@@ -26,11 +28,12 @@ export function ThemePopover() {
       .catch(() => undefined);
   };
 
-  const handlePreset = (nextPreset: string) => {
-    setPreset(nextPreset);
+  const handleTheme = (option: QuietThemeOption) => {
+    setPreset(option.preset);
+    setAppearance(option.appearance);
     store
       .getState()
-      .syncThemeToServer({ preset: nextPreset })
+      .syncThemeToServer({ preset: option.preset, appearance: option.appearance })
       .catch(() => undefined);
   };
 
@@ -75,7 +78,7 @@ export function ThemePopover() {
     >
       <div className="flex w-[328px] flex-col gap-3 p-1">
         <div>
-          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Appearance</div>
+          <div className="mb-1.5 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Appearance</div>
           <SegmentedControl<Appearance>
             size="sm"
             fullWidth
@@ -91,32 +94,32 @@ export function ThemePopover() {
         </div>
 
         <div>
-          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Preset</div>
-          <div role="radiogroup" aria-label="Color preset" className="grid max-h-[176px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
-            {presets.map((p) => {
-              const selected = choice.preset === p.id;
-              const swatch = scheme === "dark" ? p.dark : p.light;
+          <div className="mb-1.5 text-micro font-medium uppercase tracking-[0.06em] text-[var(--eh-text-faint)]">Theme</div>
+          <div role="radiogroup" aria-label="Theme" className="grid grid-cols-2 gap-1.5">
+            {QUIET_THEME_OPTIONS.map((option) => {
+              const selected = quietTheme === option.id;
+              const p = QUIET_PALETTES[option.id];
               return (
                 <button
-                  key={p.id}
+                  key={option.id}
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  onClick={() => handlePreset(p.id)}
+                  onClick={() => handleTheme(option)}
                   className={cn(
-                    "flex items-center gap-2 whitespace-nowrap rounded-[var(--eh-radius-sm)] border px-2 py-1 text-left text-[11.5px] font-medium transition-colors",
-                    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-accent)]",
+                    "flex h-8 items-center gap-2 whitespace-nowrap rounded-[var(--eh-radius-field)] border px-2.5 text-left text-caption font-medium transition-colors",
+                    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-focus-ring)]",
                     selected
-                      ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)] text-[var(--eh-text)]"
-                      : "border-[var(--eh-border)] bg-[var(--eh-surface)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
+                      ? "border-[var(--eh-border-heavy)] bg-[var(--eh-brand-accent-bg)] text-[var(--eh-text)]"
+                      : "border-[var(--eh-border-default)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]",
                   )}
                 >
                   <span
                     aria-hidden="true"
-                    className="h-2.5 w-2.5 shrink-0 rounded-full border border-[var(--eh-border-subtle)]"
-                    style={{ backgroundColor: swatch.accent }}
+                    className="h-3 w-3 shrink-0 rounded-full"
+                    style={{ background: p.bgPrimary, boxShadow: `inset 0 0 0 1px ${p.borderHeavy}, inset 0 0 0 4px ${p.brand}` }}
                   />
-                  <span className="truncate">{p.name}</span>
+                  <span className="truncate">{option.name}</span>
                 </button>
               );
             })}
@@ -125,7 +128,7 @@ export function ThemePopover() {
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Chat style</div>
+            <div className="mb-1 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Chat style</div>
             <SegmentedControl<ChatStyle>
               size="sm"
               fullWidth
@@ -139,7 +142,7 @@ export function ThemePopover() {
             />
           </div>
           <div>
-            <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Contrast</div>
+            <div className="mb-1 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Contrast</div>
             <SegmentedControl<ContrastMode>
               size="sm"
               fullWidth
@@ -155,7 +158,7 @@ export function ThemePopover() {
         </div>
 
         <div>
-          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Ember Tint</div>
+          <div className="mb-1.5 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Ember Tint</div>
           <div className="grid grid-cols-4 gap-1.5">
             {tints.map((t) => {
               const selected = (choice.emberTint ?? "ember") === t.id;
@@ -166,7 +169,7 @@ export function ThemePopover() {
                   onClick={() => handleTint(t.id)}
                   aria-pressed={selected}
                   className={cn(
-                    "whitespace-nowrap rounded-[var(--eh-radius-sm)] border px-1.5 py-1 text-[11.5px] font-medium transition-colors",
+                    "whitespace-nowrap rounded-[var(--eh-radius-sm)] border px-1.5 py-1 text-caption font-medium transition-colors",
                     selected
                       ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)] text-[var(--eh-text)]"
                       : "border-[var(--eh-border)] bg-[var(--eh-surface)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",

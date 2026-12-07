@@ -25,10 +25,10 @@ interface ToastContextValue {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const TONE_ICON = {
-  info: <Icon name="info" weight="duotone" className="h-4 w-4 text-[var(--eh-info)]" aria-hidden="true" />,
-  success: <Icon name="check-circle" weight="duotone" className="h-4 w-4 text-[var(--eh-success)]" aria-hidden="true" />,
-  warn: <Icon name="triangle-alert" weight="duotone" className="h-4 w-4 text-[var(--eh-warn)]" aria-hidden="true" />,
-  danger: <Icon name="alert-circle" weight="duotone" className="h-4 w-4 text-[var(--eh-danger)]" aria-hidden="true" />,
+  info: <Icon name="info" weight="duotone" className="h-4 w-4 text-[var(--eh-status-info)]" aria-hidden="true" />,
+  success: <Icon name="check-circle" weight="duotone" className="h-4 w-4 text-[var(--eh-status-success)]" aria-hidden="true" />,
+  warn: <Icon name="triangle-alert" weight="duotone" className="h-4 w-4 text-[var(--eh-status-warning)]" aria-hidden="true" />,
+  danger: <Icon name="alert-circle" weight="duotone" className="h-4 w-4 text-[var(--eh-status-error)]" aria-hidden="true" />,
 } as const;
 
 /** Provides non-blocking transient status notifications with hover pause and dismiss controls. */
@@ -89,13 +89,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             }}
             onMouseLeave={() => scheduleDismiss(item.id, item.durationMs ?? 4200)}
             className={cn(
-              "pointer-events-auto flex items-start gap-2.5 rounded-[11px] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] p-3 text-[var(--eh-text)] shadow-[var(--eh-shadow-lg)]",
+              "pointer-events-auto flex items-start gap-2.5 rounded-[var(--eh-radius-card)] border border-[var(--eh-border-default)] bg-[var(--eh-toast-bg)] p-3 text-[var(--eh-text)] shadow-[var(--eh-shadow-lg)]",
             )}
           >
             <span className="mt-0.5 shrink-0">{TONE_ICON[item.tone]}</span>
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <div className="text-[13px] font-semibold leading-snug text-[var(--eh-text)]">{item.title}</div>
-              {item.description && <div className="text-[12px] leading-snug text-[var(--eh-text-muted)]">{item.description}</div>}
+              <div className="text-list font-semibold text-[var(--eh-text)]">{item.title}</div>
+              {item.description && <div className="text-caption text-[var(--eh-text-muted)]">{item.description}</div>}
               {item.action && (
                 <button
                   type="button"
@@ -103,7 +103,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                     item.action?.onClick();
                     dismissToast(item.id);
                   }}
-                  className="mt-1 self-start text-[12px] font-semibold text-[var(--eh-accent)] hover:underline"
+                  className="mt-1 self-start text-caption font-semibold text-[var(--eh-text)] underline-offset-4 hover:underline"
                 >
                   {item.action.label}
                 </button>
@@ -113,7 +113,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               type="button"
               aria-label="Dismiss notification"
               onClick={() => dismissToast(item.id)}
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--eh-text-faint)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--eh-text-faint)] hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]"
             >
               <Icon name="x" className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

@@ -175,7 +175,7 @@ export function ActivityLoader({
           data-shimmer={reducedMotion ? "false" : "true"}
           className={cn(
             "min-w-0 truncate font-medium",
-            size === "sm" ? "text-[12px] leading-[1.35] tracking-[-0.005em]" : "text-[13px] leading-[1.4] tracking-[-0.01em]",
+            size === "sm" ? "text-caption leading-[1.35] tracking-[-0.005em]" : "text-list leading-[1.4] tracking-[-0.01em]",
             reducedMotion ? "text-[var(--eh-text-muted)]" : "eh-activity-shimmer",
           )}
         >
@@ -185,7 +185,7 @@ export function ActivityLoader({
       {elapsed ? (
         <span
           data-slot="elapsed"
-          className={cn("shrink-0 font-mono tabular-nums text-[var(--eh-text-faint)]", size === "sm" ? "text-[10.5px]" : "text-[11px]")}
+          className={cn("shrink-0 font-mono tabular-nums text-[var(--eh-text-faint)]", size === "sm" ? "text-micro" : "text-micro")}
         >
           {elapsed}
         </span>

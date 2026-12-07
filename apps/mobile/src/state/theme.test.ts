@@ -20,7 +20,7 @@ function memory(saved = new Map<string, string>()): StateStorage & { saved: Map<
 function setup(choice: Partial<ThemeChoice> = {}, version = 2) {
   const { server, api } = fakeApi();
   const net = { down: false, refuse: null as string | null, at: 0 };
-  let saved: ThemeChoice = { ...builtInTheme.choice, ...choice };
+  let saved: ThemeChoice = { ...builtInTheme.choice, preset: "linear", ...choice };
   const page = (c: ThemeChoice): ThemePage => {
     const preset = c.preset === "purple" ? purple : linear;
     const opts = resolveThemeOptions(c);
@@ -61,13 +61,13 @@ function setup(choice: Partial<ThemeChoice> = {}, version = 2) {
 }
 
 describe("theme sync", () => {
-  it("shows the built-in Linear v2 theme in the phone's old appearance before Emberhut ever answers", () => {
+  it("shows the built-in Monochrome v3 theme in the phone's old appearance before Emberhut ever answers", () => {
     const { prefs } = setup();
     prefs.getState().setTheme("dark");
     expect(currentTheme(prefs.getState())).toMatchObject({
-      version: 2,
+      version: 3,
       choice: {
-        preset: "linear",
+        preset: "monochrome",
         appearance: "dark",
         density: "comfortable",
         radius: "balanced",
@@ -92,23 +92,30 @@ describe("theme sync", () => {
     await prefs.persist.rehydrate();
     expect(prefs.getState().themeCache).toBeNull();
     expect(prefs.getState().room).toBe(7);
-    expect(currentTheme(prefs.getState()).choice).toMatchObject({ preset: "linear", appearance: "dark" });
+    expect(currentTheme(prefs.getState()).choice).toMatchObject({ preset: "monochrome", appearance: "dark" });
 
-    // Even if a v1 page reaches memory directly, currentTheme rejects it in favor of v2 Linear.
+    // Even if a v1 page reaches memory directly, currentTheme rejects it in favor of the built-in Monochrome.
     prefs.getState().setThemeCache(v1Cache);
-    expect(currentTheme(prefs.getState())).toMatchObject({ version: 2, choice: { preset: "linear" } });
+    expect(currentTheme(prefs.getState())).toMatchObject({ version: 3, choice: { preset: "monochrome" } });
   });
 
   it("ignores v1 server theme caches without spinning on state polls", async () => {
     const { store, prefs, server } = setup({ preset: "paper", at: "2026-11-20T08:00:00Z" }, 1);
     await store.getState().refresh();
     expect(prefs.getState().themeCache).toBeNull();
-    expect(currentTheme(prefs.getState())).toMatchObject({ version: 2, choice: { preset: "linear" } });
+    expect(currentTheme(prefs.getState())).toMatchObject({ version: 3, choice: { preset: "monochrome" } });
 
     const gets = () => server.to("/api/theme").filter((r) => r.method === "GET").length;
     store.getState().noteState({ preset: "paper", appearance: "system", accent: null, at: "2026-11-20T08:00:00Z" });
     await settle();
     expect(gets()).toBe(1);
+  });
+
+  it("still reads a v2 server's page (v3 only adds presets)", async () => {
+    const { store, prefs } = setup({}, 2);
+    await store.getState().refresh();
+    expect(prefs.getState().themeCache?.version).toBe(2);
+    expect(prefs.getState().themeCache?.choice.preset).toBe("linear");
   });
 
   it("caches the first answer and sends nothing when this phone was on System", async () => {
@@ -304,7 +311,12 @@ describe("theme sync", () => {
 });
 
 describe("a change before the server answers", () => {
-  const page = { ...builtInTheme, presets: [linear, purple] };
+  const page = {
+    ...builtInTheme,
+    choice: { ...builtInTheme.choice, preset: "linear" },
+    tokens: { light: linear.light, dark: linear.dark },
+    presets: [linear, purple],
+  };
 
   it("resolves a preset from the cached ones, and can't resolve one it doesn't have", () => {
     expect(applyLocally(page, { preset: "purple", accent: null })?.tokens.dark.accent).toBe("#A78BFA");

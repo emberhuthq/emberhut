@@ -96,7 +96,7 @@ function ComposerAttachmentItem({ attachment, onRemove }: { attachment: Composer
             {!attachment.uploading && attachment.error && (
               <div
                 data-testid="attachment-error-badge"
-                className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 bg-[var(--eh-danger)] px-1 py-0.5 text-[10px] font-semibold leading-none text-[var(--eh-on-status)]"
+                className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 bg-[var(--eh-danger)] px-1 py-0.5 text-micro font-semibold leading-none text-[var(--eh-on-status)]"
               >
                 <Icon name="alert-circle" className="h-2.5 w-2.5" aria-hidden="true" />
                 <span>Failed</span>
@@ -404,7 +404,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
                 data-testid="composer-clear-all-quotes"
                 aria-label="Clear all quotes"
                 onClick={() => store.getState().clearReplyTargets(roomId)}
-                className="mt-0.5 shrink-0 rounded-full px-2 py-1 text-[11px] font-medium text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+                className="mt-0.5 shrink-0 rounded-full px-2 py-1 text-micro font-medium text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
               >
                 Clear
               </button>
@@ -430,7 +430,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
               icon={<Icon name="x" className="h-4 w-4" />}
               onClick={cancelDictation}
             />
-            <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--eh-danger)]">
+            <div className="flex items-center gap-2 text-list font-medium text-[var(--eh-danger)]">
               <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--eh-danger)]" />
               <span>Recording</span>
               <span className="font-mono tabular-nums">
@@ -458,7 +458,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
                   .sendMessage(roomId)
                   .catch(() => undefined);
               }}
-              className="w-full [&_textarea]:min-h-[38px] [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:px-4 [&_textarea]:pt-3.5 [&_textarea]:pb-1.5 [&_textarea]:text-[14.5px] [&_textarea]:leading-[1.55] [&_textarea]:focus:ring-0 [&_textarea]:focus-visible:outline-none"
+              className="w-full [&_textarea]:min-h-[38px] [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:px-4 [&_textarea]:pt-3.5 [&_textarea]:pb-1.5 [&_textarea]:text-body [&_textarea]:leading-[1.55] [&_textarea]:focus:ring-0 [&_textarea]:focus-visible:outline-none"
             />
 
             {/* Zone 2: Minimal bottom toolbar with quiet icons + circular primary action */}

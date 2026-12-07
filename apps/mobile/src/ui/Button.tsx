@@ -32,9 +32,11 @@ export function Button({
   accessibilityLabel,
 }: ButtonProps) {
   const { colors, radius, spacing } = useTheme();
-  const fill = variant === "primary" ? colors.primary : variant === "plain" ? "transparent" : colors.surfaceRaised;
+  // Shadowless pills: primary is the one loud action (the brand trio), secondary the resting control fill.
+  const fill = variant === "primary" ? colors.brand : variant === "plain" ? "transparent" : colors.controlFill;
+  const pressedFill = variant === "primary" ? colors.brandPressed : variant === "plain" ? colors.controlFill : colors.surfaceL4;
   const inactive = disabled || loading;
-  const toneColor = { primary: colors.onPrimary, secondary: colors.text, plain: colors.accent, destructive: colors.danger }[variant];
+  const toneColor = { primary: colors.onBrand, secondary: colors.text, plain: colors.text, destructive: colors.statusErrorText }[variant];
   return (
     <Pressable
       onPress={onPress}
@@ -45,9 +47,14 @@ export function Button({
       accessibilityState={{ disabled: inactive, busy: loading }}
       style={({ pressed }) => [
         styles.base,
-        { backgroundColor: fill, borderRadius: radius.md, paddingHorizontal: spacing.lg, gap: spacing.sm },
+        {
+          backgroundColor: pressed && !inactive ? pressedFill : fill,
+          borderRadius: radius.pill,
+          paddingHorizontal: spacing.xl,
+          gap: spacing.sm,
+        },
         block && styles.block,
-        (pressed || inactive) && { opacity: inactive ? 0.5 : 0.75 },
+        inactive && { opacity: 0.5 },
       ]}
     >
       {loading ? (

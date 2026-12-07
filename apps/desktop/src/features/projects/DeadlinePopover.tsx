@@ -51,7 +51,7 @@ export function DeadlinePopover({ deadline, hard, late, onUpdate }: DeadlinePopo
           aria-expanded={expanded}
           title="Tasks without their own date inherit this project deadline"
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2.5 py-1 text-[12px] font-medium transition-colors hover:bg-[var(--eh-hover)]",
+            "inline-flex items-center gap-1.5 rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2.5 py-1 text-caption font-medium transition-colors hover:bg-[var(--eh-hover)]",
             late ? "text-[var(--eh-danger)]" : "text-[var(--eh-text)]",
           )}
         >

@@ -82,7 +82,7 @@ function StepRow({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span
             className={cn(
-              "text-[13px] leading-snug",
+              "text-list leading-snug",
               isActiveDoing
                 ? "font-semibold text-[var(--eh-text)]"
                 : isBlocked
@@ -106,7 +106,7 @@ function StepRow({
               <button
                 type="button"
                 onClick={() => onOpenExternal(step.link!)}
-                className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-accent)] transition-colors hover:bg-[var(--eh-hover)]"
+                className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-micro font-medium text-[var(--eh-accent)] transition-colors hover:bg-[var(--eh-hover)]"
               >
                 <span>Output</span>
                 <Icon name="external-link" className="h-2.5 w-2.5" aria-hidden="true" />
@@ -116,7 +116,7 @@ function StepRow({
         </div>
 
         {step.note && (
-          <p className={cn("text-[12px] leading-snug", isBlocked ? "text-[var(--eh-danger-text)]" : "text-[var(--eh-text-muted)]")}>
+          <p className={cn("text-caption leading-snug", isBlocked ? "text-[var(--eh-danger-text)]" : "text-[var(--eh-text-muted)]")}>
             {step.note}
           </p>
         )}
@@ -164,7 +164,7 @@ export function TaskPlanChecklist({ plan, summary, isRunning, onOpenExternal }: 
     return (
       <div
         data-testid="task-plan-empty"
-        className="rounded-[10px] border border-dashed border-[var(--eh-border)] bg-[var(--eh-surface-raised)]/30 px-4 py-3 text-[12.5px] text-[var(--eh-text-muted)]"
+        className="rounded-[10px] border border-dashed border-[var(--eh-border)] bg-[var(--eh-surface-raised)]/30 px-4 py-3 text-caption text-[var(--eh-text-muted)]"
       >
         <span>No plan written yet.</span>
         {effectiveSummary?.unplannedTurn && (
@@ -185,8 +185,8 @@ export function TaskPlanChecklist({ plan, summary, isRunning, onOpenExternal }: 
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-[var(--eh-text)]">Plan</h3>
-          <span className="text-[12.5px] tabular-nums text-[var(--eh-text-muted)]">
+          <h3 className="text-list font-semibold tracking-[-0.01em] text-[var(--eh-text)]">Plan</h3>
+          <span className="text-caption tabular-nums text-[var(--eh-text-muted)]">
             {doneCount} of {totalCount} done
             {isRunning && breakdown.doing > 0 ? ` · ${breakdown.doing} active` : ""}
             {breakdown.blocked > 0 ? ` · ${breakdown.blocked} blocked` : ""}
@@ -200,7 +200,7 @@ export function TaskPlanChecklist({ plan, summary, isRunning, onOpenExternal }: 
               ETA: {effectiveSummary.eta}
             </Badge>
           )}
-          <span className="text-[12px] font-semibold tabular-nums text-[var(--eh-text)]">{percent}%</span>
+          <span className="text-caption font-semibold tabular-nums text-[var(--eh-text)]">{percent}%</span>
         </div>
       </div>
 

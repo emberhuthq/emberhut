@@ -627,7 +627,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             </Badge>
 
             {task.project && (
-              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--eh-text-muted)]">
+              <span className="inline-flex items-center gap-1.5 text-caption font-medium text-[var(--eh-text-muted)]">
                 <span aria-hidden="true" style={{ backgroundColor: goalDotVar(task.goal) }} className="h-2 w-2 rounded-full" />
                 {task.project}
               </span>
@@ -674,7 +674,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             {isRunning &&
               (confirmStop ? (
                 <div className="inline-flex items-center gap-1 rounded-[8px] border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)] px-2 py-1">
-                  <span className="text-[11.5px] font-medium text-[var(--eh-danger-text)]">Stop worker?</span>
+                  <span className="text-caption font-medium text-[var(--eh-danger-text)]">Stop worker?</span>
                   <Button size="sm" variant="danger" onClick={() => fireAndForget(handleStopWorker())}>
                     Stop
                   </Button>
@@ -756,7 +756,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                 setTitleDraft(task.title);
                 setRenaming(true);
               }}
-              className="group/title inline-flex items-center gap-2 text-left text-[18px] font-semibold leading-snug tracking-[-0.02em] text-[var(--eh-text)] hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline"
+              className="group/title inline-flex items-center gap-2 text-left text-section-title font-semibold leading-snug tracking-[-0.02em] text-[var(--eh-text)] hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline"
             >
               <span>{task.title}</span>
               <Icon
@@ -780,17 +780,17 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                   <Icon name="loader" className="mt-0.5 h-4.5 w-4.5 shrink-0 animate-spin text-[var(--eh-accent)]" aria-hidden="true" />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">
+                      <span className="text-list font-semibold text-[var(--eh-text)]">
                         {isStarting ? `Starting ${emberName}…` : `${emberName} is working`}
                       </span>
                       {(task.live?.since || task.live?.run?.started) && (
-                        <span className="text-[11.5px] text-[var(--eh-text-muted)]">
+                        <span className="text-caption text-[var(--eh-text-muted)]">
                           started {formatRelativeTime(task.live?.since ?? task.live?.run?.started)}
                         </span>
                       )}
                     </div>
                     {(activityLine || task.plan?.current?.title) && (
-                      <p className="mt-0.5 truncate text-[12.5px] text-[var(--eh-text-muted)]">
+                      <p className="mt-0.5 truncate text-caption text-[var(--eh-text-muted)]">
                         {activityLine ?? task.plan?.current?.title}
                         {task.plan?.current?.title && activityLine && task.plan.current.title !== activityLine
                           ? ` · Step: ${task.plan.current.title}`
@@ -830,8 +830,8 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                     aria-hidden="true"
                   />
                   <div className="min-w-0">
-                    <div className="text-[13px] font-semibold text-[var(--eh-text)]">{idleDiagnostic.title}</div>
-                    <p className="mt-0.5 text-[12.5px] text-[var(--eh-text-muted)]">{idleDiagnostic.message}</p>
+                    <div className="text-list font-semibold text-[var(--eh-text)]">{idleDiagnostic.title}</div>
+                    <p className="mt-0.5 text-caption text-[var(--eh-text-muted)]">{idleDiagnostic.message}</p>
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -884,7 +884,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
           <Card>
             <CardBody className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2 lg:grid-cols-5">
               <div className="flex flex-col gap-1.5">
-                <span className="text-[12.5px] font-medium text-[var(--eh-text)]">Assigned to</span>
+                <span className="text-caption font-medium text-[var(--eh-text)]">Assigned to</span>
                 <SegmentedControl
                   size="sm"
                   fullWidth
@@ -906,7 +906,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               />
 
               <div className="flex flex-col gap-1.5">
-                <span className="text-[12.5px] font-medium text-[var(--eh-text)]">Size</span>
+                <span className="text-caption font-medium text-[var(--eh-text)]">Size</span>
                 <SegmentedControl
                   size="sm"
                   fullWidth
@@ -923,7 +923,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="task-deadline-input" className="text-[12.5px] font-medium text-[var(--eh-text)]">
+                <label htmlFor="task-deadline-input" className="text-caption font-medium text-[var(--eh-text)]">
                   Deadline {task.deadline ? `(${formatDayLabel(task.deadline)})` : ""}
                 </label>
                 <input
@@ -931,7 +931,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                   type="date"
                   value={task.deadline ?? ""}
                   onChange={(e) => fireAndForget(handleTaskSet({ deadline: e.target.value || null }))}
-                  className="h-9 rounded-[9px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-[13px] text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
+                  className="h-9 rounded-[9px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-list text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
                 />
               </div>
 
@@ -976,12 +976,12 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
-                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">Ultra Parallel Run</span>
+                    <span className="text-list font-semibold text-[var(--eh-text)]">Ultra Parallel Run</span>
                     <Badge tone="info" dot>
                       {task.ultraRun.running} running · {task.ultraRun.done}/{task.ultraRun.total} complete
                     </Badge>
                   </div>
-                  <span className="text-[12px] tabular-nums text-[var(--eh-text-muted)]">
+                  <span className="text-caption tabular-nums text-[var(--eh-text-muted)]">
                     {task.ultraRun.spent.toLocaleString()} / {task.ultraRun.budget.toLocaleString()} tokens
                   </span>
                 </div>
@@ -1002,8 +1002,8 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                         className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]"
                       >
                         <div className="min-w-0">
-                          <div className="truncate text-[12.5px] font-semibold text-[var(--eh-text)]">{ag.name ?? "Agent"}</div>
-                          <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">{ag.last ?? ag.state}</div>
+                          <div className="truncate text-caption font-semibold text-[var(--eh-text)]">{ag.name ?? "Agent"}</div>
+                          <div className="truncate text-caption text-[var(--eh-text-muted)]">{ag.last ?? ag.state}</div>
                         </div>
                         <Badge tone={ag.state === "running" ? "info" : "neutral"}>{ag.state ?? "idle"}</Badge>
                       </button>
@@ -1058,7 +1058,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                   ) : task.body ? (
                     <Markdown source={task.body} onOpenLink={onOpenExternal} />
                   ) : (
-                    <p className="text-[12.5px] text-[var(--eh-text-faint)]">No brief written yet.</p>
+                    <p className="text-caption text-[var(--eh-text-faint)]">No brief written yet.</p>
                   )}
                 </CardBody>
               </Card>
@@ -1078,10 +1078,10 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                       className="flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="font-mono text-[11.5px] text-[var(--eh-text-faint)]">{sub.key}</span>
+                        <span className="font-mono text-caption text-[var(--eh-text-faint)]">{sub.key}</span>
                         <span
                           className={cn(
-                            "truncate text-[13px] font-medium",
+                            "truncate text-list font-medium",
                             sub.status === "done" && "line-through text-[var(--eh-text-muted)]",
                           )}
                         >
@@ -1100,8 +1100,8 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
           {task.findings && task.findings.length > 0 && (
             <Section title="Findings" count={task.findings.length} collapsible defaultExpanded>
               <div className="overflow-x-auto rounded-[12px] border border-[var(--eh-border)]">
-                <table className="w-full border-collapse text-left text-[12.5px]">
-                  <thead className="bg-[var(--eh-surface-raised)] text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-muted)]">
+                <table className="w-full border-collapse text-left text-caption">
+                  <thead className="bg-[var(--eh-surface-raised)] text-caption font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-muted)]">
                     <tr>
                       <th className="border-b border-[var(--eh-border)] px-3.5 py-2">Finding</th>
                       <th className="border-b border-[var(--eh-border)] px-3.5 py-2">Status</th>
@@ -1112,7 +1112,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                     {task.findings.map((finding) => (
                       <tr key={finding.id} className="hover:bg-[var(--eh-hover)]/45">
                         <td className="px-3.5 py-2.5">
-                          <span className="mr-2 font-mono text-[11px] text-[var(--eh-text-faint)]">{finding.key}</span>
+                          <span className="mr-2 font-mono text-micro text-[var(--eh-text-faint)]">{finding.key}</span>
                           <span className="font-medium text-[var(--eh-text)]">{finding.title}</span>
                         </td>
                         <td className="px-3.5 py-2.5">
@@ -1150,9 +1150,9 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                       <div className="flex min-w-0 items-start gap-2.5">
                         <Icon name="file-code" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
                         <div className="min-w-0">
-                          <div className="truncate text-[13px] font-semibold text-[var(--eh-text)]">{art.name}</div>
-                          {art.caption && <p className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">{art.caption}</p>}
-                          <span className="text-[11px] text-[var(--eh-text-faint)]">{formatRelativeTime(art.at)}</span>
+                          <div className="truncate text-list font-semibold text-[var(--eh-text)]">{art.name}</div>
+                          {art.caption && <p className="mt-0.5 text-caption text-[var(--eh-text-muted)]">{art.caption}</p>}
+                          <span className="text-micro text-[var(--eh-text-faint)]">{formatRelativeTime(art.at)}</span>
                         </div>
                       </div>
                       {art.url && (
@@ -1196,11 +1196,11 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                   .map((run) => (
                     <div
                       key={run.id}
-                      className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-3.5 py-2.5 text-[12.5px]"
+                      className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-3.5 py-2.5 text-caption"
                     >
                       <div className="min-w-0">
                         <div className="truncate font-semibold text-[var(--eh-text)]">{run.title}</div>
-                        <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">{run.machine}</div>
+                        <div className="truncate text-caption text-[var(--eh-text-muted)]">{run.machine}</div>
                       </div>
                       <Badge tone={run.status === "running" ? "info" : "neutral"} dot={run.status === "running"}>
                         {run.status}
@@ -1217,12 +1217,12 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               <Card>
                 <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
                   {task.history.map((moment, idx) => (
-                    <div key={`${moment.at}-${idx}`} className="flex items-start justify-between gap-3 px-4 py-2.5 text-[12.5px]">
+                    <div key={`${moment.at}-${idx}`} className="flex items-start justify-between gap-3 px-4 py-2.5 text-caption">
                       <div className="flex min-w-0 items-baseline gap-2">
                         <Badge tone={moment.who === "owner" ? "accent" : "neutral"}>{moment.who}</Badge>
                         <span className="text-[var(--eh-text)]">{moment.text}</span>
                       </div>
-                      <span className="shrink-0 text-[11px] text-[var(--eh-text-faint)]">{formatRelativeTime(moment.at)}</span>
+                      <span className="shrink-0 text-micro text-[var(--eh-text-faint)]">{formatRelativeTime(moment.at)}</span>
                     </div>
                   ))}
                 </div>

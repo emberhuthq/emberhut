@@ -170,7 +170,7 @@ export function McpPluginSetupModal({ entry, onClose, switches, onToggleMcp, onR
                 {liveState.statusLabel}
               </Badge>
               {liveState.server && (
-                <span className="font-mono text-[11.5px] text-[var(--eh-text-muted)]">server: {liveState.server.name}</span>
+                <span className="font-mono text-caption text-[var(--eh-text-muted)]">server: {liveState.server.name}</span>
               )}
             </div>
             {liveState.server && (
@@ -227,7 +227,7 @@ export function McpPluginSetupModal({ entry, onClose, switches, onToggleMcp, onR
           {entry.id === "custom-mcp" && (
             <div className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[12.5px] font-semibold text-[var(--eh-text)]">Custom MCP configuration</span>
+                <span className="text-caption font-semibold text-[var(--eh-text)]">Custom MCP configuration</span>
                 <SegmentedControl
                   size="sm"
                   aria-label="Custom MCP transport"
@@ -291,9 +291,9 @@ export function McpPluginSetupModal({ entry, onClose, switches, onToggleMcp, onR
 
           {/* Required Environment / Secrets Checklist */}
           <div className="flex flex-col gap-2">
-            <div className="text-[12.5px] font-semibold text-[var(--eh-text)]">Required environment &amp; secrets checklist</div>
+            <div className="text-caption font-semibold text-[var(--eh-text)]">Required environment &amp; secrets checklist</div>
             {entry.id === "custom-mcp" ? (
-              <div className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-[12px] text-[var(--eh-text-muted)]">
+              <div className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-caption text-[var(--eh-text-muted)]">
                 {cleanCustomEnv ? (
                   <span>
                     Save <code className="font-mono text-[var(--eh-text)]">{cleanCustomEnv}</code> privately on your Central Hut (via a
@@ -306,7 +306,7 @@ export function McpPluginSetupModal({ entry, onClose, switches, onToggleMcp, onR
                 )}
               </div>
             ) : entry.envChecklist.length === 0 ? (
-              <div className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-[12px] text-[var(--eh-text-muted)]">
+              <div className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-caption text-[var(--eh-text-muted)]">
                 No API keys or secret tokens required — configure the allowed path below and add it to Central Hut.
               </div>
             ) : (
@@ -318,15 +318,15 @@ export function McpPluginSetupModal({ entry, onClose, switches, onToggleMcp, onR
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <code className="font-mono text-[12px] font-semibold text-[var(--eh-text)]">{req.name}</code>
+                        <code className="font-mono text-caption font-semibold text-[var(--eh-text)]">{req.name}</code>
                         <Badge tone={req.optional ? "neutral" : "warn"}>{req.optional ? "Optional" : "Required"}</Badge>
                       </div>
-                      <div className="text-[11.5px] text-[var(--eh-text-muted)]">{req.label}</div>
+                      <div className="text-caption text-[var(--eh-text-muted)]">{req.label}</div>
                     </div>
-                    <code className="font-mono text-[11px] text-[var(--eh-text-faint)]">{req.placeholder}</code>
+                    <code className="font-mono text-micro text-[var(--eh-text-faint)]">{req.placeholder}</code>
                   </div>
                 ))}
-                <p className="text-[11.5px] text-[var(--eh-text-muted)]">
+                <p className="text-caption text-[var(--eh-text-muted)]">
                   Keep tokens in Central Hut secrets or runner environment variables — never paste raw credentials into chat.
                 </p>
               </div>
@@ -336,7 +336,7 @@ export function McpPluginSetupModal({ entry, onClose, switches, onToggleMcp, onR
           {/* Central Hut mcpServers JSON Snippet */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] font-semibold text-[var(--eh-text)]">Central Hut mcpServers JSON</span>
+              <span className="text-caption font-semibold text-[var(--eh-text)]">Central Hut mcpServers JSON</span>
               <Button
                 size="sm"
                 variant="ghost"
@@ -347,7 +347,7 @@ export function McpPluginSetupModal({ entry, onClose, switches, onToggleMcp, onR
                 Copy JSON
               </Button>
             </div>
-            <pre className="max-h-[180px] overflow-auto rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3 font-mono text-[11.5px] text-[var(--eh-text)] select-all">
+            <pre className="max-h-[180px] overflow-auto rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3 font-mono text-caption text-[var(--eh-text)] select-all">
               <code>{snippetJson}</code>
             </pre>
           </div>
@@ -379,7 +379,7 @@ export function McpPluginSetupModal({ entry, onClose, switches, onToggleMcp, onR
           {promptSent && (
             <div
               data-testid="mcp-prompt-sent"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] bg-[var(--eh-success-soft)] px-3 py-2 text-[12px] text-[var(--eh-success-text)]"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] bg-[var(--eh-success-soft)] px-3 py-2 text-caption text-[var(--eh-success-text)]"
             >
               <span>{promptSent}</span>
               <Button

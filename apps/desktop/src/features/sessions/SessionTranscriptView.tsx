@@ -44,11 +44,11 @@ export function ToolStepCard({ step, onOpenFile }: { step: SessionStep; onOpenFi
             name="terminal"
             className={cn("h-3.5 w-3.5 shrink-0", step.error ? "text-[var(--eh-danger)]" : "text-[var(--eh-accent)]")}
           />
-          <span className="font-mono text-[12px] font-semibold text-[var(--eh-text)]">{step.name ?? "Tool"}</span>
-          {step.summary && <span className="truncate text-[12.5px] text-[var(--eh-text-muted)]">{step.summary}</span>}
+          <span className="font-mono text-caption font-semibold text-[var(--eh-text)]">{step.name ?? "Tool"}</span>
+          {step.summary && <span className="truncate text-caption text-[var(--eh-text-muted)]">{step.summary}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {step.ms !== undefined && <span className="font-mono text-[11px] text-[var(--eh-text-faint)]">{step.ms}ms</span>}
+          {step.ms !== undefined && <span className="font-mono text-micro text-[var(--eh-text-faint)]">{step.ms}ms</span>}
           {step.error ? <Badge tone="danger">error</Badge> : <Badge tone="success">ok</Badge>}
         </div>
       </button>
@@ -58,14 +58,14 @@ export function ToolStepCard({ step, onOpenFile }: { step: SessionStep; onOpenFi
           {step.input && <CodeBlock language="bash" code={step.input} />}
           {step.diff && <CodeBlock language="diff" code={step.diff} />}
           {step.outcome && (
-            <pre className="m-0 max-h-60 overflow-auto rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-code-bg)] p-2.5 font-mono text-[12px] leading-relaxed text-[var(--eh-text)] select-text">
+            <pre className="m-0 max-h-60 overflow-auto rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-code-bg)] p-2.5 font-mono text-caption leading-relaxed text-[var(--eh-text)] select-text">
               {step.outcome}
             </pre>
           )}
           {step.todos && step.todos.length > 0 && (
             <div className="flex flex-col gap-1">
               {step.todos.map((todo, idx) => (
-                <div key={todo.id ?? idx} className="flex items-center gap-2 text-[12.5px]">
+                <div key={todo.id ?? idx} className="flex items-center gap-2 text-caption">
                   {todo.status === "completed" ? (
                     <>
                       <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
@@ -153,7 +153,7 @@ export function SessionTranscriptView({
 
   return (
     <div className="flex flex-col gap-3">
-      {empty && emptyText && <p className="text-[13px] text-[var(--eh-text-muted)]">{emptyText}</p>}
+      {empty && emptyText && <p className="text-list text-[var(--eh-text-muted)]">{emptyText}</p>}
 
       {chunks.map((chunk) => {
         if (chunk.kind === "tools") {
@@ -174,7 +174,7 @@ export function SessionTranscriptView({
                 aria-expanded={open}
                 data-testid={`session-tool-group-${chunk.seq}`}
                 onClick={() => setOpenGroups((p) => ({ ...p, [chunk.seq]: !p[chunk.seq] }))}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] transition-colors hover:bg-[var(--eh-hover)]/50"
+                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-caption transition-colors hover:bg-[var(--eh-hover)]/50"
               >
                 <span className="inline-flex min-w-0 items-center gap-1.5 text-[var(--eh-text-muted)]">
                   <Icon name={open ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5 shrink-0" />
@@ -185,7 +185,7 @@ export function SessionTranscriptView({
                   <span className="font-medium text-[var(--eh-text)]">
                     {chunk.steps.length} tool {chunk.steps.length === 1 ? "step" : "steps"}
                   </span>
-                  <span className="truncate font-mono text-[11px] text-[var(--eh-text-faint)]">
+                  <span className="truncate font-mono text-micro text-[var(--eh-text-faint)]">
                     {names}
                     {extra}
                   </span>
@@ -208,13 +208,13 @@ export function SessionTranscriptView({
           return (
             <Card key={step.seq} className="ml-auto max-w-[82%] border-[var(--eh-accent)]/30 bg-[var(--eh-accent-soft)]/35">
               <CardBody className="flex flex-col gap-2 px-4 py-3">
-                <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--eh-text-muted)]">
+                <div className="flex items-center justify-between gap-2 text-micro font-medium text-[var(--eh-text-muted)]">
                   <span className="inline-flex items-center gap-1">
                     <Icon name="user" className="h-3 w-3" aria-hidden="true" /> You
                   </span>
                   {step.at && <span>{formatRelativeTime(step.at)}</span>}
                 </div>
-                {step.text && <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed text-[var(--eh-text)]">{step.text}</p>}
+                {step.text && <p className="whitespace-pre-wrap text-list leading-relaxed text-[var(--eh-text)]">{step.text}</p>}
                 {step.files && step.files.length > 0 && (
                   <div className="flex flex-wrap gap-1">
                     {step.files.map((f, idx) => (
@@ -235,7 +235,7 @@ export function SessionTranscriptView({
           return (
             <Card key={step.seq} elevated>
               <CardBody className="flex flex-col gap-1.5 px-4 py-3.5">
-                <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--eh-text-faint)]">
+                <div className="flex items-center justify-between gap-2 text-micro font-medium text-[var(--eh-text-faint)]">
                   <span className="inline-flex items-center gap-1">
                     <Icon name="sparkles" className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" /> Assistant
                   </span>
@@ -250,7 +250,7 @@ export function SessionTranscriptView({
         return (
           <div
             key={step.seq}
-            className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/35 px-3.5 py-2 text-[12.5px] text-[var(--eh-text-muted)]"
+            className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/35 px-3.5 py-2 text-caption text-[var(--eh-text-muted)]"
           >
             {step.summary ?? step.doing ?? step.text ?? step.kind}
           </div>
@@ -262,7 +262,7 @@ export function SessionTranscriptView({
           <button
             type="button"
             onClick={() => setThinkExpanded((p) => !p)}
-            className="flex w-full items-center justify-between px-3.5 py-2 text-left text-[12px] font-medium text-[var(--eh-text-muted)]"
+            className="flex w-full items-center justify-between px-3.5 py-2 text-left text-caption font-medium text-[var(--eh-text-muted)]"
           >
             <span className="inline-flex min-w-0 items-center gap-1.5">
               <Icon name={thinkExpanded ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5 shrink-0" />
@@ -275,7 +275,7 @@ export function SessionTranscriptView({
             </span>
           </button>
           {thinkExpanded && (
-            <pre className="m-0 border-t border-[var(--eh-border-subtle)] px-3.5 py-2.5 whitespace-pre-wrap font-mono text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
+            <pre className="m-0 border-t border-[var(--eh-border-subtle)] px-3.5 py-2.5 whitespace-pre-wrap font-mono text-caption leading-relaxed text-[var(--eh-text-muted)]">
               {thinkingText}
             </pre>
           )}
@@ -345,7 +345,7 @@ export function CompactComposerBar({
               {files.map((f, idx) => (
                 <Chip key={`${f.name}-${idx}`} label={f.name} onRemove={() => onRemoveFile(idx)} />
               ))}
-              {hint && <span className="text-[11.5px] text-[var(--eh-text-muted)]">{hint}</span>}
+              {hint && <span className="text-caption text-[var(--eh-text-muted)]">{hint}</span>}
             </div>
             {queuedCount > 0 && <Badge tone="warn">{queuedCount} queued</Badge>}
           </div>

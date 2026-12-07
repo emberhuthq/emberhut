@@ -222,7 +222,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
           onClick={() => setCollapsedOverride(false)}
         />
         {count > 0 && (
-          <Badge tone={activeFrame ? "accent" : "neutral"} className="px-1.5 text-[10px]">
+          <Badge tone={activeFrame ? "accent" : "neutral"} className="px-1.5 text-micro">
             {count}
           </Badge>
         )}
@@ -246,7 +246,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <Icon name="layers" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" />
-          <span className="truncate text-[13px] font-semibold">Focus Stack</span>
+          <span className="truncate text-list font-semibold">Focus Stack</span>
           {loading && <Icon name="loader" className="h-3.5 w-3.5 animate-spin text-[var(--eh-text-faint)]" />}
         </div>
         <div className="flex items-center gap-1">
@@ -274,9 +274,9 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
       </div>
 
       {error && (
-        <div className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-danger)]/30 bg-[var(--eh-danger-soft)] px-2.5 py-1.5 text-[12px] text-[var(--eh-danger-text)]">
+        <div className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-danger)]/30 bg-[var(--eh-danger-soft)] px-2.5 py-1.5 text-caption text-[var(--eh-danger-text)]">
           <span className="truncate">{error}</span>
-          <button type="button" onClick={() => setError(null)} className="text-[11px] font-medium underline">
+          <button type="button" onClick={() => setError(null)} className="text-micro font-medium underline">
             Dismiss
           </button>
         </div>
@@ -315,7 +315,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
       )}
 
       {!hasContent && !showCreateForm && (
-        <div className="flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border border-dashed border-[var(--eh-border)] bg-[var(--eh-surface-subtle)] p-3 text-[12px] text-[var(--eh-text-muted)]">
+        <div className="flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border border-dashed border-[var(--eh-border)] bg-[var(--eh-surface-subtle)] p-3 text-caption text-[var(--eh-text-muted)]">
           <p className="leading-relaxed">
             No active Focus frames in this room yet. Start a frame below to pin your current goal and plan, or keep chatting.
           </p>
@@ -340,8 +340,8 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
                 </Badge>
                 {activeFrame.pinned && <Badge tone="neutral">Pinned</Badge>}
               </div>
-              <h4 className="mt-1.5 text-[13.5px] font-semibold leading-snug text-[var(--eh-text)]">{activeFrame.title}</h4>
-              {activeFrame.summary && <p className="mt-0.5 text-[12px] leading-snug text-[var(--eh-text-muted)]">{activeFrame.summary}</p>}
+              <h4 className="mt-1.5 text-list font-semibold leading-snug text-[var(--eh-text)]">{activeFrame.title}</h4>
+              {activeFrame.summary && <p className="mt-0.5 text-caption leading-snug text-[var(--eh-text-muted)]">{activeFrame.summary}</p>}
             </div>
           </div>
 
@@ -379,9 +379,9 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
           </div>
 
           <div className="flex flex-col gap-1.5 border-t border-[var(--eh-border-subtle)] pt-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Plan DAG Steps</span>
+            <span className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Plan DAG Steps</span>
             {activeSteps.length === 0 ? (
-              <span className="text-[12px] text-[var(--eh-text-faint)]">No steps recorded yet.</span>
+              <span className="text-caption text-[var(--eh-text-faint)]">No steps recorded yet.</span>
             ) : (
               <div className="flex flex-col gap-1">
                 {activeSteps.map((step) => (
@@ -411,9 +411,9 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
                       )}
                     />
                     <div className="min-w-0 flex-1">
-                      <div className={cn("text-[12.5px] leading-snug", step.status === "done" && "line-through")}>{step.title}</div>
+                      <div className={cn("text-caption leading-snug", step.status === "done" && "line-through")}>{step.title}</div>
                       {step.blockedBy.length > 0 && (
-                        <div className="text-[11px] text-[var(--eh-warn-text)]">Blocked by {step.blockedBy.join(", ")}</div>
+                        <div className="text-micro text-[var(--eh-warn-text)]">Blocked by {step.blockedBy.join(", ")}</div>
                       )}
                     </div>
                   </button>
@@ -446,7 +446,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
       {candidates.length > 0 && (
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+            <span className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
               Candidates ({candidates.length})
             </span>
           </div>
@@ -456,7 +456,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
               className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface-subtle)] p-2.5"
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="text-[12.5px] font-medium leading-snug text-[var(--eh-text)]">{cand.provisionalTitle}</span>
+                <span className="text-caption font-medium leading-snug text-[var(--eh-text)]">{cand.provisionalTitle}</span>
                 <Badge tone="warn">x{cand.reinforcements}</Badge>
               </div>
               <div className="flex items-center gap-1.5">
@@ -488,7 +488,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
 
       {returnStack.length > 0 && (
         <section className="flex flex-col gap-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+          <span className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
             Return Stack ({returnStack.length})
           </span>
           {returnStack.map((entry) => (
@@ -497,8 +497,8 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
               className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-subtle)] px-2.5 py-2"
             >
               <div className="min-w-0">
-                <div className="truncate text-[12.5px] font-medium text-[var(--eh-text)]">{entry.title}</div>
-                <div className="text-[11px] text-[var(--eh-text-faint)] tabular-nums">
+                <div className="truncate text-caption font-medium text-[var(--eh-text)]">{entry.title}</div>
+                <div className="text-micro text-[var(--eh-text-faint)] tabular-nums">
                   {Math.round(entry.progress * 100)}% · {entry.readyStepCount} ready
                 </div>
               </div>
@@ -520,7 +520,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
 
       {otherSuspended.length > 0 && (
         <section className="flex flex-col gap-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+          <span className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
             Other Frames ({otherSuspended.length})
           </span>
           {otherSuspended.map((frame) => (
@@ -529,8 +529,8 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
               className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-2.5 py-1.5"
             >
               <div className="min-w-0">
-                <div className="truncate text-[12px] font-medium text-[var(--eh-text)]">{frame.title}</div>
-                <div className="text-[11px] text-[var(--eh-text-faint)]">
+                <div className="truncate text-caption font-medium text-[var(--eh-text)]">{frame.title}</div>
+                <div className="text-micro text-[var(--eh-text-faint)]">
                   {frame.status} · {Math.round(frame.progress * 100)}%
                 </div>
               </div>

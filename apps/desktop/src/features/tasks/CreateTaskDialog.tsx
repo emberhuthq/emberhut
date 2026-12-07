@@ -171,7 +171,7 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultO
         />
 
         <div className="flex flex-col gap-1.5">
-          <span className="text-[12.5px] font-medium text-[var(--eh-text)]">Assign to</span>
+          <span className="text-caption font-medium text-[var(--eh-text)]">Assign to</span>
           <div role="radiogroup" aria-label="Assign to" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {(
               [
@@ -210,8 +210,8 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultO
                     aria-hidden="true"
                   />
                   <span className="flex min-w-0 flex-col">
-                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">{opt.title}</span>
-                    <span className="text-[11.5px] text-[var(--eh-text-muted)]">{opt.desc}</span>
+                    <span className="text-list font-semibold text-[var(--eh-text)]">{opt.title}</span>
+                    <span className="text-caption text-[var(--eh-text-muted)]">{opt.desc}</span>
                   </span>
                 </button>
               );
@@ -236,7 +236,7 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultO
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
-            <span className="text-[12.5px] font-medium text-[var(--eh-text)]">Estimated size</span>
+            <span className="text-caption font-medium text-[var(--eh-text)]">Estimated size</span>
             <SegmentedControl
               size="sm"
               fullWidth
@@ -253,7 +253,7 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultO
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="create-task-deadline" className="text-[12.5px] font-medium text-[var(--eh-text)]">
+            <label htmlFor="create-task-deadline" className="text-caption font-medium text-[var(--eh-text)]">
               Target deadline
             </label>
             <input
@@ -261,7 +261,7 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultO
               type="date"
               value={deadline}
               onChange={(e) => setDeadline(e.target.value)}
-              className="h-9 rounded-[9px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-[13px] text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
+              className="h-9 rounded-[9px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-list text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
             />
           </div>
         </div>
@@ -284,7 +284,7 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultO
             rows={3}
           />
           {owner === "assistant" && !body.trim() && (
-            <p data-testid="create-task-brief-hint" className="flex items-center gap-1.5 text-[11.5px] text-[var(--eh-text-muted)]">
+            <p data-testid="create-task-brief-hint" className="flex items-center gap-1.5 text-caption text-[var(--eh-text-muted)]">
               <Icon name="info" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
               <span>Add a short brief so {emberName} starts right away — or create now and add a brief later.</span>
             </p>

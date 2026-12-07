@@ -123,25 +123,25 @@ export function ContextIndicator({ roomId }: ContextIndicatorProps) {
                 className={cn("transition-[stroke-dashoffset] duration-200 ease-out", STROKE_CLASSES[severity])}
               />
             </svg>
-            <span className={cn("text-[11.5px] font-medium tabular-nums", TEXT_CLASSES[severity])}>{pct}%</span>
+            <span className={cn("text-caption font-medium tabular-nums", TEXT_CLASSES[severity])}>{pct}%</span>
           </button>
         </Tooltip>
       )}
     >
       {(close) => (
-        <div data-testid="context-indicator-popover" className="flex flex-col gap-2.5 text-[12px]">
+        <div data-testid="context-indicator-popover" className="flex flex-col gap-2.5 text-caption">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-[var(--eh-text)]">Context window</span>
             <div className="flex items-center gap-1.5">
               {usage.estimated && (
-                <Badge tone="neutral" variant="soft" className="px-1.5 py-0 text-[10.5px]">
+                <Badge tone="neutral" variant="soft" className="px-1.5 py-0 text-micro">
                   Estimated
                 </Badge>
               )}
               <Badge
                 tone={severity === "danger" ? "danger" : severity === "warning" ? "warn" : "accent"}
                 variant="soft"
-                className="px-1.5 py-0 text-[10.5px]"
+                className="px-1.5 py-0 text-micro"
               >
                 {pct}%
               </Badge>
@@ -153,7 +153,7 @@ export function ContextIndicator({ roomId }: ContextIndicatorProps) {
           </div>
 
           {hasBreakdown && (
-            <div className="flex flex-col gap-1 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60 px-2.5 py-2 text-[11.5px]">
+            <div className="flex flex-col gap-1 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60 px-2.5 py-2 text-caption">
               {usage.inputTokens != null && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[var(--eh-text-muted)]">Input</span>
@@ -176,7 +176,7 @@ export function ContextIndicator({ roomId }: ContextIndicatorProps) {
           )}
 
           {(usage.model || compactedLabel) && (
-            <div className="flex flex-col gap-1 text-[11.5px] text-[var(--eh-text-muted)]">
+            <div className="flex flex-col gap-1 text-caption text-[var(--eh-text-muted)]">
               {usage.model && (
                 <div className="flex items-center justify-between gap-2">
                   <span>Model</span>
@@ -193,7 +193,7 @@ export function ContextIndicator({ roomId }: ContextIndicatorProps) {
           )}
 
           {pct >= 80 && (
-            <div className="rounded-[8px] border border-[var(--eh-warn)]/30 bg-[var(--eh-warn-soft)] px-2.5 py-1.5 text-[11.5px] leading-snug text-[var(--eh-warn-text)]">
+            <div className="rounded-[8px] border border-[var(--eh-warn)]/30 bg-[var(--eh-warn-soft)] px-2.5 py-1.5 text-caption leading-snug text-[var(--eh-warn-text)]">
               Approaching context limit — earlier messages will compact automatically.
             </div>
           )}
@@ -207,7 +207,7 @@ export function ContextIndicator({ roomId }: ContextIndicatorProps) {
               onClick={() => {
                 handleHideIndicator(close).catch(() => undefined);
               }}
-              className="h-7 px-2 text-[11.5px] text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]"
+              className="h-7 px-2 text-caption text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]"
             >
               Hide indicator
             </Button>

@@ -11,19 +11,19 @@ use crate::support::{assert_round_trip, fixture, from_value, with_unknown_fields
 #[test]
 fn the_theme_page_round_trips() {
     let page: ThemePage = assert_round_trip("theme_page.json");
-    assert_eq!(page.version, 2);
+    assert_eq!(page.version, 3);
     assert_eq!(page.choice.appearance, Appearance::Dark);
     assert_eq!(page.choice.density, Density::Comfortable);
     assert_eq!(page.choice.radius, Radius::Balanced);
     assert_eq!(page.choice.font, Font::Sans);
     assert_eq!(page.choice.contrast, ContrastMode::Standard);
     assert_eq!(page.choice.chat_style, ChatStyle::Open);
-    assert_eq!(page.presets[0].id, "linear", "the default first");
+    assert_eq!(page.presets[0].id, "monochrome", "the default first");
     assert_eq!(
         page.presets[0].tagline.as_deref(),
-        Some("Crisp obsidian & indigo")
+        Some("Quiet ink on white & warm charcoal")
     );
-    assert_eq!(page.presets[0].group.as_deref(), Some("modern"));
+    assert_eq!(page.presets[0].group.as_deref(), Some("quiet"));
     assert_eq!(page.tokens.light.accent_soft, "#E5ECFD");
     assert!(page.contrast.aa);
     assert_eq!(page.names.len(), 14);

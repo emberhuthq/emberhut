@@ -217,8 +217,8 @@ export function ScheduledPage({ embedded = false }: ScheduledPageProps = {}) {
     <div className={cn("flex flex-col", embedded ? "gap-4" : "mx-auto w-full max-w-[920px] gap-5")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          {!embedded && <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Scheduled</h1>}
-          <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          {!embedded && <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Scheduled</h1>}
+          <p className="text-caption text-[var(--eh-text-muted)]">
             Every room’s watches, check-ins, and recurring routines, soonest first.
           </p>
         </div>
@@ -239,7 +239,7 @@ export function ScheduledPage({ embedded = false }: ScheduledPageProps = {}) {
         <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
           <div className="flex items-center gap-3">
             <Icon name="moon" className="h-4 w-4 shrink-0 text-[var(--eh-info)]" />
-            <div className="text-[12.5px] text-[var(--eh-text)]">
+            <div className="text-caption text-[var(--eh-text)]">
               <span className="font-semibold">Quiet hours &amp; routines:</span>{" "}
               <span className="text-[var(--eh-text-muted)]">
                 {routines.length} active routine{routines.length === 1 ? "" : "s"} ·{" "}
@@ -327,7 +327,7 @@ export function ScheduledPage({ embedded = false }: ScheduledPageProps = {}) {
             if (rows.length === 0) return null;
             return (
               <div key={bucket.key} className="flex flex-col gap-2">
-                <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.04em]">
+                <div className="flex items-center gap-2 text-caption font-semibold uppercase tracking-[0.04em]">
                   <span className={bucket.key === "next_hour" ? "text-[var(--eh-info)]" : "text-[var(--eh-text-faint)]"}>
                     {bucket.label}
                   </span>
@@ -343,11 +343,11 @@ export function ScheduledPage({ embedded = false }: ScheduledPageProps = {}) {
                         <CardBody className="flex items-start justify-between gap-3 py-3">
                           <div className="flex min-w-0 flex-1 items-start gap-3.5">
                             <div className="w-[88px] shrink-0 pt-0.5 tabular-nums">
-                              <div className="text-[12.5px] font-semibold text-[var(--eh-text)]">{timeCell.primary}</div>
+                              <div className="text-caption font-semibold text-[var(--eh-text)]">{timeCell.primary}</div>
                               {timeCell.relative && (
                                 <div
                                   className={cn(
-                                    "text-[11px]",
+                                    "text-micro",
                                     timeCell.soon ? "font-medium text-[var(--eh-info)]" : "text-[var(--eh-text-faint)]",
                                   )}
                                 >
@@ -359,13 +359,13 @@ export function ScheduledPage({ embedded = false }: ScheduledPageProps = {}) {
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2">
                                 <KindIcon kind={item.kind} />
-                                <span className="truncate text-[13.5px] font-semibold text-[var(--eh-text)]">{item.title}</span>
+                                <span className="truncate text-list font-semibold text-[var(--eh-text)]">{item.title}</span>
                               </div>
-                              <div className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">
+                              <div className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
                                 {kindLabel} · {item.repeat ?? "once"} · {roomLabel}
                               </div>
                               {item.note && item.kind !== "unit" && (
-                                <div className="mt-1 line-clamp-2 text-[12px] text-[var(--eh-text)]">{item.note}</div>
+                                <div className="mt-1 line-clamp-2 text-caption text-[var(--eh-text)]">{item.note}</div>
                               )}
                               {item.tasks.length > 0 && (
                                 <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -374,7 +374,7 @@ export function ScheduledPage({ embedded = false }: ScheduledPageProps = {}) {
                                       key={t.id}
                                       type="button"
                                       onClick={() => store.getState().navigate({ kind: "task", taskId: t.id })}
-                                      className="rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]"
+                                      className="rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-micro text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]"
                                     >
                                       {t.key} · {t.title}
                                     </button>

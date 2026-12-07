@@ -286,10 +286,10 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, ctx: InlineRe
         const content = renderInline(t.tokens, key, ctx);
         const headingClass =
           t.depth === 1
-            ? "mt-3 mb-1.5 text-[18px] font-bold tracking-[-0.02em]"
+            ? "mt-3 mb-1.5 text-section-title font-semibold tracking-[-0.02em]"
             : t.depth === 2
-              ? "mt-3 mb-1.5 text-[15.5px] font-semibold tracking-[-0.015em]"
-              : "mt-2.5 mb-1 text-[14px] font-semibold";
+              ? "mt-3 mb-1.5 text-body font-semibold tracking-[-0.015em]"
+              : "mt-2.5 mb-1 text-body font-semibold";
         const Tag = `h${Math.min(Math.max(t.depth, 1), 6)}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
         return (
           <Tag key={key} className={headingClass}>
@@ -326,7 +326,7 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, ctx: InlineRe
           <blockquote
             key={key}
             className={cn(
-              "my-2.5 border-l-2 pl-3.5 text-[14px] italic",
+              "my-2.5 border-l-2 pl-3.5 text-body italic",
               ctx.inverted ? "border-current/50 opacity-90" : "border-[var(--eh-border)] text-[var(--eh-text-muted)]",
             )}
           >
@@ -364,8 +364,8 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, ctx: InlineRe
         const t = token as Tokens.Table;
         return (
           <div key={key} className="my-2.5 overflow-x-auto rounded-[10px] border border-[var(--eh-border-subtle)]">
-            <table className="w-full border-collapse text-left text-[13px]">
-              <thead className="bg-[var(--eh-surface-raised)]/60 text-[12px] font-semibold text-[var(--eh-text)]">
+            <table className="w-full border-collapse text-left text-list">
+              <thead className="bg-[var(--eh-surface-raised)]/60 text-caption font-semibold text-[var(--eh-text)]">
                 <tr>
                   {t.header.map((cell, cIdx) => (
                     <th
@@ -402,7 +402,7 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, ctx: InlineRe
       case "html": {
         const t = token as Tokens.HTML;
         return (
-          <pre key={key} className="my-1.5 whitespace-pre-wrap font-mono text-[12.5px] opacity-85">
+          <pre key={key} className="my-1.5 whitespace-pre-wrap font-mono text-caption opacity-85">
             {t.text}
           </pre>
         );
@@ -418,5 +418,5 @@ export function Markdown({ source, onOpenLink, inverted = false, taskRefs = fals
   const tokens = useMemo(() => markdownLexer.lexer(source), [source]);
   const ctx: InlineRenderContext = { onOpenLink, inverted, taskRefs, resolveTaskTitle };
 
-  return <div className={cn("select-text break-words text-[14.5px] leading-[1.68]", className)}>{renderBlocks(tokens, "md", ctx)}</div>;
+  return <div className={cn("select-text break-words text-body leading-[1.68]", className)}>{renderBlocks(tokens, "md", ctx)}</div>;
 }

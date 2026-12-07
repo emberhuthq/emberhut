@@ -23,16 +23,16 @@ pub(crate) async fn the_theme_page_matches_its_fixture() {
     assert_eq!(
         page.choice,
         ThemeChoice::default(),
-        "linear, as the system is, never set"
+        "monochrome, as the system is, never set"
     );
-    assert_eq!(page.version, 2);
-    assert_eq!(page.choice.preset, "linear");
-    assert_eq!(page.presets[0].id, "linear", "the default first");
+    assert_eq!(page.version, 3);
+    assert_eq!(page.choice.preset, "monochrome");
+    assert_eq!(page.presets[0].id, "monochrome", "the default first");
     assert_eq!(
         page.presets[0].tagline.as_deref(),
-        Some("Crisp obsidian & indigo")
+        Some("Quiet ink on white & warm charcoal")
     );
-    assert_eq!(page.presets[0].group.as_deref(), Some("modern"));
+    assert_eq!(page.presets[0].group.as_deref(), Some("quiet"));
     assert!(page.contrast.aa);
 
     // The fixture's page for blue in dark mode, colour for colour.
@@ -57,7 +57,7 @@ pub(crate) async fn the_theme_page_matches_its_fixture() {
     assert_eq!(version, expected.version);
     assert_eq!(tokens, expected.tokens);
     assert_eq!(contrast, expected.contrast);
-    assert_eq!(presets.len(), 14);
+    assert_eq!(presets.len(), 17);
     for preset in &expected.presets {
         assert_eq!(
             presets.iter().find(|ours| ours.id == preset.id),
@@ -282,11 +282,11 @@ pub(crate) async fn a_value_the_theme_does_not_take_is_400_and_changes_nothing()
     for (body, error) in [
         (
             json!({ "preset": "pink" }),
-            "preset: one of linear, raycast, arc, obsidian, nord, emerald, paper, graphite, blue, teal, green, orange, rose, purple",
+            "preset: one of monochrome, pure-black, liquid-glass, linear, raycast, arc, obsidian, nord, emerald, paper, graphite, blue, teal, green, orange, rose, purple",
         ),
         (
             json!({ "preset": 5 }),
-            "preset: one of linear, raycast, arc, obsidian, nord, emerald, paper, graphite, blue, teal, green, orange, rose, purple",
+            "preset: one of monochrome, pure-black, liquid-glass, linear, raycast, arc, obsidian, nord, emerald, paper, graphite, blue, teal, green, orange, rose, purple",
         ),
         (
             json!({ "appearance": "dim" }),

@@ -108,7 +108,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
           <span aria-hidden="true" style={{ backgroundColor: goalDotColor(room.goal) }} className="h-2 w-2 shrink-0 rounded-full" />
         ) : null}
 
-        <h2 className="truncate text-[13.5px] font-semibold tracking-[-0.012em] text-[var(--eh-text)]">{titleText}</h2>
+        <h2 className="truncate text-list font-semibold tracking-[-0.012em] text-[var(--eh-text)]">{titleText}</h2>
 
         {isRoom && pinned.length > 0 && (
           <PinnedMessagesBar
@@ -126,7 +126,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
         )}
 
         {isRoom && isWorking && (
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-[var(--eh-text-muted)]">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-caption text-[var(--eh-text-muted)]">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--eh-accent)]" aria-hidden="true" />
             <span className="hidden sm:inline">Working…</span>
           </span>
@@ -145,11 +145,11 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
           aria-label="Search workspace"
           data-testid="titlebar-spotlight-trigger"
           onClick={() => store.getState().setSpotlightOpen(true)}
-          className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)]/80 px-2 text-[12px] text-[var(--eh-text-faint)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text-muted)]"
+          className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)]/80 px-2 text-caption text-[var(--eh-text-faint)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text-muted)]"
         >
           <Icon name="search" className="h-3 w-3 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">Search…</span>
-          <kbd className="hidden rounded border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-1 py-0.5 font-mono text-[10px] leading-none sm:inline">
+          <kbd className="hidden rounded border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-1 py-0.5 font-mono text-micro leading-none sm:inline">
             {isMac ? "⌘K" : "Ctrl+K"}
           </kbd>
         </button>

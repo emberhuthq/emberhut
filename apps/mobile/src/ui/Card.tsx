@@ -15,12 +15,13 @@ export function Card({ children, onPress, accent, style, accessibilityLabel }: C
   const { colors, radius, spacing, contrast } = useTheme();
   const look: StyleProp<ViewStyle> = [
     {
-      backgroundColor: colors.surface,
+      // r16, one hairline, no shadow: depth comes from tone.
+      backgroundColor: colors.surfaceL1,
       borderRadius: radius.lg,
       padding: spacing.lg,
       gap: spacing.sm,
       borderWidth: contrast === "high" ? 1.5 : 1,
-      borderColor: accent ?? colors.border,
+      borderColor: accent ?? colors.borderDefault,
     },
     style,
   ];
@@ -30,7 +31,7 @@ export function Card({ children, onPress, accent, style, accessibilityLabel }: C
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      style={({ pressed }) => [look, pressed && { opacity: 0.8 }]}
+      style={({ pressed }) => [look, pressed && { backgroundColor: colors.surfaceL2 }]}
     >
       {children}
     </Pressable>

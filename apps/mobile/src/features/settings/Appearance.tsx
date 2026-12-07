@@ -48,7 +48,7 @@ export function Appearance() {
   const local = usePrefs((s) => s.theme);
   const page = useMemo(() => currentTheme({ themeCache: cache, theme: local }), [cache, local]);
   const options = useMemo(() => resolveThemeOptions(page.choice), [page.choice]);
-  const { modern, classic } = useMemo(() => groupPresets(page), [page]);
+  const { quiet, modern, classic } = useMemo(() => groupPresets(page), [page]);
   const tints = useMemo(() => tintChoices(page), [page]);
   const held = usePrefs((s) => s.themePending !== null);
   const error = useThemeStore((s) => s.error);
@@ -133,6 +133,16 @@ export function Appearance() {
       </Section>
 
       <Section title="Theme">
+        {quiet.length > 0 ? (
+          <View key="quiet-presets" style={{ padding: spacing.md, gap: spacing.sm }}>
+            <ControlLabel icon="contrast-outline" label="Quiet" accent />
+            <View accessibilityRole="radiogroup" accessibilityLabel="Quiet themes" style={[styles.grid, { gap: spacing.sm }]}>
+              {quiet.map((preset) => (
+                <PresetCard key={preset.id} preset={preset} scheme={scheme} onPress={() => pick({ preset: preset.id, accent: null })} />
+              ))}
+            </View>
+          </View>
+        ) : null}
         {modern.length > 0 ? (
           <View key="modern-presets" style={{ padding: spacing.md, gap: spacing.sm }}>
             <ControlLabel icon="sparkles-outline" label="Modern" accent />

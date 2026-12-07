@@ -260,7 +260,7 @@ export function SettingsCredentialsPane() {
           </div>
 
           {discoveredModels.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-[var(--eh-text-muted)]">
+            <div className="flex flex-wrap items-center gap-1.5 text-caption text-[var(--eh-text-muted)]">
               <span>Verified models:</span>
               {discoveredModels.slice(0, 8).map((id) => (
                 <button
@@ -511,8 +511,8 @@ export function SettingsAgentsPane() {
     <div className="flex flex-col gap-5" data-testid="settings-pane-agents">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Agents &amp; Approval Policies</h2>
-          <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          <h2 className="text-chat font-semibold text-[var(--eh-text)]">Agents &amp; Approval Policies</h2>
+          <p className="text-caption text-[var(--eh-text-muted)]">
             Configure autonomous agents, immutable core safety gates, custom policies, and trusted approvers.
           </p>
         </div>
@@ -541,11 +541,11 @@ export function SettingsAgentsPane() {
           <CardBody className="flex flex-col gap-3.5 py-3.5">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
+                <div className="flex items-center gap-2 text-body font-semibold text-[var(--eh-text)]">
                   <span>{selected.name}</span>
                   <Badge tone="neutral">{selected.principal}</Badge>
                 </div>
-                {selected.persona && <div className="text-[12.5px] text-[var(--eh-text-muted)]">{selected.persona}</div>}
+                {selected.persona && <div className="text-caption text-[var(--eh-text-muted)]">{selected.persona}</div>}
               </div>
               <div className="flex items-center gap-2">
                 {agents.length > 1 && selected.id !== "main" && (
@@ -572,7 +572,7 @@ export function SettingsAgentsPane() {
 
             {/* 5 Core locked gates */}
             <div className="border-t border-[var(--eh-border-subtle)] pt-3">
-              <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-[var(--eh-text)]">
+              <div className="mb-2 flex items-center gap-1.5 text-caption font-semibold text-[var(--eh-text)]">
                 <Icon name="shield-check" className="h-3.5 w-3.5 text-[var(--eh-success)]" />
                 <span>Core Safety Gates (locked)</span>
               </div>
@@ -580,7 +580,7 @@ export function SettingsAgentsPane() {
                 {CORE_LOCKED_POLICIES.map((core) => (
                   <div
                     key={core.kind}
-                    className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2.5 py-1.5 text-[12px]"
+                    className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2.5 py-1.5 text-caption"
                   >
                     <span className="truncate text-[var(--eh-text)]">{core.label}</span>
                     <Badge tone="success">{core.status}</Badge>
@@ -591,13 +591,13 @@ export function SettingsAgentsPane() {
 
             {/* 6 Configurable policies */}
             <div className="border-t border-[var(--eh-border-subtle)] pt-3">
-              <div className="mb-2 text-[12px] font-semibold text-[var(--eh-text)]">Configurable Action Policies</div>
+              <div className="mb-2 text-caption font-semibold text-[var(--eh-text)]">Configurable Action Policies</div>
               <div className="flex flex-col gap-2">
                 {CONFIGURABLE_POLICY_KINDS.map((pKind) => {
                   const found = currentPolicies.find((p) => p.kind === pKind.kind);
                   return (
                     <div key={pKind.kind} className="flex items-center justify-between gap-3">
-                      <span className="text-[12.5px] text-[var(--eh-text)]">{pKind.label}</span>
+                      <span className="text-caption text-[var(--eh-text)]">{pKind.label}</span>
                       <div className="w-[180px] shrink-0">
                         <Select
                           value={found?.approver ?? "owner"}
@@ -620,7 +620,7 @@ export function SettingsAgentsPane() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardBody className="flex flex-col gap-3 py-3.5">
-            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+            <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
               <Icon name="users" className="h-4 w-4 text-[var(--eh-info)]" />
               <span>External Approvers</span>
             </div>
@@ -630,8 +630,8 @@ export function SettingsAgentsPane() {
                 className="flex items-center justify-between gap-2 rounded border border-[var(--eh-border-subtle)] px-2.5 py-1.5"
               >
                 <div className="min-w-0">
-                  <div className="truncate text-[12.5px] font-medium text-[var(--eh-text)]">{app.name}</div>
-                  <div className="truncate text-[11px] text-[var(--eh-text-muted)]">
+                  <div className="truncate text-caption font-medium text-[var(--eh-text)]">{app.name}</div>
+                  <div className="truncate text-micro text-[var(--eh-text-muted)]">
                     {app.webhookUrl ?? (app.slackUser ? `Slack ${app.slackUser}` : "Signed link")}
                   </div>
                 </div>
@@ -672,15 +672,15 @@ export function SettingsAgentsPane() {
 
         <Card>
           <CardBody className="flex flex-col gap-3 py-3.5">
-            <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Verified Trusted Requesters</div>
+            <div className="text-list font-semibold text-[var(--eh-text)]">Verified Trusted Requesters</div>
             {requesters.map((req, idx) => (
               <div
                 key={`${req.requester}-${idx}`}
                 className="flex items-center justify-between gap-2 rounded border border-[var(--eh-border-subtle)] px-2.5 py-1.5"
               >
                 <div className="min-w-0">
-                  <div className="truncate text-[12.5px] font-medium text-[var(--eh-text)]">{req.requester}</div>
-                  <div className="text-[11px] text-[var(--eh-text-muted)]">Agent: {req.agent ?? "Any"}</div>
+                  <div className="truncate text-caption font-medium text-[var(--eh-text)]">{req.requester}</div>
+                  <div className="text-micro text-[var(--eh-text-muted)]">Agent: {req.agent ?? "Any"}</div>
                 </div>
                 <Button
                   size="sm"

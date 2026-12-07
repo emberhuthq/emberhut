@@ -13,7 +13,7 @@ export interface SegmentedProps<T extends string> {
   disabled?: boolean;
 }
 
-/** One choice of a few, side by side. */
+/** One choice of a few, side by side: a pill track; the chosen segment is the active control with an inset edge. */
 export function Segmented<T extends string>({ options, value, onChange, accessibilityLabel, disabled = false }: SegmentedProps<T>) {
   const { colors, radius, spacing } = useTheme();
   return (
@@ -23,8 +23,8 @@ export function Segmented<T extends string>({ options, value, onChange, accessib
       accessibilityState={{ disabled }}
       style={{
         flexDirection: "row",
-        backgroundColor: colors.track,
-        borderRadius: radius.md,
+        backgroundColor: colors.controlFill,
+        borderRadius: radius.pill,
         padding: 3,
         gap: 3,
         opacity: disabled ? 0.4 : 1,
@@ -45,11 +45,11 @@ export function Segmented<T extends string>({ options, value, onChange, accessib
               minHeight: minTap - 6,
               alignItems: "center",
               justifyContent: "center",
-              borderRadius: radius.sm,
+              borderRadius: radius.pill,
               paddingHorizontal: spacing.sm,
               borderWidth: 1,
-              borderColor: selected ? colors.raisedEdge : "transparent",
-              backgroundColor: selected ? colors.raised : "transparent",
+              borderColor: selected ? colors.controlEdge : "transparent",
+              backgroundColor: selected ? colors.controlActive : "transparent",
             }}
           >
             {option.icon ? (

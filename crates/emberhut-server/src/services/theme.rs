@@ -62,7 +62,7 @@ impl ThemeService {
         }
     }
 
-    /// The choice: the one last saved, or the default (linear, as the system is, the ember in its
+    /// The choice: the one last saved, or the default (monochrome, as the system is, the ember in its
     /// own colours, standard layout/typography options, never set). A saved choice names its
     /// preset, so changing the default leaves it as it was; one saved before tints or newer
     /// appearance options, or naming one no longer offered, reads as the default for that field.

@@ -239,7 +239,7 @@ export function MessageBubble({
           key={`${ref.label}-${idx}`}
           type="button"
           onClick={() => handleRefClick(ref)}
-          className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/70 px-2.5 py-1 text-[12px] font-medium text-[var(--eh-accent)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)]"
+          className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/70 px-2.5 py-1 text-caption font-medium text-[var(--eh-accent)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)]"
         >
           <Icon name="file-code" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{ref.title ?? ref.label}</span>
@@ -257,7 +257,7 @@ export function MessageBubble({
           type="button"
           data-testid={`anchor-thread-${t.task}`}
           onClick={() => onNavigate({ kind: "task", taskId: t.task })}
-          className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/70 px-2.5 py-1 text-[12px] text-[var(--eh-text)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)]"
+          className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/70 px-2.5 py-1 text-caption text-[var(--eh-text)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)]"
         >
           <Icon
             name={t.status === "working" ? "loader" : "git-branch"}
@@ -267,17 +267,17 @@ export function MessageBubble({
             )}
             aria-hidden="true"
           />
-          <span className="font-mono text-[11px] font-semibold text-[var(--eh-text-muted)]">{t.key}</span>
+          <span className="font-mono text-micro font-semibold text-[var(--eh-text-muted)]">{t.key}</span>
           <span className="max-w-[200px] truncate font-medium">{t.title}</span>
           <Badge tone={t.status === "working" ? "info" : t.status === "waiting" ? "accent" : t.status === "done" ? "success" : "neutral"}>
             {t.status}
           </Badge>
           {typeof t.planTotal === "number" && t.planTotal > 0 && (
-            <span className="font-mono text-[11px] tabular-nums text-[var(--eh-text-faint)]">
+            <span className="font-mono text-micro tabular-nums text-[var(--eh-text-faint)]">
               {t.planDone ?? 0}/{t.planTotal}
             </span>
           )}
-          <span className="text-[11px] text-[var(--eh-text-muted)]">
+          <span className="text-micro text-[var(--eh-text-muted)]">
             {t.replies} {t.replies === 1 ? "reply" : "replies"}
           </span>
           {(t.unread ?? 0) > 0 && <Badge tone="accent">{t.unread}</Badge>}
@@ -349,14 +349,14 @@ export function MessageBubble({
         >
           <div className="flex max-w-[78%] min-w-0 items-end gap-1.5">
             {quickActionButtons}
-            <div className="flex min-w-0 flex-col gap-2 rounded-[18px] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-4 py-2.5 text-[14px] leading-[1.58] text-[var(--eh-on-bubble-mine)] shadow-[var(--eh-shadow-xs)]">
+            <div className="flex min-w-0 flex-col gap-2 rounded-[18px] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-4 py-2.5 text-body leading-[1.58] text-[var(--eh-on-bubble-mine)] shadow-[var(--eh-shadow-xs)]">
               {sharedQuoteBlock}
               <Markdown
                 source={message.text}
                 onOpenLink={handleLink}
                 taskRefs
                 resolveTaskTitle={resolveTaskTitle}
-                className="text-[14px] leading-[1.58]"
+                className="text-body leading-[1.58]"
               />
               {sharedAttachments}
               {sharedRefs}
@@ -364,7 +364,7 @@ export function MessageBubble({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 px-1 text-[11px] tabular-nums text-[var(--eh-text-faint)]">
+          <div className="flex flex-wrap items-center justify-end gap-2 px-1 text-micro tabular-nums text-[var(--eh-text-faint)]">
             {isPinned && (
               <Badge tone="accent" variant="soft" data-testid={`pinned-badge-${message.id}`}>
                 <Icon name="pin" weight="fill" className="mr-1 h-2.5 w-2.5" />
@@ -396,8 +396,8 @@ export function MessageBubble({
       >
         <div className="flex w-full items-center gap-2">
           <LivingEmberMark size={15} state="idle" />
-          <span className="text-[12.5px] font-semibold tracking-[-0.01em] text-[var(--eh-text)]">{authorLabel}</span>
-          <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{message.time}</span>
+          <span className="text-caption font-semibold tracking-[-0.01em] text-[var(--eh-text)]">{authorLabel}</span>
+          <span className="text-micro tabular-nums text-[var(--eh-text-faint)]">{message.time}</span>
           {message.rollup && (
             <Badge
               tone={
@@ -440,7 +440,7 @@ export function MessageBubble({
               type="button"
               data-testid={`message-trace-${message.id}`}
               onClick={() => onOpenTrace(message.id)}
-              className="-ml-1.5 inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[11px] text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+              className="-ml-1.5 inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-micro text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
             >
               <Icon name="activity" className="h-3 w-3" />
               <span>{message.trace.steps} steps</span>

@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { ThemeTokens } from "@/api";
 import { builtInTheme } from "./builtIn";
 import { applyHighContrastTokens, contrast as ratio, mix, paletteFrom, THEIRS_APART } from "./colors";
+import { QUIET_TONES } from "./quiet";
 
 describe("palette from the theme's tokens", () => {
-  const { light, dark } = builtInTheme.tokens;
+  // The earlier accent formulae, on the Linear preset (still offered, so a saved choice keeps its colours).
+  const { light, dark } = builtInTheme.presets.find((p) => p.id === "linear")!;
 
-  it("maps every token of the default Linear light theme to the palette names", () => {
-    expect(paletteFrom(light, "light")).toEqual({
+  it("maps every token of the Linear light theme to the palette names", () => {
+    expect(paletteFrom(light, "light")).toMatchObject({
       background: "#F9FAFB",
       surface: "#FFFFFF",
       surfaceRaised: "#F3F4F6",
@@ -78,10 +80,13 @@ describe("palette from the theme's tokens", () => {
     expect(mix("#818CF8", "#111215", 0.22)).toBe(dark.accentSoft);
   });
 
-  it("starts in Linear v2 with all 14 presets and 4.5:1 text/status contrast on every ground", () => {
-    expect(builtInTheme.version).toBe(2);
-    expect(builtInTheme.choice.preset).toBe("linear");
+  it("starts in Monochrome v3 with all 17 presets and 4.5:1 text/status contrast on every ground", () => {
+    expect(builtInTheme.version).toBe(3);
+    expect(builtInTheme.choice.preset).toBe("monochrome");
     expect(builtInTheme.presets.map((p) => p.id)).toEqual([
+      "monochrome",
+      "pure-black",
+      "liquid-glass",
       "linear",
       "raycast",
       "arc",
@@ -97,10 +102,10 @@ describe("palette from the theme's tokens", () => {
       "rose",
       "purple",
     ]);
-    expect(builtInTheme.presets[0]).toMatchObject({ light, dark });
+    expect(builtInTheme.presets[0]).toMatchObject(builtInTheme.tokens);
     for (const preset of builtInTheme.presets) {
       for (const scheme of ["light", "dark"] as const) {
-        const p = paletteFrom(preset[scheme], scheme);
+        const p = paletteFrom(preset[scheme], scheme, "standard", preset.id);
         for (const ground of [p.background, p.surface, p.surfaceRaised]) {
           for (const ink of [p.text, p.textSecondary, p.textTertiary, p.working, p.running, p.done, p.warning, p.danger]) {
             expect(ratio(ink, ground), `${preset.id} ${scheme} ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
@@ -141,7 +146,7 @@ describe("palette from the theme's tokens", () => {
   it("sets the assistant's bubble apart from the chat's background, its words readable, in every preset", () => {
     for (const preset of builtInTheme.presets) {
       for (const scheme of ["light", "dark"] as const) {
-        const p = paletteFrom(preset[scheme], scheme);
+        const p = paletteFrom(preset[scheme], scheme, "standard", preset.id);
         const where = `${preset.id} ${scheme}`;
         expect(p.bubbleTheirs, where).not.toBe(p.background);
         // Its fill or its edge shows where it ends.
@@ -159,5 +164,27 @@ describe("palette from the theme's tokens", () => {
     const p = paletteFrom(paperDark, "dark");
     expect(ratio(paperDark.surfaceRaised, paperDark.background)).toBeLessThan(THEIRS_APART);
     expect(ratio(p.bubbleTheirs, p.background)).toBeGreaterThanOrEqual(THEIRS_APART);
+  });
+
+  it("swaps in the quiet monochrome tones for Light, Warm Dark, Pure Black and Liquid Glass", () => {
+    const mono = builtInTheme.presets[0]!;
+    const lightP = paletteFrom(mono.light, "light", "standard", "monochrome");
+    expect(lightP).toMatchObject({ brand: "#0A0A0A", onBrand: "#FFFFFF", primary: "#0A0A0A", bubbleMine: QUIET_TONES.light.surfaceL3 });
+    const warm = paletteFrom(mono.dark, "dark", "standard", "monochrome");
+    expect(warm).toMatchObject({
+      brand: QUIET_TONES["warm-dark"].brand,
+      surfaceL4: "#4C4C48",
+      selected: QUIET_TONES["warm-dark"].brandAccentBg,
+    });
+    const pure = builtInTheme.presets.find((p) => p.id === "pure-black")!;
+    expect(paletteFrom(pure.dark, "dark", "standard", "pure-black").background).toBe("#000000");
+    for (const tones of Object.values(QUIET_TONES)) {
+      for (const value of Object.values(tones).flat()) expect(value).toMatch(/^#[0-9A-F]{6}$/);
+      expect(ratio(tones.brandFg, tones.brand)).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(tones.statusSuccessText, tones.statusSuccessBg)).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(tones.statusWarningText, tones.statusWarningBg)).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(tones.statusErrorText, tones.statusErrorBg)).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(tones.statusInfoText, tones.statusInfoBg)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

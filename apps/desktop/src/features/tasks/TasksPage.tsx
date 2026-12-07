@@ -534,13 +534,13 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
                 <StatusGlyph state={liveRunning ? "running" : state} />
               </button>
 
-              <span className="shrink-0 font-mono text-[11.5px] font-medium text-[var(--eh-text-faint)]">{issue.key}</span>
+              <span className="shrink-0 font-mono text-caption font-medium text-[var(--eh-text-faint)]">{issue.key}</span>
 
               <button
                 type="button"
                 onClick={() => store.getState().navigate({ kind: "task", taskId: issue.id })}
                 className={cn(
-                  "min-w-0 flex-1 truncate text-left text-[13.5px] font-medium transition-colors hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline",
+                  "min-w-0 flex-1 truncate text-left text-list font-medium transition-colors hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline",
                   issue.status === "done" ? "text-[var(--eh-text-muted)] line-through" : "text-[var(--eh-text)]",
                 )}
               >
@@ -631,7 +631,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
           {liveRunning && (activityLine || issue.plan?.current?.title) && (
             <div
               data-testid={`task-live-activity-${issue.id}`}
-              className="flex items-center gap-1.5 pl-7 text-[12px] text-[var(--eh-accent)]"
+              className="flex items-center gap-1.5 pl-7 text-caption text-[var(--eh-accent)]"
             >
               <Icon name="loader" className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
               <span className="truncate font-medium">{activityLine ?? issue.plan?.current?.title}</span>
@@ -644,7 +644,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
           {!liveRunning && (issue.plan?.blocker || issue.plan?.current?.title) && (
             <div
               data-testid={`task-plan-step-${issue.id}`}
-              className="flex items-center gap-1.5 pl-7 text-[12px] text-[var(--eh-text-muted)]"
+              className="flex items-center gap-1.5 pl-7 text-caption text-[var(--eh-text-muted)]"
             >
               <Icon name="list-checks" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
               <span className="truncate">
@@ -656,7 +656,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
           {!liveRunning && diagnostic && (
             <div
               data-testid={`task-idle-reason-${issue.id}`}
-              className="flex flex-wrap items-center justify-between gap-2 pl-7 text-[12px] text-[var(--eh-text-muted)]"
+              className="flex flex-wrap items-center justify-between gap-2 pl-7 text-caption text-[var(--eh-text-muted)]"
             >
               <span className="truncate">{diagnostic.message}</span>
               {diagnostic.actionLabel && diagnostic.actionKind && (
@@ -682,11 +682,11 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
               <div
                 key={sub.id}
                 data-testid={`subtask-row-${sub.id}`}
-                className="flex items-center justify-between gap-2 rounded-[7px] px-2.5 py-1.5 text-[12.5px] transition-colors hover:bg-[var(--eh-hover)]/50"
+                className="flex items-center justify-between gap-2 rounded-[7px] px-2.5 py-1.5 text-caption transition-colors hover:bg-[var(--eh-hover)]/50"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <StatusGlyph state={deriveTaskState(sub)} />
-                  <span className="shrink-0 font-mono text-[11px] text-[var(--eh-text-faint)]">{sub.key}</span>
+                  <span className="shrink-0 font-mono text-micro text-[var(--eh-text-faint)]">{sub.key}</span>
                   <button
                     type="button"
                     onClick={() => store.getState().navigate({ kind: "task", taskId: sub.id })}
@@ -722,7 +722,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
           {ownerFilter === "assistant" && (
             <Icon name="flame" weight="duotone" className="h-4.5 w-4.5 text-[var(--eh-warn)]" aria-hidden="true" />
           )}
-          <h1 className="text-[17px] font-semibold tracking-[-0.02em] text-[var(--eh-text)]">{pageTitle}</h1>
+          <h1 className="text-chat font-semibold tracking-[-0.02em] text-[var(--eh-text)]">{pageTitle}</h1>
           <Badge tone={ownerFilter === "assistant" && runningCount > 0 ? "warn" : "neutral"}>
             {ownerFilter === "assistant"
               ? runningCount > 0
@@ -935,9 +935,9 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-border-subtle)] pb-2.5">
                   <div className="flex items-center gap-2">
                     <span aria-hidden="true" style={{ backgroundColor: goalDotVar(proj.goalId) }} className="h-2.5 w-2.5 rounded-full" />
-                    <h2 className="text-[14.5px] font-semibold tracking-[-0.01em] text-[var(--eh-text)]">{proj.name}</h2>
+                    <h2 className="text-body font-semibold tracking-[-0.01em] text-[var(--eh-text)]">{proj.name}</h2>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                  <div className="flex flex-wrap items-center gap-1.5 text-caption">
                     {proj.counts.needsYou > 0 && <Badge tone="accent">{proj.counts.needsYou} needs you</Badge>}
                     {proj.counts.working > 0 && <Badge tone="info">{proj.counts.working} active</Badge>}
                     {proj.counts.done > 0 && <Badge tone="success">{proj.counts.done} done</Badge>}
@@ -955,8 +955,8 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                         <div className="flex min-w-0 flex-col">
-                          <span className="text-[12.5px] font-semibold text-[var(--eh-text)]">{area.name}</span>
-                          {area.goal && <span className="truncate text-[11.5px] text-[var(--eh-text-faint)]">{area.goal}</span>}
+                          <span className="text-caption font-semibold text-[var(--eh-text)]">{area.name}</span>
+                          {area.goal && <span className="truncate text-caption text-[var(--eh-text-faint)]">{area.goal}</span>}
                         </div>
                         <div className="flex flex-wrap items-center gap-1">
                           {area.counts.openFindings > 0 && (
@@ -1012,7 +1012,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
                         className="flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
                       >
                         <Icon name="terminal" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
-                        <span className="truncate text-[13px] font-medium text-[var(--eh-text)]">{sess.title}</span>
+                        <span className="truncate text-list font-medium text-[var(--eh-text)]">{sess.title}</span>
                       </button>
                       <div className="flex shrink-0 items-center gap-1.5">
                         {sess.branch && (

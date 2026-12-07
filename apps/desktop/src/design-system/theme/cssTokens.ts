@@ -1,5 +1,6 @@
 import { GOAL_COLORS } from "./builtIn.ts";
 import { hexToRgba, mixHex, readableOn, theirsBubbleFill, tintedPillColors } from "./colorMath.ts";
+import { QUIET_PALETTES, quietThemeFor, type QuietPalette } from "./quietThemes.ts";
 import type { ChatStyle, ContrastMode, Density, FontFamily, Radius, ThemeTokens } from "./types.ts";
 
 export type ColorScheme = "light" | "dark";
@@ -12,29 +13,201 @@ export interface AppearanceCssOptions {
   font?: FontFamily;
   contrast?: ContrastMode;
   chatStyle?: ChatStyle;
+  /** The active preset id: a quiet preset swaps in its full monochrome palette. */
+  preset?: string;
 }
 
-const RADIUS_SCALE: Record<Radius, { sm: string; md: string; lg: string; bubble: string }> = {
-  sharp: { sm: "3px", md: "4px", lg: "6px", bubble: "8px" },
-  balanced: { sm: "7px", md: "9px", lg: "12px", bubble: "18px" },
-  rounded: { sm: "10px", md: "14px", lg: "18px", bubble: "22px" },
+/**
+ * Shape scale. `balanced` is the house contract: r8 small chips, r12 fields and menu items,
+ * r16 cards, menus, dialogs and toasts, r22 user bubble, r28 composer and question card.
+ */
+const RADIUS_SCALE: Record<Radius, { sm: string; md: string; lg: string; bubble: string; composer: string; row: string }> = {
+  sharp: { sm: "4px", md: "6px", lg: "8px", bubble: "10px", composer: "12px", row: "6px" },
+  balanced: { sm: "8px", md: "12px", lg: "16px", bubble: "22px", composer: "28px", row: "10px" },
+  rounded: { sm: "10px", md: "14px", lg: "20px", bubble: "24px", composer: "32px", row: "12px" },
 };
 
 const DENSITY_SCALE: Record<
   Density,
   { fontSize: string; lineHeight: string; smH: string; mdH: string; lgH: string; cardPad: string; msgGap: string }
 > = {
-  compact: { fontSize: "13px", lineHeight: "1.42", smH: "26px", mdH: "30px", lgH: "34px", cardPad: "11px", msgGap: "4px" },
-  comfortable: { fontSize: "14px", lineHeight: "1.5", smH: "28px", mdH: "32px", lgH: "36px", cardPad: "14px", msgGap: "8px" },
-  spacious: { fontSize: "14.5px", lineHeight: "1.6", smH: "32px", mdH: "36px", lgH: "42px", cardPad: "18px", msgGap: "12px" },
+  compact: { fontSize: "13px", lineHeight: "1.42", smH: "28px", mdH: "32px", lgH: "40px", cardPad: "12px", msgGap: "4px" },
+  comfortable: { fontSize: "14px", lineHeight: "1.5715", smH: "32px", mdH: "36px", lgH: "44px", cardPad: "16px", msgGap: "8px" },
+  spacious: { fontSize: "14px", lineHeight: "1.6", smH: "36px", mdH: "40px", lgH: "48px", cardPad: "20px", msgGap: "12px" },
 };
 
 const FONT_FAMILIES: Record<FontFamily, string> = {
-  sans: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Text", system-ui, sans-serif',
+  sans: '-apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, "Helvetica Neue", system-ui, sans-serif',
   geometric: '"Plus Jakarta Sans", "Avenir Next", "Avenir", "Century Gothic", "Inter", system-ui, sans-serif',
   editorial: '"Newsreader", "Iowan Old Style", "Charter", "Georgia", "Times New Roman", serif',
   mono: '"JetBrains Mono", "SF Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
 };
+
+const LEGACY_AGENT_HUES = {
+  light: ["#D45494", "#E88C30", "#3B9B7B", "#9061D1", "#E45E44", "#2B95CA"],
+  dark: ["#E87DB3", "#F0A44C", "#53C69F", "#AB85E0", "#ED765E", "#52B1E0"],
+} as const;
+
+/** Builds the quiet ladder/status/brand tokens for an earlier accent preset from its 14 colours. */
+function derivedPalette(tokens: ThemeTokens, dark: boolean): QuietPalette {
+  const successPill = tintedPillColors(tokens.success, tokens.surface);
+  const warnPill = tintedPillColors(tokens.warn, tokens.surface);
+  const dangerPill = tintedPillColors(tokens.danger, tokens.surface);
+  const infoPill = tintedPillColors(tokens.info, tokens.surface);
+  const hues = dark ? LEGACY_AGENT_HUES.dark : LEGACY_AGENT_HUES.light;
+  return {
+    bgPrimary: tokens.background,
+    bgSecondary: tokens.background,
+    bgTertiary: tokens.surfaceRaised,
+    bgScrim: hexToRgba(dark ? tokens.background : tokens.text, dark ? 0.72 : 0.4),
+    surfaceL1: tokens.surface,
+    surfaceL2: dark ? tokens.surfaceRaised : tokens.surface,
+    surfaceL3: dark ? mixHex(tokens.text, tokens.surfaceRaised, 0.06) : tokens.surfaceRaised,
+    surfaceL4: mixHex(tokens.text, tokens.surfaceRaised, dark ? 0.12 : 0.05),
+    borderLight: hexToRgba(tokens.text, 0.06),
+    borderDefault: hexToRgba(tokens.text, dark ? 0.11 : 0.1),
+    borderHeavy: hexToRgba(tokens.text, dark ? 0.2 : 0.25),
+    textPrimary: tokens.text,
+    textSecondary: tokens.muted,
+    textTertiary: tokens.faint,
+    brand: tokens.accent,
+    brandHover: mixHex(tokens.text, tokens.accent, 0.12),
+    brandFg: tokens.onAccent,
+    brandAccent: tokens.accent,
+    brandAccentBg: tokens.accentSoft,
+    controlRest: tokens.surface,
+    controlFill: dark ? tokens.surfaceRaised : hexToRgba(tokens.text, 0.04),
+    controlFillHover: dark ? mixHex(tokens.text, tokens.surfaceRaised, 0.06) : hexToRgba(tokens.text, 0.06),
+    controlActive: dark ? mixHex(tokens.text, tokens.surfaceRaised, 0.12) : tokens.surface,
+    controlEdge: hexToRgba(tokens.text, dark ? 0.2 : 0.25),
+    controlOff: hexToRgba(tokens.faint, dark ? 0.42 : 0.35),
+    navHover: hexToRgba(tokens.text, dark ? 0.06 : 0.045),
+    popoverBg: dark ? mixHex(tokens.text, tokens.surfaceRaised, 0.04) : tokens.surface,
+    toastBg: dark ? mixHex(tokens.text, tokens.surfaceRaised, 0.04) : tokens.surface,
+    inputBg: tokens.surface,
+    statusSuccess: tokens.success,
+    statusWarning: tokens.warn,
+    statusError: tokens.danger,
+    statusInfo: tokens.info,
+    statusSuccessBg: successPill.fill,
+    statusWarningBg: warnPill.fill,
+    statusErrorBg: dangerPill.fill,
+    statusInfoBg: infoPill.fill,
+    statusSuccessText: successPill.text,
+    statusWarningText: warnPill.text,
+    statusErrorText: dangerPill.text,
+    statusInfoText: infoPill.text,
+    agentHues: hues,
+    desktopChrome: tokens.background,
+    desktopSidebar: tokens.background,
+    desktopContent: tokens.surface,
+    desktopRaised: tokens.surface,
+    desktopRaisedHigh: tokens.surfaceRaised,
+  };
+}
+
+/** The quiet design-system tokens (ladder, hairlines, brand trio, status, hues, desktop ladder). */
+function quietVars(p: QuietPalette): CssTokenMap {
+  return {
+    "--eh-bg-primary": p.bgPrimary,
+    "--eh-bg-secondary": p.bgSecondary,
+    "--eh-bg-tertiary": p.bgTertiary,
+    "--eh-scrim": p.bgScrim,
+    "--eh-surface-l1": p.surfaceL1,
+    "--eh-surface-l2": p.surfaceL2,
+    "--eh-surface-l3": p.surfaceL3,
+    "--eh-surface-l4": p.surfaceL4,
+    "--eh-border-light": p.borderLight,
+    "--eh-border-default": p.borderDefault,
+    "--eh-border-heavy": p.borderHeavy,
+    "--eh-text-primary": p.textPrimary,
+    "--eh-text-secondary": p.textSecondary,
+    "--eh-text-tertiary": p.textTertiary,
+    "--eh-brand": p.brand,
+    "--eh-brand-hover": p.brandHover,
+    "--eh-brand-fg": p.brandFg,
+    "--eh-brand-accent": p.brandAccent,
+    "--eh-brand-accent-bg": p.brandAccentBg,
+    "--eh-control-rest": p.controlRest,
+    "--eh-control-fill": p.controlFill,
+    "--eh-control-fill-hover": p.controlFillHover,
+    "--eh-control-active": p.controlActive,
+    "--eh-control-edge": p.controlEdge,
+    "--eh-control-off": p.controlOff,
+    "--eh-nav-hover": p.navHover,
+    "--eh-popover-bg": p.popoverBg,
+    "--eh-toast-bg": p.toastBg,
+    "--eh-input-bg": p.inputBg,
+    "--eh-status-success": p.statusSuccess,
+    "--eh-status-warning": p.statusWarning,
+    "--eh-status-error": p.statusError,
+    "--eh-status-info": p.statusInfo,
+    "--eh-status-success-bg": p.statusSuccessBg,
+    "--eh-status-warning-bg": p.statusWarningBg,
+    "--eh-status-error-bg": p.statusErrorBg,
+    "--eh-status-info-bg": p.statusInfoBg,
+    "--eh-status-success-text": p.statusSuccessText,
+    "--eh-status-warning-text": p.statusWarningText,
+    "--eh-status-error-text": p.statusErrorText,
+    "--eh-status-info-text": p.statusInfoText,
+    "--eh-agent-hue-1": p.agentHues[0],
+    "--eh-agent-hue-2": p.agentHues[1],
+    "--eh-agent-hue-3": p.agentHues[2],
+    "--eh-agent-hue-4": p.agentHues[3],
+    "--eh-agent-hue-5": p.agentHues[4],
+    "--eh-agent-hue-6": p.agentHues[5],
+    "--eh-desktop-chrome": p.desktopChrome,
+    "--eh-desktop-sidebar": p.desktopSidebar,
+    "--eh-desktop-content": p.desktopContent,
+    "--eh-desktop-raised": p.desktopRaised,
+    "--eh-desktop-raised-high": p.desktopRaisedHigh,
+  };
+}
+
+/**
+ * For a quiet theme, the earlier `--eh-*` names follow its palette too, so every screen goes
+ * monochrome: neutral focus and selection, alpha hairlines, flat (shadowless) resting chrome.
+ */
+function quietOverrides(p: QuietPalette, highContrast: boolean): CssTokenMap {
+  return {
+    "--eh-bg": p.bgPrimary,
+    "--eh-surface": p.surfaceL1,
+    "--eh-surface-raised": p.bgTertiary,
+    "--eh-surface-popover": p.popoverBg,
+    "--eh-sidebar-bg": p.desktopSidebar,
+    "--eh-border": highContrast ? p.borderHeavy : p.borderDefault,
+    "--eh-border-subtle": highContrast ? p.borderDefault : p.borderLight,
+    "--eh-outline": p.borderHeavy,
+    "--eh-accent-soft": p.brandAccentBg,
+    "--eh-hover": p.navHover,
+    "--eh-pressed": p.controlFillHover,
+    "--eh-track": p.controlFill,
+    "--eh-raised": p.controlActive,
+    "--eh-raised-edge": p.borderDefault,
+    "--eh-switch-track": p.controlOff,
+    "--eh-success-soft": p.statusSuccessBg,
+    "--eh-success-text": p.statusSuccessText,
+    "--eh-warn-soft": p.statusWarningBg,
+    "--eh-warn-text": p.statusWarningText,
+    "--eh-danger-soft": p.statusErrorBg,
+    "--eh-danger-text": p.statusErrorText,
+    "--eh-info-soft": p.statusInfoBg,
+    "--eh-info-text": p.statusInfoText,
+    "--eh-bubble-mine": p.surfaceL3,
+    "--eh-bubble-mine-edge": "transparent",
+    "--eh-composer-bg": p.surfaceL2,
+    "--eh-composer-border": p.borderDefault,
+    "--eh-composer-focus-border": p.borderHeavy,
+    "--eh-focus-ring": p.brandAccent,
+    "--eh-glow": "transparent",
+    "--eh-overlay": p.bgScrim,
+    "--eh-inner-highlight": "transparent",
+    "--eh-shadow-xs": "none",
+    "--eh-shadow-sm": "none",
+    "--eh-shadow-composer": "none",
+    "--eh-shadow-composer-focus": "none",
+  };
+}
 
 /** Maps server `ThemeTokens` + active appearance options into semantic `--eh-*` CSS custom properties. */
 export function tokensToCssVars(tokens: ThemeTokens, scheme: ColorScheme, options?: AppearanceCssOptions): CssTokenMap {
@@ -74,8 +247,10 @@ export function tokensToCssVars(tokens: ThemeTokens, scheme: ColorScheme, option
   const infoPill = tintedPillColors(tokens.info, tokens.surface);
 
   const goals = dark ? GOAL_COLORS.dark : GOAL_COLORS.light;
+  const quietId = quietThemeFor(options?.preset ?? "", scheme);
+  const palette = quietId ? QUIET_PALETTES[quietId] : derivedPalette(tokens, dark);
 
-  return {
+  const base: CssTokenMap = {
     "--eh-bg": tokens.background,
     "--eh-surface": tokens.surface,
     "--eh-surface-raised": tokens.surfaceRaised,
@@ -149,6 +324,11 @@ export function tokensToCssVars(tokens: ThemeTokens, scheme: ColorScheme, option
     "--eh-radius-md": radiusTokens.md,
     "--eh-radius-lg": radiusTokens.lg,
     "--eh-radius-bubble": radiusTokens.bubble,
+    "--eh-radius-field": radiusTokens.md,
+    "--eh-radius-card": radiusTokens.lg,
+    "--eh-radius-composer": radiusTokens.composer,
+    "--eh-radius-row": radiusTokens.row,
+    "--eh-radius-pill": "9999px",
     "--eh-font-size-base": densityTokens.fontSize,
     "--eh-line-height-base": densityTokens.lineHeight,
     "--eh-control-h-sm": densityTokens.smH,
@@ -165,4 +345,6 @@ export function tokensToCssVars(tokens: ThemeTokens, scheme: ColorScheme, option
     "--eh-goal-6": goals[5],
     "--eh-goal-7": goals[6],
   };
+
+  return { ...base, ...quietVars(palette), ...(quietId ? quietOverrides(palette, highContrast) : {}) };
 }

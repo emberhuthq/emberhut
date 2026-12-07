@@ -38,7 +38,7 @@ export function themeFor(
   const options = resolveThemeOptions(choice);
   return {
     scheme,
-    colors: paletteFrom(tokens[scheme], scheme, options.contrast),
+    colors: paletteFrom(tokens[scheme], scheme, options.contrast, choice?.preset),
     spacing: spacingFor(options.density),
     radius: radiusFor(options.radius),
     type: typeFor(os, options.font),
@@ -75,9 +75,10 @@ export function ThemeProvider({
   const system = useColorScheme();
   const scheme = appearance === "system" ? (system === "dark" ? "dark" : "light") : appearance;
   const { density, radius: radiusStyle, font, contrast, chatStyle } = resolveThemeOptions(choice);
+  const preset = choice?.preset;
   const theme = useMemo(
-    () => themeFor(scheme, tokens, { density, radius: radiusStyle, font, contrast, chatStyle }),
-    [scheme, tokens, density, radiusStyle, font, contrast, chatStyle],
+    () => themeFor(scheme, tokens, { preset, density, radius: radiusStyle, font, contrast, chatStyle }),
+    [scheme, tokens, preset, density, radiusStyle, font, contrast, chatStyle],
   );
   return <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>;
 }

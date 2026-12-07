@@ -58,13 +58,13 @@ export function Checkbox({
             <label
               id={labelId}
               htmlFor={id}
-              className="cursor-pointer select-none text-[13px] font-medium leading-tight text-[var(--eh-text)]"
+              className="cursor-pointer select-none text-list font-medium leading-tight text-[var(--eh-text)]"
             >
               {label}
             </label>
           )}
           {description && (
-            <span id={descId} className="text-[12px] leading-snug text-[var(--eh-text-muted)]">
+            <span id={descId} className="text-caption leading-snug text-[var(--eh-text-muted)]">
               {description}
             </span>
           )}

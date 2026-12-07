@@ -117,7 +117,7 @@ export function MoveToTaskDialog({ open, onOpenChange, sessionId, sessionTitle, 
             />
             <div className="flex max-h-64 flex-col divide-y divide-[var(--eh-border-subtle)] overflow-y-auto rounded-[10px] border border-[var(--eh-border)]">
               {filteredTasks.length === 0 ? (
-                <div className="p-4 text-center text-[12.5px] text-[var(--eh-text-faint)]">No matching tasks found.</div>
+                <div className="p-4 text-center text-caption text-[var(--eh-text-faint)]">No matching tasks found.</div>
               ) : (
                 filteredTasks.map((task) => (
                   <button
@@ -131,8 +131,8 @@ export function MoveToTaskDialog({ open, onOpenChange, sessionId, sessionTitle, 
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="shrink-0 font-mono text-[11px] text-[var(--eh-text-faint)]">{task.key}</span>
-                      <span className="truncate text-[13px] font-medium text-[var(--eh-text)]">{task.title}</span>
+                      <span className="shrink-0 font-mono text-micro text-[var(--eh-text-faint)]">{task.key}</span>
+                      <span className="truncate text-list font-medium text-[var(--eh-text)]">{task.title}</span>
                     </div>
                     <Badge tone={task.status === "working" ? "info" : "neutral"}>{task.status}</Badge>
                   </button>

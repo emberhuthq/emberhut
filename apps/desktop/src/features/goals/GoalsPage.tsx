@@ -133,8 +133,8 @@ export function GoalsPage() {
       <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Goals</h1>
-            <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Goals</h1>
+            <p className="text-caption text-[var(--eh-text-muted)]">
               Ranked weekly targets, progress rings, live status lines, and aligned projects.
             </p>
           </div>
@@ -149,14 +149,14 @@ export function GoalsPage() {
             <div className="flex min-w-0 items-start gap-3">
               <Icon name="compass" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--eh-accent)]" />
               <div className="min-w-0">
-                <div className="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--eh-accent)]">Ultimate Concern</div>
+                <div className="text-micro font-semibold uppercase tracking-[0.06em] text-[var(--eh-accent)]">Ultimate Concern</div>
                 {concern ? (
                   <>
-                    <div className="text-[15px] font-bold text-[var(--eh-text)]">{concern.title}</div>
-                    <div className="text-[12.5px] text-[var(--eh-text-muted)]">{concern.why}</div>
+                    <div className="text-body font-semibold text-[var(--eh-text)]">{concern.title}</div>
+                    <div className="text-caption text-[var(--eh-text-muted)]">{concern.why}</div>
                   </>
                 ) : (
-                  <div className="text-[13px] text-[var(--eh-text-muted)]">Not set yet — define your guiding north star.</div>
+                  <div className="text-list text-[var(--eh-text-muted)]">Not set yet — define your guiding north star.</div>
                 )}
               </div>
             </div>
@@ -219,7 +219,7 @@ export function GoalsPage() {
                           </Badge>
                           <CardTitle className="truncate">{goal.title}</CardTitle>
                         </div>
-                        <div className="mt-0.5 text-[12px] tabular-nums text-[var(--eh-text-muted)]">
+                        <div className="mt-0.5 text-caption tabular-nums text-[var(--eh-text-muted)]">
                           {total > 0 ? `${done} of ${total} todos` : "No tasks yet"} · {goal.week.owner} by you · {goal.week.assistant} by
                           Ember
                         </div>
@@ -245,8 +245,8 @@ export function GoalsPage() {
                   </CardHeader>
 
                   <CardBody className="flex flex-col gap-2 pt-1">
-                    {goal.status && <div className="text-[12.5px] font-medium text-[var(--eh-text)]">{goal.status}</div>}
-                    <p className="text-[12.5px] text-[var(--eh-text-muted)]">{goal.why}</p>
+                    {goal.status && <div className="text-caption font-medium text-[var(--eh-text)]">{goal.status}</div>}
+                    <p className="text-caption text-[var(--eh-text-muted)]">{goal.why}</p>
                     {aligned.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         {aligned.map((proj) => (
@@ -254,7 +254,7 @@ export function GoalsPage() {
                             key={proj.id}
                             type="button"
                             onClick={() => store.getState().navigate({ kind: "project", projectId: proj.id })}
-                            className="rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2.5 py-0.5 text-[11.5px] text-[var(--eh-text)] hover:bg-[var(--eh-hover)]"
+                            className="rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2.5 py-0.5 text-caption text-[var(--eh-text)] hover:bg-[var(--eh-hover)]"
                           >
                             {proj.name}
                           </button>
@@ -339,7 +339,7 @@ export function GoalsPage() {
           </>
         }
       >
-        <p className="text-[13px] text-[var(--eh-text-muted)]">You can always create a replacement goal later.</p>
+        <p className="text-list text-[var(--eh-text-muted)]">You can always create a replacement goal later.</p>
       </Dialog>
     </div>
   );

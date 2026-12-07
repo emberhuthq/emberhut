@@ -114,13 +114,13 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
         ))}
       {(!isInline || showTargetInline) && (
         <>
-          <span className="max-w-[110px] truncate text-[12px] text-[var(--eh-text-muted)]">{targetLabel}</span>
+          <span className="max-w-[110px] truncate text-caption text-[var(--eh-text-muted)]">{targetLabel}</span>
           <span className="text-[var(--eh-text-faint)]">·</span>
         </>
       )}
       <span
         className={cn(
-          "max-w-[160px] truncate text-[12px] font-medium",
+          "max-w-[160px] truncate text-caption font-medium",
           unavailableModel ? "text-[var(--eh-warn)]" : isInline ? "text-[var(--eh-text-muted)]" : "text-[var(--eh-text)]",
         )}
       >
@@ -180,7 +180,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
         {/* Section 1: Model */}
         <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Model</span>
+            <span className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Model</span>
             {model?.own && (
               <Button
                 size="sm"
@@ -191,7 +191,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                     .chooseRoomModel(roomId, null)
                     .catch((err: unknown) => pushToast({ title: "Could not reset model", description: errMsg(err), tone: "danger" }));
                 }}
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-micro"
               >
                 Use default
               </Button>
@@ -213,7 +213,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                       .catch((err: unknown) => pushToast({ title: "Could not switch model", description: errMsg(err), tone: "danger" }));
                   }}
                   className={cn(
-                    "flex items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors",
+                    "flex items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-caption transition-colors",
                     selected
                       ? "bg-[var(--eh-selected)] font-medium text-[var(--eh-text)]"
                       : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)] disabled:opacity-50",
@@ -221,7 +221,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                 >
                   <div className="flex min-w-0 flex-col">
                     <span className="truncate">{opt.label}</span>
-                    {unavailReason && <span className="truncate text-[11px] text-[var(--eh-warn)]">{unavailReason}</span>}
+                    {unavailReason && <span className="truncate text-micro text-[var(--eh-warn)]">{unavailReason}</span>}
                   </div>
                   {selected && <Icon name="check" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" />}
                 </button>
@@ -234,7 +234,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
         {accountPage?.current && (
           <div className="border-t border-[var(--eh-border-subtle)] pt-2.5">
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Account &amp; Quota</span>
+              <span className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Account &amp; Quota</span>
               {supportsUsageMeters(accountPage.current) && (
                 <Button
                   size="sm"
@@ -246,7 +246,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                       .refreshUsage()
                       .catch(() => undefined);
                   }}
-                  className="h-6 px-2 text-[11px]"
+                  className="h-6 px-2 text-micro"
                 >
                   Refresh
                 </Button>
@@ -279,9 +279,9 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                           : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:bg-[var(--eh-hover)]",
                       )}
                     >
-                      <div className="flex items-center justify-between text-[12px]">
+                      <div className="flex items-center justify-between text-caption">
                         <span className="font-medium text-[var(--eh-text)]">{acct.name}</span>
-                        <span className="font-mono text-[11px] tabular-nums text-[var(--eh-text-faint)]">
+                        <span className="font-mono text-micro tabular-nums text-[var(--eh-text-faint)]">
                           5h {pct5}% · 7d {pct7}%
                         </span>
                       </div>
@@ -298,7 +298,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                 })}
               </div>
             ) : (
-              <div className="flex items-center justify-between rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-2 text-[12px]">
+              <div className="flex items-center justify-between rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-2 text-caption">
                 <span className="text-[var(--eh-text)]">{accountPage.providerInfo?.label ?? accountPage.current.label}</span>
                 <Badge tone="neutral" variant="soft">
                   {accountPage.providerInfo?.status ?? "connected"}
@@ -312,7 +312,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
         {targetPage && (
           <div className="border-t border-[var(--eh-border-subtle)] pt-2.5">
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Execution Target</span>
+              <span className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Execution Target</span>
               {offlineHut && (
                 <Button
                   size="sm"
@@ -323,7 +323,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                       .setRoomTarget(roomId, { serverOnce: true })
                       .catch((err: unknown) => pushToast({ title: "Fallback request failed", description: errMsg(err), tone: "danger" }));
                   }}
-                  className="h-6 px-2 text-[11px]"
+                  className="h-6 px-2 text-micro"
                 >
                   Answer from server this time
                 </Button>
@@ -339,7 +339,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                     .catch(() => undefined);
                 }}
                 className={cn(
-                  "flex items-center justify-between rounded-[8px] px-2.5 py-1.5 text-left text-[12px]",
+                  "flex items-center justify-between rounded-[8px] px-2.5 py-1.5 text-left text-caption",
                   targetPage.target === "auto"
                     ? "bg-[var(--eh-selected)] font-medium text-[var(--eh-text)]"
                     : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
@@ -364,7 +364,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                         .catch(() => undefined);
                     }}
                     className={cn(
-                      "flex items-center justify-between rounded-[8px] px-2.5 py-1.5 text-left text-[12px]",
+                      "flex items-center justify-between rounded-[8px] px-2.5 py-1.5 text-left text-caption",
                       pinned
                         ? "bg-[var(--eh-selected)] font-medium text-[var(--eh-text)]"
                         : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] disabled:opacity-50",

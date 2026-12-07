@@ -104,18 +104,20 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--eh-border-subtle)] pb-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">{job.title ?? job.name ?? job.id}</h1>
+              <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">
+                {job.title ?? job.name ?? job.id}
+              </h1>
               <Badge tone={effectiveState === "failed" ? "danger" : effectiveState === "running" ? "info" : "neutral"}>
                 {gone ? "Ended" : effectiveState}
               </Badge>
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px] text-[var(--eh-text-muted)]">
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption text-[var(--eh-text-muted)]">
               <span>{job.what ?? job.kind ?? "Job"}</span>
               <span>·</span>
               <button
                 type="button"
                 onClick={() => store.getState().navigate({ kind: "machines" })}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-caption font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
               >
                 <Icon name="server" className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span>{job.place ?? job.machine ?? "Hut"}</span>
@@ -148,7 +150,7 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
         {taskId && (
           <Card>
             <CardBody className="flex items-center justify-between py-3">
-              <span className="text-[13px] font-medium text-[var(--eh-text)]">
+              <span className="text-list font-medium text-[var(--eh-text)]">
                 Linked Task E-{taskId}
                 {taskTitle ? ` · ${taskTitle}` : ""}
               </span>
@@ -163,36 +165,36 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
           <CardHeader>
             <CardTitle>Runtime &amp; Location</CardTitle>
           </CardHeader>
-          <CardBody className="grid grid-cols-1 gap-3 text-[13px] sm:grid-cols-2">
+          <CardBody className="grid grid-cols-1 gap-3 text-list sm:grid-cols-2">
             <div>
-              <div className="text-[11px] uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Unit / Name</div>
+              <div className="text-micro uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Unit / Name</div>
               <div className="font-mono text-[var(--eh-text)]">{job.name ?? job.id}</div>
             </div>
             <div>
-              <div className="text-[11px] uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Started</div>
+              <div className="text-micro uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Started</div>
               <div className="text-[var(--eh-text)]">{job.since ? new Date(job.since).toLocaleString() : "—"}</div>
             </div>
             <div>
-              <div className="text-[11px] uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">CPU / Memory</div>
+              <div className="text-micro uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">CPU / Memory</div>
               <div className="tabular-nums text-[var(--eh-text)]">
                 {job.cpu !== null && job.cpu !== undefined ? `${Math.round(job.cpu)}%` : "—"}
                 {job.memory ? ` · ${(job.memory / (1024 * 1024 * 1024)).toFixed(2)} GB` : ""}
               </div>
             </div>
             <div>
-              <div className="text-[11px] uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Ports</div>
+              <div className="text-micro uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Ports</div>
               <div className="font-mono text-[var(--eh-text)]">{job.ports.length > 0 ? job.ports.join(", ") : "None"}</div>
             </div>
             {job.cwd && (
               <div className="sm:col-span-2">
-                <div className="text-[11px] uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Folder</div>
-                <div className="font-mono text-[12px] text-[var(--eh-text-muted)]">{job.cwd}</div>
+                <div className="text-micro uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Folder</div>
+                <div className="font-mono text-caption text-[var(--eh-text-muted)]">{job.cwd}</div>
               </div>
             )}
             {job.command && (
               <div className="sm:col-span-2">
-                <div className="text-[11px] uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Command</div>
-                <pre className="mt-1 overflow-x-auto rounded-[8px] bg-[var(--eh-code-bg)] p-2.5 font-mono text-[12px] text-[var(--eh-text)]">
+                <div className="text-micro uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Command</div>
+                <pre className="mt-1 overflow-x-auto rounded-[8px] bg-[var(--eh-code-bg)] p-2.5 font-mono text-caption text-[var(--eh-text)]">
                   {job.command}
                 </pre>
               </div>
@@ -205,10 +207,10 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
             <CardHeader>
               <CardTitle>Last activity</CardTitle>
             </CardHeader>
-            <CardBody className="flex flex-col gap-2 text-[13px]">
+            <CardBody className="flex flex-col gap-2 text-list">
               {job.last && (
                 <div>
-                  <div className="text-[11px] uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
+                  <div className="text-micro uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
                     {job.last.from === "log" ? "Its log" : "It said"}
                   </div>
                   <div className="mt-0.5 text-[var(--eh-text)]">{job.last.text}</div>
@@ -216,8 +218,8 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
               )}
               {job.file && (
                 <div>
-                  <div className="text-[11px] uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Last file change</div>
-                  <div className="mt-0.5 font-mono text-[12px] text-[var(--eh-text-muted)]">{job.file.text}</div>
+                  <div className="text-micro uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Last file change</div>
+                  <div className="mt-0.5 font-mono text-caption text-[var(--eh-text-muted)]">{job.file.text}</div>
                 </div>
               )}
             </CardBody>
@@ -255,7 +257,7 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
           </>
         }
       >
-        <p className="text-[12.5px] font-mono text-[var(--eh-text-muted)]">{job.command ?? job.id}</p>
+        <p className="text-caption font-mono text-[var(--eh-text-muted)]">{job.command ?? job.id}</p>
       </Dialog>
     </div>
   );

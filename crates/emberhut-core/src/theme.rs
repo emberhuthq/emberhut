@@ -1,7 +1,8 @@
 //! The theme: a preset (an accent family on its neutrals), an appearance, an optional custom
 //! accent, and layout/typography choices turned into the colour tokens every app draws with.
-//! Linear, the default, pairs crisp obsidian dark and alabaster light neutrals with an
-//! indigo-violet accent; curated modern presets sit beside the classic paper and slate palettes.
+//! Monochrome, the default, is quiet ink on white in light mode and cream on warm charcoal in
+//! dark mode; Pure Black and Liquid Glass are its true-black and translucent dark variants.
+//! The earlier accent presets stay valid so a saved choice still resolves to its own colours.
 //! An accent is held to WCAG AA (4.5:1) as text on the background and the surface and under its
 //! own text: one too light for light mode is darkened, one too dark for dark mode lightened, a
 //! step at a time, only as far as it needs. The choice also names a tint for the ember's face:
@@ -10,10 +11,10 @@
 use std::fmt;
 
 /// The presets' version: a client keeps its cache per version.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The preset a choice starts from.
-pub const DEFAULT_PRESET: &str = "linear";
+pub const DEFAULT_PRESET: &str = "monochrome";
 
 /// The token names, in the order the API lists them.
 pub const NAMES: [&str; 14] = [
@@ -113,7 +114,7 @@ pub struct Preset {
     pub name: &'static str,
     /// A short description for pickers.
     pub tagline: &'static str,
-    /// The preset's grouping (`modern` or `classic`).
+    /// The preset's grouping (`quiet`, `modern` or `classic`).
     pub group: &'static str,
     /// The accent in light mode.
     pub light: &'static str,
@@ -144,6 +145,25 @@ const fn classic_preset(
     }
 }
 
+const fn quiet_preset(
+    id: &'static str,
+    name: &'static str,
+    tagline: &'static str,
+    dark: &'static str,
+    dark_neutrals: &'static Neutrals,
+) -> Preset {
+    Preset {
+        id,
+        name,
+        tagline,
+        group: "quiet",
+        light: "#0A0A0A",
+        dark,
+        blue_info: true,
+        neutrals: (&QUIET_LIGHT, dark_neutrals),
+    }
+}
+
 const fn modern_preset(
     id: &'static str,
     name: &'static str,
@@ -165,7 +185,28 @@ const fn modern_preset(
 }
 
 /// Every preset, the default first, in the order the API lists them.
-pub const PRESETS: [Preset; 14] = [
+pub const PRESETS: [Preset; 17] = [
+    quiet_preset(
+        "monochrome",
+        "Monochrome",
+        "Quiet ink on white & warm charcoal",
+        "#D6D2C7",
+        &WARM_DARK,
+    ),
+    quiet_preset(
+        "pure-black",
+        "Pure Black",
+        "True black with soft white ink",
+        "#F5F5F5",
+        &PURE_BLACK,
+    ),
+    quiet_preset(
+        "liquid-glass",
+        "Liquid Glass",
+        "Translucent panes over a quiet field",
+        "#F5F5F5",
+        &GLASS_DARK,
+    ),
     modern_preset(
         "linear",
         "Linear",
@@ -701,6 +742,78 @@ const DARK: Neutrals = Neutrals {
     on_dark: "#0B0D10",
 };
 
+/// Monochrome in light mode: white grounds, one tint, near-black ink.
+const QUIET_LIGHT: Neutrals = Neutrals {
+    background: "#FFFFFF",
+    surface: "#FFFFFF",
+    surface_raised: "#F2F2F2",
+    border: "#E8E8E8",
+    text: "#0A0A0A",
+    muted: "#525252",
+    faint: "#6B6B6B",
+    success: "#157E3C",
+    warn: "#A35200",
+    danger: "#C81E1A",
+    blue: "#1655A2",
+    cyan: "#0E7490",
+    on_light: "#FFFFFF",
+    on_dark: "#0A0A0A",
+};
+
+/// Monochrome in dark mode: warm charcoal grounds and ivory ink.
+const WARM_DARK: Neutrals = Neutrals {
+    background: "#1D1D1B",
+    surface: "#272725",
+    surface_raised: "#32322F",
+    border: "#343432",
+    text: "#F4F3F0",
+    muted: "#CFCFCC",
+    faint: "#B6B5B3",
+    success: "#7FB88A",
+    warn: "#E0B45C",
+    danger: "#F87272",
+    blue: "#69A6E8",
+    cyan: "#5CC8D0",
+    on_light: "#FFFFFF",
+    on_dark: "#1B1B18",
+};
+
+/// Pure Black in dark mode: true black grounds and white ink.
+const PURE_BLACK: Neutrals = Neutrals {
+    background: "#000000",
+    surface: "#171717",
+    surface_raised: "#212121",
+    border: "#292929",
+    text: "#FFFFFF",
+    muted: "#CCCCCC",
+    faint: "#B0B0B0",
+    success: "#77B692",
+    warn: "#D1A661",
+    danger: "#D47D7D",
+    blue: "#69A6E8",
+    cyan: "#5CC8D0",
+    on_light: "#FFFFFF",
+    on_dark: "#0F0F0F",
+};
+
+/// Liquid Glass in dark mode: the opaque grounds its translucent panes fall back to.
+const GLASS_DARK: Neutrals = Neutrals {
+    background: "#0C0C0D",
+    surface: "#161618",
+    surface_raised: "#1D1D20",
+    border: "#29292A",
+    text: "#F7F7F7",
+    muted: "#CFCFD0",
+    faint: "#B3B3B3",
+    success: "#77B692",
+    warn: "#D1A661",
+    danger: "#D47D7D",
+    blue: "#69A6E8",
+    cyan: "#5CC8D0",
+    on_light: "#FFFFFF",
+    on_dark: "#0F0F0F",
+};
+
 /// Linear in light mode: crisp alabaster grounds and deep slate-black ink.
 const LINEAR_LIGHT: Neutrals = Neutrals {
     background: "#F9FAFB",
@@ -1217,11 +1330,11 @@ mod tests {
     }
 
     #[test]
-    fn the_linear_preset_is_the_default_and_resolves_to_its_colours() {
-        assert_eq!(VERSION, 2);
-        assert_eq!(DEFAULT_PRESET, "linear");
+    fn the_monochrome_preset_is_the_default_and_resolves_to_its_colours() {
+        assert_eq!(VERSION, 3);
+        assert_eq!(DEFAULT_PRESET, "monochrome");
         assert_eq!(PRESETS[0].id, DEFAULT_PRESET);
-        assert_eq!(PRESETS.len(), 14);
+        assert_eq!(PRESETS.len(), 17);
         let mut ids: Vec<&str> = PRESETS.iter().map(|preset| preset.id).collect();
         ids.sort_unstable();
         ids.dedup();
@@ -1229,13 +1342,45 @@ mod tests {
         for preset in PRESETS {
             assert!(!preset.tagline.is_empty(), "{}", preset.id);
             assert!(
-                matches!(preset.group, "modern" | "classic"),
+                matches!(preset.group, "quiet" | "modern" | "classic"),
                 "{}: {}",
                 preset.id,
                 preset.group
             );
         }
 
+        let (light, contrast) = resolve("monochrome", None, false);
+        assert_eq!(light.accent, "#0A0A0A");
+        assert_eq!(light.on_accent, "#FFFFFF");
+        assert_eq!(light.background, "#FFFFFF");
+        assert_eq!(light.text, "#0A0A0A");
+        assert!(contrast.is_aa());
+        assert!(!contrast.adjusted);
+
+        let (dark, contrast) = resolve("monochrome", None, true);
+        assert_eq!(dark.accent, "#D6D2C7");
+        assert_eq!(dark.on_accent, "#1B1B18");
+        assert_eq!(dark.background, "#1D1D1B");
+        assert_eq!(dark.text, "#F4F3F0");
+        assert!(contrast.is_aa());
+        assert!(!contrast.adjusted);
+
+        for (id, background, accent) in [
+            ("pure-black", "#000000", "#F5F5F5"),
+            ("liquid-glass", "#0C0C0D", "#F5F5F5"),
+        ] {
+            let (dark, contrast) = resolve(id, None, true);
+            assert_eq!(dark.background, background, "{id}");
+            assert_eq!(dark.accent, accent, "{id}");
+            assert!(contrast.is_aa(), "{id}");
+            assert!(!contrast.adjusted, "{id}");
+            let (light, _) = resolve(id, None, false);
+            assert_eq!(light.accent, "#0A0A0A", "{id} shares the light ink");
+        }
+    }
+
+    #[test]
+    fn the_earlier_linear_preset_still_resolves_to_its_colours() {
         let (light, contrast) = resolve("linear", None, false);
         assert_eq!(light.accent, "#4F46E5");
         assert_eq!(light.accent_soft, "#EAE9FC");
@@ -1411,7 +1556,7 @@ mod tests {
     fn an_unknown_preset_is_the_default() {
         assert_eq!(
             resolve("nowhere", None, false),
-            resolve("linear", None, false)
+            resolve("monochrome", None, false)
         );
     }
 
@@ -1419,9 +1564,10 @@ mod tests {
     fn changes_are_read_leniently() {
         assert_eq!(preset_id(" Teal "), Ok("teal"));
         assert_eq!(preset_id(" Linear "), Ok("linear"));
+        assert_eq!(preset_id(" Pure-Black "), Ok("pure-black"));
         assert_eq!(
             preset_id("pink").unwrap_err().to_string(),
-            "preset: one of linear, raycast, arc, obsidian, nord, emerald, paper, graphite, blue, teal, green, orange, rose, purple"
+            "preset: one of monochrome, pure-black, liquid-glass, linear, raycast, arc, obsidian, nord, emerald, paper, graphite, blue, teal, green, orange, rose, purple"
         );
         assert_eq!(appearance("DARK"), Ok(Appearance::Dark));
         assert_eq!(appearance("dim"), Err(ThemeRefusal::Appearance));

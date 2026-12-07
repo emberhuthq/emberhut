@@ -256,7 +256,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
               Sessions
             </Button>
 
-            <h1 className="truncate text-[16px] font-semibold tracking-[-0.015em] text-[var(--eh-text)]">{head?.title ?? sessionId}</h1>
+            <h1 className="truncate text-chat font-semibold tracking-[-0.015em] text-[var(--eh-text)]">{head?.title ?? sessionId}</h1>
 
             <Badge tone={isRunning ? "info" : "neutral"} dot={isRunning}>
               {head?.status ?? "idle"}
@@ -264,7 +264,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
 
             {sseConnected && <Badge tone="success">SSE Live</Badge>}
             {liveState.tokens !== null && (
-              <span className="shrink-0 whitespace-nowrap font-mono text-[11.5px] tabular-nums text-[var(--eh-text-muted)]">
+              <span className="shrink-0 whitespace-nowrap font-mono text-caption tabular-nums text-[var(--eh-text-muted)]">
                 {liveState.tokens.toLocaleString()} tokens
               </span>
             )}
@@ -317,7 +317,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
 
         {/* Second Row: Place + Branch + CWD on left; Model + Effort + Account on right */}
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--eh-text-muted)]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-[var(--eh-text-muted)]">
             {head?.place && (
               <span className="inline-flex items-center gap-1">
                 <Icon name="cpu" className="h-3 w-3 text-[var(--eh-text-faint)]" />
@@ -325,13 +325,13 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
               </span>
             )}
             {head?.cwd && (
-              <span className="inline-flex items-center gap-1 font-mono text-[11px]">
+              <span className="inline-flex items-center gap-1 font-mono text-micro">
                 <Icon name="folder-git" className="h-3 w-3 text-[var(--eh-text-faint)]" />
                 {head.cwd}
               </span>
             )}
             {head?.branch && (
-              <span className="inline-flex items-center gap-1 font-mono text-[11px]">
+              <span className="inline-flex items-center gap-1 font-mono text-micro">
                 <Icon name="git-branch" className="h-3 w-3 text-[var(--eh-text-faint)]" />
                 {head.branch}
               </span>
@@ -375,7 +375,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
             >
               {(close) => (
                 <div className="flex w-64 flex-col gap-1.5 p-1">
-                  <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+                  <div className="px-2 py-1 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
                     Switch Runner Account
                   </div>
                   {accountOptions.map((acc) => {
@@ -390,7 +390,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                           selected && "bg-[var(--eh-accent-soft)]",
                         )}
                       >
-                        <div className="flex items-center justify-between gap-2 text-[12.5px] font-semibold text-[var(--eh-text)]">
+                        <div className="flex items-center justify-between gap-2 text-caption font-semibold text-[var(--eh-text)]">
                           <span>{acc.name}</span>
                           {selected && <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
                         </div>

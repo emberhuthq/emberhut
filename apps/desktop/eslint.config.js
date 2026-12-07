@@ -5,6 +5,46 @@ import reactHooks from "eslint-plugin-react-hooks";
 import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 
+/*
+ * Token and scale locks. Colours come from theme tokens (`var(--eh-*)`), never raw hex, and text
+ * sizes come from the type roles (`text-page-title` … `text-micro`), never `text-[Npx]`. The
+ * theme folder (where the tokens live) and tests are free to use literal values.
+ */
+const HEX = "#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
+const HEX_LOCKS = [
+  {
+    selector: `Literal[value=/^${HEX}$/]`,
+    message: "Raw hex colour: use a theme token (var(--eh-*)) or add it to src/design-system/theme/.",
+  },
+  {
+    selector: `Literal[value=/\\[${HEX}\\]/]`,
+    message: "Arbitrary hex colour utility: use a theme token (var(--eh-*)).",
+  },
+  {
+    selector: `TemplateElement[value.raw=/\\[${HEX}\\]/]`,
+    message: "Arbitrary hex colour utility: use a theme token (var(--eh-*)).",
+  },
+];
+const TYPE_SCALE_LOCKS = [
+  {
+    selector: "Literal[value=/text-\\[\\d+(?:\\.\\d+)?px\\]/]",
+    message: "Arbitrary font size: use a type role (text-page-title, -section-title, -chat, -body, -list, -caption, -micro).",
+  },
+  {
+    selector: "TemplateElement[value.raw=/text-\\[\\d+(?:\\.\\d+)?px\\]/]",
+    message: "Arbitrary font size: use a type role (text-page-title, -section-title, -chat, -body, -list, -caption, -micro).",
+  },
+];
+const LOCKED_FILES = ["src/design-system/primitives/**/*.{ts,tsx}", "src/features/**/*.{ts,tsx}"];
+const UNLOCKED_FILES = ["**/*.test.{ts,tsx}", "src/design-system/theme/**"];
+/** A few provider-sign-in screens still carry pixel sizes; they move to type roles with the shell pass. */
+const TYPE_SCALE_PENDING = [
+  "src/features/onboarding/*SubscriptionCard.tsx",
+  "src/features/onboarding/OnboardingFlow.tsx",
+  "src/features/settings/SettingsCredentialsAndAgentsPanes.tsx",
+  "src/features/settings/SettingsPrivacyUpdatesShortcutsPanes.tsx",
+];
+
 export default defineConfig([
   { ignores: ["node_modules/**", "dist/**", "coverage/**", "release/**"] },
   js.configs.recommended,
@@ -56,6 +96,15 @@ export default defineConfig([
   {
     files: ["**/*.cjs"],
     rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
+  {
+    files: LOCKED_FILES,
+    ignores: UNLOCKED_FILES,
+    rules: { "no-restricted-syntax": ["error", ...HEX_LOCKS, ...TYPE_SCALE_LOCKS] },
+  },
+  {
+    files: TYPE_SCALE_PENDING,
+    rules: { "no-restricted-syntax": ["error", ...HEX_LOCKS] },
   },
   comments.recommended,
   { rules: { "@eslint-community/eslint-comments/require-description": ["error", { ignore: [] }] } },

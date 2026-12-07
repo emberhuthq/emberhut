@@ -160,10 +160,10 @@ export function QuickNoteModal() {
             }
           }}
         />
-        {overCount > 0 && <p className="text-[12px] text-[var(--eh-danger)]">Remove {overCount} character(s) to save.</p>}
+        {overCount > 0 && <p className="text-caption text-[var(--eh-danger)]">Remove {overCount} character(s) to save.</p>}
         {ctrl.todayNotes.length > 0 && (
           <div className="flex flex-col gap-1 border-t border-[var(--eh-border-subtle)] pt-2">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
+            <div className="text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
               Today ({ctrl.todayNotes.length})
             </div>
             {ctrl.todayNotes
@@ -171,7 +171,7 @@ export function QuickNoteModal() {
               .reverse()
               .slice(0, 4)
               .map((n) => (
-                <div key={n.uid} className="line-clamp-2 text-[12px] text-[var(--eh-text-muted)]">
+                <div key={n.uid} className="line-clamp-2 text-caption text-[var(--eh-text-muted)]">
                   · {n.text}
                 </div>
               ))}
@@ -194,7 +194,7 @@ export function QuickNoteView() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Icon name="sticky-note" className="h-5 w-5 text-[var(--eh-accent)]" />
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Quick Note</h1>
+            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Quick Note</h1>
           </div>
           <Button size="sm" variant="secondary" onClick={() => store.getState().navigate({ kind: "diary" })}>
             Open full Diary
@@ -220,7 +220,7 @@ export function QuickNoteView() {
                 }
               }}
             />
-            {overCount > 0 && <p className="text-[12px] text-[var(--eh-danger)]">Remove {overCount} character(s) to save.</p>}
+            {overCount > 0 && <p className="text-caption text-[var(--eh-danger)]">Remove {overCount} character(s) to save.</p>}
             <div className="flex justify-end">
               <Button
                 size="sm"
@@ -240,7 +240,7 @@ export function QuickNoteView() {
         {ctrl.todayNotes.length > 0 && (
           <Card>
             <CardBody className="flex flex-col gap-2">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
+              <div className="text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
                 Today’s notes ({ctrl.todayNotes.length})
               </div>
               {ctrl.todayNotes
@@ -248,10 +248,10 @@ export function QuickNoteView() {
                 .reverse()
                 .map((n) => (
                   <div key={n.uid} className="border-b border-[var(--eh-border-subtle)] pb-2 last:border-b-0 last:pb-0">
-                    <div className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">
+                    <div className="text-micro tabular-nums text-[var(--eh-text-faint)]">
                       {new Date(n.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
                     </div>
-                    <div className="text-[13px] text-[var(--eh-text)]">{n.text}</div>
+                    <div className="text-list text-[var(--eh-text)]">{n.text}</div>
                   </div>
                 ))}
             </CardBody>

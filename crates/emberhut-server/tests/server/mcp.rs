@@ -95,7 +95,7 @@ pub(crate) async fn initialize_then_list_then_call_a_tool() {
     let read = app.call_tool("theme", json!({})).await;
     assert_eq!(read.is_error, None);
     let read: Value = serde_json::from_str(text(&read)).unwrap();
-    assert_eq!(read["choice"]["preset"], "linear");
+    assert_eq!(read["choice"]["preset"], "monochrome");
     assert_eq!(read["aa"], true);
 
     let changed = app
@@ -185,7 +185,7 @@ pub(crate) async fn a_tool_that_isnt_there_or_bad_arguments_are_error_results() 
     assert_eq!(refused.is_error, Some(true));
     assert_eq!(
         text(&refused),
-        "preset: one of linear, raycast, arc, obsidian, nord, emerald, paper, graphite, blue, teal, green, orange, rose, purple"
+        "preset: one of monochrome, pure-black, liquid-glass, linear, raycast, arc, obsidian, nord, emerald, paper, graphite, blue, teal, green, orange, rose, purple"
     );
 
     // tools/call without a name is not a call.

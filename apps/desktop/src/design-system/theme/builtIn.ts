@@ -1,5 +1,77 @@
 import type { ThemePage, ThemePreset, ThemeTokens } from "./types.ts";
 
+/** Monochrome light tokens (the shared Light theme) matching `emberhut-core` theme resolution. */
+export const monochromeLight: ThemeTokens = {
+  accent: "#0A0A0A",
+  accentSoft: "#E2E2E2",
+  onAccent: "#FFFFFF",
+  background: "#FFFFFF",
+  surface: "#FFFFFF",
+  surfaceRaised: "#F2F2F2",
+  border: "#E8E8E8",
+  text: "#0A0A0A",
+  muted: "#525252",
+  faint: "#6B6B6B",
+  success: "#157E3C",
+  warn: "#A35200",
+  danger: "#C81E1A",
+  info: "#1655A2",
+};
+
+/** Monochrome dark tokens (the Warm Dark theme) matching `emberhut-core` theme resolution. */
+export const monochromeDark: ThemeTokens = {
+  accent: "#D6D2C7",
+  accentSoft: "#4E4D49",
+  onAccent: "#1B1B18",
+  background: "#1D1D1B",
+  surface: "#272725",
+  surfaceRaised: "#32322F",
+  border: "#343432",
+  text: "#F4F3F0",
+  muted: "#CFCFCC",
+  faint: "#B6B5B3",
+  success: "#7FB88A",
+  warn: "#E0B45C",
+  danger: "#F87272",
+  info: "#69A6E8",
+};
+
+/** Pure Black dark tokens matching `emberhut-core` theme resolution. */
+export const pureBlackDark: ThemeTokens = {
+  accent: "#F5F5F5",
+  accentSoft: "#484848",
+  onAccent: "#0F0F0F",
+  background: "#000000",
+  surface: "#171717",
+  surfaceRaised: "#212121",
+  border: "#292929",
+  text: "#FFFFFF",
+  muted: "#CCCCCC",
+  faint: "#B0B0B0",
+  success: "#77B692",
+  warn: "#D1A661",
+  danger: "#D47D7D",
+  info: "#69A6E8",
+};
+
+/** Liquid Glass dark tokens (the opaque fallbacks under its translucent panes). */
+export const liquidGlassDark: ThemeTokens = {
+  accent: "#F5F5F5",
+  accentSoft: "#474749",
+  onAccent: "#0F0F0F",
+  background: "#0C0C0D",
+  surface: "#161618",
+  surfaceRaised: "#1D1D20",
+  border: "#29292A",
+  text: "#F7F7F7",
+  muted: "#CFCFD0",
+  faint: "#B3B3B3",
+  success: "#77B692",
+  warn: "#D1A661",
+  danger: "#D47D7D",
+  info: "#69A6E8",
+};
+
 /** Linear light tokens matching `emberhut-core` theme resolution. */
 export const linearLight: ThemeTokens = {
   accent: "#4F46E5",
@@ -125,6 +197,30 @@ export const bluePreset: ThemePreset = classicPreset(
 );
 
 export const builtInPresets: readonly ThemePreset[] = [
+  {
+    id: "monochrome",
+    name: "Monochrome",
+    tagline: "Quiet ink on white & warm charcoal",
+    group: "quiet",
+    light: monochromeLight,
+    dark: monochromeDark,
+  },
+  {
+    id: "pure-black",
+    name: "Pure Black",
+    tagline: "True black with soft white ink",
+    group: "quiet",
+    light: monochromeLight,
+    dark: pureBlackDark,
+  },
+  {
+    id: "liquid-glass",
+    name: "Liquid Glass",
+    tagline: "Translucent panes over a quiet field",
+    group: "quiet",
+    light: monochromeLight,
+    dark: liquidGlassDark,
+  },
   {
     id: "linear",
     name: "Linear",
@@ -371,9 +467,9 @@ export const builtInPresets: readonly ThemePreset[] = [
 
 /** Default offline theme matching `GET /api/theme` before any server response. */
 export const builtInTheme: ThemePage = {
-  version: 2,
+  version: 3,
   choice: {
-    preset: "linear",
+    preset: "monochrome",
     appearance: "system",
     accent: null,
     emberTint: "ember",
@@ -384,14 +480,14 @@ export const builtInTheme: ThemePage = {
     chatStyle: "open",
     at: null,
   },
-  tokens: { light: linearLight, dark: linearDark },
+  tokens: { light: monochromeLight, dark: monochromeDark },
   contrast: {
-    light: { accentOnBackground: 6.02, accentOnSurface: 6.29, onAccent: 6.29, adjusted: false },
-    dark: { accentOnBackground: 6.56, accentOnSurface: 6.28, onAccent: 6.56, adjusted: false },
+    light: { accentOnBackground: 19.79, accentOnSurface: 19.79, onAccent: 19.79, adjusted: false },
+    dark: { accentOnBackground: 11.17, accentOnSurface: 9.9, onAccent: 11.42, adjusted: false },
     aa: true,
   },
   presets: [...builtInPresets],
-  names: Object.keys(linearLight) as (keyof ThemeTokens)[],
+  names: Object.keys(monochromeLight) as (keyof ThemeTokens)[],
   tints: [
     { id: "ember", name: "Ember" },
     { id: "amber", name: "Amber" },

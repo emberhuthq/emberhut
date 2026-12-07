@@ -22,9 +22,9 @@ export function LockScreen({ snapshot, onUnlock }: LockScreenProps) {
     >
       <div className="flex max-w-[360px] flex-col items-center gap-4 text-center">
         <LivingEmberMark size={72} state="idle" alt="Emberhut emblem" />
-        <h1 className="text-[22px] font-bold tracking-[-0.015em] text-[var(--eh-text)]">Emberhut is locked</h1>
+        <h1 className="text-page-title font-semibold tracking-[-0.015em] text-[var(--eh-text)]">Emberhut is locked</h1>
         {snapshot.locked && snapshot.couldntAsk && (
-          <p data-testid="lock-couldnt-ask" className="text-[13px] text-[var(--eh-text-muted)]">
+          <p data-testid="lock-couldnt-ask" className="text-list text-[var(--eh-text-muted)]">
             Touch ID and the password can&apos;t be asked for now.
           </p>
         )}

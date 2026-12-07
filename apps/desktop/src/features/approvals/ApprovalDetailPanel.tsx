@@ -124,7 +124,7 @@ export function ApprovalDetailPanel({
         <div
           role="status"
           className={cn(
-            "flex items-center gap-2 rounded-[10px] border px-3.5 py-2.5 text-[12.5px] font-medium",
+            "flex items-center gap-2 rounded-[10px] border px-3.5 py-2.5 text-caption font-medium",
             notice.failed
               ? "border-[var(--eh-danger)]/45 bg-[var(--eh-danger-soft)] text-[var(--eh-danger-text)]"
               : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text)]",
@@ -149,7 +149,7 @@ export function ApprovalDetailPanel({
                   Only you
                 </Badge>
               )}
-              <span className="font-mono text-[11px] text-[var(--eh-text-faint)]">#{approval.id}</span>
+              <span className="font-mono text-micro text-[var(--eh-text-faint)]">#{approval.id}</span>
             </div>
 
             {approval.task && onOpenTask && (
@@ -164,7 +164,7 @@ export function ApprovalDetailPanel({
             )}
           </div>
 
-          <h2 className="text-[16px] font-semibold leading-snug tracking-[-0.015em] text-[var(--eh-text)]">{approval.summary}</h2>
+          <h2 className="text-chat font-semibold leading-snug tracking-[-0.015em] text-[var(--eh-text)]">{approval.summary}</h2>
 
           {formattedAmount && (
             <div
@@ -173,29 +173,29 @@ export function ApprovalDetailPanel({
             >
               <Icon name="credit-card" className="h-4.5 w-4.5 shrink-0 text-[var(--eh-danger)]" aria-hidden="true" />
               <div className="flex items-baseline gap-2">
-                <span className="text-[12px] font-medium uppercase tracking-[0.04em] text-[var(--eh-danger-text)]">
+                <span className="text-caption font-medium uppercase tracking-[0.04em] text-[var(--eh-danger-text)]">
                   Payment authorization
                 </span>
-                <span className="text-[16px] font-bold tabular-nums text-[var(--eh-text)]">{formattedAmount}</span>
+                <span className="text-chat font-semibold tabular-nums text-[var(--eh-text)]">{formattedAmount}</span>
               </div>
             </div>
           )}
 
-          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3.5 py-3 text-[12.5px] sm:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3.5 py-3 text-caption sm:grid-cols-2">
             <div className="flex flex-col gap-0.5">
-              <dt className="text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Target</dt>
-              <dd className="font-mono text-[12px] font-medium text-[var(--eh-text)] break-all">{approval.target}</dd>
+              <dt className="text-micro font-medium uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Target</dt>
+              <dd className="font-mono text-caption font-medium text-[var(--eh-text)] break-all">{approval.target}</dd>
             </div>
             <div className="flex flex-col gap-0.5">
-              <dt className="text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Requesting agent</dt>
+              <dt className="text-micro font-medium uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Requesting agent</dt>
               <dd className="font-medium text-[var(--eh-text)]">{approval.agentName ?? approval.agent}</dd>
             </div>
             <div className="flex flex-col gap-0.5">
-              <dt className="text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Approver</dt>
+              <dt className="text-micro font-medium uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Approver</dt>
               <dd className="text-[var(--eh-text)]">{approval.approverNames?.join(", ") || approval.approverName || approval.approver}</dd>
             </div>
             <div className="flex flex-col gap-0.5">
-              <dt className="text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Requested / Expiry</dt>
+              <dt className="text-micro font-medium uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Requested / Expiry</dt>
               <dd className="inline-flex items-center gap-1.5 text-[var(--eh-text-muted)]">
                 <Icon name="clock" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
                 <span>
@@ -212,7 +212,7 @@ export function ApprovalDetailPanel({
       {approval.text && (
         <Card>
           <div className="flex items-center justify-between border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/55 px-4 py-2">
-            <span className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-muted)]">Exact Payload Text</span>
+            <span className="text-caption font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-muted)]">Exact Payload Text</span>
             <Button
               size="sm"
               variant="ghost"
@@ -230,7 +230,7 @@ export function ApprovalDetailPanel({
           </div>
           <pre
             data-testid="approval-verbatim-text"
-            className="m-0 max-h-72 overflow-auto bg-[var(--eh-code-bg)] p-4 whitespace-pre-wrap font-mono text-[12.5px] leading-[1.6] text-[var(--eh-text)] select-text"
+            className="m-0 max-h-72 overflow-auto bg-[var(--eh-code-bg)] p-4 whitespace-pre-wrap font-mono text-caption leading-[1.6] text-[var(--eh-text)] select-text"
           >
             {approval.text}
           </pre>
@@ -241,7 +241,7 @@ export function ApprovalDetailPanel({
       {approval.files && approval.files.length > 0 && (
         <Card>
           <div className="border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/55 px-4 py-2">
-            <span className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-muted)]">
+            <span className="text-caption font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-muted)]">
               Attached Files ({approval.files.length})
             </span>
           </div>
@@ -250,14 +250,14 @@ export function ApprovalDetailPanel({
               <div
                 key={`${file.sha256}-${idx}`}
                 data-testid={`approval-file-${idx}`}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-[12.5px]"
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-caption"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <Icon name="file-text" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
                   <span className="truncate font-medium text-[var(--eh-text)]">{file.name}</span>
                   <Badge tone="neutral">{formatBytes(file.size)}</Badge>
                 </div>
-                <span className="font-mono text-[11.5px] text-[var(--eh-text-muted)] select-all" title={file.sha256}>
+                <span className="font-mono text-caption text-[var(--eh-text-muted)] select-all" title={file.sha256}>
                   sha256: {shortSha(file.sha256)}
                 </span>
               </div>
@@ -267,11 +267,11 @@ export function ApprovalDetailPanel({
       )}
 
       {/* Cryptographic Hash Verification Footer */}
-      <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/40 px-3.5 py-2 text-[12px]">
+      <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/40 px-3.5 py-2 text-caption">
         <div className="flex min-w-0 flex-1 items-center gap-2 text-[var(--eh-text-muted)]">
           <Icon name="lock" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
           <span className="shrink-0">Bound digest:</span>
-          <code className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-[var(--eh-text)]">{approval.payloadHash}</code>
+          <code className="min-w-0 flex-1 truncate font-mono text-caption text-[var(--eh-text)]">{approval.payloadHash}</code>
         </div>
         <Button
           size="sm"
@@ -289,7 +289,7 @@ export function ApprovalDetailPanel({
       {/* Outcome Banner (Resolved States) */}
       {!isPending && (
         <Card>
-          <CardBody className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-[12.5px]">
+          <CardBody className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-caption">
             <div className="flex items-center gap-2">
               <Icon name="badge-check" className="h-4 w-4 text-[var(--eh-success)]" aria-hidden="true" />
               <span className="font-medium text-[var(--eh-text)]">
@@ -299,14 +299,14 @@ export function ApprovalDetailPanel({
               </span>
             </div>
             {approval.decidedAt && <span className="text-[var(--eh-text-faint)]">{formatRelativeTime(approval.decidedAt)}</span>}
-            {approval.stateReason && <p className="w-full text-[12px] text-[var(--eh-text-muted)]">Reason: {approval.stateReason}</p>}
+            {approval.stateReason && <p className="w-full text-caption text-[var(--eh-text-muted)]">Reason: {approval.stateReason}</p>}
           </CardBody>
         </Card>
       )}
 
       {/* Waiting on another approver notice */}
       {isPending && !waitsOnYou && (
-        <div className="rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)]/50 px-3.5 py-2.5 text-[12.5px] text-[var(--eh-text-muted)]">
+        <div className="rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)]/50 px-3.5 py-2.5 text-caption text-[var(--eh-text-muted)]">
           This waits on its designated approver ({approval.approverName ?? approval.approver}), not on you: shown here for audit visibility.
         </div>
       )}
@@ -331,7 +331,7 @@ export function ApprovalDetailPanel({
                 {canWithdraw &&
                   (confirmWithdraw ? (
                     <div className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-2.5 py-1">
-                      <span className="text-[12px] font-medium text-[var(--eh-warn-text)]">Withdraw authorization?</span>
+                      <span className="text-caption font-medium text-[var(--eh-warn-text)]">Withdraw authorization?</span>
                       <Button
                         size="sm"
                         variant="danger"

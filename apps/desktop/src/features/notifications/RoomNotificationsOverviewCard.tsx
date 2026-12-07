@@ -55,7 +55,7 @@ export function RoomNotificationsOverviewCard() {
       <Card data-testid="settings-room-notifications-card">
         <CardBody className="flex flex-col gap-3 py-3.5">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+            <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
               <Icon name="bell-ring" className="h-4 w-4 text-[var(--eh-accent)]" />
               <span>Per-Room Notification Rules</span>
             </div>
@@ -63,12 +63,12 @@ export function RoomNotificationsOverviewCard() {
               {customizedCount > 0 ? `${customizedCount} customized` : `${rooms.length} rooms`}
             </Badge>
           </div>
-          <p className="text-[12px] text-[var(--eh-text-muted)]">
+          <p className="text-caption text-[var(--eh-text-muted)]">
             Override delivery mode, alert urgency, sound, banner preview, and custom room icons per room.
           </p>
 
           {rooms.length === 0 ? (
-            <div className="rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-[12px] text-[var(--eh-text-muted)]">
+            <div className="rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-caption text-[var(--eh-text-muted)]">
               No active rooms loaded yet.
             </div>
           ) : (
@@ -88,9 +88,9 @@ export function RoomNotificationsOverviewCard() {
                     <div className="flex min-w-0 items-center gap-2.5">
                       <RoomIconBadge icon={prefs.icon} roomName={room.name} size="sm" />
                       <div className="flex min-w-0 flex-col">
-                        <span className="truncate text-[13px] font-medium text-[var(--eh-text)]">{room.name}</span>
+                        <span className="truncate text-list font-medium text-[var(--eh-text)]">{room.name}</span>
                         {prefs.customTitle && (
-                          <span className="truncate text-[11.5px] text-[var(--eh-text-muted)]">Banner title: {prefs.customTitle}</span>
+                          <span className="truncate text-caption text-[var(--eh-text-muted)]">Banner title: {prefs.customTitle}</span>
                         )}
                       </div>
                     </div>

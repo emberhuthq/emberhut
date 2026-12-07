@@ -149,13 +149,13 @@ export function DesignSystemGallery() {
             <LivingEmberMark size={28} state="working" alt="Emberhut Design System" />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-[15px] font-semibold tracking-[-0.015em]">Emberhut Design System</h1>
+                <h1 className="text-body font-semibold tracking-[-0.015em]">Emberhut Design System</h1>
                 <Badge tone="accent" dot>
                   {scheme === "dark" ? "Dark" : "Light"} · {choice.preset}
                 </Badge>
               </div>
-              <p className="text-[12px] text-[var(--eh-text-muted)]">
-                Semantic token foundation synced 1:1 with <code className="font-mono text-[11px]">/api/theme</code>
+              <p className="text-caption text-[var(--eh-text-muted)]">
+                Semantic token foundation synced 1:1 with <code className="font-mono text-micro">/api/theme</code>
               </p>
             </div>
           </div>
@@ -223,8 +223,8 @@ export function DesignSystemGallery() {
                       <LivingEmberMark size={28} tint={tintKey} state="offDuty" alt={`${tintKey} off duty`} />
                     </div>
                     <div className="flex flex-col">
-                      <span className="text-[12.5px] font-semibold capitalize">{tintKey}</span>
-                      <span className="text-[11px] text-[var(--eh-text-faint)]">Working / Off duty</span>
+                      <span className="text-caption font-semibold capitalize">{tintKey}</span>
+                      <span className="text-micro text-[var(--eh-text-faint)]">Working / Off duty</span>
                     </div>
                   </Surface>
                 ))}
@@ -245,11 +245,11 @@ export function DesignSystemGallery() {
               </div>
             </CardHeader>
             <CardBody className="flex flex-col gap-2">
-              <div className="text-[22px] font-bold leading-tight tracking-[-0.025em]">Display Heading</div>
-              <div className="text-[16px] font-semibold tracking-[-0.015em]">Section Title</div>
-              <div className="text-[13.5px] leading-relaxed text-[var(--eh-text)]">Body prose tuned for sustained reading.</div>
-              <div className="text-[12.5px] text-[var(--eh-text-muted)]">Secondary metadata · 12.5px muted</div>
-              <div className="flex items-center justify-between border-t border-[var(--eh-border-subtle)] pt-2 text-[12px]">
+              <div className="text-page-title font-semibold leading-tight tracking-[-0.025em]">Display Heading</div>
+              <div className="text-chat font-semibold tracking-[-0.015em]">Section Title</div>
+              <div className="text-list leading-relaxed text-[var(--eh-text)]">Body prose tuned for sustained reading.</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Secondary metadata · 12.5px muted</div>
+              <div className="flex items-center justify-between border-t border-[var(--eh-border-subtle)] pt-2 text-caption">
                 <code className="font-mono text-[var(--eh-accent)]">GET /api/live?v=3</code>
                 <span className="tabular-nums font-medium text-[var(--eh-text-faint)]">01:42 · 99.4%</span>
               </div>
@@ -280,11 +280,11 @@ export function DesignSystemGallery() {
                 >
                   <div style={{ backgroundColor: item.value }} className="h-11 w-full border-b border-[var(--eh-border-subtle)]" />
                   <div className="flex flex-col gap-0.5 px-2.5 py-2">
-                    <span className="truncate text-[11.5px] font-semibold text-[var(--eh-text)]">{item.name}</span>
+                    <span className="truncate text-caption font-semibold text-[var(--eh-text)]">{item.name}</span>
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{item.value}</span>
+                      <span className="font-mono text-micro text-[var(--eh-text-faint)]">{item.value}</span>
                       {ratio !== null && (
-                        <span className="tabular-nums text-[10px] font-medium text-[var(--eh-text-muted)]">{ratio.toFixed(1)}:1</span>
+                        <span className="tabular-nums text-micro font-medium text-[var(--eh-text-muted)]">{ratio.toFixed(1)}:1</span>
                       )}
                     </div>
                   </div>
@@ -327,7 +327,7 @@ export function DesignSystemGallery() {
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t border-[var(--eh-border-subtle)] pt-3">
-              <span className="mr-1 text-[12px] font-medium text-[var(--eh-text-muted)]">Sizes & IconButtons:</span>
+              <span className="mr-1 text-caption font-medium text-[var(--eh-text-muted)]">Sizes & IconButtons:</span>
               <Button size="sm" variant="secondary">
                 Small 28px
               </Button>
@@ -568,7 +568,7 @@ export function DesignSystemGallery() {
                     title="Desktop Architecture"
                     subtitle="Electron + Design System"
                     leading={<Icon name="layers" className="h-4 w-4 text-[var(--eh-info)]" />}
-                    trailing={<span className="text-[11px] text-[var(--eh-text-faint)]">⌘1</span>}
+                    trailing={<span className="text-micro text-[var(--eh-text-faint)]">⌘1</span>}
                     selected={selectedRow === "room-arch"}
                     onClick={() => setSelectedRow("room-arch")}
                   />
@@ -607,8 +607,8 @@ export function DesignSystemGallery() {
                 >
                   {(close) => (
                     <div className="flex flex-col gap-2 p-1">
-                      <div className="text-[12.5px] font-semibold">Room Target & Model</div>
-                      <p className="text-[12px] text-[var(--eh-text-muted)]">
+                      <div className="text-caption font-semibold">Room Target & Model</div>
+                      <p className="text-caption text-[var(--eh-text-muted)]">
                         Press <kbd className="font-mono">Esc</kbd> or click outside to dismiss cleanly.
                       </p>
                       <Button size="sm" variant="subtle" onClick={close}>
@@ -650,18 +650,18 @@ export function DesignSystemGallery() {
                   <Tab value="security">IPC Security</Tab>
                 </TabList>
                 <TabPanel value="tokens">
-                  <Surface elevation="raised" padding="sm" className="text-[12.5px] text-[var(--eh-text-muted)]">
+                  <Surface elevation="raised" padding="sm" className="text-caption text-[var(--eh-text-muted)]">
                     Underline tabs support roving <kbd className="font-mono">←</kbd>/<kbd className="font-mono">→</kbd> arrow focus.
                   </Surface>
                 </TabPanel>
                 <TabPanel value="shortcuts">
-                  <Surface elevation="raised" padding="sm" className="text-[12.5px] text-[var(--eh-text-muted)]">
+                  <Surface elevation="raised" padding="sm" className="text-caption text-[var(--eh-text-muted)]">
                     Global shortcuts map to <code className="font-mono">Cmd</code> on macOS and <code className="font-mono">Ctrl</code>{" "}
                     elsewhere.
                   </Surface>
                 </TabPanel>
                 <TabPanel value="security">
-                  <Surface elevation="raised" padding="sm" className="text-[12.5px] text-[var(--eh-text-muted)]">
+                  <Surface elevation="raised" padding="sm" className="text-caption text-[var(--eh-text-muted)]">
                     Preload enforces <code className="font-mono">contextIsolation: true</code> and{" "}
                     <code className="font-mono">sandbox: true</code>.
                   </Surface>
@@ -704,7 +704,7 @@ export function DesignSystemGallery() {
                 contentClassName="bg-[var(--eh-surface)]"
                 pane={
                   <div className="flex flex-col gap-1">
-                    <span className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--eh-text-faint)]">
+                    <span className="px-2 pb-1 text-micro font-semibold uppercase tracking-[0.06em] text-[var(--eh-text-faint)]">
                       Resizable Pane
                     </span>
                     <ListRow title="Main Room" compact selected />
@@ -754,7 +754,7 @@ export function DesignSystemGallery() {
             />
           </CardBody>
           <CardFooter className="justify-between">
-            <span className="text-[12px] text-[var(--eh-text-faint)]">Select any phrase above to verify browser selection geometry.</span>
+            <span className="text-caption text-[var(--eh-text-faint)]">Select any phrase above to verify browser selection geometry.</span>
             <Button size="sm" variant="ghost" onClick={() => setDialogOpen(true)}>
               Inspect Modal
             </Button>
@@ -782,8 +782,8 @@ export function DesignSystemGallery() {
               >
                 <Icon name="sparkles" weight={weight} className="h-5 w-5 text-[var(--eh-accent)]" />
                 <div className="flex flex-col">
-                  <span className="text-[12.5px] font-semibold capitalize text-[var(--eh-text)]">{weight}</span>
-                  <span className="text-[11px] text-[var(--eh-text-faint)]">
+                  <span className="text-caption font-semibold capitalize text-[var(--eh-text)]">{weight}</span>
+                  <span className="text-micro text-[var(--eh-text-faint)]">
                     {weight === "regular"
                       ? "Secondary chrome"
                       : weight === "duotone"
@@ -822,13 +822,13 @@ export function DesignSystemGallery() {
         }
       >
         <DialogBody>
-          <p className="text-[13px] leading-relaxed text-[var(--eh-text-muted)]">
+          <p className="text-list leading-relaxed text-[var(--eh-text-muted)]">
             Press{" "}
-            <kbd className="rounded border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-1.5 py-0.5 font-mono text-[11px]">
+            <kbd className="rounded border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-1.5 py-0.5 font-mono text-micro">
               Tab
             </kbd>{" "}
             to cycle focus strictly within this dialog, or{" "}
-            <kbd className="rounded border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-1.5 py-0.5 font-mono text-[11px]">
+            <kbd className="rounded border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-1.5 py-0.5 font-mono text-micro">
               Esc
             </kbd>{" "}
             to close and return focus to the trigger.
@@ -848,11 +848,11 @@ export function DesignSystemGallery() {
           </Button>
         }
       >
-        <div className="flex flex-col gap-3 text-[13px] text-[var(--eh-text-muted)]">
+        <div className="flex flex-col gap-3 text-list text-[var(--eh-text-muted)]">
           <p>Secondary task pages, approvals, and settings sub-panes dock smoothly inside a single BrowserWindow.</p>
           <Surface elevation="raised" padding="sm">
             <div className="font-semibold text-[var(--eh-text)]">Memory guardrail</div>
-            <div className="mt-1 text-[12px]">Zero hidden BrowserWindow processes are spawned for auxiliary panels.</div>
+            <div className="mt-1 text-caption">Zero hidden BrowserWindow processes are spawned for auxiliary panels.</div>
           </Surface>
         </div>
       </Drawer>

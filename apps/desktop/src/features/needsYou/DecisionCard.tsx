@@ -24,15 +24,15 @@ export interface DecisionEvidenceData {
   runs?: readonly RunInfo[] | null;
 }
 
-const CAPS_LABEL_CLS = "text-[10.5px] font-semibold uppercase tracking-[0.045em] text-[var(--eh-text-faint)]";
-const SUB_HEAD_CLS = "text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]";
+const CAPS_LABEL_CLS = "text-micro font-semibold uppercase tracking-[0.045em] text-[var(--eh-text-faint)]";
+const SUB_HEAD_CLS = "text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]";
 const SURFACE_BOX_CLS = "flex flex-col gap-2 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3";
 const CONSEQUENCE_CLS =
-  "flex items-center gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-3 py-2 text-[12px] text-[var(--eh-text-muted)]";
+  "flex items-center gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-3 py-2 text-caption text-[var(--eh-text-muted)]";
 const ACTIONS_ROW_CLS = "flex flex-wrap items-center justify-between gap-2 pt-0.5";
 const CHOICE_SELECTED_CLS = "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/45";
 const CHOICE_IDLE_CLS = "border-[var(--eh-border)] bg-[var(--eh-surface)] hover:border-[var(--eh-outline)] hover:bg-[var(--eh-hover)]/45";
-const TITLE_CLS = "text-[15.5px] font-semibold leading-snug tracking-[-0.015em] text-[var(--eh-text)]";
+const TITLE_CLS = "text-body font-semibold leading-snug tracking-[-0.015em] text-[var(--eh-text)]";
 
 function EvidenceSection({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -333,13 +333,13 @@ export function DecisionCard({
           {rows.map((r) => (
             <div
               key={r.k}
-              className="flex items-baseline justify-between gap-3 border-b border-[var(--eh-border-subtle)] px-3 py-2 text-[12.5px] last:border-b-0"
+              className="flex items-baseline justify-between gap-3 border-b border-[var(--eh-border-subtle)] px-3 py-2 text-caption last:border-b-0"
             >
-              <span className="shrink-0 text-[11.5px] text-[var(--eh-text-faint)]">{r.k}</span>
+              <span className="shrink-0 text-caption text-[var(--eh-text-faint)]">{r.k}</span>
               <span
                 className={cn(
                   "truncate text-right font-medium",
-                  r.mono && "font-mono text-[11.5px]",
+                  r.mono && "font-mono text-caption",
                   r.danger ? "font-semibold text-[var(--eh-danger-text)] tabular-nums" : "text-[var(--eh-text)]",
                 )}
               >
@@ -350,7 +350,7 @@ export function DecisionCard({
         </div>
 
         {approval?.text && (
-          <div className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-3 py-2 text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
+          <div className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-3 py-2 text-caption leading-relaxed text-[var(--eh-text-muted)]">
             {approval.text}
           </div>
         )}
@@ -397,7 +397,7 @@ export function DecisionCard({
             <div className="flex items-center justify-between gap-2">
               <span className={SUB_HEAD_CLS}>Exact outbound preview</span>
               <div className="flex items-center gap-1.5">
-                {approval?.target && <span className="truncate font-mono text-[11px] text-[var(--eh-text-muted)]">{approval.target}</span>}
+                {approval?.target && <span className="truncate font-mono text-micro text-[var(--eh-text-muted)]">{approval.target}</span>}
                 {hasDraft && draftText !== decision.draft && (
                   <Button
                     size="sm"
@@ -440,8 +440,8 @@ export function DecisionCard({
                 disabled={submitting}
               />
             ) : (
-              <div className="self-end w-full rounded-[10px] rounded-br-[3px] border border-[var(--eh-accent)]/25 bg-[var(--eh-accent-soft)]/45 px-3 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap text-[var(--eh-text)]">
-                <div className="mb-1 text-[10.5px] font-semibold text-[var(--eh-text-faint)]">
+              <div className="self-end w-full rounded-[10px] rounded-br-[3px] border border-[var(--eh-accent)]/25 bg-[var(--eh-accent-soft)]/45 px-3 py-2.5 text-caption leading-relaxed whitespace-pre-wrap text-[var(--eh-text)]">
+                <div className="mb-1 text-micro font-semibold text-[var(--eh-text-faint)]">
                   {approval ? `${approval.agentName ?? approval.agent} → ${approval.target}` : `Drafted by ${agentName}`}
                 </div>
                 {outboundText}
@@ -551,15 +551,15 @@ export function DecisionCard({
                       </div>
                     </div>
 
-                    {choice.title && <div className="text-[13px] font-semibold leading-snug text-[var(--eh-text)]">{choice.title}</div>}
-                    {choice.summary && <p className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">{choice.summary}</p>}
+                    {choice.title && <div className="text-list font-semibold leading-snug text-[var(--eh-text)]">{choice.title}</div>}
+                    {choice.summary && <p className="text-caption leading-relaxed text-[var(--eh-text-muted)]">{choice.summary}</p>}
 
                     {choice.fields && choice.fields.length > 0 && (
-                      <dl className="grid grid-cols-1 gap-1 rounded-[7px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60 px-2.5 py-2 text-[11.5px]">
+                      <dl className="grid grid-cols-1 gap-1 rounded-[7px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60 px-2.5 py-2 text-caption">
                         {choice.fields.slice(0, 4).map((field, fIdx) => (
                           <div key={`${itemKey}-c-${idx}-f-${fIdx}`} className="flex items-baseline justify-between gap-2">
                             <dt className="shrink-0 text-[var(--eh-text-faint)]">{field.k}</dt>
-                            <dd className="truncate font-mono text-[11px] font-medium text-[var(--eh-text)]">{field.v}</dd>
+                            <dd className="truncate font-mono text-micro font-medium text-[var(--eh-text)]">{field.v}</dd>
                           </div>
                         ))}
                       </dl>
@@ -571,7 +571,7 @@ export function DecisionCard({
                     ].map(
                       ([k, v]) =>
                         v && (
-                          <div key={k} className="text-[11.5px] leading-snug text-[var(--eh-text-muted)]">
+                          <div key={k} className="text-caption leading-snug text-[var(--eh-text-muted)]">
                             <span className="font-semibold text-[var(--eh-text)]">{k}: </span>
                             {v}
                           </div>
@@ -647,7 +647,7 @@ export function DecisionCard({
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--eh-text)]">
+                    <span className="inline-flex items-center gap-1.5 text-list font-semibold text-[var(--eh-text)]">
                       {isSelected && (
                         <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
                       )}
@@ -659,7 +659,7 @@ export function DecisionCard({
                       </Badge>
                     )}
                   </div>
-                  {note && <span className="text-[11.5px] leading-snug text-[var(--eh-text-muted)]">{note}</span>}
+                  {note && <span className="text-caption leading-snug text-[var(--eh-text-muted)]">{note}</span>}
                 </button>
               );
             })}
@@ -689,15 +689,13 @@ export function DecisionCard({
         <div className={cn(SURFACE_BOX_CLS, "gap-2.5")}>
           <div className="flex items-center justify-between gap-2">
             <span className={SUB_HEAD_CLS}>What {agentName} already staged</span>
-            {browserHandoff?.url && (
-              <span className="truncate font-mono text-[11px] text-[var(--eh-text-muted)]">{browserHandoff.url}</span>
-            )}
+            {browserHandoff?.url && <span className="truncate font-mono text-micro text-[var(--eh-text-muted)]">{browserHandoff.url}</span>}
           </div>
 
           {stagedSteps.length > 0 && (
             <ul className="flex flex-col gap-1.5">
               {stagedSteps.map((step, idx) => (
-                <li key={`${itemKey}-staged-${idx}`} className="flex items-start gap-2 text-[12.5px] text-[var(--eh-text)]">
+                <li key={`${itemKey}-staged-${idx}`} className="flex items-start gap-2 text-caption text-[var(--eh-text)]">
                   <Icon name="check-circle" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" aria-hidden="true" />
                   <span>{step}</span>
                 </li>
@@ -748,7 +746,7 @@ export function DecisionCard({
           <Badge tone="success" icon={<Icon name="shield-check" className="h-3 w-3" aria-hidden="true" />}>
             Ready for verification
           </Badge>
-          <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[var(--eh-success-text)]">
+          <div className="flex flex-wrap items-center gap-3 text-caption text-[var(--eh-success-text)]">
             {fileCount > 0 && (
               <span>
                 {fileCount} attached {fileCount === 1 ? "artifact" : "artifacts"}
@@ -760,7 +758,7 @@ export function DecisionCard({
         </div>
 
         {previewBody && (
-          <div className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3 text-[12.5px] leading-relaxed whitespace-pre-wrap text-[var(--eh-text)]">
+          <div className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3 text-caption leading-relaxed whitespace-pre-wrap text-[var(--eh-text)]">
             {previewBody}
           </div>
         )}
@@ -797,7 +795,7 @@ export function DecisionCard({
         )}
 
         {tweakSent && (
-          <div className="flex items-center gap-2 rounded-[8px] border border-[var(--eh-accent)]/35 bg-[var(--eh-accent-soft)]/50 px-3 py-2 text-[12px] text-[var(--eh-text)]">
+          <div className="flex items-center gap-2 rounded-[8px] border border-[var(--eh-accent)]/35 bg-[var(--eh-accent-soft)]/50 px-3 py-2 text-caption text-[var(--eh-text)]">
             <Icon name="sparkles" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
             <span>
               Sent revision note to {agentName}: “{tweakSent}”
@@ -844,7 +842,7 @@ export function DecisionCard({
       {isTier3 && (
         <div
           data-testid="tier3-banner"
-          className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-danger)]/25 bg-[var(--eh-danger-soft)] px-4 py-2 text-[11.5px] font-semibold text-[var(--eh-danger-text)]"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-danger)]/25 bg-[var(--eh-danger-soft)] px-4 py-2 text-caption font-semibold text-[var(--eh-danger-text)]"
         >
           <span className="inline-flex items-center gap-1.5">
             <Icon name="shield-alert" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -866,12 +864,12 @@ export function DecisionCard({
               )}
               <Badge tone={gateInfo.tone}>{gateInfo.full}</Badge>
               {(taskKey || approval) && (
-                <span className="font-mono text-[11px] font-medium text-[var(--eh-text-faint)]">
+                <span className="font-mono text-micro font-medium text-[var(--eh-text-faint)]">
                   {taskKey ?? (approval ? `#${approval.id}` : "")}
                 </span>
               )}
               {projectName && (
-                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--eh-text-muted)]">
+                <span className="inline-flex items-center gap-1.5 text-caption font-medium text-[var(--eh-text-muted)]">
                   <span aria-hidden="true" style={{ backgroundColor: goalDotVar(goalId) }} className="h-2 w-2 rounded-[2px]" />
                   <span>{projectName}</span>
                 </span>
@@ -881,7 +879,7 @@ export function DecisionCard({
                   {hardBy ? `${dayLabel} · Hard` : dayLabel}
                 </Badge>
               )}
-              {asked && <span className="text-[11px] text-[var(--eh-text-faint)]">{formatRelativeTime(asked)}</span>}
+              {asked && <span className="text-micro text-[var(--eh-text-faint)]">{formatRelativeTime(asked)}</span>}
             </div>
 
             {onOpenTask ? (
@@ -908,10 +906,10 @@ export function DecisionCard({
 
         {/* Question + Context + Brief bullets */}
         <div className="flex flex-col gap-1.5 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2.5">
-          <p className="text-[13px] font-medium leading-relaxed text-[var(--eh-text)]">{decision.question}</p>
-          {decision.context && <p className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">{decision.context}</p>}
+          <p className="text-list font-medium leading-relaxed text-[var(--eh-text)]">{decision.question}</p>
+          {decision.context && <p className="text-caption leading-relaxed text-[var(--eh-text-muted)]">{decision.context}</p>}
           {resolvedGate !== "handoff" && decision.brief && decision.brief.length > 0 && (
-            <ul className="flex list-disc flex-col gap-1 pl-4 text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
+            <ul className="flex list-disc flex-col gap-1 pl-4 text-caption leading-relaxed text-[var(--eh-text-muted)]">
               {decision.brief.map((bullet, idx) => (
                 <li key={`${itemKey}-brief-${idx}`}>{bullet}</li>
               ))}
@@ -935,7 +933,7 @@ export function DecisionCard({
           <div
             role="alert"
             data-testid="tier3-hold-warning"
-            className="flex items-center gap-2 rounded-[8px] border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)] px-3 py-2 text-[12px] font-medium text-[var(--eh-danger-text)]"
+            className="flex items-center gap-2 rounded-[8px] border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)] px-3 py-2 text-caption font-medium text-[var(--eh-danger-text)]"
           >
             <Icon name="shield-alert" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{displayHoldWarning}</span>
@@ -968,7 +966,7 @@ export function DecisionCard({
             data-testid={`evidence-toggle-${approval ? `approval-${approval.id}` : taskId}`}
             aria-expanded={evidenceOpen}
             onClick={() => setEvidenceOpen((prev) => !prev)}
-            className="flex w-full items-center justify-between border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-4.5 py-2.5 text-left text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+            className="flex w-full items-center justify-between border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-4.5 py-2.5 text-left text-caption font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
           >
             <span>
               {evidenceOpen ? "Hide" : "Show"} evidence &amp; history{evidenceCount > 0 ? ` (${evidenceCount})` : ""}
@@ -979,7 +977,7 @@ export function DecisionCard({
           {evidenceOpen && (
             <div
               data-testid={`evidence-drawer-${approval ? `approval-${approval.id}` : taskId}`}
-              className="flex flex-col gap-3 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-4.5 py-3.5 text-[12px]"
+              className="flex flex-col gap-3 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-4.5 py-3.5 text-caption"
             >
               {evidence?.body && (
                 <EvidenceSection title="Task details">
@@ -992,7 +990,7 @@ export function DecisionCard({
                   <div className="flex min-w-0 items-center gap-2 text-[var(--eh-text-muted)]">
                     <Icon name="lock" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
                     <span className="shrink-0">Bound SHA-256:</span>
-                    <code className="truncate font-mono text-[11px] text-[var(--eh-text)]">{approval.payloadHash}</code>
+                    <code className="truncate font-mono text-micro text-[var(--eh-text)]">{approval.payloadHash}</code>
                   </div>
                   <Button size="sm" variant="ghost" onClick={handleCopyHash}>
                     {copiedHash ? "Copied" : "Copy"}
@@ -1003,13 +1001,13 @@ export function DecisionCard({
               {approval?.files && approval.files.length > 0 && (
                 <EvidenceSection title={`Attached files (${approval.files.length})`}>
                   {approval.files.map((f, idx) => (
-                    <div key={`${f.sha256}-${idx}`} className="flex items-center justify-between gap-2 text-[12px]">
+                    <div key={`${f.sha256}-${idx}`} className="flex items-center justify-between gap-2 text-caption">
                       <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-[var(--eh-text)]">
                         <Icon name="file-text" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
                         <span className="truncate">{f.name}</span>
                         <Badge tone="neutral">{formatBytes(f.size)}</Badge>
                       </span>
-                      <span className="shrink-0 font-mono text-[11px] text-[var(--eh-text-faint)]">sha256: {shortSha(f.sha256)}</span>
+                      <span className="shrink-0 font-mono text-micro text-[var(--eh-text-faint)]">sha256: {shortSha(f.sha256)}</span>
                     </div>
                   ))}
                 </EvidenceSection>
@@ -1033,9 +1031,9 @@ export function DecisionCard({
               {evidence?.history && evidence.history.length > 0 && (
                 <EvidenceSection title="History">
                   {evidence.history.slice(0, 4).map((moment, idx) => (
-                    <div key={`${itemKey}-hist-${idx}`} className="flex items-baseline justify-between gap-3 text-[11.5px]">
+                    <div key={`${itemKey}-hist-${idx}`} className="flex items-baseline justify-between gap-3 text-caption">
                       <span className="text-[var(--eh-text-muted)]">{moment.text}</span>
-                      <span className="shrink-0 font-mono text-[10.5px] text-[var(--eh-text-faint)]">{formatRelativeTime(moment.at)}</span>
+                      <span className="shrink-0 font-mono text-micro text-[var(--eh-text-faint)]">{formatRelativeTime(moment.at)}</span>
                     </div>
                   ))}
                 </EvidenceSection>
@@ -1044,7 +1042,7 @@ export function DecisionCard({
               {evidence?.runs && evidence.runs.length > 0 && (
                 <EvidenceSection title="Recent runs">
                   {evidence.runs.slice(0, 3).map((run) => (
-                    <div key={run.id} className="flex items-center justify-between gap-2 text-[11.5px]">
+                    <div key={run.id} className="flex items-center justify-between gap-2 text-caption">
                       <span className="truncate font-medium text-[var(--eh-text)]">{run.title ?? run.thread}</span>
                       <Badge tone={run.status === "done" ? "success" : "neutral"}>{run.status ?? "run"}</Badge>
                     </div>

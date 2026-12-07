@@ -12,9 +12,16 @@ export interface SpacingScale {
 
 export interface RadiusScale {
   readonly sm: number;
+  /** Fields and menu rows (12 in the house shape). */
   readonly md: number;
+  /** Cards, sheets, dialogs, toasts (16). */
   readonly lg: number;
+  /** Buttons, chips, segmented controls. */
   readonly pill: number;
+  /** Your chat bubble (22). */
+  readonly bubble: number;
+  /** The composer and the question card (28). */
+  readonly composer: number;
 }
 
 export const spacingByDensity: Readonly<Record<ThemeDensity, SpacingScale>> = {
@@ -30,9 +37,9 @@ export function spacingFor(density: ThemeDensity = "comfortable"): SpacingScale 
 }
 
 export const radiusByStyle: Readonly<Record<ThemeRadius, RadiusScale>> = {
-  sharp: { sm: 4, md: 6, lg: 8, pill: 6 },
-  balanced: { sm: 8, md: 12, lg: 16, pill: 999 },
-  rounded: { sm: 12, md: 18, lg: 24, pill: 999 },
+  sharp: { sm: 4, md: 6, lg: 8, pill: 6, bubble: 10, composer: 12 },
+  balanced: { sm: 8, md: 12, lg: 16, pill: 999, bubble: 22, composer: 28 },
+  rounded: { sm: 12, md: 18, lg: 24, pill: 999, bubble: 24, composer: 32 },
 };
 
 export const radius: RadiusScale = radiusByStyle.balanced;
@@ -41,10 +48,10 @@ export function radiusFor(style: ThemeRadius = "balanced"): RadiusScale {
   return radiusByStyle[style];
 }
 
-/** The type scale, in the system font, as iOS sizes it (body 17). */
+/** The type scale, in the system font, as iOS sizes it (body 17). Weights stop at 600, as on the desktop. */
 export const type = {
-  largeTitle: { fontSize: 30, lineHeight: 36, fontWeight: "700" },
-  title: { fontSize: 22, lineHeight: 28, fontWeight: "700" },
+  largeTitle: { fontSize: 30, lineHeight: 36, fontWeight: "600" },
+  title: { fontSize: 22, lineHeight: 28, fontWeight: "600" },
   headline: { fontSize: 17, lineHeight: 22, fontWeight: "600" },
   body: { fontSize: 17, lineHeight: 22, fontWeight: "400" },
   callout: { fontSize: 15, lineHeight: 20, fontWeight: "400" },

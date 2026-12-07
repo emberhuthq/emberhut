@@ -11,7 +11,7 @@ export interface SwitchProps {
   "aria-label"?: string;
 }
 
-/** Accessible binary switch control matching Emberhut's warm accent track and thumb contrast. */
+/** Accessible 36x20 switch: brand-ink track when on, the quiet control-off track when off. */
 export function Switch({
   checked,
   onCheckedChange,
@@ -39,32 +39,28 @@ export function Switch({
         onClick={() => onCheckedChange(!checked)}
         className={cn(
           "relative mt-0.5 inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors duration-150",
-          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--eh-accent)]",
+          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--eh-focus-ring)]",
           "disabled:cursor-not-allowed",
-          checked ? "bg-[var(--eh-accent)]" : "bg-[var(--eh-switch-track)]",
+          checked ? "bg-[var(--eh-brand)]" : "bg-[var(--eh-control-off)]",
         )}
       >
         <span
           aria-hidden="true"
           className={cn(
-            "pointer-events-none block h-3.5 w-3.5 rounded-full bg-[var(--eh-switch-thumb)] shadow-[var(--eh-shadow-sm)] transition-transform duration-150",
-            checked ? "translate-x-[18px]" : "translate-x-[2px]",
+            "pointer-events-none block h-4 w-4 rounded-full transition-transform duration-150",
+            checked ? "translate-x-[16px] bg-[var(--eh-brand-fg)]" : "translate-x-[1px] bg-[var(--eh-switch-thumb)]",
           )}
         />
       </button>
       {(label || description) && (
         <div className="flex flex-col gap-0.5">
           {label && (
-            <label
-              id={labelId}
-              htmlFor={id}
-              className="cursor-pointer select-none text-[13px] font-medium leading-tight text-[var(--eh-text)]"
-            >
+            <label id={labelId} htmlFor={id} className="cursor-pointer select-none text-list font-medium text-[var(--eh-text)]">
               {label}
             </label>
           )}
           {description && (
-            <span id={descId} className="text-[12px] leading-snug text-[var(--eh-text-muted)]">
+            <span id={descId} className="text-caption text-[var(--eh-text-muted)]">
               {description}
             </span>
           )}

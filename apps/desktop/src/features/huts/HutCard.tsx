@@ -172,7 +172,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-[15px] font-bold text-[var(--eh-text)]">{machine.name}</h2>
+              <h2 className="truncate text-body font-semibold text-[var(--eh-text)]">{machine.name}</h2>
               {isHome && (
                 <Badge tone="accent" data-testid={`device-home-badge-${machine.id}`}>
                   Home
@@ -182,7 +182,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                 {presence.label}
               </Badge>
             </div>
-            <div className="truncate text-[12px] text-[var(--eh-text-muted)]">
+            <div className="truncate text-caption text-[var(--eh-text-muted)]">
               {kind.label}
               {machine.host && machine.host !== machine.name ? ` · ${machine.host}` : ""}
               {presence.asleep ? " · Won't take new sessions until awake" : ""}
@@ -190,7 +190,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 text-[12px] tabular-nums text-[var(--eh-text-muted)]">
+        <div className="flex shrink-0 items-center gap-2 text-caption tabular-nums text-[var(--eh-text-muted)]">
           {openSessions > 0 ? (
             <span>
               {openSessions} open{workingSessions > 0 ? ` · ${workingSessions} working` : ""}
@@ -207,7 +207,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
         {!presence.asleep && (notPlaceable || warnings.length > 0) && (
           <div className="flex flex-col gap-1.5">
             {notPlaceable && (
-              <div className="flex items-center gap-2 rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-1.5 text-[12px] text-[var(--eh-danger-text)]">
+              <div className="flex items-center gap-2 rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-1.5 text-caption text-[var(--eh-danger-text)]">
                 <Icon name="triangle-alert" className="h-3.5 w-3.5 shrink-0" />
                 <span>Not taking new sessions: {machine.skipWhy?.trim() || "unreachable"}</span>
               </div>
@@ -216,7 +216,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
               <div
                 key={i}
                 className={cn(
-                  "flex items-center gap-2 rounded-[8px] px-3 py-1.5 text-[12px]",
+                  "flex items-center gap-2 rounded-[8px] px-3 py-1.5 text-caption",
                   w.level === "warn"
                     ? "bg-[var(--eh-warn-soft)] text-[var(--eh-warn-text)]"
                     : "bg-[var(--eh-danger-soft)] text-[var(--eh-danger-text)]",
@@ -234,7 +234,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
           <div className={cn("grid grid-cols-1 gap-2.5 sm:grid-cols-3", presence.asleep && "opacity-65")}>
             {showCpuCard && (
               <div className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
-                <div className="mb-1 flex items-center justify-between text-[11.5px]">
+                <div className="mb-1 flex items-center justify-between text-caption">
                   <span className="font-medium text-[var(--eh-text-muted)]">
                     {cpuCores !== null ? `CPU (${Number.isInteger(cpuCores) ? cpuCores : cpuCores.toFixed(1)} cores)` : "CPU"}
                   </span>
@@ -244,14 +244,14 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                 </div>
                 {cpuRatio !== null && <ProgressBar value={cpuRatio * 100} size="sm" tone={metricTone(cpuRatio)} />}
                 {cpuLoad1 !== null && (
-                  <div className="mt-1 text-[11px] tabular-nums text-[var(--eh-text-faint)]">Load {cpuLoad1.toFixed(1)}</div>
+                  <div className="mt-1 text-micro tabular-nums text-[var(--eh-text-faint)]">Load {cpuLoad1.toFixed(1)}</div>
                 )}
               </div>
             )}
 
             {showMemoryCard && (
               <div className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
-                <div className="mb-1 flex items-center justify-between text-[11.5px]">
+                <div className="mb-1 flex items-center justify-between text-caption">
                   <span className="font-medium text-[var(--eh-text-muted)]">RAM</span>
                   {(memUsed !== null || memTotal !== null) && (
                     <span className="tabular-nums font-semibold text-[var(--eh-text)]">
@@ -271,14 +271,14 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                   />
                 )}
                 {memSubtextParts.length > 0 && (
-                  <div className="mt-1 text-[11px] tabular-nums text-[var(--eh-text-faint)]">{memSubtextParts.join(" · ")}</div>
+                  <div className="mt-1 text-micro tabular-nums text-[var(--eh-text-faint)]">{memSubtextParts.join(" · ")}</div>
                 )}
               </div>
             )}
 
             {showDiskCard && (
               <div className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
-                <div className="mb-1 flex items-center justify-between text-[11.5px]">
+                <div className="mb-1 flex items-center justify-between text-caption">
                   <span className="font-medium text-[var(--eh-text-muted)]">{diskPath ? `Disk (${diskPath})` : "Disk"}</span>
                   {diskFree !== null && (
                     <span className="tabular-nums font-semibold text-[var(--eh-text)]">{formatBytesGb(diskFree)} free</span>
@@ -286,7 +286,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                 </div>
                 {diskRatio !== null && <ProgressBar value={diskRatio * 100} size="sm" tone="info" />}
                 {diskTotal !== null && (
-                  <div className="mt-1 text-[11px] tabular-nums text-[var(--eh-text-faint)]">of {formatBytesGb(diskTotal)} total</div>
+                  <div className="mt-1 text-micro tabular-nums text-[var(--eh-text-faint)]">of {formatBytesGb(diskTotal)} total</div>
                 )}
               </div>
             )}
@@ -296,7 +296,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
         {/* Account Quota Bars */}
         {accounts.length > 0 && (
           <div className="flex flex-col gap-2 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Accounts on this device</div>
+            <div className="text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Accounts on this device</div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {accounts.map((acct) => {
                 const used5hPct = formatUsagePct(acct.used5h);
@@ -308,8 +308,8 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="truncate text-[12.5px] font-semibold text-[var(--eh-text)]">{acct.name}</div>
-                        {acct.email && <div className="truncate text-[11px] text-[var(--eh-text-faint)]">{acct.email}</div>}
+                        <div className="truncate text-caption font-semibold text-[var(--eh-text)]">{acct.name}</div>
+                        {acct.email && <div className="truncate text-micro text-[var(--eh-text-faint)]">{acct.email}</div>}
                       </div>
                       {acct.loggedIn === false ? (
                         <Badge tone="danger">Not logged in</Badge>
@@ -347,14 +347,14 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
           <button
             type="button"
             onClick={() => setDetailsOpen((v) => !v)}
-            className="flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[12px] font-medium text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+            className="flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-caption font-medium text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
           >
             <span className="flex items-center gap-1.5">
               {detailsOpen ? <Icon name="chevron-down" className="h-3.5 w-3.5" /> : <Icon name="chevron-right" className="h-3.5 w-3.5" />}
               <span>Details · GPUs, battery, sessions &amp; 24h history</span>
             </span>
             {machine.battery && batteryParts.length > 0 && (
-              <span className="inline-flex items-center gap-1 text-[11.5px] tabular-nums">
+              <span className="inline-flex items-center gap-1 text-caption tabular-nums">
                 <Icon name="battery-charging" className="h-3.5 w-3.5" />
                 {batteryParts.join(" ")}
               </span>
@@ -369,7 +369,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                     <button
                       type="button"
                       onClick={() => setShowSparkline((v) => !v)}
-                      className="text-[11.5px] font-medium text-[var(--eh-accent)] hover:underline"
+                      className="text-caption font-medium text-[var(--eh-accent)] hover:underline"
                     >
                       {showSparkline ? "Hide 24h sparkline" : "Show 24h sparkline"}
                     </button>
@@ -401,12 +401,12 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                     className="flex flex-col gap-2 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--eh-text)]">
+                      <div className="flex items-center gap-2 text-caption font-semibold text-[var(--eh-text)]">
                         <Icon name="cpu" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
                         <span>{displayName}</span>
                         {gpu.shared && <Badge tone="neutral">Unified</Badge>}
                       </div>
-                      <span className="text-[11.5px] tabular-nums text-[var(--eh-text-muted)]">{gpuStats}</span>
+                      <span className="text-caption tabular-nums text-[var(--eh-text-muted)]">{gpuStats}</span>
                     </div>
                     {vramRatio !== null && gpuMemUsed !== null && gpuMemTotal !== null ? (
                       <ProgressBar
@@ -417,18 +417,18 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                         showValue
                       />
                     ) : gpuMemUsed !== null || gpuMemTotal !== null ? (
-                      <div className="text-[11.5px] tabular-nums text-[var(--eh-text-muted)]">
+                      <div className="text-caption tabular-nums text-[var(--eh-text-muted)]">
                         {gpu.shared ? "Unified" : "VRAM"}{" "}
                         {gpuMemUsed !== null ? `${formatBytesGb(gpuMemUsed)} used` : `${formatBytesGb(gpuMemTotal!)} total`}
                       </div>
                     ) : null}
                     {procs.length > 0 && (
                       <div className="flex flex-col gap-1 border-t border-[var(--eh-border-subtle)] pt-1.5">
-                        <div className="text-[11px] font-semibold text-[var(--eh-text-faint)]">Holding VRAM</div>
+                        <div className="text-micro font-semibold text-[var(--eh-text-faint)]">Holding VRAM</div>
                         {procs.map((proc, procIdx) => (
                           <div
                             key={proc.pid ?? `proc-${procIdx}`}
-                            className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--eh-text-muted)]"
+                            className="flex items-center justify-between gap-2 text-caption text-[var(--eh-text-muted)]"
                           >
                             <span className="truncate font-mono">{formatGpuProcessLabel(proc, procIdx)}</span>
                             {isFiniteNum(proc.mem) && <span className="shrink-0 tabular-nums">{formatBytesGb(proc.mem)}</span>}
@@ -458,7 +458,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                     return (
                       <div
                         key={disk.path ?? `disk-${idx + 1}`}
-                        className="flex items-center justify-between rounded-[8px] border border-[var(--eh-border-subtle)] px-3 py-2 text-[12px]"
+                        className="flex items-center justify-between rounded-[8px] border border-[var(--eh-border-subtle)] px-3 py-2 text-caption"
                       >
                         <span className="flex items-center gap-1.5 font-mono text-[var(--eh-text)]">
                           <Icon name="hard-drive" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
@@ -470,7 +470,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                   })}
 
                   {showRunnerCard && (
-                    <div className="flex flex-col gap-1 rounded-[8px] border border-[var(--eh-border-subtle)] px-3 py-2 text-[12px]">
+                    <div className="flex flex-col gap-1 rounded-[8px] border border-[var(--eh-border-subtle)] px-3 py-2 text-caption">
                       {runnerRss !== null && (
                         <div className="flex items-center justify-between">
                           <span className="font-medium text-[var(--eh-text)]">Worker memory</span>
@@ -485,7 +485,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                           label={`Cap ${formatBytesGb(runnerCapMax)}${runnerCap?.by ? ` · ${runnerCap.by}` : ""}`}
                         />
                       ) : runnerCapMax !== null ? (
-                        <div className="text-[11.5px] tabular-nums text-[var(--eh-text-muted)]">
+                        <div className="text-caption tabular-nums text-[var(--eh-text-muted)]">
                           Cap {formatBytesGb(runnerCapMax)}
                           {runnerCap?.by ? ` · ${runnerCap.by}` : ""}
                         </div>
@@ -498,7 +498,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
               {/* Active Sessions */}
               {sessions.length > 0 && (
                 <div className="flex flex-col gap-1">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
+                  <div className="text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
                     Sessions here · {sessions.length}
                   </div>
                   {sessions.map((sess) => {
@@ -515,7 +515,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                       <>
                         <div className="min-w-0">
                           <div className="truncate font-medium text-[var(--eh-text)]">{sess.title?.trim() || sess.id}</div>
-                          {subtitle && <div className="truncate text-[11px] text-[var(--eh-text-muted)]">{subtitle}</div>}
+                          {subtitle && <div className="truncate text-micro text-[var(--eh-text-muted)]">{subtitle}</div>}
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
                           {used5hPct !== null && <Badge tone="neutral">{used5hPct}% 5h</Badge>}
@@ -532,14 +532,14 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                         type="button"
                         data-testid={`hut-session-${sess.id}`}
                         onClick={() => onOpenSession(sess.id)}
-                        className="flex w-full items-center justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--eh-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
+                        className="flex w-full items-center justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] px-2.5 py-1.5 text-left text-caption transition-colors hover:bg-[var(--eh-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
                       >
                         {rowContent}
                       </button>
                     ) : (
                       <div
                         key={sess.id}
-                        className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] px-2.5 py-1.5 text-[12px]"
+                        className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] px-2.5 py-1.5 text-caption"
                       >
                         {rowContent}
                       </div>
@@ -548,7 +548,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                 </div>
               )}
 
-              {!hasDetailsContent && <div className="text-[12px] text-[var(--eh-text-faint)]">No additional telemetry reported yet.</div>}
+              {!hasDetailsContent && <div className="text-caption text-[var(--eh-text-faint)]">No additional telemetry reported yet.</div>}
             </div>
           )}
         </div>

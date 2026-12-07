@@ -255,12 +255,13 @@ vi.mock("@/navigation/openChat", () => ({
 }));
 
 describe("appearanceModel", () => {
-  it("groups all 14 presets into 6 modern and 8 classic cards and handles fallback grouping", () => {
+  it("groups all 17 presets into 3 quiet, 6 modern and 8 classic cards and handles fallback grouping", () => {
     const grouped = groupPresets(builtInTheme);
+    expect(grouped.quiet.map((p) => p.id)).toEqual(["monochrome", "pure-black", "liquid-glass"]);
     expect(grouped.modern.map((p) => p.id)).toEqual(["linear", "raycast", "arc", "obsidian", "nord", "emerald"]);
     expect(grouped.classic.map((p) => p.id)).toEqual(["paper", "graphite", "blue", "teal", "green", "orange", "rose", "purple"]);
-    expect(grouped.modern[0]?.selected).toBe(true);
-    expect(grouped.modern[0]?.isDefault).toBe(true);
+    expect(grouped.quiet[0]?.selected).toBe(true);
+    expect(grouped.quiet[0]?.isDefault).toBe(true);
 
     // Server presets missing `group` or `tagline` still categorize cleanly.
     const stripped: ThemePage = {
@@ -269,10 +270,11 @@ describe("appearanceModel", () => {
       choice: { ...builtInTheme.choice, accent: "#2563EB" },
     };
     const fallback = groupPresets(stripped);
+    expect(fallback.quiet).toHaveLength(3);
     expect(fallback.modern).toHaveLength(6);
     expect(fallback.classic).toHaveLength(8);
     expect(fallback.modern[0]?.tagline).toBe("Crisp obsidian & indigo");
-    expect([...fallback.modern, ...fallback.classic].some((p) => p.selected)).toBe(false);
+    expect([...fallback.quiet, ...fallback.modern, ...fallback.classic].some((p) => p.selected)).toBe(false);
   });
 });
 

@@ -109,7 +109,7 @@ function InlineTurnTrace({
         data-testid={`inline-turn-trace-${msg.id}`}
         aria-expanded={open}
         onClick={() => fireAndForget(toggle())}
-        className="inline-flex items-center gap-1.5 rounded-[6px] px-1.5 py-0.5 text-[11.5px] font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+        className="inline-flex items-center gap-1.5 rounded-[6px] px-1.5 py-0.5 text-caption font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
       >
         <Icon name={open ? "chevron-down" : "chevron-right"} className="h-3 w-3 shrink-0" />
         <Icon name="activity" className="h-3 w-3 shrink-0 text-[var(--eh-accent)]" />
@@ -117,8 +117,8 @@ function InlineTurnTrace({
       </button>
       {open && (
         <div className="mt-2">
-          {loading && <p className="text-[12px] text-[var(--eh-text-muted)]">Loading turn trace…</p>}
-          {err && <p className="text-[12px] text-[var(--eh-danger)]">{err}</p>}
+          {loading && <p className="text-caption text-[var(--eh-text-muted)]">Loading turn trace…</p>}
+          {err && <p className="text-caption text-[var(--eh-danger)]">{err}</p>}
           {trace && <TraceStepsList steps={trace.steps} cut={trace.cut} sessionId={trace.session} onOpenSession={onOpenSession} />}
         </div>
       )}
@@ -333,7 +333,7 @@ export function TaskThreadPanel({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-border-subtle)] pb-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <Icon name="message" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
-            <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">Task Thread · {taskKey}</span>
+            <span className="text-list font-semibold text-[var(--eh-text)]">Task Thread · {taskKey}</span>
             {mode === "thread" && threadSse && <Badge tone="success">Live</Badge>}
             {mode === "session" && sessionSse && <Badge tone="success">SSE Live</Badge>}
           </div>
@@ -362,7 +362,7 @@ export function TaskThreadPanel({
                   key={sess.id}
                   data-testid={`task-linked-session-${sess.id}`}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-[8px] border px-2 py-1 text-[12px]",
+                    "inline-flex items-center gap-1.5 rounded-[8px] border px-2 py-1 text-caption",
                     selected
                       ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/50"
                       : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60",
@@ -381,7 +381,7 @@ export function TaskThreadPanel({
                     <Badge tone={sessionTone(sess.status)} dot={running}>
                       {sess.status}
                     </Badge>
-                    {sess.branch && <span className="font-mono text-[11px] text-[var(--eh-text-faint)]">{sess.branch}</span>}
+                    {sess.branch && <span className="font-mono text-micro text-[var(--eh-text-faint)]">{sess.branch}</span>}
                   </button>
                   <Button
                     size="sm"
@@ -399,13 +399,13 @@ export function TaskThreadPanel({
         {mode === "session" && selectedSessionId ? (
           <div className="flex flex-col gap-3">
             {activeSessionHead && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--eh-text-muted)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-[var(--eh-text-muted)]">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={sessionTone(activeSessionHead.status)} dot={sessionRunning}>
                     {activeSessionHead.status}
                   </Badge>
                   {activeSessionHead.place && <span>{activeSessionHead.place}</span>}
-                  {activeSessionHead.cwd && <span className="font-mono text-[11px]">{activeSessionHead.cwd}</span>}
+                  {activeSessionHead.cwd && <span className="font-mono text-micro">{activeSessionHead.cwd}</span>}
                 </div>
                 {sessionRunning && (
                   <Button
@@ -448,7 +448,7 @@ export function TaskThreadPanel({
             {loadingThread && mergedMessages.length === 0 ? (
               <ActivityLoader size="sm" label="Loading task thread…" />
             ) : mergedMessages.length === 0 && !liveTurn ? (
-              <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+              <p className="text-caption text-[var(--eh-text-muted)]">
                 No messages in this task thread yet. Send an instruction below to start or steer {taskKey}.
               </p>
             ) : (
@@ -457,10 +457,10 @@ export function TaskThreadPanel({
                   <div
                     key={msg.id}
                     data-testid={`task-thread-msg-${msg.id}`}
-                    className="ml-auto flex max-w-[82%] flex-col gap-1 rounded-[14px] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2.5 text-[13.5px] text-[var(--eh-on-bubble-mine)]"
+                    className="ml-auto flex max-w-[82%] flex-col gap-1 rounded-[14px] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2.5 text-list text-[var(--eh-on-bubble-mine)]"
                   >
                     <Markdown source={msg.text} onOpenLink={onOpenExternal} />
-                    <span className="text-right text-[11px] opacity-70">{msg.time}</span>
+                    <span className="text-right text-micro opacity-70">{msg.time}</span>
                   </div>
                 ) : (
                   <div
@@ -468,7 +468,7 @@ export function TaskThreadPanel({
                     data-testid={`task-thread-msg-${msg.id}`}
                     className="rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/40 px-3.5 py-2.5"
                   >
-                    <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-[var(--eh-text-faint)]">
+                    <div className="mb-1 flex items-center justify-between gap-2 text-micro text-[var(--eh-text-faint)]">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--eh-text)]">
                         <LivingEmberMark size={13} state="idle" />
                         {emberName}
@@ -489,7 +489,7 @@ export function TaskThreadPanel({
             {liveTurn && typeof liveTurn.text === "string" && <LiveTurnView live={liveTurn} onOpenLink={onOpenExternal} />}
           </div>
         ) : (
-          <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          <p className="text-caption text-[var(--eh-text-muted)]">
             No thread room or runner session attached yet. Send a message below to kick off {taskKey}.
           </p>
         )}

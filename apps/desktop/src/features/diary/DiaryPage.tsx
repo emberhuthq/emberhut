@@ -210,8 +210,8 @@ export function DiaryPage() {
       <div className="mx-auto flex w-full max-w-[780px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Diary</h1>
-            <p className="text-[12.5px] text-[var(--eh-text-muted)]">Daily quick notes stream with offline-first outbox sync.</p>
+            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Diary</h1>
+            <p className="text-caption text-[var(--eh-text-muted)]">Daily quick notes stream with offline-first outbox sync.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="w-[180px]">
@@ -249,7 +249,7 @@ export function DiaryPage() {
         </div>
 
         {problem && (
-          <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-danger-soft)] px-3 py-2 text-[12.5px] text-[var(--eh-danger-text)]">
+          <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">
             <Icon name="triangle-alert" className="h-4 w-4 shrink-0" />
             <span>{problem}</span>
           </div>
@@ -283,7 +283,7 @@ export function DiaryPage() {
                 }}
                 className="flex flex-col gap-2"
               >
-                <h2 className="border-b border-[var(--eh-border-subtle)] pb-1 text-[13px] font-bold text-[var(--eh-text)]">
+                <h2 className="border-b border-[var(--eh-border-subtle)] pb-1 text-list font-semibold text-[var(--eh-text)]">
                   {formatDayHeading(group.day)}
                 </h2>
                 {group.notes.map((note) => {
@@ -297,10 +297,10 @@ export function DiaryPage() {
                         <CardBody className="flex items-start gap-2.5 py-3">
                           <Icon name="sparkles" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-accent)]" />
                           <div className="min-w-0 flex-1">
-                            <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-accent)]">
+                            <div className="text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-accent)]">
                               Ember on the day
                             </div>
-                            <p className="mt-0.5 whitespace-pre-wrap text-[13px] text-[var(--eh-text)]">{note.text}</p>
+                            <p className="mt-0.5 whitespace-pre-wrap text-list text-[var(--eh-text)]">{note.text}</p>
                           </div>
                         </CardBody>
                       </Card>
@@ -312,13 +312,13 @@ export function DiaryPage() {
                       key={note.uid}
                       className="group flex items-start gap-3 rounded-[9px] px-2.5 py-2 transition-colors hover:bg-[var(--eh-hover)]"
                     >
-                      <span className="w-[68px] shrink-0 pt-0.5 text-[11.5px] tabular-nums text-[var(--eh-text-faint)]">
+                      <span className="w-[68px] shrink-0 pt-0.5 text-caption tabular-nums text-[var(--eh-text-faint)]">
                         {new Date(note.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="whitespace-pre-wrap text-[13.5px] text-[var(--eh-text)]">{note.text}</p>
+                        <p className="whitespace-pre-wrap text-list text-[var(--eh-text)]">{note.text}</p>
                         {(unsent || refused) && (
-                          <div className="mt-1 flex items-center gap-2 text-[11px]">
+                          <div className="mt-1 flex items-center gap-2 text-micro">
                             {unsent && (
                               <Badge tone="warn">
                                 <Icon name="cloud-off" className="mr-1 h-3 w-3" />
@@ -419,7 +419,7 @@ export function DiaryPage() {
             }}
           />
           {overCount > 0 && (
-            <p className="text-[12px] text-[var(--eh-danger)]">
+            <p className="text-caption text-[var(--eh-danger)]">
               Too long to save: remove {overCount} character(s) ({MAX_NOTE_LEN} max).
             </p>
           )}

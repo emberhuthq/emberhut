@@ -238,8 +238,8 @@ export function ConnectScreen({
         <div className="flex flex-col items-center gap-3 text-center">
           <EmberMark variant="welcome" size={56} state={hutBusy || effectiveStatus?.running ? "working" : "idle"} alt="Emberhut" />
           <div>
-            <h1 className="text-[22px] font-bold tracking-[-0.025em] text-[var(--eh-text)]">Ready on this computer</h1>
-            <p className="mt-1 text-[13px] text-[var(--eh-text-muted)]">
+            <h1 className="text-page-title font-semibold tracking-[-0.025em] text-[var(--eh-text)]">Ready on this computer</h1>
+            <p className="mt-1 text-list text-[var(--eh-text-muted)]">
               Your private assistant workspace runs locally with zero setup required.
             </p>
           </div>
@@ -260,10 +260,10 @@ export function ConnectScreen({
               <div className="flex min-w-0 items-center gap-2.5">
                 <Icon name="laptop" className="h-4 w-4 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
                 <div className="min-w-0">
-                  <div className="truncate font-mono text-[12px] font-medium text-[var(--eh-text)]">
+                  <div className="truncate font-mono text-caption font-medium text-[var(--eh-text)]">
                     {effectiveStatus?.url ?? "127.0.0.1:18990"}
                   </div>
-                  <div className="truncate text-[11.5px] text-[var(--eh-text-faint)]">
+                  <div className="truncate text-caption text-[var(--eh-text-faint)]">
                     {effectiveStatus?.running
                       ? "Local server is running and ready"
                       : hutBusy
@@ -304,14 +304,14 @@ export function ConnectScreen({
             </Button>
 
             {statusMessage && (
-              <div className="flex items-center gap-2 rounded-[8px] bg-[var(--eh-success-soft)] px-3 py-2 text-[12.5px] text-[var(--eh-success-text)]">
+              <div className="flex items-center gap-2 rounded-[8px] bg-[var(--eh-success-soft)] px-3 py-2 text-caption text-[var(--eh-success-text)]">
                 <Icon name="check-circle" className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{statusMessage}</span>
               </div>
             )}
 
             {errorMessage && (
-              <div className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-[12.5px] text-[var(--eh-danger-text)]">
+              <div className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">
                 {errorMessage}
               </div>
             )}
@@ -334,7 +334,7 @@ export function ConnectScreen({
             data-testid="connect-remote-disclosure-toggle"
             aria-expanded={remoteOpen}
             onClick={() => setRemoteOpen((open) => !open)}
-            className="flex items-center justify-center gap-1.5 self-center rounded-[var(--eh-radius-sm)] px-2.5 py-1 text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors hover:text-[var(--eh-text)]"
+            className="flex items-center justify-center gap-1.5 self-center rounded-[var(--eh-radius-sm)] px-2.5 py-1 text-caption font-medium text-[var(--eh-text-muted)] transition-colors hover:text-[var(--eh-text)]"
           >
             <Icon name={remoteOpen ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Connect to an existing or remote server</span>
@@ -344,7 +344,7 @@ export function ConnectScreen({
             <div data-testid="connect-remote-disclosure-panel" className="flex flex-col gap-4">
               <Card>
                 <CardBody className="flex flex-col gap-3 py-4">
-                  <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+                  <p className="text-caption text-[var(--eh-text-muted)]">
                     Already have Emberhut running on your Home device or another server? Enter its address and a one-time pairing code.
                   </p>
 
@@ -390,7 +390,7 @@ export function ConnectScreen({
                       </Button>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[12px] text-[var(--eh-text-muted)]">
+                      <p className="text-caption text-[var(--eh-text-muted)]">
                         Get a pairing code in Settings › Devices on your Home device.
                       </p>
                       {effectiveStatus?.running && (

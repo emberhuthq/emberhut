@@ -255,7 +255,7 @@ export function WhatsAppSetupModal({
             </Badge>
             <Badge tone={repliesOn ? "success" : "neutral"}>{repliesOn ? "Replies ON" : "Replies PAUSED"}</Badge>
             {whatsapp?.linking && whatsapp.state !== "open" && (
-              <span className="text-[11.5px] text-[var(--eh-text-muted)]">Waiting for phone scan…</span>
+              <span className="text-caption text-[var(--eh-text-muted)]">Waiting for phone scan…</span>
             )}
           </div>
           <Button
@@ -275,7 +275,7 @@ export function WhatsAppSetupModal({
         {whatsapp?.error && (
           <div
             data-testid="whatsapp-error-banner"
-            className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)] px-3 py-2 text-[12px] text-[var(--eh-danger-text)]"
+            className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]"
           >
             {whatsapp.error}
           </div>
@@ -284,14 +284,14 @@ export function WhatsAppSetupModal({
         {daemonNotConfigured && (
           <div
             data-testid="whatsapp-daemon-guidance"
-            className="flex flex-col gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-warn)]/35 bg-[var(--eh-warn-soft)] p-3 text-[12px]"
+            className="flex flex-col gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-warn)]/35 bg-[var(--eh-warn-soft)] p-3 text-caption"
           >
             <div className="font-semibold text-[var(--eh-text)]">WhatsApp daemon setup</div>
             <p className="text-[var(--eh-text-muted)]">
               Ensure the WhatsApp bridge daemon is running and configured on your Central Hut before linking:
             </p>
             <div className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-1.5">
-              <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11.5px] text-[var(--eh-text)] select-all">
+              <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-caption text-[var(--eh-text)] select-all">
                 EMBERHUT_WHATSAPP_URL=http://127.0.0.1:18995
               </code>
               <Button
@@ -316,7 +316,7 @@ export function WhatsAppSetupModal({
             {waBusy && !waLinkResult && (
               <div
                 data-testid="whatsapp-qr-loading"
-                className="flex items-center gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-4 text-[12.5px] text-[var(--eh-text-muted)]"
+                className="flex items-center gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-4 text-caption text-[var(--eh-text-muted)]"
               >
                 <Icon name="loader" className="h-4 w-4 animate-spin text-[var(--eh-accent)]" />
                 <span>Requesting one-time WhatsApp QR link from Central Hut…</span>
@@ -330,13 +330,13 @@ export function WhatsAppSetupModal({
               >
                 <QrMatrixSvg value={waLinkResult.qr} sizePx={136} label="WhatsApp linking QR" />
                 <div className="flex min-w-0 flex-1 flex-col gap-2">
-                  <div className="text-[13px] font-semibold text-[var(--eh-text)]">{waLinkResult.text}</div>
-                  <p className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
+                  <div className="text-list font-semibold text-[var(--eh-text)]">{waLinkResult.text}</div>
+                  <p className="text-caption leading-relaxed text-[var(--eh-text-muted)]">
                     Central Hut serves the live auto-refreshing WhatsApp QR at this one-time link (valid ~10 minutes). Open it on screen and
                     scan with <strong>WhatsApp Business → Settings → Linked devices → Link a device</strong>.
                   </p>
                   <div className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2.5 py-1.5">
-                    <code className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-[var(--eh-text)] select-all">
+                    <code className="min-w-0 flex-1 truncate font-mono text-caption text-[var(--eh-text)] select-all">
                       {waLinkResult.qr}
                     </code>
                   </div>
@@ -373,7 +373,7 @@ export function WhatsAppSetupModal({
             {waLinkResult?.need === "phone" && (
               <div
                 data-testid="whatsapp-need-phone"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-warn)]/35 bg-[var(--eh-warn-soft)] px-3 py-2 text-[12px] text-[var(--eh-warn-text)]"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-warn)]/35 bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]"
               >
                 <span>{waLinkResult.text}</span>
                 <Button size="sm" variant="secondary" onClick={() => setActiveTab("phone")}>
@@ -385,7 +385,7 @@ export function WhatsAppSetupModal({
             {(waLinkResult?.error || requestError) && (
               <div
                 data-testid="whatsapp-link-error"
-                className="flex flex-col gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)] p-3 text-[12px] text-[var(--eh-danger-text)]"
+                className="flex flex-col gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)] p-3 text-caption text-[var(--eh-danger-text)]"
               >
                 <div>{waLinkResult?.error ?? requestError}</div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -408,7 +408,7 @@ export function WhatsAppSetupModal({
 
             {!waBusy && !waLinkResult?.qr && !waLinkResult?.error && !waLinkResult?.need && !requestError && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3">
-                <span className="text-[12.5px] text-[var(--eh-text-muted)]">
+                <span className="text-caption text-[var(--eh-text-muted)]">
                   {whatsapp?.state === "open"
                     ? `WhatsApp is currently linked${whatsapp.number ? ` as ${whatsapp.number}` : ""}. Generate a new QR link only if re-linking.`
                     : "Generate a one-time WhatsApp QR link to pair your assistant's number."}
@@ -457,26 +457,28 @@ export function WhatsAppSetupModal({
                 className="flex flex-col gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-[18px] font-bold tracking-widest text-[var(--eh-text)]">{waLinkResult.code}</span>
+                  <span className="font-mono text-section-title font-semibold tracking-widest text-[var(--eh-text)]">
+                    {waLinkResult.code}
+                  </span>
                   <Button size="sm" variant="secondary" onClick={() => copyText(waLinkResult.code!, "WhatsApp pairing code")}>
                     Copy code
                   </Button>
                 </div>
-                <div className="text-[12.5px] text-[var(--eh-text)]">{waLinkResult.text}</div>
-                <p className="text-[11.5px] text-[var(--eh-text-muted)]">
+                <div className="text-caption text-[var(--eh-text)]">{waLinkResult.text}</div>
+                <p className="text-caption text-[var(--eh-text-muted)]">
                   Open <strong>WhatsApp Business → Settings → Linked devices → Link a device → Link with phone number instead</strong>.
                 </p>
               </div>
             )}
 
             {waLinkResult?.need === "phone" && !waLinkResult.code && (
-              <div className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-warn)]/35 bg-[var(--eh-warn-soft)] px-3 py-2 text-[12px] text-[var(--eh-warn-text)]">
+              <div className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-warn)]/35 bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]">
                 {waLinkResult.text}
               </div>
             )}
 
             {(waLinkResult?.error || requestError) && (
-              <div className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)] px-3 py-2 text-[12px] text-[var(--eh-danger-text)]">
+              <div className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">
                 {waLinkResult?.error ?? requestError}
               </div>
             )}
@@ -498,9 +500,9 @@ export function WhatsAppSetupModal({
 
         {/* Linked Chats */}
         <div className="flex flex-col gap-2" data-testid="whatsapp-linked-chats">
-          <div className="text-[12.5px] font-semibold text-[var(--eh-text)]">Linked Chats ({chats.length})</div>
+          <div className="text-caption font-semibold text-[var(--eh-text)]">Linked Chats ({chats.length})</div>
           {chats.length === 0 ? (
-            <div className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2.5 text-[12px] text-[var(--eh-text-muted)]">
+            <div className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2.5 text-caption text-[var(--eh-text-muted)]">
               No WhatsApp groups or DMs linked yet. Once your number is paired, chats that mention your assistant appear here for approval.
             </div>
           ) : (
@@ -509,11 +511,11 @@ export function WhatsAppSetupModal({
                 <div key={chat.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[12.5px] font-semibold text-[var(--eh-text)]">{chat.name}</span>
+                      <span className="text-caption font-semibold text-[var(--eh-text)]">{chat.name}</span>
                       <Badge tone="neutral">{chat.kind}</Badge>
                       <Badge tone={chatStatusTone(chat.status)}>{chat.status}</Badge>
                     </div>
-                    <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">
+                    <div className="truncate text-caption text-[var(--eh-text-muted)]">
                       Room: {chat.room}
                       {chat.topics ? ` · Topics: ${chat.topics}` : ""}
                       {chat.task ? ` · ${chat.task}` : ""}
@@ -528,8 +530,8 @@ export function WhatsAppSetupModal({
         {/* Recent Sent */}
         {recentSent.length > 0 && (
           <div className="flex flex-col gap-1.5">
-            <div className="text-[12px] font-semibold text-[var(--eh-text-muted)]">Recent sent ({recentSent.length})</div>
-            <div className="flex max-h-[110px] flex-col gap-1 overflow-y-auto rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5 text-[11.5px]">
+            <div className="text-caption font-semibold text-[var(--eh-text-muted)]">Recent sent ({recentSent.length})</div>
+            <div className="flex max-h-[110px] flex-col gap-1 overflow-y-auto rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5 text-caption">
               {recentSent.slice(0, 5).map((entry, idx) => (
                 <div key={`${entry.at ?? idx}-${idx}`} className="truncate text-[var(--eh-text-muted)]">
                   <span className="font-medium text-[var(--eh-text)]">{entry.chat ?? "Chat"}:</span> {entry.text ?? ""}

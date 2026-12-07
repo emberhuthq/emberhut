@@ -30,11 +30,11 @@ export function QuoteCard({ text, surface, testId, onRemove, removeLabel, onClic
           aria-hidden="true"
           className="my-[2px] min-h-[14px] w-[2.5px] shrink-0 self-stretch rounded-full bg-[var(--eh-quote-bar)] transition-colors duration-150 group-hover/quote:bg-[var(--eh-accent)]/75"
         />
-        <p className="line-clamp-3 min-w-0 flex-1 break-words text-[12.5px] leading-[1.38] text-[var(--eh-text-muted)]">{text}</p>
+        <p className="line-clamp-3 min-w-0 flex-1 break-words text-caption leading-[1.38] text-[var(--eh-text-muted)]">{text}</p>
       </div>
       <span
         data-testid="quote-card-pill"
-        className="inline-flex self-start rounded-full bg-[var(--eh-quote-pill-bg)] px-2.5 py-1 text-[11px] font-medium leading-none text-[var(--eh-text-muted)]"
+        className="inline-flex self-start rounded-full bg-[var(--eh-quote-pill-bg)] px-2.5 py-1 text-micro font-medium leading-none text-[var(--eh-text-muted)]"
       >
         Reply
       </span>

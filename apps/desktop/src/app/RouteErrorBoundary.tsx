@@ -70,7 +70,7 @@ export class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, Route
           }
         />
         {detail && (
-          <div className="max-w-[460px] truncate rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3 py-1.5 font-mono text-[11.5px] text-[var(--eh-text-faint)]">
+          <div className="max-w-[460px] truncate rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3 py-1.5 font-mono text-caption text-[var(--eh-text-faint)]">
             {detail}
           </div>
         )}

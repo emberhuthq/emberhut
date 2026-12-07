@@ -13,8 +13,9 @@ pub(crate) struct Theme;
 /// `theme`'s arguments: each one given changes, the rest stay; none given reads the choice.
 #[derive(Clone, Debug, Default, Deserialize, utoipa::ToSchema, garde::Validate)]
 pub(crate) struct ThemeArgs {
-    /// The preset (accent family): linear (the default), raycast, arc, obsidian, nord, emerald,
-    /// paper, graphite, blue, teal, green, orange, rose or purple.
+    /// The preset (accent family): monochrome (the default: Light and Warm Dark), pure-black,
+    /// liquid-glass, or an earlier one (linear, raycast, arc, obsidian, nord, emerald, paper,
+    /// graphite, blue, teal, green, orange, rose or purple).
     #[garde(length(max = 32))]
     preset: Option<String>,
     /// Light, dark, or as the system is.
@@ -180,7 +181,7 @@ impl Tool for Theme {
 
     fn description(&self) -> &'static str {
         "The apps' colour theme and appearance settings, the same on every device of the user's. \
-         Without arguments: the current choice (preset — linear by default, appearance, custom \
+         Without arguments: the current choice (preset — monochrome by default, appearance, custom \
          accent, density, radius, font, contrast, chatStyle) and whether its accent reads well \
          (WCAG AA). With any argument: changes those, keeps the rest, and every app follows at \
          once. A custom accent that reads badly is darkened or lightened until it reads; the \

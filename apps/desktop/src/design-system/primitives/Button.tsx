@@ -2,7 +2,7 @@ import { Icon } from "./Icon.tsx";
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { cn } from "../utils/cn.ts";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "subtle";
+export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger" | "danger-outline" | "subtle" | "link";
 export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -16,22 +16,31 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   ref?: Ref<HTMLButtonElement>;
 }
 
+/**
+ * Shadowless pills. `primary` is the one loud action per view (the brand trio); `secondary` is
+ * the resting control; `outline` and `ghost` stay quiet; `danger` is reserved for destruction.
+ */
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary:
-    "bg-[var(--eh-accent)] text-[var(--eh-on-accent)] border border-transparent shadow-[var(--eh-shadow-sm)] hover:brightness-105 active:brightness-95",
+  primary: "bg-[var(--eh-brand)] text-[var(--eh-brand-fg)] border border-transparent hover:bg-[var(--eh-brand-hover)]",
   secondary:
-    "bg-[var(--eh-surface-raised)] text-[var(--eh-text)] border border-[var(--eh-border)] shadow-[inset_0_1px_0_var(--eh-inner-highlight)] hover:bg-[var(--eh-hover)] active:bg-[var(--eh-pressed)]",
-  subtle: "bg-[var(--eh-accent-soft)] text-[var(--eh-accent)] border border-transparent hover:brightness-95 active:brightness-90",
+    "bg-[var(--eh-control-fill)] text-[var(--eh-text)] border border-transparent hover:bg-[var(--eh-control-fill-hover)] active:bg-[var(--eh-control-active)]",
+  outline:
+    "bg-transparent text-[var(--eh-text)] border border-[var(--eh-border-default)] hover:bg-[var(--eh-nav-hover)] hover:border-[var(--eh-border-heavy)]",
+  subtle:
+    "bg-[var(--eh-brand-accent-bg)] text-[var(--eh-text)] border border-transparent hover:bg-[var(--eh-control-fill-hover)] active:bg-[var(--eh-control-active)]",
   ghost:
-    "bg-transparent text-[var(--eh-text-muted)] border border-transparent hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)] active:bg-[var(--eh-pressed)]",
-  danger:
-    "bg-[var(--eh-danger)] text-[var(--eh-on-status)] border border-transparent shadow-[var(--eh-shadow-sm)] hover:brightness-105 active:brightness-95",
+    "bg-transparent text-[var(--eh-text-muted)] border border-transparent hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)] active:bg-[var(--eh-control-fill-hover)]",
+  danger: "bg-[var(--eh-danger)] text-[var(--eh-on-status)] border border-transparent hover:brightness-95 active:brightness-90",
+  "danger-outline":
+    "bg-transparent text-[var(--eh-status-error-text)] border border-[var(--eh-status-error)]/45 hover:bg-[var(--eh-status-error-bg)]",
+  link: "h-auto! px-0! bg-transparent text-[var(--eh-text)] border border-transparent underline-offset-4 hover:underline",
 };
 
+/** Control heights 32 / 36 / 44 (density-aware) on pill radii. */
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: "h-[var(--eh-control-h-sm)] px-2.5 text-[12.5px] gap-1.5 rounded-[var(--eh-radius-sm)]",
-  md: "h-[var(--eh-control-h-md)] px-3.5 text-[13px] gap-2 rounded-[var(--eh-radius-md)]",
-  lg: "h-[var(--eh-control-h-lg)] px-4 text-[13.5px] gap-2 rounded-[var(--eh-radius-md)]",
+  sm: "h-[var(--eh-control-h-sm)] px-3 text-caption gap-1.5 rounded-full",
+  md: "h-[var(--eh-control-h-md)] px-4 text-list gap-2 rounded-full",
+  lg: "h-[var(--eh-control-h-lg)] px-5 text-body gap-2 rounded-full",
 };
 
 /** Accessible button primitive synced to theme tokens with optional keyboard shortcut badge. */
@@ -59,9 +68,9 @@ export function Button({
       disabled={isDisabled}
       aria-busy={loading || undefined}
       className={cn(
-        "inline-flex select-none items-center justify-center font-medium tracking-[-0.01em] transition-[background-color,border-color,color,transform,filter] duration-120 ease-out",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--eh-accent)]",
-        "active:scale-[0.985] disabled:pointer-events-none disabled:opacity-45",
+        "inline-flex select-none items-center justify-center font-medium shadow-none transition-[background-color,border-color,color,filter] duration-120 ease-out",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--eh-focus-ring)]",
+        "disabled:pointer-events-none disabled:opacity-45",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         fullWidth && "w-full",
@@ -76,10 +85,10 @@ export function Button({
         <kbd
           aria-hidden="true"
           className={cn(
-            "ml-0.5 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none tracking-tight",
+            "ml-0.5 inline-flex h-5 items-center rounded-[4px] px-1.5 text-micro font-medium leading-none",
             variant === "primary" || variant === "danger"
-              ? "border border-current/20 bg-black/15 text-current"
-              : "border border-[var(--eh-border)] bg-[var(--eh-surface)] text-[var(--eh-text-faint)]",
+              ? "border border-current/20 bg-current/10 text-current"
+              : "border border-[var(--eh-border-default)] bg-[var(--eh-surface-l1)] text-[var(--eh-text-faint)]",
           )}
         >
           {shortcut}

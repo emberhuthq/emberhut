@@ -18,7 +18,7 @@ export function PhasePlaceholderView({ route }: PhasePlaceholderViewProps) {
           <Badge tone="info" variant="soft">
             Phase {meta.phase} Route
           </Badge>
-          <span className="font-mono text-[11px] text-[var(--eh-text-faint)]">{route.kind}</span>
+          <span className="font-mono text-micro text-[var(--eh-text-faint)]">{route.kind}</span>
         </div>
         <EmptyState
           icon={<Icon name="layers" className="h-5 w-5 text-[var(--eh-accent)]" />}

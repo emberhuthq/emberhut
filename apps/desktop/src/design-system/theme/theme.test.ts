@@ -1,7 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { builtInPresets, builtInTheme, linearDark, linearLight, paperDark, paperLight } from "./builtIn.ts";
+import {
+  builtInPresets,
+  builtInTheme,
+  linearDark,
+  linearLight,
+  liquidGlassDark,
+  monochromeDark,
+  monochromeLight,
+  paperDark,
+  paperLight,
+  pureBlackDark,
+} from "./builtIn.ts";
+import { quietThemeFor } from "./quietThemes.ts";
 import {
   applyHighContrastTokens,
   contrastRatio,
@@ -14,16 +26,18 @@ import {
 import { tokensToCssVars } from "./cssTokens.ts";
 
 describe("Theme tokens and WCAG AA contrast", () => {
-  it("matches server v2 Linear default and preserves Paper tokens", () => {
-    expect(builtInTheme.version).toBe(2);
-    expect(builtInTheme.choice.preset).toBe("linear");
+  it("matches server v3 Monochrome default and preserves Linear and Paper tokens", () => {
+    expect(builtInTheme.version).toBe(3);
+    expect(builtInTheme.choice.preset).toBe("monochrome");
     expect(builtInTheme.choice.density).toBe("comfortable");
     expect(builtInTheme.choice.radius).toBe("balanced");
     expect(builtInTheme.choice.font).toBe("sans");
     expect(builtInTheme.choice.contrast).toBe("standard");
     expect(builtInTheme.choice.chatStyle).toBe("open");
-    expect(builtInPresets).toHaveLength(14);
-    expect(builtInPresets[0]?.id).toBe("linear");
+    expect(builtInPresets).toHaveLength(17);
+    expect(builtInPresets.slice(0, 3).map((p) => p.id)).toEqual(["monochrome", "pure-black", "liquid-glass"]);
+    expect(builtInTheme.tokens.light.accent).toBe("#0A0A0A");
+    expect(builtInTheme.tokens.dark.accent).toBe("#D6D2C7");
     expect(linearLight.background).toBe("#F9FAFB");
     expect(linearLight.accent).toBe("#4F46E5");
     expect(linearDark.background).toBe("#0B0C0E");
@@ -89,7 +103,11 @@ describe("Theme tokens and WCAG AA contrast", () => {
     expect(vars["--eh-surface"]).toBe("#111215");
     expect(vars["--eh-accent"]).toBe("#818CF8");
     expect(vars["--eh-goal-1"]).toBe("#FF9F0A");
-    expect(vars["--eh-radius-md"]).toBe("9px");
+    expect(vars["--eh-radius-md"]).toBe("12px");
+    expect(vars["--eh-radius-lg"]).toBe("16px");
+    expect(vars["--eh-radius-composer"]).toBe("28px");
+    expect(vars["--eh-control-h-md"]).toBe("36px");
+    expect(vars["--eh-control-h-lg"]).toBe("44px");
     expect(vars["--eh-font-size-base"]).toBe("14px");
 
     const compactSharpMono = tokensToCssVars(applyHighContrastTokens(linearLight), "light", {
@@ -99,10 +117,10 @@ describe("Theme tokens and WCAG AA contrast", () => {
       contrast: "high",
       chatStyle: "bubbles",
     });
-    expect(compactSharpMono["--eh-radius-sm"]).toBe("3px");
-    expect(compactSharpMono["--eh-radius-lg"]).toBe("6px");
+    expect(compactSharpMono["--eh-radius-sm"]).toBe("4px");
+    expect(compactSharpMono["--eh-radius-lg"]).toBe("8px");
     expect(compactSharpMono["--eh-font-size-base"]).toBe("13px");
-    expect(compactSharpMono["--eh-control-h-md"]).toBe("30px");
+    expect(compactSharpMono["--eh-control-h-md"]).toBe("32px");
     expect(compactSharpMono["--eh-font-ui"]).toContain("JetBrains Mono");
     expect(compactSharpMono["--eh-border"]).toBe(applyHighContrastTokens(linearLight).border);
     expect(compactSharpMono["--eh-border"]).not.toBe(tokensToCssVars(linearLight, "light")["--eh-border"]);
@@ -114,11 +132,36 @@ describe("Theme tokens and WCAG AA contrast", () => {
       contrast: "standard",
       chatStyle: "open",
     });
-    expect(spaciousRoundedEditorial["--eh-radius-lg"]).toBe("18px");
-    expect(spaciousRoundedEditorial["--eh-font-size-base"]).toBe("14.5px");
+    expect(spaciousRoundedEditorial["--eh-radius-lg"]).toBe("20px");
+    expect(spaciousRoundedEditorial["--eh-font-size-base"]).toBe("14px");
     expect(spaciousRoundedEditorial["--eh-font-ui"]).toContain("Newsreader");
     expect(readableOn("#FFFDF9")).toBe("#0B0D10");
     expect(normalizeHex("#abc")).toBe("#AABBCC");
+  });
+
+  it("swaps in the quiet monochrome palettes for the four themes and leaves earlier presets alone", () => {
+    const light = tokensToCssVars(monochromeLight, "light", { preset: "monochrome" });
+    expect(light["--eh-brand"]).toBe("hsl(0 0% 4%)");
+    expect(light["--eh-border-default"]).toBe("hsl(0 0% 0% / 0.09)");
+    expect(light["--eh-shadow-sm"]).toBe("none");
+    expect(light["--eh-agent-hue-6"]).toBe("hsl(200 65% 48%)");
+
+    const warm = tokensToCssVars(monochromeDark, "dark", { preset: "monochrome" });
+    expect(warm["--eh-bg"]).toBe("hsl(60 4% 11%)");
+    expect(warm["--eh-brand"]).toBe("hsl(44 16% 81%)");
+    expect(warm["--eh-surface-l4"]).toBe("hsl(60 3% 29%)");
+
+    expect(tokensToCssVars(pureBlackDark, "dark", { preset: "pure-black" })["--eh-bg"]).toBe("hsl(0 0% 0%)");
+    const glass = tokensToCssVars(liquidGlassDark, "dark", { preset: "liquid-glass" });
+    expect(glass["--eh-popover-bg"]).toBe("hsl(240 5% 11% / 0.62)");
+    expect(glass["--eh-toast-bg"]).toBe("hsl(240 5% 11%)");
+    expect(quietThemeFor("liquid-glass", "light")).toBe("light");
+    expect(quietThemeFor("linear", "dark")).toBeNull();
+
+    const linear = tokensToCssVars(linearDark, "dark", { preset: "linear" });
+    expect(linear["--eh-accent"]).toBe("#818CF8");
+    expect(linear["--eh-brand"]).toBe("#818CF8");
+    expect(linear["--eh-shadow-sm"]).not.toBe("none");
   });
 
   it("contains zero hardcoded hex color literals in UI primitives, gallery, shell, settings, chat, or app views", () => {

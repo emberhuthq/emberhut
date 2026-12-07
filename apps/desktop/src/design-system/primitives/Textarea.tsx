@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type Ref, type TextareaHTMLAttributes } from "react";
 import { cn } from "../utils/cn.ts";
+import { FIELD_EDGE_ERROR, FIELD_EDGE_SELF, FIELD_ERROR_TEXT, FIELD_FRAME, FIELD_HINT, FIELD_LABEL } from "./fieldLook.ts";
 
 export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string;
@@ -42,7 +43,7 @@ export function Textarea({
     if (!autoGrow || !innerRef.current) return;
     const el = innerRef.current;
     el.style.height = "auto";
-    const lineHeight = 21;
+    const lineHeight = 22;
     const maxHeight = maxRows * lineHeight + 16;
     el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`;
   }, [value, autoGrow, maxRows]);
@@ -63,7 +64,7 @@ export function Textarea({
   return (
     <div className={cn("flex w-full flex-col gap-1.5", className)}>
       {label && (
-        <label htmlFor={areaId} className="text-[12.5px] font-medium text-[var(--eh-text)]">
+        <label htmlFor={areaId} className={FIELD_LABEL}>
           {label}
         </label>
       )}
@@ -77,22 +78,20 @@ export function Textarea({
         aria-describedby={describedBy}
         onKeyDown={handleKeyDown}
         className={cn(
-          "w-full resize-none rounded-[10px] border bg-[var(--eh-surface)] px-3 py-2 text-[13.5px] leading-[1.5] text-[var(--eh-text)] placeholder:text-[var(--eh-text-faint)]",
-          "transition-[border-color,box-shadow] duration-120 focus:outline-none",
-          error
-            ? "border-[var(--eh-danger)] focus:ring-2 focus:ring-[var(--eh-danger)]/30"
-            : "border-[var(--eh-border)] focus:border-[var(--eh-accent)] focus:ring-2 focus:ring-[var(--eh-focus-ring)]",
+          "w-full resize-none px-3 py-2 text-body placeholder:text-[var(--eh-text-faint)] focus:outline-none",
+          FIELD_FRAME,
+          error ? FIELD_EDGE_ERROR : FIELD_EDGE_SELF,
           disabled && "opacity-55",
         )}
         {...rest}
       />
       {error && (
-        <p id={errorId} className="text-[12px] text-[var(--eh-danger)]">
+        <p id={errorId} className={FIELD_ERROR_TEXT}>
           {error}
         </p>
       )}
       {!error && hint && (
-        <p id={hintId} className="text-[12px] text-[var(--eh-text-muted)]">
+        <p id={hintId} className={FIELD_HINT}>
           {hint}
         </p>
       )}

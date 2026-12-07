@@ -214,13 +214,23 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
       </ThemeProvider>,
     );
 
-    for (const preset of builtInPresets) {
+    for (const preset of builtInPresets.filter((p) => p.group !== "quiet")) {
       expect(screen.getByTestId(`preset-card-${preset.id}`)).toBeInTheDocument();
     }
-    expect(screen.getByTestId("preset-card-linear")).toHaveAttribute("aria-pressed", "true");
+    for (const id of ["light", "warm-dark", "pure-black", "liquid-glass"]) {
+      expect(screen.getByTestId(`theme-option-${id}`)).toBeInTheDocument();
+    }
+    const startTheme = document.documentElement.getAttribute("data-scheme") === "dark" ? "warm-dark" : "light";
+    expect(screen.getByTestId(`theme-option-${startTheme}`)).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("theme-option-pure-black"));
+    expect(document.documentElement.getAttribute("data-preset")).toBe("pure-black");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("pure-black");
+    expect(screen.getByTestId("theme-option-pure-black")).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.click(screen.getByTestId("preset-card-arc"));
     expect(document.documentElement.getAttribute("data-preset")).toBe("arc");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("custom");
 
     fireEvent.click(screen.getByRole("radio", { name: "Compact" }));
     expect(document.documentElement.getAttribute("data-density")).toBe("compact");
@@ -228,7 +238,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
 
     fireEvent.click(screen.getByRole("radio", { name: "Sharp" }));
     expect(document.documentElement.getAttribute("data-radius")).toBe("sharp");
-    expect(document.documentElement.style.getPropertyValue("--eh-radius-md")).toBe("4px");
+    expect(document.documentElement.style.getPropertyValue("--eh-radius-md")).toBe("6px");
 
     fireEvent.click(screen.getByRole("radio", { name: "Editorial" }));
     expect(document.documentElement.getAttribute("data-font")).toBe("editorial");

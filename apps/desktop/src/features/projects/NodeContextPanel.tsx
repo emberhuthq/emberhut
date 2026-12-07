@@ -210,7 +210,7 @@ export function NodeContextPanel({ roomId, compact = false, initialCard, initial
   return (
     <div data-testid={compact ? "task-node-context" : undefined} className="flex flex-col gap-3">
       {problem && (
-        <div className="rounded-[9px] bg-[var(--eh-danger-soft)] px-3 py-2 text-[12.5px] text-[var(--eh-danger-text)]">{problem}</div>
+        <div className="rounded-[9px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">{problem}</div>
       )}
 
       <Card>
@@ -219,7 +219,7 @@ export function NodeContextPanel({ roomId, compact = false, initialCard, initial
           <div className="flex items-center gap-2">
             <span
               className={cn(
-                "font-mono text-[11.5px] tabular-nums",
+                "font-mono text-caption tabular-nums",
                 charCount > CARD_MAX_CHARS ? "text-[var(--eh-danger)]" : "text-[var(--eh-text-faint)]",
               )}
             >
@@ -234,7 +234,7 @@ export function NodeContextPanel({ roomId, compact = false, initialCard, initial
         </CardHeader>
         <CardBody className="flex flex-col gap-2.5">
           {!editingCard && compact ? (
-            <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--eh-text-muted)]">
+            <p className="whitespace-pre-wrap text-caption leading-relaxed text-[var(--eh-text-muted)]">
               {activeCard?.summary || "No node summary card yet."}
             </p>
           ) : (
@@ -247,7 +247,7 @@ export function NodeContextPanel({ roomId, compact = false, initialCard, initial
                 placeholder="Distill goal, current state, key decisions, and promised interfaces…"
               />
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[12px] text-[var(--eh-text-muted)]">Shared across ancestors and sideways links.</span>
+                <span className="text-caption text-[var(--eh-text-muted)]">Shared across ancestors and sideways links.</span>
                 <div className="flex items-center gap-1.5">
                   {compact && (
                     <Button
@@ -293,7 +293,7 @@ export function NodeContextPanel({ roomId, compact = false, initialCard, initial
         </CardHeader>
         <CardBody className="flex flex-col gap-2.5">
           {links.length === 0 ? (
-            <p className="text-[12.5px] text-[var(--eh-text-muted)]">No sideways links yet.</p>
+            <p className="text-caption text-[var(--eh-text-muted)]">No sideways links yet.</p>
           ) : (
             <div className="flex flex-col gap-1.5">
               {links.map((link) => (
@@ -307,8 +307,8 @@ export function NodeContextPanel({ roomId, compact = false, initialCard, initial
                       {link.kind} {directionArrow(link.direction)}
                     </Badge>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13px] font-medium text-[var(--eh-text)]">{link.peerName}</div>
-                      {link.note && <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">{link.note}</div>}
+                      <div className="truncate text-list font-medium text-[var(--eh-text)]">{link.peerName}</div>
+                      {link.note && <div className="truncate text-caption text-[var(--eh-text-muted)]">{link.note}</div>}
                     </div>
                     <Icon name="arrow-right" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
                   </button>
@@ -329,7 +329,7 @@ export function NodeContextPanel({ roomId, compact = false, initialCard, initial
 
           {showAddLink && targets.length > 0 && (
             <div className="flex flex-col gap-2.5 border-t border-[var(--eh-border-subtle)] pt-3">
-              <div className="text-[12px] font-semibold text-[var(--eh-text)]">Add sideways link</div>
+              <div className="text-caption font-semibold text-[var(--eh-text)]">Add sideways link</div>
               <div className="flex flex-wrap gap-1.5">
                 {targets.map((t) => (
                   <Chip key={t.id} label={t.name} selected={effectiveTarget === t.id} onClick={() => setSelectedTarget(t.id)} />

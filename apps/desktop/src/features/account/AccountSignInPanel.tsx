@@ -1,7 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cloudAccountApi, formatMachineLastSeen, isLoopbackServerUrl, linkLocalHutToAccount, relayConnectHint } from "@/api/account.ts";
 import type { EmberhutApiClient } from "@/api/client.ts";
-import { Badge, Button, Card, CardBody, Dialog, Input, Select, cn, useTheme, useToast, Icon } from "@/design-system/index.ts";
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  Dialog,
+  GOOGLE_MARK_COLORS,
+  Input,
+  Select,
+  cn,
+  useTheme,
+  useToast,
+  Icon,
+} from "@/design-system/index.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { AccountAuthState, AccountProviderConfig, AccountSignInProvider } from "@/shared/ipc.ts";
 
@@ -43,16 +56,19 @@ function GoogleMark() {
   return (
     <svg viewBox="0 0 18 18" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
       <path
-        fill="#4285F4"
+        fill={GOOGLE_MARK_COLORS.blue}
         d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"
       />
       <path
-        fill="#34A853"
+        fill={GOOGLE_MARK_COLORS.green}
         d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.71H.96v2.33A9 9 0 0 0 9 18z"
       />
-      <path fill="#FBBC05" d="M3.97 10.71A5.4 5.4 0 0 1 3.69 9c0-.59.1-1.17.28-1.71V4.96H.96a9 9 0 0 0 0 8.08l3.01-2.33z" />
       <path
-        fill="#EA4335"
+        fill={GOOGLE_MARK_COLORS.yellow}
+        d="M3.97 10.71A5.4 5.4 0 0 1 3.69 9c0-.59.1-1.17.28-1.71V4.96H.96a9 9 0 0 0 0 8.08l3.01-2.33z"
+      />
+      <path
+        fill={GOOGLE_MARK_COLORS.red}
         d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.96l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"
       />
     </svg>
@@ -226,10 +242,10 @@ export function AccountSignInPanel({
           <div className="flex items-center gap-2">
             <Icon name="cloud" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
             <div>
-              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">
+              <div className="text-list font-semibold text-[var(--eh-text)]">
                 {isOnboarding ? "Sign in or create an Emberhut account" : "Cloud Account & Hut Directory"}
               </div>
-              <div className="text-[11.5px] text-[var(--eh-text-muted)]">
+              <div className="text-caption text-[var(--eh-text-muted)]">
                 {isOnboarding
                   ? "Optional cloud sync across your devices. You can skip and run Emberhut locally with no account."
                   : variant === "connect"
@@ -283,7 +299,7 @@ export function AccountSignInPanel({
         {auth?.error && (
           <div
             data-testid="cloud-account-error"
-            className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-[12px] text-[var(--eh-danger-text)]"
+            className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]"
           >
             {auth.error}
           </div>
@@ -296,18 +312,18 @@ export function AccountSignInPanel({
             className="flex flex-col gap-3 rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] p-3.5"
           >
             {auth.signIn.kind === "starting" && (
-              <div className="text-[12.5px] text-[var(--eh-text-muted)]">Asking your account provider for a sign-in session…</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Asking your account provider for a sign-in session…</div>
             )}
 
             {auth.signIn.kind === "device_code" && (
               <div className="flex flex-col gap-2.5">
-                <div className="text-[12.5px] text-[var(--eh-text-muted)]">
+                <div className="text-caption text-[var(--eh-text-muted)]">
                   Open the sign-in page in your browser and confirm this one-time code:
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5">
                   <code
                     data-testid="cloud-account-user-code"
-                    className="rounded-[8px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-3 py-1.5 font-mono text-[20px] font-bold tracking-wider text-[var(--eh-text)]"
+                    className="rounded-[8px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-3 py-1.5 font-mono text-section-title font-semibold tracking-wider text-[var(--eh-text)]"
                   >
                     {auth.signIn.userCode}
                   </code>
@@ -345,7 +361,7 @@ export function AccountSignInPanel({
 
             {auth.signIn.kind === "pkce_window" && (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[12.5px] text-[var(--eh-text-muted)]">
+                <span className="text-caption text-[var(--eh-text-muted)]">
                   {auth.signIn.provider
                     ? `Finish signing in with ${PROVIDER_LABELS[auth.signIn.provider]} inside the browser window that opened.`
                     : "Finish signing in inside the browser window that opened."}
@@ -459,7 +475,7 @@ export function AccountSignInPanel({
         {/* Prominent Onboarding Skip Option */}
         {isOnboarding && onSkip && auth?.phase !== "signed_in" && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--eh-border-subtle)] pt-3">
-            <span className="text-[12px] text-[var(--eh-text-muted)]">
+            <span className="text-caption text-[var(--eh-text-muted)]">
               Skip to set up a local or self-hosted Hut with no cloud account required.
             </span>
             <Button size="md" variant="secondary" data-testid="onboarding-skip-account" onClick={onSkip}>
@@ -472,7 +488,7 @@ export function AccountSignInPanel({
         {active && auth?.phase === "signed_in" && (
           <div className="flex flex-col gap-3">
             {active.unkeptReason && (
-              <div className="text-[12px] text-[var(--eh-text-muted)]">Signed in until the app quits: {active.unkeptReason}</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">Signed in until the app quits: {active.unkeptReason}</div>
             )}
 
             <div className="flex flex-wrap items-end justify-between gap-2">
@@ -492,7 +508,7 @@ export function AccountSignInPanel({
                   />
                 </div>
               ) : (
-                <div className="text-[12.5px] text-[var(--eh-text-muted)]">
+                <div className="text-caption text-[var(--eh-text-muted)]">
                   Signed in as <span className="font-medium text-[var(--eh-text)]">{active.email ?? active.accountId}</span> ·{" "}
                   <span className="font-mono">{active.relayDomain}</span>
                 </div>
@@ -534,7 +550,7 @@ export function AccountSignInPanel({
             {/* Directory Machines List */}
             <div className="flex flex-col gap-2 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11.5px] font-semibold uppercase tracking-wider text-[var(--eh-text-faint)]">
+                <span className="text-caption font-semibold uppercase tracking-wider text-[var(--eh-text-faint)]">
                   Linked Huts ({auth.machines?.length ?? 0})
                 </span>
                 {variant === "settings" && (
@@ -553,9 +569,9 @@ export function AccountSignInPanel({
               </div>
 
               {auth.machines === null ? (
-                <div className="text-[12px] text-[var(--eh-text-muted)]">Fetching your huts…</div>
+                <div className="text-caption text-[var(--eh-text-muted)]">Fetching your huts…</div>
               ) : auth.machines.length === 0 ? (
-                <div className="text-[12px] text-[var(--eh-text-muted)]">No huts in your account yet.</div>
+                <div className="text-caption text-[var(--eh-text-muted)]">No huts in your account yet.</div>
               ) : (
                 <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
                   {auth.machines.map((machine) => {
@@ -571,8 +587,8 @@ export function AccountSignInPanel({
                           />
                           <Icon name="server" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
                           <div className="min-w-0">
-                            <div className="truncate text-[13px] font-medium text-[var(--eh-text)]">{machine.name}</div>
-                            <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">
+                            <div className="truncate text-list font-medium text-[var(--eh-text)]">{machine.name}</div>
+                            <div className="truncate text-caption text-[var(--eh-text-muted)]">
                               {machine.connected ? "Connected" : `Last seen ${formatMachineLastSeen(machine.lastSeen)}`}
                             </div>
                           </div>
@@ -596,7 +612,7 @@ export function AccountSignInPanel({
                             </Button>
                           ) : (
                             <>
-                              <span className="text-[11.5px] text-[var(--eh-text-muted)]">Unlink {machine.name}?</span>
+                              <span className="text-caption text-[var(--eh-text-muted)]">Unlink {machine.name}?</span>
                               <Button size="sm" variant="ghost" onClick={() => setUnlinkAskId(null)}>
                                 Cancel
                               </Button>
@@ -627,7 +643,7 @@ export function AccountSignInPanel({
               )}
 
               {variant === "settings" && !canLinkLocal && (
-                <div className="text-[11.5px] text-[var(--eh-text-faint)]">
+                <div className="text-caption text-[var(--eh-text-faint)]">
                   Adding a hut works only while connected to a server running on this computer.
                 </div>
               )}
@@ -635,7 +651,7 @@ export function AccountSignInPanel({
 
             {/* Danger Zone: Self-Service Account Deletion */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--eh-border-subtle)] pt-3">
-              <div className="text-[11.5px] text-[var(--eh-text-muted)]">
+              <div className="text-caption text-[var(--eh-text-muted)]">
                 Permanently remove your Emberhut cloud account and clear its local encrypted tokens.
               </div>
               <Button
@@ -686,7 +702,7 @@ export function AccountSignInPanel({
       >
         <div
           data-testid="delete-account-dialog-content"
-          className="flex flex-col gap-2.5 text-[13px] leading-relaxed text-[var(--eh-text-muted)]"
+          className="flex flex-col gap-2.5 text-list leading-relaxed text-[var(--eh-text-muted)]"
         >
           <p>
             This permanently deletes your Emberhut account (

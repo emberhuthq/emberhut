@@ -23,22 +23,27 @@ export interface PresetCardModel {
   dark: ThemeTokens;
 }
 
+const QUIET_FALLBACK_IDS = new Set(["monochrome", "pure-black", "liquid-glass"]);
 const MODERN_FALLBACK_IDS = new Set(["linear", "raycast", "arc", "obsidian", "nord", "emerald"]);
 const BUILT_IN_BY_ID = new Map(builtInPresets.map((preset) => [preset.id, preset]));
 
-/** Groups presets from the server or built-in fallback into Modern and Classic cards, preserving server order. */
-export function groupPresets(page: ThemePage): { modern: PresetCardModel[]; classic: PresetCardModel[] } {
+/**
+ * Groups presets from the server or built-in fallback into Quiet (the monochrome themes), Modern and Classic cards,
+ * preserving server order.
+ */
+export function groupPresets(page: ThemePage): { quiet: PresetCardModel[]; modern: PresetCardModel[]; classic: PresetCardModel[] } {
   const custom = page.choice.accent !== null;
+  const quiet: PresetCardModel[] = [];
   const modern: PresetCardModel[] = [];
   const classic: PresetCardModel[] = [];
 
   for (const preset of page.presets) {
     const fallback = BUILT_IN_BY_ID.get(preset.id);
     const group: ThemePresetGroup =
-      preset.group === "modern"
-        ? "modern"
-        : preset.group === "classic"
-          ? "classic"
+      preset.group === "quiet" || preset.group === "modern" || preset.group === "classic"
+        ? (preset.group as ThemePresetGroup)
+        : QUIET_FALLBACK_IDS.has(preset.id)
+          ? "quiet"
           : MODERN_FALLBACK_IDS.has(preset.id)
             ? "modern"
             : "classic";
@@ -52,14 +57,16 @@ export function groupPresets(page: ThemePage): { modern: PresetCardModel[]; clas
       light: preset.light,
       dark: preset.dark,
     };
-    if (group === "modern") {
+    if (group === "quiet") {
+      quiet.push(card);
+    } else if (group === "modern") {
       modern.push(card);
     } else {
       classic.push(card);
     }
   }
 
-  return { modern, classic };
+  return { quiet, modern, classic };
 }
 
 export const APPEARANCE_OPTIONS: readonly { value: Appearance; label: string; icon: IconName }[] = [

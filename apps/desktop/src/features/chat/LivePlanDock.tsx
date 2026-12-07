@@ -47,7 +47,7 @@ export function LivePlanDock({ items }: LivePlanDockProps) {
           className="flex w-full items-center gap-2 text-left"
         >
           <Icon name="list-checks" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--eh-text)]">{headline}</span>
+          <span className="min-w-0 flex-1 truncate text-caption font-medium text-[var(--eh-text)]">{headline}</span>
           <div className="hidden w-20 sm:block">
             <ProgressBar value={ratio} size="sm" tone={doneCount === totalCount ? "success" : "accent"} />
           </div>
@@ -67,7 +67,7 @@ export function LivePlanDock({ items }: LivePlanDockProps) {
               <li
                 key={item.id}
                 className={cn(
-                  "flex items-start gap-2 rounded-[8px] px-2 py-1 text-[12px]",
+                  "flex items-start gap-2 rounded-[8px] px-2 py-1 text-caption",
                   item.status === "in_progress" && "bg-[var(--eh-accent-soft)]",
                 )}
               >
@@ -82,7 +82,7 @@ export function LivePlanDock({ items }: LivePlanDockProps) {
                 >
                   {item.title}
                   {item.status === "in_progress" && item.activeLabel && item.activeLabel !== item.title && (
-                    <span className="ml-1.5 text-[11px] text-[var(--eh-text-muted)]">— {item.activeLabel}</span>
+                    <span className="ml-1.5 text-micro text-[var(--eh-text-muted)]">— {item.activeLabel}</span>
                   )}
                 </span>
               </li>

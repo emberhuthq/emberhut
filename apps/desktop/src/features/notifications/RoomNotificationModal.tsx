@@ -7,7 +7,19 @@ import type {
   RoomNotificationIcon,
   RoomNotificationPrefs,
 } from "@/api/types.ts";
-import { Badge, Button, Dialog, IconButton, Input, SegmentedControl, Select, cn, useToast, Icon } from "@/design-system/index.ts";
+import {
+  Badge,
+  Button,
+  Dialog,
+  IconButton,
+  Input,
+  ROOM_BADGE_DEFAULT_COLOR,
+  SegmentedControl,
+  Select,
+  cn,
+  useToast,
+  Icon,
+} from "@/design-system/index.ts";
 import { bytesToBase64DataUrl } from "@/features/fileViewer/fileViewerUtils.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import {
@@ -406,7 +418,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
         {/* Live Notification Preview Card */}
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+            <span className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
               Live notification preview
             </span>
             <Button
@@ -434,12 +446,12 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
             />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex items-center justify-between gap-2">
-                <span data-testid="room-notif-preview-title" className="truncate text-[13.5px] font-semibold text-[var(--eh-text)]">
+                <span data-testid="room-notif-preview-title" className="truncate text-list font-semibold text-[var(--eh-text)]">
                   {previewNotification?.title ?? roomName}
                 </span>
-                <span className="shrink-0 text-[11px] text-[var(--eh-text-faint)]">now</span>
+                <span className="shrink-0 text-micro text-[var(--eh-text-faint)]">now</span>
               </div>
-              <p data-testid="room-notif-preview-body" className="line-clamp-2 text-[12.5px] leading-snug text-[var(--eh-text-muted)]">
+              <p data-testid="room-notif-preview-body" className="line-clamp-2 text-caption leading-snug text-[var(--eh-text-muted)]">
                 {previewNotification?.body ?? "New message"}
               </p>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -484,7 +496,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
 
         {/* Delivery Mode + Mute Duration Presets */}
         <div className="flex flex-col gap-2">
-          <div className="text-[12.5px] font-medium text-[var(--eh-text)]">Delivery mode</div>
+          <div className="text-caption font-medium text-[var(--eh-text)]">Delivery mode</div>
           <SegmentedControl<KnownNotificationMode>
             fullWidth
             aria-label="Notification delivery mode"
@@ -492,13 +504,13 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
             onChange={handleModeChange}
             options={NOTIFICATION_MODE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
           />
-          <p className="text-[11.5px] text-[var(--eh-text-muted)]">
+          <p className="text-caption text-[var(--eh-text-muted)]">
             {NOTIFICATION_MODE_OPTIONS.find((opt) => opt.value === mode)?.description}
           </p>
 
           {mode === "muted" && (
             <div className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-              <div className="flex items-center justify-between text-[11.5px] font-medium text-[var(--eh-text-muted)]">
+              <div className="flex items-center justify-between text-caption font-medium text-[var(--eh-text-muted)]">
                 <span>Mute duration</span>
                 {muteRemainingLabel && <span className="text-[var(--eh-warn-text)]">{muteRemainingLabel}</span>}
               </div>
@@ -514,7 +526,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
                       aria-pressed={selected}
                       onClick={() => handleMutePreset(preset.id, preset.durationSecs)}
                       className={cn(
-                        "rounded-[7px] border px-2.5 py-1 text-[12px] font-medium transition-colors",
+                        "rounded-[7px] border px-2.5 py-1 text-caption font-medium transition-colors",
                         selected
                           ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)] text-[var(--eh-accent)]"
                           : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
@@ -531,7 +543,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
 
         {/* Urgency */}
         <div className="flex flex-col gap-1.5">
-          <div className="text-[12.5px] font-medium text-[var(--eh-text)]">Urgency</div>
+          <div className="text-caption font-medium text-[var(--eh-text)]">Urgency</div>
           <SegmentedControl<"passive" | "normal" | "time_sensitive">
             fullWidth
             aria-label="Notification urgency"
@@ -539,7 +551,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
             onChange={(next) => setPriority(next)}
             options={NOTIFICATION_PRIORITY_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
           />
-          <p className="text-[11.5px] text-[var(--eh-text-muted)]">
+          <p className="text-caption text-[var(--eh-text-muted)]">
             {NOTIFICATION_PRIORITY_OPTIONS.find((opt) => opt.value === toKnownPriority(priority))?.description}
           </p>
         </div>
@@ -592,7 +604,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
         {/* Room Icon Customization */}
         <div className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-[12.5px] font-medium text-[var(--eh-text)]">Room icon</div>
+            <div className="text-caption font-medium text-[var(--eh-text)]">Room icon</div>
             <SegmentedControl<IconKindChoice>
               size="sm"
               aria-label="Room icon type"
@@ -609,7 +621,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
           {iconKind === "badge" && (
             <div className="flex flex-col gap-3">
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11.5px] font-medium text-[var(--eh-text-muted)]">Glyph or emoji</span>
+                <span className="text-caption font-medium text-[var(--eh-text-muted)]">Glyph or emoji</span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {PRESET_BADGE_GLYPHS.map((glyph) => {
                     const selected = badgeGlyph.trim() === glyph;
@@ -621,7 +633,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
                         aria-pressed={selected}
                         onClick={() => setBadgeGlyph(glyph)}
                         className={cn(
-                          "flex h-8 w-8 items-center justify-center rounded-[8px] border text-[16px] transition-colors",
+                          "flex h-8 w-8 items-center justify-center rounded-[8px] border text-chat transition-colors",
                           selected
                             ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]"
                             : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] hover:bg-[var(--eh-hover)]",
@@ -642,11 +654,11 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
                     />
                   </div>
                 </div>
-                {!glyphCheck.ok && <p className="text-[11.5px] text-[var(--eh-danger-text)]">{glyphCheck.error}</p>}
+                {!glyphCheck.ok && <p className="text-caption text-[var(--eh-danger-text)]">{glyphCheck.error}</p>}
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11.5px] font-medium text-[var(--eh-text-muted)]">Accent color</span>
+                <span className="text-caption font-medium text-[var(--eh-text-muted)]">Accent color</span>
                 <div className="flex flex-wrap items-center gap-2">
                   {PRESET_BADGE_COLORS.map((hex) => {
                     const selected = badgeColor.trim().toUpperCase() === hex;
@@ -668,7 +680,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
                   <input
                     type="color"
                     aria-label="Pick custom badge color"
-                    value={colorCheck.ok ? colorCheck.value : "#E0501E"}
+                    value={colorCheck.ok ? colorCheck.value : ROOM_BADGE_DEFAULT_COLOR}
                     onChange={(e) => setBadgeColor(e.target.value.toUpperCase())}
                     className="h-7 w-8 cursor-pointer rounded border border-[var(--eh-border)] bg-transparent p-0.5"
                   />
@@ -679,12 +691,12 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
                       aria-label="Custom hex color"
                       value={badgeColor}
                       onChange={(e) => setBadgeColor(e.target.value)}
-                      placeholder="#E0501E"
+                      placeholder={ROOM_BADGE_DEFAULT_COLOR}
                       error={!colorCheck.ok ? colorCheck.error : undefined}
                     />
                   </div>
                 </div>
-                {!colorCheck.ok && <p className="text-[11.5px] text-[var(--eh-danger-text)]">{colorCheck.error}</p>}
+                {!colorCheck.ok && <p className="text-caption text-[var(--eh-danger-text)]">{colorCheck.error}</p>}
               </div>
             </div>
           )}
@@ -736,7 +748,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
         {submitError && (
           <div
             role="alert"
-            className="rounded-[8px] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)] px-3 py-2 text-[12px] text-[var(--eh-danger-text)]"
+            className="rounded-[8px] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]"
           >
             {submitError}
           </div>

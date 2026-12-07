@@ -33,14 +33,14 @@ export function CodeBlock({ code, language, className }: CodeBlockProps) {
   return (
     <div className={cn("my-2.5 overflow-hidden rounded-[12px] border border-[var(--eh-border-subtle)] bg-[var(--eh-code-bg)]", className)}>
       <div className="flex h-8 items-center justify-between border-b border-[var(--eh-border-subtle)] bg-[var(--eh-code-header)] px-3">
-        <span className="font-mono text-[11px] font-medium lowercase tracking-[0.02em] text-[var(--eh-text-faint)]">
+        <span className="font-mono text-micro font-medium lowercase tracking-[0.02em] text-[var(--eh-text-faint)]">
           {language?.trim() || "text"}
         </span>
         <button
           type="button"
           onClick={handleCopy}
           aria-label={copied ? "Copied code" : "Copy code"}
-          className="inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+          className="inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 text-micro font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
         >
           {copied ? (
             <>
@@ -55,7 +55,7 @@ export function CodeBlock({ code, language, className }: CodeBlockProps) {
           )}
         </button>
       </div>
-      <pre className="m-0 overflow-x-auto px-3.5 py-3 font-mono text-[12.5px] leading-[1.6] text-[var(--eh-text)] select-text">
+      <pre className="m-0 overflow-x-auto px-3.5 py-3 font-mono text-caption leading-[1.6] text-[var(--eh-text)] select-text">
         <code>{code}</code>
       </pre>
     </div>

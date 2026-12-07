@@ -181,7 +181,7 @@ export function SettingsPage({
           if (items.length === 0) return null;
           return (
             <div key={group} className="flex flex-col gap-0.5">
-              <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--eh-text-faint)]">{group}</div>
+              <div className="px-2 py-1 text-micro font-semibold uppercase tracking-wider text-[var(--eh-text-faint)]">{group}</div>
               {items.map((item) => {
                 const active = pane === item.id;
                 return (
@@ -191,7 +191,7 @@ export function SettingsPage({
                     data-testid={`settings-nav-${item.id}`}
                     onClick={() => selectPane(item.id)}
                     className={cn(
-                      "flex items-center gap-2.5 rounded-[var(--eh-radius-md)] px-2.5 py-1.5 text-left text-[13px] font-medium transition-colors",
+                      "flex items-center gap-2.5 rounded-[var(--eh-radius-md)] px-2.5 py-1.5 text-left text-list font-medium transition-colors",
                       active
                         ? "bg-[var(--eh-surface-raised)] text-[var(--eh-text)] shadow-xs"
                         : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",

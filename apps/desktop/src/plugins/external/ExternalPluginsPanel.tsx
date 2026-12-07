@@ -194,7 +194,7 @@ export default function ExternalPluginsPanel() {
           {error && (
             <div
               data-testid="external-plugin-error"
-              className="rounded-[var(--eh-radius-md)] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)] px-3 py-2 text-[12px] text-[var(--eh-danger-text)]"
+              className="rounded-[var(--eh-radius-md)] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]"
             >
               {error}
             </div>
@@ -203,7 +203,7 @@ export default function ExternalPluginsPanel() {
           {notice && (
             <div
               data-testid="external-plugin-notice"
-              className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-subtle)] px-3 py-2 text-[12px] text-[var(--eh-text-muted)]"
+              className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-subtle)] px-3 py-2 text-caption text-[var(--eh-text-muted)]"
             >
               {notice}
             </div>
@@ -216,10 +216,10 @@ export default function ExternalPluginsPanel() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-[13px] font-semibold text-[var(--eh-text)]">
-                    {preview.name} <span className="font-mono text-[11.5px] text-[var(--eh-text-muted)]">({preview.id})</span>
+                  <div className="text-list font-semibold text-[var(--eh-text)]">
+                    {preview.name} <span className="font-mono text-caption text-[var(--eh-text-muted)]">({preview.id})</span>
                   </div>
-                  <div className="text-[12px] text-[var(--eh-text-muted)]">{preview.description}</div>
+                  <div className="text-caption text-[var(--eh-text-muted)]">{preview.description}</div>
                 </div>
                 <Badge tone="warn">Preview · Fail-Closed</Badge>
               </div>
@@ -234,7 +234,7 @@ export default function ExternalPluginsPanel() {
                   <Badge tone="neutral">No capabilities requested</Badge>
                 )}
               </div>
-              <div className="text-[11.5px] text-[var(--eh-text-muted)]">
+              <div className="text-caption text-[var(--eh-text-muted)]">
                 Hooks: {preview.hooks.join(", ") || "none"} · MCP tools: {preview.tools.map((t) => t.name).join(", ") || "none"} · UI slots:{" "}
                 {preview.uiSlots.length}
               </div>
@@ -336,7 +336,7 @@ export default function ExternalPluginsPanel() {
             </Button>
           }
         >
-          <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--eh-text-muted)]">
+          <div className="flex flex-wrap items-center gap-2 text-caption text-[var(--eh-text-muted)]">
             <span className="font-mono">{r.endpointUrl}</span>
             {r.mcpEndpointUrl && <span className="font-mono">MCP: {r.mcpEndpointUrl}</span>}
           </div>
@@ -344,7 +344,7 @@ export default function ExternalPluginsPanel() {
           {(r.health.status === "circuit_open" || r.health.lastError) && (
             <div
               data-testid={`external-plugin-circuit-${r.id}`}
-              className="rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3 py-2 text-[12px] text-[var(--eh-warn-text)]"
+              className="rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]"
             >
               {r.health.status === "circuit_open"
                 ? "Circuit breaker open after repeated hook failures or 150 ms turn-hook timeouts. Use Check now after the loopback endpoint recovers."
@@ -368,7 +368,7 @@ export default function ExternalPluginsPanel() {
               data-testid={`external-plugin-approval-${r.id}`}
               className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3 py-2"
             >
-              <span className="text-[12px] text-[var(--eh-warn-text)]">Fail-closed: review requested capabilities before enabling.</span>
+              <span className="text-caption text-[var(--eh-warn-text)]">Fail-closed: review requested capabilities before enabling.</span>
               <Button
                 size="sm"
                 variant="primary"

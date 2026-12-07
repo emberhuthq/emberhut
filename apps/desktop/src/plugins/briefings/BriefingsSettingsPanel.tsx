@@ -97,10 +97,10 @@ export function BriefingsSettingsPanel({ plugin, events }: PluginSlotComponentPr
           className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-subtle)] p-2.5"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-semibold text-[var(--eh-text)]">{digestPreview.title}</span>
+            <span className="text-caption font-semibold text-[var(--eh-text)]">{digestPreview.title}</span>
             <Badge tone="accent">{digestPreview.kind}</Badge>
           </div>
-          <pre className="mt-1.5 max-h-36 overflow-auto whitespace-pre-wrap text-[11.5px] leading-relaxed text-[var(--eh-text-muted)]">
+          <pre className="mt-1.5 max-h-36 overflow-auto whitespace-pre-wrap text-caption leading-relaxed text-[var(--eh-text-muted)]">
             {digestPreview.markdown}
           </pre>
         </div>

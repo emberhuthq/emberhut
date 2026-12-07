@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { builtInPresets, builtInTheme } from "./builtIn.ts";
 import { applyHighContrastTokens, contrastRatio, mixHex, normalizeHex, readableOn } from "./colorMath.ts";
 import { tokensToCssVars, type ColorScheme } from "./cssTokens.ts";
+import { quietThemeFor, type QuietThemeId } from "./quietThemes.ts";
 import type {
   Appearance,
   ChatStyle,
@@ -22,6 +23,8 @@ export interface ThemeContextValue {
   choice: ThemeChoice;
   tokens: ThemeTokens;
   scheme: ColorScheme;
+  /** The quiet theme on screen (Light, Warm Dark, Pure Black, Liquid Glass), or null for an earlier accent preset. */
+  quietTheme: QuietThemeId | null;
   presets: readonly ThemePreset[];
   tints: readonly EmberTint[];
   density: Density;
@@ -169,16 +172,18 @@ export function ThemeProvider({
   const reducedMotion = reducedMotionOverride ?? systemReducedMotion;
 
   const activeTokens = useMemo<ThemeTokens>(() => (scheme === "dark" ? page.tokens.dark : page.tokens.light), [page.tokens, scheme]);
+  const quietTheme = quietThemeFor(page.choice.preset, scheme);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
     const root = document.documentElement;
-    const vars = tokensToCssVars(activeTokens, scheme, { density, radius, font, contrast, chatStyle });
+    const vars = tokensToCssVars(activeTokens, scheme, { density, radius, font, contrast, chatStyle, preset: page.choice.preset });
     for (const [key, value] of Object.entries(vars)) {
       root.style.setProperty(key, value);
     }
     root.setAttribute("data-scheme", scheme);
     root.setAttribute("data-preset", page.choice.preset);
+    root.setAttribute("data-theme", quietTheme ?? "custom");
     root.setAttribute("data-density", density);
     root.setAttribute("data-radius", radius);
     root.setAttribute("data-font", font);
@@ -186,7 +191,7 @@ export function ThemeProvider({
     root.setAttribute("data-chat-style", chatStyle);
     root.setAttribute("data-reduced-motion", reducedMotion ? "true" : "false");
     onSyncChrome?.(scheme, activeTokens.background);
-  }, [activeTokens, scheme, page.choice.preset, density, radius, font, contrast, chatStyle, reducedMotion, onSyncChrome]);
+  }, [activeTokens, scheme, page.choice.preset, quietTheme, density, radius, font, contrast, chatStyle, reducedMotion, onSyncChrome]);
 
   const setPreset = useCallback((presetId: string) => {
     setPage((prev) => {
@@ -270,6 +275,7 @@ export function ThemeProvider({
       choice: page.choice,
       tokens: activeTokens,
       scheme,
+      quietTheme,
       presets: page.presets.length > 0 ? page.presets : builtInPresets,
       tints: page.tints ?? builtInTheme.tints ?? [],
       density,
@@ -294,6 +300,7 @@ export function ThemeProvider({
       page,
       activeTokens,
       scheme,
+      quietTheme,
       density,
       radius,
       font,

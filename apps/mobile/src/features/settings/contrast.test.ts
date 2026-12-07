@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { builtInTheme } from "@/theme/builtIn";
+import { builtInTheme as builtIn } from "@/theme/builtIn";
 import { contrastLines, normalHex } from "./contrast";
+
+// The custom-colour lines, measured on the Linear preset's page (an accent preset, where a custom colour shows).
+const linear = builtIn.presets.find((p) => p.id === "linear")!;
+const builtInTheme = {
+  ...builtIn,
+  choice: { ...builtIn.choice, preset: "linear" },
+  tokens: { light: linear.light, dark: linear.dark },
+  contrast: {
+    light: { accentOnBackground: 6.01, accentOnSurface: 6.28, onAccent: 6.28, adjusted: false, asked: "#4F46E5" },
+    dark: { accentOnBackground: 6.56, accentOnSurface: 6.27, onAccent: 6.56, adjusted: false, asked: "#818CF8" },
+    aa: true,
+  },
+};
 
 describe("custom colour", () => {
   it("reads a hex as the server does", () => {

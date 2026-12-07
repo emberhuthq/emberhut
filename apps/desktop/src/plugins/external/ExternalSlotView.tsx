@@ -150,8 +150,8 @@ export function ExternalSlotPayloadRenderer({
       {(payload.title || payload.subtitle || payload.badge) && (
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            {payload.title && <div className="text-[13px] font-semibold text-[var(--eh-text)]">{payload.title}</div>}
-            {payload.subtitle && <div className="text-[12px] text-[var(--eh-text-muted)]">{payload.subtitle}</div>}
+            {payload.title && <div className="text-list font-semibold text-[var(--eh-text)]">{payload.title}</div>}
+            {payload.subtitle && <div className="text-caption text-[var(--eh-text-muted)]">{payload.subtitle}</div>}
           </div>
           {payload.badge && <Badge tone={badgeTone(payload.badge.tone)}>{payload.badge.label}</Badge>}
         </div>
@@ -162,7 +162,7 @@ export function ExternalSlotPayloadRenderer({
             return (
               <p
                 key={`t-${index}`}
-                className={cn("text-[12.5px] leading-relaxed", block.muted ? "text-[var(--eh-text-muted)]" : "text-[var(--eh-text)]")}
+                className={cn("text-caption leading-relaxed", block.muted ? "text-[var(--eh-text-muted)]" : "text-[var(--eh-text)]")}
               >
                 {block.text}
               </p>
@@ -175,8 +175,8 @@ export function ExternalSlotPayloadRenderer({
                     key={`${item.label}-${idx}`}
                     className={cn(BOX_CLS, "border-[var(--eh-border-subtle)] bg-[var(--eh-surface-subtle)] px-2.5 py-2")}
                   >
-                    <div className="text-[11px] text-[var(--eh-text-faint)]">{item.label}</div>
-                    <div className="mt-0.5 text-[13.5px] font-semibold tabular-nums text-[var(--eh-text)]">{item.value}</div>
+                    <div className="text-micro text-[var(--eh-text-faint)]">{item.label}</div>
+                    <div className="mt-0.5 text-list font-semibold tabular-nums text-[var(--eh-text)]">{item.value}</div>
                   </div>
                 ))}
               </div>
@@ -184,13 +184,13 @@ export function ExternalSlotPayloadRenderer({
           case "list":
             return (
               <div key={`l-${index}`} className="flex flex-col gap-1.5">
-                {block.title && <div className="text-[11.5px] font-medium text-[var(--eh-text-muted)]">{block.title}</div>}
+                {block.title && <div className="text-caption font-medium text-[var(--eh-text-muted)]">{block.title}</div>}
                 <ul className={cn("divide-y divide-[var(--eh-border-subtle)] border-[var(--eh-border-subtle)]", BOX_CLS)}>
                   {block.items.map((item, idx) => (
                     <li key={`${item.label}-${idx}`} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
                       <div className="min-w-0">
-                        <div className="truncate text-[12.5px] text-[var(--eh-text)]">{item.label}</div>
-                        {item.detail && <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">{item.detail}</div>}
+                        <div className="truncate text-caption text-[var(--eh-text)]">{item.label}</div>
+                        {item.detail && <div className="truncate text-caption text-[var(--eh-text-muted)]">{item.detail}</div>}
                       </div>
                       {item.badge && <Badge tone={badgeTone(item.tone)}>{item.badge}</Badge>}
                     </li>
@@ -210,7 +210,7 @@ export function ExternalSlotPayloadRenderer({
             );
           case "notice":
             return (
-              <div key={`n-${index}`} className={cn(BOX_CLS, "px-2.5 py-2 text-[12px]", NOTICE_STYLE[block.tone])}>
+              <div key={`n-${index}`} className={cn(BOX_CLS, "px-2.5 py-2 text-caption", NOTICE_STYLE[block.tone])}>
                 {block.text}
               </div>
             );
@@ -313,7 +313,7 @@ export default function ExternalSlotView({ plugin, uiSlot, events }: PluginSlotC
         </Badge>
       </CardHeader>
       <CardBody className="flex flex-col gap-2 pt-1">
-        {error && <div className={cn(BOX_CLS, "px-2.5 py-2 text-[12px]", NOTICE_STYLE.danger)}>{error}</div>}
+        {error && <div className={cn(BOX_CLS, "px-2.5 py-2 text-caption", NOTICE_STYLE.danger)}>{error}</div>}
         {payload ? (
           <ExternalSlotPayloadRenderer
             payload={payload}
@@ -323,7 +323,7 @@ export default function ExternalSlotView({ plugin, uiSlot, events }: PluginSlotC
             }}
           />
         ) : (
-          !error && <div className="text-[12px] text-[var(--eh-text-faint)]">Loading plugin view...</div>
+          !error && <div className="text-caption text-[var(--eh-text-faint)]">Loading plugin view...</div>
         )}
       </CardBody>
     </Card>

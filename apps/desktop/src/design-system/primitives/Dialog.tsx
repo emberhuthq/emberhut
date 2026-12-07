@@ -1,6 +1,7 @@
 import { Icon } from "./Icon.tsx";
 import { useEffect, useId, useRef, type HTMLAttributes, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
+import { OVERLAY_SURFACE } from "./fieldLook.ts";
 
 export interface DialogProps {
   open: boolean;
@@ -13,10 +14,11 @@ export interface DialogProps {
   className?: string;
 }
 
+/** Dialog widths: sm 448, default 512, lg 672. */
 const SIZE_CLASSES = {
-  sm: "max-w-[400px]",
-  md: "max-w-[520px]",
-  lg: "max-w-[680px]",
+  sm: "max-w-[448px]",
+  md: "max-w-[512px]",
+  lg: "max-w-[672px]",
 } as const;
 
 /** Accessible modal dialog with Escape dismiss, backdrop dismiss, and focus restoration. */
@@ -76,7 +78,7 @@ export function Dialog({ open, onOpenChange, title, description, size = "md", ch
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div aria-hidden="true" onClick={() => onOpenChange(false)} className="fixed inset-0 bg-[var(--eh-overlay)] backdrop-blur-[2px]" />
+      <div aria-hidden="true" onClick={() => onOpenChange(false)} className="fixed inset-0 bg-[var(--eh-scrim)]" />
       <div
         ref={panelRef}
         role="dialog"
@@ -85,21 +87,22 @@ export function Dialog({ open, onOpenChange, title, description, size = "md", ch
         aria-describedby={description ? descId : undefined}
         tabIndex={-1}
         className={cn(
-          "relative z-10 flex w-full flex-col overflow-hidden rounded-[14px] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] text-[var(--eh-text)] shadow-[var(--eh-shadow-lg)] focus:outline-none",
+          "relative z-10 flex w-full flex-col overflow-hidden focus:outline-none",
+          OVERLAY_SURFACE,
           SIZE_CLASSES[size],
           className,
         )}
       >
         {(title || description) && (
-          <div className="flex items-start justify-between gap-4 border-b border-[var(--eh-border-subtle)] px-5 py-4">
+          <div className="flex items-start justify-between gap-4 px-6 pt-6 pb-2">
             <div className="flex min-w-0 flex-col gap-1">
               {title && (
-                <h2 id={titleId} className="text-[15px] font-semibold tracking-[-0.015em] text-[var(--eh-text)]">
+                <h2 id={titleId} className="text-section-title font-semibold text-[var(--eh-text)]">
                   {title}
                 </h2>
               )}
               {description && (
-                <p id={descId} className="text-[12.5px] leading-relaxed text-[var(--eh-text-muted)]">
+                <p id={descId} className="text-list text-[var(--eh-text-muted)]">
                   {description}
                 </p>
               )}
@@ -108,18 +111,14 @@ export function Dialog({ open, onOpenChange, title, description, size = "md", ch
               type="button"
               aria-label="Close dialog"
               onClick={() => onOpenChange(false)}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--eh-text-faint)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--eh-text-faint)] transition-colors hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]"
             >
               <Icon name="x" className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         )}
-        <div className="max-h-[72vh] overflow-y-auto px-5 py-4">{children}</div>
-        {footer && (
-          <div className="flex items-center justify-end gap-2 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-5 py-3">
-            {footer}
-          </div>
-        )}
+        <div className="max-h-[72vh] overflow-y-auto px-6 py-4">{children}</div>
+        {footer && <div className="flex items-center justify-end gap-2 px-6 pt-2 pb-6">{footer}</div>}
       </div>
     </div>
   );

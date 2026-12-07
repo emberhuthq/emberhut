@@ -65,8 +65,8 @@ export function TabList({ "aria-label": ariaLabel, children, className }: TabLis
       onKeyDown={handleKeyDown}
       className={cn(
         ctx.variant === "underline"
-          ? "flex items-center gap-1 border-b border-[var(--eh-border-subtle)]"
-          : "inline-flex items-center gap-1 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-track)] p-0.5",
+          ? "flex items-center gap-1 border-b border-[var(--eh-border-light)]"
+          : "inline-flex items-center gap-0.5 rounded-full bg-[var(--eh-control-fill)] p-0.5",
         className,
       )}
     >
@@ -101,20 +101,20 @@ export function Tab({ value, children, disabled = false, badge, className }: Tab
       disabled={disabled}
       onClick={() => ctx.onChange(value)}
       className={cn(
-        "relative inline-flex items-center gap-1.5 text-[13px] font-medium transition-colors",
-        "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-accent)]",
+        "relative inline-flex items-center gap-1.5 text-list font-medium transition-colors",
+        "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-focus-ring)]",
         "disabled:pointer-events-none disabled:opacity-45",
         ctx.variant === "underline"
           ? cn(
               "px-3 py-2",
               selected
-                ? "text-[var(--eh-text)] after:absolute after:inset-x-2 after:-bottom-px after:h-[2px] after:rounded-full after:bg-[var(--eh-accent)]"
+                ? "text-[var(--eh-text)] after:absolute after:inset-x-2 after:-bottom-px after:h-[2px] after:rounded-full after:bg-[var(--eh-text)]"
                 : "text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]",
             )
           : cn(
-              "rounded-[7px] px-2.5 py-1",
+              "h-8 rounded-full px-3.5",
               selected
-                ? "border border-[var(--eh-raised-edge)] bg-[var(--eh-raised)] text-[var(--eh-text)] shadow-[var(--eh-shadow-sm)]"
+                ? "border border-[var(--eh-control-edge)] bg-[var(--eh-control-active)] text-[var(--eh-text)]"
                 : "border border-transparent text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]",
             ),
         className,

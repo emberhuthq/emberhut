@@ -11,55 +11,57 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   icon?: ReactNode;
 }
 
+/** Soft: a tinted pill whose word carries the status ink. */
 const SOFT_CLASSES: Record<BadgeTone, string> = {
-  neutral: "bg-[var(--eh-surface-raised)] text-[var(--eh-text-muted)] border border-[var(--eh-border-subtle)]",
-  accent: "bg-[var(--eh-accent-soft)] text-[var(--eh-accent)] border border-transparent",
-  success: "bg-[var(--eh-success-soft)] text-[var(--eh-success-text)] border border-transparent",
-  warn: "bg-[var(--eh-warn-soft)] text-[var(--eh-warn-text)] border border-transparent",
-  danger: "bg-[var(--eh-danger-soft)] text-[var(--eh-danger-text)] border border-transparent",
-  info: "bg-[var(--eh-info-soft)] text-[var(--eh-info-text)] border border-transparent",
+  neutral: "bg-[var(--eh-control-fill)] text-[var(--eh-text-muted)] border border-transparent",
+  accent: "bg-[var(--eh-brand-accent-bg)] text-[var(--eh-text)] border border-transparent",
+  success: "bg-[var(--eh-status-success-bg)] text-[var(--eh-status-success-text)] border border-transparent",
+  warn: "bg-[var(--eh-status-warning-bg)] text-[var(--eh-status-warning-text)] border border-transparent",
+  danger: "bg-[var(--eh-status-error-bg)] text-[var(--eh-status-error-text)] border border-transparent",
+  info: "bg-[var(--eh-status-info-bg)] text-[var(--eh-status-info-text)] border border-transparent",
 };
 
 const SOLID_CLASSES: Record<BadgeTone, string> = {
   neutral: "bg-[var(--eh-text-muted)] text-[var(--eh-surface)] border border-transparent",
-  accent: "bg-[var(--eh-accent)] text-[var(--eh-on-accent)] border border-transparent",
+  accent: "bg-[var(--eh-brand)] text-[var(--eh-brand-fg)] border border-transparent",
   success: "bg-[var(--eh-success)] text-[var(--eh-on-status)] border border-transparent",
   warn: "bg-[var(--eh-warn)] text-[var(--eh-on-status)] border border-transparent",
   danger: "bg-[var(--eh-danger)] text-[var(--eh-on-status)] border border-transparent",
   info: "bg-[var(--eh-info)] text-[var(--eh-on-status)] border border-transparent",
 };
 
+/** Outline: quiet `dot + word` — neutral ink and hairline, the dot carries the status colour. */
 const OUTLINE_CLASSES: Record<BadgeTone, string> = {
-  neutral: "bg-transparent text-[var(--eh-text-muted)] border border-[var(--eh-border)]",
-  accent: "bg-transparent text-[var(--eh-accent)] border border-[var(--eh-accent)]/45",
-  success: "bg-transparent text-[var(--eh-success)] border border-[var(--eh-success)]/45",
-  warn: "bg-transparent text-[var(--eh-warn)] border border-[var(--eh-warn)]/45",
-  danger: "bg-transparent text-[var(--eh-danger)] border border-[var(--eh-danger)]/45",
-  info: "bg-transparent text-[var(--eh-info)] border border-[var(--eh-info)]/45",
+  neutral: "bg-transparent text-[var(--eh-text-muted)] border border-[var(--eh-border-default)]",
+  accent: "bg-transparent text-[var(--eh-text)] border border-[var(--eh-border-default)]",
+  success: "bg-transparent text-[var(--eh-text-muted)] border border-[var(--eh-border-default)]",
+  warn: "bg-transparent text-[var(--eh-text-muted)] border border-[var(--eh-border-default)]",
+  danger: "bg-transparent text-[var(--eh-text-muted)] border border-[var(--eh-border-default)]",
+  info: "bg-transparent text-[var(--eh-text-muted)] border border-[var(--eh-border-default)]",
 };
 
 const DOT_CLASSES: Record<BadgeTone, string> = {
   neutral: "bg-[var(--eh-text-faint)]",
-  accent: "bg-[var(--eh-accent)]",
-  success: "bg-[var(--eh-success)]",
-  warn: "bg-[var(--eh-warn)]",
-  danger: "bg-[var(--eh-danger)]",
-  info: "bg-[var(--eh-info)]",
+  accent: "bg-[var(--eh-brand)]",
+  success: "bg-[var(--eh-status-success)]",
+  warn: "bg-[var(--eh-status-warning)]",
+  danger: "bg-[var(--eh-status-error)]",
+  info: "bg-[var(--eh-status-info)]",
 };
 
-/** Compact status pill with tabular numerals and optional status indicator dot. */
-export function Badge({ tone = "neutral", variant = "soft", dot = false, icon, className, children, ...rest }: BadgeProps) {
+/**
+ * Compact status pill: status reads as `dot + word`. Soft and outline badges show the status
+ * dot by default for non-neutral tones; solid badges stay loud for counts.
+ */
+export function Badge({ tone = "neutral", variant = "soft", dot, icon, className, children, ...rest }: BadgeProps) {
   const palette = variant === "solid" ? SOLID_CLASSES[tone] : variant === "outline" ? OUTLINE_CLASSES[tone] : SOFT_CLASSES[tone];
+  const showDot = dot ?? (variant !== "solid" && tone !== "neutral" && tone !== "accent" && !icon);
   return (
     <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium leading-[1.3] tabular-nums",
-        palette,
-        className,
-      )}
+      className={cn("inline-flex h-5 items-center gap-1.5 rounded-full px-2 text-micro font-medium tabular-nums", palette, className)}
       {...rest}
     >
-      {dot && (
+      {showDot && (
         <span
           aria-hidden="true"
           className={cn("h-1.5 w-1.5 shrink-0 rounded-full", variant === "solid" ? "bg-current" : DOT_CLASSES[tone])}

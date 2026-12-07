@@ -19,7 +19,7 @@ export function QueuedMessagesTray({ queued, onRunNow, onCancel }: QueuedMessage
         data-testid="queued-messages-tray"
         className="mx-auto flex w-full max-w-[760px] flex-col gap-1.5 rounded-[14px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/65 px-3 py-2"
       >
-        <div className="flex items-center gap-1.5 px-1 text-[11px] font-medium text-[var(--eh-text-faint)]">
+        <div className="flex items-center gap-1.5 px-1 text-micro font-medium text-[var(--eh-text-faint)]">
           <Icon name="clock" className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" />
           <span className="tabular-nums">Queued · {queued.length}</span>
         </div>
@@ -31,8 +31,8 @@ export function QueuedMessagesTray({ queued, onRunNow, onCancel }: QueuedMessage
               data-testid={`queued-item-${item.id}`}
               className="group flex items-center gap-2 rounded-[9px] px-2 py-1 transition-colors duration-150 hover:bg-[var(--eh-surface)]/80"
             >
-              <span className="font-mono text-[11px] tabular-nums text-[var(--eh-text-faint)]">{idx + 1}.</span>
-              <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--eh-text)]">{item.text}</span>
+              <span className="font-mono text-micro tabular-nums text-[var(--eh-text-faint)]">{idx + 1}.</span>
+              <span className="min-w-0 flex-1 truncate text-caption text-[var(--eh-text)]">{item.text}</span>
               <div className="flex shrink-0 items-center gap-0.5 opacity-80 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
                 <button
                   type="button"
@@ -45,7 +45,7 @@ export function QueuedMessagesTray({ queued, onRunNow, onCancel }: QueuedMessage
                       });
                     });
                   }}
-                  className="inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+                  className="inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-micro font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
                 >
                   <Icon name="play" className="h-2.5 w-2.5" aria-hidden="true" />
                   <span>Run now</span>

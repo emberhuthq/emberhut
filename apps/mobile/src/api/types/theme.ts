@@ -19,7 +19,7 @@ export type ThemeContrastMode = "standard" | "high";
 export type ThemeChatStyle = "open" | "bubbles";
 
 /** Preset family grouping. */
-export type ThemePresetGroup = "modern" | "classic";
+export type ThemePresetGroup = "quiet" | "modern" | "classic";
 
 /** One appearance's colours, every one "#RRGGBB" (the server documents what each is for). */
 export interface ThemeTokens {

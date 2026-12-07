@@ -1,4 +1,5 @@
 import type { ThemeContrastMode, ThemeTokens } from "@/api";
+import { QUIET_TONES, quietThemeFor, type QuietThemeId } from "./quiet";
 
 /** What the screens paint with, mapped from one appearance of the server's theme tokens (GET /api/theme). */
 export interface Palette {
@@ -52,6 +53,49 @@ export interface Palette {
   raisedEdge: string;
   /** The edge of a choice not chosen (a look's card): the border in light; in dark, a line lifted off the row so it shows. */
   outline: string;
+  /** Tonal elevation ladder: tracks, composer/sheet, your bubble, selected. */
+  surfaceL1: string;
+  surfaceL2: string;
+  surfaceL3: string;
+  surfaceL4: string;
+  /** Hairline stops; `borderHeavy` is a focused field's edge. */
+  borderLight: string;
+  borderDefault: string;
+  borderHeavy: string;
+  /** The brand trio: the one loud action's fill, pressed fill, and ink. */
+  brand: string;
+  brandPressed: string;
+  onBrand: string;
+  /** Hue-less selection tint (a chosen row or chip). */
+  selected: string;
+  /** Resting control fill, the active segment, and its edge. */
+  controlFill: string;
+  controlActive: string;
+  controlEdge: string;
+  /** Status quartet dots with their soft tints and readable words. */
+  statusSuccess: string;
+  statusWarning: string;
+  statusError: string;
+  statusInfo: string;
+  statusSuccessBg: string;
+  statusWarningBg: string;
+  statusErrorBg: string;
+  statusInfoBg: string;
+  statusSuccessText: string;
+  statusWarningText: string;
+  statusErrorText: string;
+  statusInfoText: string;
+  /** Helper identity hues (never status). */
+  agentHue1: string;
+  agentHue2: string;
+  agentHue3: string;
+  agentHue4: string;
+  agentHue5: string;
+  agentHue6: string;
+}
+
+function hues(h: readonly string[]): Pick<Palette, "agentHue1" | "agentHue2" | "agentHue3" | "agentHue4" | "agentHue5" | "agentHue6"> {
+  return { agentHue1: h[0]!, agentHue2: h[1]!, agentHue3: h[2]!, agentHue4: h[3]!, agentHue5: h[4]!, agentHue6: h[5]! };
 }
 
 /** How far the assistant's bubble stands from the chat's background, at least: enough to see where it ends. */
@@ -71,8 +115,104 @@ export function applyHighContrastTokens(t: ThemeTokens): ThemeTokens {
   };
 }
 
-/** The palette of one appearance, optionally adapted for high-contrast controls. */
-export function paletteFrom(t: ThemeTokens, scheme: "light" | "dark", contrastMode: ThemeContrastMode = "standard"): Palette {
+const LEGACY_AGENT_HUES = {
+  light: ["#D45494", "#E88C30", "#3B9B7B", "#9061D1", "#E45E44", "#2B95CA"],
+  dark: ["#E87DB3", "#F0A44C", "#53C69F", "#AB85E0", "#ED765E", "#52B1E0"],
+} as const;
+
+/** The quiet ladder, hairlines and status set for an earlier accent preset, from its 14 colours. */
+function derivedQuiet(t: ThemeTokens, dark: boolean): Omit<Palette, keyof ReturnType<typeof basePalette>> {
+  return {
+    surfaceL1: t.surface,
+    surfaceL2: dark ? t.surfaceRaised : t.surface,
+    surfaceL3: dark ? mix(t.text, t.surfaceRaised, 0.06) : t.surfaceRaised,
+    surfaceL4: mix(t.text, t.surfaceRaised, dark ? 0.12 : 0.05),
+    borderLight: mix(t.text, t.surface, 0.05),
+    borderDefault: t.border,
+    borderHeavy: mix(t.text, t.border, 0.3),
+    brand: t.accent,
+    brandPressed: mix(t.text, t.accent, 0.12),
+    onBrand: t.onAccent,
+    selected: t.accentSoft,
+    controlFill: t.surfaceRaised,
+    controlActive: dark ? mix(t.text, t.surface, 0.12) : t.surface,
+    controlEdge: t.border,
+    statusSuccess: t.success,
+    statusWarning: t.warn,
+    statusError: t.danger,
+    statusInfo: t.info,
+    statusSuccessBg: mix(t.success, t.surface, 0.14),
+    statusWarningBg: mix(t.warn, t.surface, 0.14),
+    statusErrorBg: mix(t.danger, t.surface, 0.14),
+    statusInfoBg: mix(t.info, t.surface, 0.14),
+    statusSuccessText: t.success,
+    statusWarningText: t.warn,
+    statusErrorText: t.danger,
+    statusInfoText: t.info,
+    ...hues(dark ? LEGACY_AGENT_HUES.dark : LEGACY_AGENT_HUES.light),
+  };
+}
+
+/**
+ * The palette of one appearance, optionally adapted for high-contrast controls. A quiet preset (Monochrome, Pure
+ * Black, Liquid Glass) swaps in its monochrome tones: neutral selection, a tonal user bubble, ink-filled primary.
+ */
+export function paletteFrom(
+  t: ThemeTokens,
+  scheme: "light" | "dark",
+  contrastMode: ThemeContrastMode = "standard",
+  preset?: string,
+): Palette {
+  const base = basePalette(t, scheme, contrastMode);
+  const quietId: QuietThemeId | null = quietThemeFor(preset, scheme);
+  if (!quietId) return { ...base, ...derivedQuiet(t, scheme === "dark") };
+  const q = QUIET_TONES[quietId];
+  const high = contrastMode === "high";
+  return {
+    ...base,
+    accentSoft: q.brandAccentBg,
+    primary: q.brand,
+    onPrimary: q.brandFg,
+    // Your bubble is the third tonal step; the assistant's, in bubbles, the one tint (light) or its lifted fill (dark).
+    bubbleMine: q.surfaceL3,
+    bubbleTheirs: scheme === "light" ? t.surfaceRaised : base.bubbleTheirs,
+    bubbleTheirsEdge: scheme === "light" ? q.borderDefault : base.bubbleTheirsEdge,
+    onBubbleMine: t.text,
+    track: q.controlFill,
+    raised: q.controlActive,
+    raisedEdge: high ? q.borderHeavy : q.controlEdge,
+    outline: high ? q.borderHeavy : q.borderDefault,
+    surfaceL1: q.surfaceL1,
+    surfaceL2: q.surfaceL2,
+    surfaceL3: q.surfaceL3,
+    surfaceL4: q.surfaceL4,
+    borderLight: q.borderLight,
+    borderDefault: high ? q.borderHeavy : q.borderDefault,
+    borderHeavy: q.borderHeavy,
+    brand: q.brand,
+    brandPressed: q.brandHover,
+    onBrand: q.brandFg,
+    selected: q.brandAccentBg,
+    controlFill: q.controlFill,
+    controlActive: q.controlActive,
+    controlEdge: q.controlEdge,
+    statusSuccess: q.statusSuccess,
+    statusWarning: q.statusWarning,
+    statusError: q.statusError,
+    statusInfo: q.statusInfo,
+    statusSuccessBg: q.statusSuccessBg,
+    statusWarningBg: q.statusWarningBg,
+    statusErrorBg: q.statusErrorBg,
+    statusInfoBg: q.statusInfoBg,
+    statusSuccessText: q.statusSuccessText,
+    statusWarningText: q.statusWarningText,
+    statusErrorText: q.statusErrorText,
+    statusInfoText: q.statusInfoText,
+    ...hues(q.agentHues),
+  };
+}
+
+function basePalette(t: ThemeTokens, scheme: "light" | "dark", contrastMode: ThemeContrastMode) {
   const dark = scheme === "dark";
   const high = contrastMode === "high";
   return {

@@ -36,7 +36,7 @@ export function ReportSplitPane({ onOpenExternal, children }: ReportSplitPanePro
   const panelHeader = (
     <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3">
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[12.5px] font-semibold text-[var(--eh-text)]">{report.title}</div>
+        <div className="truncate text-caption font-semibold text-[var(--eh-text)]">{report.title}</div>
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <HtmlExportMenu html={report.html} title={report.title} disabled={report.loading || Boolean(report.error) || !report.html} />
@@ -82,7 +82,7 @@ export function ReportSplitPane({ onOpenExternal, children }: ReportSplitPanePro
             <Skeleton className="h-36 w-full" />
           </div>
         ) : report.error ? (
-          <div className="p-6 text-[13px] text-[var(--eh-danger)]">{report.error}</div>
+          <div className="p-6 text-list text-[var(--eh-danger)]">{report.error}</div>
         ) : (
           <SandboxedHtmlFrame title={report.title} html={themedSrcDoc} className="h-full w-full border-0 bg-[var(--eh-surface)]" />
         )}

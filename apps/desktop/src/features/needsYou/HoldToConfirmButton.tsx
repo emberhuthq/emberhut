@@ -130,7 +130,7 @@ export function HoldToConfirmButton({
       onKeyUp={handleKeyUp}
       onBlur={() => stopHold(false)}
       className={cn(
-        "relative inline-flex h-9 select-none items-center justify-between gap-3 overflow-hidden rounded-[9px] border px-3.5 text-[12.5px] font-semibold",
+        "relative inline-flex h-9 select-none items-center justify-between gap-3 overflow-hidden rounded-[9px] border px-3.5 text-caption font-semibold",
         "border-[var(--eh-danger)]/55 bg-[var(--eh-danger-soft)] text-[var(--eh-danger-text)] shadow-[var(--eh-shadow-xs)]",
         "transition-[border-color,transform] duration-120 hover:border-[var(--eh-danger)] active:scale-[0.99]",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--eh-danger)]",
@@ -164,7 +164,7 @@ export function HoldToConfirmButton({
         <span className="truncate">{loading ? "Authorizing…" : label}</span>
       </span>
 
-      <span className="relative z-10 shrink-0 rounded-[5px] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger)]/15 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--eh-danger-text)]">
+      <span className="relative z-10 shrink-0 rounded-[5px] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger)]/15 px-1.5 py-0.5 font-mono text-micro font-semibold text-[var(--eh-danger-text)]">
         {(durationMs / 1000).toFixed(1)}s
       </span>
     </button>

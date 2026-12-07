@@ -10,6 +10,7 @@ import {
   Icon,
   Input,
   ProgressBar,
+  QUIET_THEME_OPTIONS,
   SegmentedControl,
   Select,
   cn,
@@ -59,7 +60,7 @@ const STEPS: readonly { id: OnboardingStep; badge: string; title: string; subtit
 export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession, onSyncServerTheme }: OnboardingFlowProps) {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
-  const { choice, presets, setPreset, setAppearance } = useTheme();
+  const { choice, quietTheme, setPreset, setAppearance } = useTheme();
   const hutStatus = useWorkspace((s) => s.hutStatus);
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const activeUrl = useWorkspace((s) => s.activeUrl);
@@ -455,7 +456,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
             <EmberMark variant="compact" size={36} state={localSetup === "starting" ? "working" : "idle"} />
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-[20px] font-semibold tracking-tight text-[var(--eh-text)]">Welcome to Emberhut</h1>
+                <h1 className="text-section-title font-semibold tracking-tight text-[var(--eh-text)]">Welcome to Emberhut</h1>
                 <Badge
                   data-testid="onboarding-local-status"
                   tone={localSetup === "ready" ? "success" : localSetup === "error" ? "warn" : "info"}
@@ -468,7 +469,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                       : "Starting on this computer…"}
                 </Badge>
               </div>
-              <p className="text-[13px] text-[var(--eh-text-muted)]">
+              <p className="text-list text-[var(--eh-text-muted)]">
                 Private assistant workspace on this computer — pick how you want to think and start chatting right away.
               </p>
             </div>
@@ -492,7 +493,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
         </div>
 
         {localSetup === "error" && localError && (
-          <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3.5 py-2.5 text-[12.5px] text-[var(--eh-warn-text)]">
+          <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3.5 py-2.5 text-caption text-[var(--eh-warn-text)]">
             {localError} You can retry local setup above or connect to an existing server below.
           </div>
         )}
@@ -517,12 +518,12 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                       : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] opacity-80 hover:opacity-100",
                 )}
               >
-                <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-[var(--eh-text-faint)]">
+                <div className="flex items-center justify-between text-micro font-semibold uppercase tracking-wide text-[var(--eh-text-faint)]">
                   <span>{s.badge}</span>
                   {done && <Icon name="check" className="h-3 w-3 text-[var(--eh-success)]" />}
                 </div>
-                <div className="text-[13px] font-semibold text-[var(--eh-text)]">{s.title}</div>
-                <div className="truncate text-[11px] text-[var(--eh-text-muted)]">{s.subtitle}</div>
+                <div className="text-list font-semibold text-[var(--eh-text)]">{s.title}</div>
+                <div className="truncate text-micro text-[var(--eh-text-muted)]">{s.subtitle}</div>
               </button>
             );
           })}
@@ -533,7 +534,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
           <Card data-testid="onboarding-step-ai">
             <CardBody className="flex flex-col gap-4 py-5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
+                <div className="flex items-center gap-2 text-body font-semibold text-[var(--eh-text)]">
                   <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" />
                   <span>Choose Your AI</span>
                 </div>
@@ -557,10 +558,10 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                   )}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">Start with Ember Lite (free)</span>
+                    <span className="text-list font-semibold text-[var(--eh-text)]">Start with Ember Lite (free)</span>
                     <Badge tone="accent">Fastest</Badge>
                   </div>
-                  <span className="text-[12px] text-[var(--eh-text-muted)]">Reach chat in under 30 seconds — zero API keys needed.</span>
+                  <span className="text-caption text-[var(--eh-text-muted)]">Reach chat in under 30 seconds — zero API keys needed.</span>
                 </button>
 
                 <button
@@ -615,8 +616,8 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="text-[14px] font-semibold text-[var(--eh-text)]">Ember Lite (free starter allowance)</div>
-                      <p className="mt-0.5 text-[12.5px] text-[var(--eh-text-muted)]">
+                      <div className="text-body font-semibold text-[var(--eh-text)]">Ember Lite (free starter allowance)</div>
+                      <p className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
                         Start chatting immediately on this computer without managing keys or billing. Switch to your own AI anytime.
                       </p>
                     </div>
@@ -630,7 +631,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                   {accountSignedIn ? (
                     <>
                       {liteQuotaLoading && (
-                        <div className="flex items-center gap-2 text-[12.5px] text-[var(--eh-text-muted)]">
+                        <div className="flex items-center gap-2 text-caption text-[var(--eh-text-muted)]">
                           <Icon name="loader" className="h-4 w-4 animate-spin text-[var(--eh-accent)]" />
                           <span>Checking your Ember Lite allowance…</span>
                         </div>
@@ -641,7 +642,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                           data-testid="ember-lite-quota-card"
                           className="flex flex-col gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3"
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
                             <span className="font-medium text-[var(--eh-text)]">{quotaSummary.headline}</span>
                             {liteQuota.tier && <Badge tone="neutral">{liteQuota.tier}</Badge>}
                           </div>
@@ -653,13 +654,13 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                             />
                           )}
                           {liteQuota.resetsAt && (
-                            <div className="text-[11.5px] text-[var(--eh-text-faint)]">Resets {liteQuota.resetsAt}</div>
+                            <div className="text-caption text-[var(--eh-text-faint)]">Resets {liteQuota.resetsAt}</div>
                           )}
                         </div>
                       )}
 
                       {liteQuotaError && (
-                        <div className="text-[12px] text-[var(--eh-text-muted)]">
+                        <div className="text-caption text-[var(--eh-text-muted)]">
                           Could not preview quota right now ({liteQuotaError}). You can still start chatting or connect your own AI.
                         </div>
                       )}
@@ -667,7 +668,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                       {(liteQuota?.nearingLimit || liteQuota?.exhausted) && quotaSummary?.nudge && (
                         <div
                           data-testid="ember-lite-upgrade-nudge"
-                          className="flex flex-wrap items-center justify-between gap-2.5 rounded-[var(--eh-radius-sm)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3 py-2.5 text-[12.5px] text-[var(--eh-warn-text)]"
+                          className="flex flex-wrap items-center justify-between gap-2.5 rounded-[var(--eh-radius-sm)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3 py-2.5 text-caption text-[var(--eh-warn-text)]"
                         >
                           <span>{quotaSummary.nudge}</span>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -700,7 +701,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                     </>
                   ) : (
                     <div data-testid="ember-lite-signin-box" className="flex flex-col gap-3">
-                      <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+                      <p className="text-caption text-[var(--eh-text-muted)]">
                         {accountAuth?.configured
                           ? "Sign in once with your Emberhut account to unlock your free Ember Lite allowance — no API key needed."
                           : "Start with Ember Lite right away, or sign in to sync your free allowance across devices."}
@@ -882,7 +883,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
         {step === "ready" && (
           <Card data-testid="onboarding-step-ready">
             <CardBody className="flex flex-col gap-4 py-5">
-              <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
+              <div className="flex items-center gap-2 text-body font-semibold text-[var(--eh-text)]">
                 <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" />
                 <span>Personalize &amp; Say Hello</span>
               </div>
@@ -890,29 +891,28 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
               <Input label="Assistant name" value={emberName} onChange={(e) => setEmberName(e.target.value)} placeholder="Ember" />
 
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--eh-text)]">
+                <div className="flex items-center gap-2 text-list font-medium text-[var(--eh-text)]">
                   <Icon name="palette" className="h-4 w-4 text-[var(--eh-text-muted)]" />
                   <span>Theme &amp; Preset</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {(presets.some((p) => p.group === "modern") ? presets.filter((p) => p.group === "modern") : presets.slice(0, 6)).map(
-                    (p) => (
-                      <Button
-                        key={p.id}
-                        size="sm"
-                        variant={choice.preset === p.id ? "primary" : "secondary"}
-                        onClick={() => {
-                          setPreset(p.id);
-                          store
-                            .getState()
-                            .syncThemeToServer({ preset: p.id })
-                            .catch(() => undefined);
-                        }}
-                      >
-                        {p.name}
-                      </Button>
-                    ),
-                  )}
+                  {QUIET_THEME_OPTIONS.map((option) => (
+                    <Button
+                      key={option.id}
+                      size="sm"
+                      variant={quietTheme === option.id ? "primary" : "secondary"}
+                      onClick={() => {
+                        setPreset(option.preset);
+                        setAppearance(option.appearance);
+                        store
+                          .getState()
+                          .syncThemeToServer({ preset: option.preset, appearance: option.appearance })
+                          .catch(() => undefined);
+                      }}
+                    >
+                      {option.name}
+                    </Button>
+                  ))}
                   <SegmentedControl
                     aria-label="Onboarding appearance"
                     value={choice.appearance}
@@ -939,15 +939,15 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                   label="Phone pairing QR"
                 />
                 <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+                  <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
                     <Icon name="smartphone" className="h-4 w-4 text-[var(--eh-accent)]" />
                     <span>Pair your phone with your Home device</span>
                   </div>
-                  <p className="text-[12px] text-[var(--eh-text-muted)]">
+                  <p className="text-caption text-[var(--eh-text-muted)]">
                     Scan from the Emberhut mobile app or enter this one-time code later in Settings › Devices.
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-0.5">
-                    <span className="font-mono text-[15px] font-bold tracking-widest text-[var(--eh-text)]">{mobilePairCode || "—"}</span>
+                    <span className="font-mono text-body font-semibold tracking-widest text-[var(--eh-text)]">{mobilePairCode || "—"}</span>
                     <Button
                       size="sm"
                       variant="secondary"
@@ -966,11 +966,11 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                 className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3.5"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+                  <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
                     <Icon name="plug-zap" className="h-4 w-4 text-[var(--eh-accent)]" />
                     <span>Connect your tools &amp; accounts</span>
                   </div>
-                  <p className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">
+                  <p className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
                     Link Gmail, Slack, WhatsApp, Chrome Extension, Mac Helper, worker machines, and MCP plugins anytime.
                   </p>
                 </div>
@@ -1012,7 +1012,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
             data-testid="onboarding-remote-disclosure-toggle"
             aria-expanded={remoteOpen}
             onClick={() => setRemoteOpen((open) => !open)}
-            className="flex items-center justify-center gap-1.5 self-center rounded-[var(--eh-radius-sm)] px-2.5 py-1 text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors hover:text-[var(--eh-text)]"
+            className="flex items-center justify-center gap-1.5 self-center rounded-[var(--eh-radius-sm)] px-2.5 py-1 text-caption font-medium text-[var(--eh-text-muted)] transition-colors hover:text-[var(--eh-text)]"
           >
             <Icon name={remoteOpen ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5" />
             <span>Connect to an existing or remote server</span>
@@ -1021,7 +1021,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
           {remoteOpen && (
             <Card data-testid="onboarding-remote-disclosure-panel">
               <CardBody className="flex flex-col gap-3 py-4">
-                <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+                <p className="text-caption text-[var(--eh-text-muted)]">
                   Already run Emberhut on your Home device? Pair this app directly with that server instead of running locally.
                 </p>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

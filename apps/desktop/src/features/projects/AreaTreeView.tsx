@@ -100,10 +100,10 @@ function TreeItemRow({
           <AreaStageIcon state={node.state} scheduled={scheduledIds.has(node.id)} />
         </span>
         <div className="min-w-0 flex-1">
-          <div className={cn("text-[13px]", node.state === "done" ? "text-[var(--eh-text-faint)] line-through" : "text-[var(--eh-text)]")}>
+          <div className={cn("text-list", node.state === "done" ? "text-[var(--eh-text-faint)] line-through" : "text-[var(--eh-text)]")}>
             {node.title}
           </div>
-          {node.action && <div className="mt-0.5 text-[11.5px] font-medium text-[var(--eh-accent)]">{node.action}</div>}
+          {node.action && <div className="mt-0.5 text-caption font-medium text-[var(--eh-accent)]">{node.action}</div>}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {node.findings && node.findings.open > 0 && (
@@ -111,8 +111,8 @@ function TreeItemRow({
               {node.findings.open} finding{node.findings.open === 1 ? "" : "s"}
             </Badge>
           )}
-          {node.due && <span className="text-[11px] tabular-nums text-[var(--eh-text-muted)]">{formatShortDay(node.due)}</span>}
-          <span className="font-mono text-[11px] text-[var(--eh-text-faint)]">E-{node.id}</span>
+          {node.due && <span className="text-micro tabular-nums text-[var(--eh-text-muted)]">{formatShortDay(node.due)}</span>}
+          <span className="font-mono text-micro text-[var(--eh-text-faint)]">E-{node.id}</span>
         </div>
       </button>
       {node.kids.map((kid) => (
@@ -167,8 +167,8 @@ export function AreaTreeView({ area, stageFilter, ownerFilter, scheduledIds, onO
       <div className="flex items-center justify-between gap-2 px-1">
         <div className="flex min-w-0 items-center gap-2">
           <AreaStageIcon state={area.state} />
-          <h3 className="truncate text-[13.5px] font-semibold text-[var(--eh-text)]">{area.name}</h3>
-          {area.about && <span className="hidden truncate text-[12px] text-[var(--eh-text-faint)] md:inline">· {area.about}</span>}
+          <h3 className="truncate text-list font-semibold text-[var(--eh-text)]">{area.name}</h3>
+          {area.about && <span className="hidden truncate text-caption text-[var(--eh-text-faint)] md:inline">· {area.about}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {openFindingsCount > 0 && (
@@ -176,7 +176,7 @@ export function AreaTreeView({ area, stageFilter, ownerFilter, scheduledIds, onO
               {openFindingsCount} open finding{openFindingsCount === 1 ? "" : "s"}
             </Badge>
           )}
-          <span className="text-[11.5px] tabular-nums text-[var(--eh-text-faint)]">
+          <span className="text-caption tabular-nums text-[var(--eh-text-faint)]">
             {area.counts.done}/{totalItems}
           </span>
         </div>
@@ -195,12 +195,12 @@ export function AreaTreeView({ area, stageFilter, ownerFilter, scheduledIds, onO
           <button
             type="button"
             onClick={() => setFindingsOpen((v) => !v)}
-            className="flex w-full items-center justify-between gap-2 text-left text-[12px] font-medium text-[var(--eh-text)]"
+            className="flex w-full items-center justify-between gap-2 text-left text-caption font-medium text-[var(--eh-text)]"
           >
             <span className="flex items-center gap-2">
               <Icon name="file-search" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
               <span>Findings</span>
-              <span className="flex items-center gap-2 text-[11px] tabular-nums text-[var(--eh-text-muted)]">
+              <span className="flex items-center gap-2 text-micro tabular-nums text-[var(--eh-text-muted)]">
                 {area.findings.notLanded > 0 && <span>{area.findings.notLanded} not landed</span>}
                 {area.findings.partly > 0 && <span>{area.findings.partly} partly</span>}
                 {area.findings.unchecked > 0 && <span>{area.findings.unchecked} unchecked</span>}
@@ -216,7 +216,7 @@ export function AreaTreeView({ area, stageFilter, ownerFilter, scheduledIds, onO
 
           {findingsOpen && (
             <div className="mt-2.5 flex flex-col gap-2.5 border-t border-[var(--eh-border-subtle)] pt-2.5">
-              <div className="grid grid-cols-1 gap-1 text-[11px] text-[var(--eh-text-faint)] sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-1 text-micro text-[var(--eh-text-faint)] sm:grid-cols-2">
                 {FINDING_ORDER.map((key) => (
                   <div key={key} className="flex items-center gap-1.5">
                     <FindingIcon landed={key} />
@@ -245,13 +245,13 @@ export function AreaTreeView({ area, stageFilter, ownerFilter, scheduledIds, onO
                 const rows = groupedFindings.get(kind) ?? [];
                 return (
                   <div key={kind} className="flex flex-col gap-1">
-                    <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--eh-text-muted)]">
+                    <div className="flex items-center gap-1.5 text-caption font-semibold text-[var(--eh-text-muted)]">
                       <FindingIcon landed={kind} />
                       <span>{FINDING_META[kind].label}</span>
                       <span className="tabular-nums text-[var(--eh-text-faint)]">({totalForKind})</span>
                     </div>
                     {rows.length === 0 ? (
-                      <div className="pl-5 text-[11.5px] text-[var(--eh-text-faint)]">Counted, not listed here</div>
+                      <div className="pl-5 text-caption text-[var(--eh-text-faint)]">Counted, not listed here</div>
                     ) : (
                       rows.map((f) => (
                         <button
@@ -261,8 +261,8 @@ export function AreaTreeView({ area, stageFilter, ownerFilter, scheduledIds, onO
                           className="flex items-center justify-between gap-2 rounded-[7px] px-2 py-1 text-left transition-colors hover:bg-[var(--eh-hover)]"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-[12.5px] text-[var(--eh-text)]">{f.title}</div>
-                            <div className="text-[11px] text-[var(--eh-text-faint)]">{f.scanTitle}</div>
+                            <div className="truncate text-caption text-[var(--eh-text)]">{f.title}</div>
+                            <div className="text-micro text-[var(--eh-text-faint)]">{f.scanTitle}</div>
                           </div>
                           {f.fixedBy && (
                             <Badge tone={f.fixedByStatus === "waiting" ? "accent" : "neutral"} variant="soft">
@@ -285,7 +285,7 @@ export function AreaTreeView({ area, stageFilter, ownerFilter, scheduledIds, onO
           <button
             type="button"
             onClick={() => setDoneOpen((v) => !v)}
-            className="flex items-center gap-1.5 px-1 text-[11.5px] font-medium text-[var(--eh-text-faint)] hover:text-[var(--eh-text)]"
+            className="flex items-center gap-1.5 px-1 text-caption font-medium text-[var(--eh-text-faint)] hover:text-[var(--eh-text)]"
           >
             {doneOpen ? <Icon name="chevron-down" className="h-3 w-3" /> : <Icon name="chevron-right" className="h-3 w-3" />}
             <span>{doneNodes.length} done</span>

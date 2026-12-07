@@ -276,7 +276,7 @@ export function SystemHealthPopover() {
             aria-label={`System Health: ${issuePillLabel}`}
             onClick={toggle}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]",
+              "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-micro font-medium transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]",
               hasDanger ? "bg-[var(--eh-danger-soft)] text-[var(--eh-danger-text)]" : "bg-[var(--eh-warn-soft)] text-[var(--eh-warn-text)]",
             )}
             {...aria}
@@ -301,7 +301,7 @@ export function SystemHealthPopover() {
                   issues.length === 0 ? "bg-[var(--eh-success)]" : hasDanger ? "bg-[var(--eh-danger)]" : "bg-[var(--eh-warn)]",
                 )}
               />
-              <span className="text-[12.5px] font-semibold text-[var(--eh-text)]">System Health</span>
+              <span className="text-caption font-semibold text-[var(--eh-text)]">System Health</span>
             </div>
             <Button
               size="sm"
@@ -312,7 +312,7 @@ export function SystemHealthPopover() {
               onClick={() => {
                 refreshHealth().catch(() => undefined);
               }}
-              className="h-6 px-2 text-[11px]"
+              className="h-6 px-2 text-micro"
             >
               Check now
             </Button>
@@ -320,14 +320,14 @@ export function SystemHealthPopover() {
 
           {issues.length === 0 ? (
             <div className="flex flex-col gap-3 px-3 py-3">
-              <div className="text-[12px] text-[var(--eh-text-muted)]">
+              <div className="text-caption text-[var(--eh-text-muted)]">
                 All systems healthy — no device, activity, or connection issues detected.
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   size="sm"
                   variant="secondary"
-                  className="h-6 px-2 text-[11px]"
+                  className="h-6 px-2 text-micro"
                   onClick={() => {
                     store.getState().navigate({ kind: "machines" });
                     close();
@@ -338,7 +338,7 @@ export function SystemHealthPopover() {
                 <Button
                   size="sm"
                   variant="secondary"
-                  className="h-6 px-2 text-[11px]"
+                  className="h-6 px-2 text-micro"
                   onClick={() => {
                     store.getState().navigate({ kind: "jobs" });
                     close();
@@ -349,7 +349,7 @@ export function SystemHealthPopover() {
                 <Button
                   size="sm"
                   variant="secondary"
-                  className="h-6 px-2 text-[11px]"
+                  className="h-6 px-2 text-micro"
                   onClick={() => {
                     store.getState().navigate({ kind: "settings", pane: "connections" });
                     close();
@@ -366,7 +366,7 @@ export function SystemHealthPopover() {
                 if (groupIssues.length === 0) return null;
                 return (
                   <div key={plane.key} data-testid={`health-group-${plane.key}`} className="flex flex-col gap-1">
-                    <div className="px-1.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+                    <div className="px-1.5 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
                       {plane.label}
                     </div>
                     {groupIssues.map((issue) => (
@@ -389,8 +389,8 @@ export function SystemHealthPopover() {
                             )}
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-[12px] font-medium text-[var(--eh-text)]">{issue.title}</div>
-                            <div className="truncate text-[11px] text-[var(--eh-text-muted)]">{issue.detail}</div>
+                            <div className="truncate text-caption font-medium text-[var(--eh-text)]">{issue.title}</div>
+                            <div className="truncate text-micro text-[var(--eh-text-muted)]">{issue.detail}</div>
                           </div>
                         </div>
                         <Icon name="chevron-right" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />

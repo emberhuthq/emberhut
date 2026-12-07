@@ -200,13 +200,13 @@ export function InlineVideoPlayer({ file, onExpand, className }: InlineVideoPlay
         />
       ) : (
         <div className="flex h-[180px] w-[320px] max-w-full flex-col items-center justify-center gap-2 px-4 text-center">
-          <span className="max-w-full truncate text-[12.5px] font-medium text-white/90">{file.name}</span>
-          <span className="text-[11.5px] text-white/65">{loadFailed ? "Inline preview unavailable." : "Video attachment preview"}</span>
+          <span className="max-w-full truncate text-caption font-medium text-white/90">{file.name}</span>
+          <span className="text-caption text-white/65">{loadFailed ? "Inline preview unavailable." : "Video attachment preview"}</span>
         </div>
       )}
 
       {/* Overlay Controls Bar */}
-      <div className="flex items-center gap-2 bg-black/70 px-2.5 py-1.5 text-[11.5px] text-white">
+      <div className="flex items-center gap-2 bg-black/70 px-2.5 py-1.5 text-caption text-white">
         <IconButton
           size="sm"
           variant="ghost"
@@ -216,7 +216,7 @@ export function InlineVideoPlayer({ file, onExpand, className }: InlineVideoPlay
           icon={playing ? <Icon name="pause" className="h-3.5 w-3.5" /> : <Icon name="play" className="h-3.5 w-3.5" />}
           onClick={togglePlay}
         />
-        <span className="shrink-0 font-mono text-[11px] tabular-nums text-white/90">{formatVideoClockLine(position, duration)}</span>
+        <span className="shrink-0 font-mono text-micro tabular-nums text-white/90">{formatVideoClockLine(position, duration)}</span>
         <input
           type="range"
           min={0}

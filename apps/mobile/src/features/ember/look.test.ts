@@ -3,7 +3,7 @@ import type { ThemePage } from "@/api";
 import { builtInTheme } from "@/theme/builtIn";
 import { lookCards, lookChange, shownOf, tintChange, tintChoices, tintOf } from "./look";
 
-const linear = builtInTheme.presets[0]!;
+const linear = builtInTheme.presets.find((p) => p.id === "linear")!;
 
 /** The built-in page with every preset `ids` names (linear's colours, the accent its own), choosing `preset`. */
 function page(ids: string[], choice: Partial<ThemePage["choice"]> = {}): ThemePage {
@@ -18,8 +18,8 @@ function page(ids: string[], choice: Partial<ThemePage["choice"]> = {}): ThemePa
 
 describe("your ember's look", () => {
   it("draws a card for every preset the server lists, in its order, one it has never heard of too", () => {
-    const cards = lookCards(page(["linear", "graphite", "teal", "calm"]));
-    expect(cards.map((c) => c.id)).toEqual(["linear", "graphite", "teal", "calm"]);
+    const cards = lookCards(page(["monochrome", "graphite", "teal", "calm"]));
+    expect(cards.map((c) => c.id)).toEqual(["monochrome", "graphite", "teal", "calm"]);
     expect(cards[3]?.name).toBe("Calm");
     expect(cards[2]?.light).toMatchObject({
       paper: linear.light.background,
@@ -28,7 +28,7 @@ describe("your ember's look", () => {
       accent: "#000002",
     });
     expect(cards[2]?.dark).toMatchObject({ paper: linear.dark.background, sheet: linear.dark.surface, accent: linear.dark.accent });
-    expect(cards.filter((c) => c.isDefault).map((c) => c.id)).toEqual(["linear"]);
+    expect(cards.filter((c) => c.isDefault).map((c) => c.id)).toEqual(["monochrome"]);
   });
 
   it("ticks the preset in use, and none under a custom colour", () => {

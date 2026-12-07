@@ -175,8 +175,8 @@ export function ProjectsPage() {
       <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Projects</h1>
-            <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Projects</h1>
+            <p className="text-caption text-[var(--eh-text-muted)]">
               Track project health, priorities, hard/soft deadlines, areas, and open verification findings.
             </p>
           </div>
@@ -274,7 +274,7 @@ export function ProjectsPage() {
                           </Badge>
                         )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--eh-text-muted)]">
+                      <div className="flex flex-wrap items-center gap-2 text-caption text-[var(--eh-text-muted)]">
                         {goal && (
                           <span className="inline-flex items-center gap-1.5">
                             <ProgressRing
@@ -351,7 +351,7 @@ export function ProjectsPage() {
 
                     {projectAreas.length > 0 && (
                       <div className="flex flex-col gap-1 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2">
-                        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
+                        <div className="flex items-center justify-between text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
                           <span>Areas ({projectAreas.length})</span>
                           {findingsCount > 0 && <span className="text-[var(--eh-warn)]">{findingsCount} open findings</span>}
                         </div>
@@ -364,10 +364,10 @@ export function ProjectsPage() {
                                 key={area.id}
                                 type="button"
                                 onClick={() => store.getState().navigate({ kind: "project", projectId: project.id })}
-                                className="inline-flex items-center gap-1.5 rounded-[7px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2 py-1 text-[12px] text-[var(--eh-text)] transition-colors hover:bg-[var(--eh-hover)]"
+                                className="inline-flex items-center gap-1.5 rounded-[7px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2 py-1 text-caption text-[var(--eh-text)] transition-colors hover:bg-[var(--eh-hover)]"
                               >
                                 <span className="truncate font-medium">{area.name}</span>
-                                <span className="tabular-nums text-[11px] text-[var(--eh-text-faint)]">{areaOpen}</span>
+                                <span className="tabular-nums text-micro text-[var(--eh-text-faint)]">{areaOpen}</span>
                                 {areaFindings > 0 && (
                                   <Badge tone="warn" variant="soft">
                                     {areaFindings}f

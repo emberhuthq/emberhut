@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { useTheme } from "../theme/ThemeProvider.tsx";
 import type { EmberTintId } from "../theme/types.ts";
+import { EMBER_EYE_HIGHLIGHT, EMBER_FACE_INK, EMBER_MARK_PALETTES, EMBER_RIM_FILL } from "../theme/brandColors.ts";
 import { cn } from "../utils/cn.ts";
 
 export type EmberMarkState = "idle" | "working" | "offDuty";
@@ -14,80 +15,6 @@ export interface LivingEmberMarkProps {
   className?: string;
 }
 
-interface EmberPaletteStops {
-  glowCenter: string;
-  glowOuter: string;
-  stop0: string;
-  stop30: string;
-  stop62: string;
-  stop88: string;
-  stop100: string;
-  crustTop: string;
-  crustBottom: string;
-  rimStroke: string;
-  emberCrack: string;
-  cheek: string;
-}
-
-const TINT_PALETTES: Record<string, EmberPaletteStops> = {
-  ember: {
-    glowCenter: "rgba(255, 179, 92, 0.58)",
-    glowOuter: "rgba(255, 138, 61, 0)",
-    stop0: "#FFE4A0",
-    stop30: "#FFB24E",
-    stop62: "#FB7E2E",
-    stop88: "#E0501E",
-    stop100: "#C23C16",
-    crustTop: "#4A403B",
-    crustBottom: "#231D1B",
-    rimStroke: "#FFC870",
-    emberCrack: "#FF9A48",
-    cheek: "#E2453A",
-  },
-  amber: {
-    glowCenter: "rgba(255, 212, 138, 0.58)",
-    glowOuter: "rgba(232, 146, 45, 0)",
-    stop0: "#FFF1B8",
-    stop30: "#FFD06B",
-    stop62: "#F59E2D",
-    stop88: "#D46E14",
-    stop100: "#A84E0D",
-    crustTop: "#493E33",
-    crustBottom: "#241D17",
-    rimStroke: "#FFE08A",
-    emberCrack: "#FFB84D",
-    cheek: "#E86A38",
-  },
-  coral: {
-    glowCenter: "rgba(255, 181, 167, 0.58)",
-    glowOuter: "rgba(240, 106, 94, 0)",
-    stop0: "#FFE6DE",
-    stop30: "#FFA899",
-    stop62: "#F06A5E",
-    stop88: "#CF433E",
-    stop100: "#A62A2D",
-    crustTop: "#4A3A3A",
-    crustBottom: "#24191A",
-    rimStroke: "#FFC0B5",
-    emberCrack: "#FF8B7E",
-    cheek: "#F24957",
-  },
-  blue: {
-    glowCenter: "rgba(147, 197, 253, 0.6)",
-    glowOuter: "rgba(59, 130, 246, 0)",
-    stop0: "#E0F2FE",
-    stop30: "#7DD3FC",
-    stop62: "#3B82F6",
-    stop88: "#1D4ED8",
-    stop100: "#1E3A8A",
-    crustTop: "#334155",
-    crustBottom: "#172030",
-    rimStroke: "#93C5FD",
-    emberCrack: "#60A5FA",
-    cheek: "#38BDF8",
-  },
-};
-
 const EMBER_SHAPE =
   "M-70.07,28.96 Q-76,18.24 -73.72,5.47 L-70.68,-11.55 Q-68.4,-24.32 -59.74,-33.67 L-48.18,-46.13 Q-39.52,-55.48 -26.3,-57.76 L-8.66,-60.8 Q4.56,-63.08 17.33,-60.34 L34.35,-56.7 Q47.12,-53.96 54.64,-44.61 L64.68,-32.15 Q72.2,-22.8 73.8,-9.8 L75.92,7.52 Q77.52,20.52 70.91,30.55 L62.09,43.93 Q55.48,53.96 38.84,56.01 L16.64,58.75 Q0,60.8 -16.87,58.75 L-39.37,56.01 Q-56.24,53.96 -62.17,43.24 Z";
 
@@ -96,7 +23,7 @@ export function LivingEmberMark({ size = 24, tint, state = "idle", reducedMotion
   const uid = useId().replace(/:/g, "");
   const theme = useTheme();
   const activeTint = tint ?? theme.choice.emberTint ?? "ember";
-  const palette = TINT_PALETTES[activeTint] ?? TINT_PALETTES.ember!;
+  const palette = EMBER_MARK_PALETTES[activeTint] ?? EMBER_MARK_PALETTES.ember!;
   const reducedMotion = reducedProp ?? theme.reducedMotion;
 
   const working = state === "working";
@@ -154,8 +81,8 @@ export function LivingEmberMark({ size = 24, tint, state = "idle", reducedMotion
         <path
           d={EMBER_SHAPE}
           transform="translate(100,100.76)"
-          fill="#F6E6D2"
-          stroke="#F6E6D2"
+          fill={EMBER_RIM_FILL}
+          stroke={EMBER_RIM_FILL}
           strokeWidth="17.48"
           strokeLinejoin="round"
         />
@@ -202,19 +129,26 @@ export function LivingEmberMark({ size = 24, tint, state = "idle", reducedMotion
           />
         </g>
 
-        <path d={EMBER_SHAPE} transform="translate(100,100.76)" fill="none" stroke="#2A2220" strokeWidth="8.36" strokeLinejoin="round" />
+        <path
+          d={EMBER_SHAPE}
+          transform="translate(100,100.76)"
+          fill="none"
+          stroke={EMBER_FACE_INK}
+          strokeWidth="8.36"
+          strokeLinejoin="round"
+        />
 
         {offDuty ? (
           <>
-            <path d="M65,103 Q75,109 85,103" fill="none" stroke="#2A2220" strokeWidth="5.2" strokeLinecap="round" />
-            <path d="M115,103 Q125,109 135,103" fill="none" stroke="#2A2220" strokeWidth="5.2" strokeLinecap="round" />
+            <path d="M65,103 Q75,109 85,103" fill="none" stroke={EMBER_FACE_INK} strokeWidth="5.2" strokeLinecap="round" />
+            <path d="M115,103 Q125,109 135,103" fill="none" stroke={EMBER_FACE_INK} strokeWidth="5.2" strokeLinecap="round" />
           </>
         ) : (
           <>
-            <ellipse cx="74.92" cy="102.28" rx="7.98" ry="9.18" fill="#2A2220" />
-            <circle cx="77.71" cy="98.69" r="2.87" fill="#FFFFFF" />
-            <ellipse cx="125.08" cy="102.28" rx="7.98" ry="9.18" fill="#2A2220" />
-            <circle cx="127.87" cy="98.69" r="2.87" fill="#FFFFFF" />
+            <ellipse cx="74.92" cy="102.28" rx="7.98" ry="9.18" fill={EMBER_FACE_INK} />
+            <circle cx="77.71" cy="98.69" r="2.87" fill={EMBER_EYE_HIGHLIGHT} />
+            <ellipse cx="125.08" cy="102.28" rx="7.98" ry="9.18" fill={EMBER_FACE_INK} />
+            <circle cx="127.87" cy="98.69" r="2.87" fill={EMBER_EYE_HIGHLIGHT} />
           </>
         )}
 
@@ -223,7 +157,7 @@ export function LivingEmberMark({ size = 24, tint, state = "idle", reducedMotion
         <path
           d={offDuty ? "M92,120 Q100,122 108,120" : "M90.88,118.24 Q100,127.36 109.12,118.24"}
           fill="none"
-          stroke="#2A2220"
+          stroke={EMBER_FACE_INK}
           strokeWidth="5.7"
           strokeLinecap="round"
         />

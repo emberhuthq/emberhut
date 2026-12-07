@@ -29,11 +29,11 @@ export function Chip({
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium leading-none transition-colors",
+        "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-caption font-medium transition-colors",
         selected
-          ? "border-[var(--eh-accent)]/40 bg-[var(--eh-accent-soft)] text-[var(--eh-accent)]"
-          : "border-[var(--eh-border)] bg-[var(--eh-surface)] text-[var(--eh-text)]",
-        interactive && !selected && "hover:bg-[var(--eh-hover)]",
+          ? "border-[var(--eh-border-heavy)] bg-[var(--eh-brand-accent-bg)] text-[var(--eh-text)]"
+          : "border-[var(--eh-border-default)] bg-transparent text-[var(--eh-text-muted)]",
+        interactive && !selected && "hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]",
         disabled && "opacity-45",
         className,
       )}
@@ -61,7 +61,7 @@ export function Chip({
           disabled={disabled}
           aria-label={removeLabel}
           onClick={onRemove}
-          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[var(--eh-text-faint)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[var(--eh-text-faint)] transition-colors hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]"
         >
           <Icon name="x" className="h-3 w-3" aria-hidden="true" />
         </button>

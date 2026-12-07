@@ -221,7 +221,7 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
         {/* Folder Picker */}
         <div className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-medium text-[var(--eh-text)]">Working directory</span>
+            <span className="text-caption font-medium text-[var(--eh-text)]">Working directory</span>
             <div className="flex items-center gap-1.5">
               {isGitRepo && (
                 <Badge tone="info" icon={<Icon name="folder-git" className="h-3 w-3" aria-hidden="true" />}>
@@ -248,7 +248,7 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
                   key={entry.path}
                   type="button"
                   onClick={() => browseFolder(entry.path)}
-                  className="inline-flex items-center gap-1.5 rounded-[7px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2.5 py-1 text-[12px] text-[var(--eh-text)] transition-colors hover:border-[var(--eh-accent)]/40 hover:bg-[var(--eh-hover)]"
+                  className="inline-flex items-center gap-1.5 rounded-[7px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2.5 py-1 text-caption text-[var(--eh-text)] transition-colors hover:border-[var(--eh-accent)]/40 hover:bg-[var(--eh-hover)]"
                 >
                   {entry.git ? (
                     <Icon name="folder-git" className="h-3.5 w-3.5 text-[var(--eh-accent)]" aria-hidden="true" />
@@ -287,7 +287,7 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
         )}
 
         <div className="flex flex-col gap-1.5">
-          <span className="text-[12.5px] font-medium text-[var(--eh-text)]">Reasoning effort</span>
+          <span className="text-caption font-medium text-[var(--eh-text)]">Reasoning effort</span>
           <SegmentedControl
             size="sm"
             fullWidth

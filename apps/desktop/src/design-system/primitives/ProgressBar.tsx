@@ -35,7 +35,7 @@ export function ProgressBar({
   return (
     <div className={cn("flex w-full flex-col gap-1.5", className)}>
       {(label || showValue) && (
-        <div className="flex items-center justify-between gap-2 text-[12px]">
+        <div className="flex items-center justify-between gap-2 text-caption">
           <span className="truncate font-medium text-[var(--eh-text-muted)]">{label}</span>
           {showValue && !indeterminate && <span className="tabular-nums font-medium text-[var(--eh-text)]">{clamped}%</span>}
         </div>

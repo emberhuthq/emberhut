@@ -1,19 +1,45 @@
 @import "tailwindcss";
 
+/*
+ * Type roles (the only font sizes features may use): page title, section title, body, list,
+ * caption, micro (the 11px floor), and the 16/26 chat prose voice. Weights stop at 600.
+ */
+@theme {
+  --text-page-title: 24px;
+  --text-page-title--line-height: 32px;
+  --text-section-title: 18px;
+  --text-section-title--line-height: 26px;
+  --text-chat: 16px;
+  --text-chat--line-height: 26px;
+  --text-body: 14px;
+  --text-body--line-height: 22px;
+  --text-list: 13px;
+  --text-list--line-height: 18px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-micro: 11px;
+  --text-micro--line-height: 14px;
+}
+
 :root {
-  --eh-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Text", system-ui, sans-serif;
-  --eh-font-mono: "JetBrains Mono", "SF Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --eh-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, "Helvetica Neue", system-ui, sans-serif;
+  --eh-font-mono: ui-monospace, SFMono-Regular, Menlo, "JetBrains Mono", Monaco, Consolas, monospace;
   --eh-font-ui: var(--eh-font-sans);
   --eh-font-size-base: 14px;
   --eh-line-height-base: 1.5;
-  --eh-radius-sm: 7px;
-  --eh-radius-md: 9px;
-  --eh-radius-lg: 12px;
-  --eh-radius-bubble: 18px;
-  --eh-control-h-sm: 28px;
-  --eh-control-h-md: 32px;
-  --eh-control-h-lg: 36px;
-  --eh-card-pad: 14px;
+  --eh-radius-sm: 8px;
+  --eh-radius-md: 12px;
+  --eh-radius-lg: 16px;
+  --eh-radius-bubble: 22px;
+  --eh-radius-field: 12px;
+  --eh-radius-card: 16px;
+  --eh-radius-composer: 28px;
+  --eh-radius-row: 10px;
+  --eh-radius-pill: 9999px;
+  --eh-control-h-sm: 32px;
+  --eh-control-h-md: 36px;
+  --eh-control-h-lg: 44px;
+  --eh-card-pad: 16px;
   --eh-msg-gap: 8px;
   --eh-ease: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: light dark;
@@ -50,7 +76,7 @@
   }
 
   *:focus-visible {
-    outline: 2px solid var(--eh-accent);
+    outline: 2px solid var(--eh-focus-ring, var(--eh-accent));
     outline-offset: 2px;
   }
 
@@ -85,6 +111,30 @@
   ::-webkit-scrollbar-thumb:hover {
     background-color: var(--eh-scrollbar-thumb-hover);
   }
+}
+
+/*
+ * Liquid Glass: translucent panes over a quiet ambient field. Blur lives on floating overlays
+ * only (menus, popovers, dialogs); toasts stay solid so they always read.
+ */
+:root[data-theme="liquid-glass"] {
+  background-color: #07070a;
+  background-image:
+    radial-gradient(64rem 44rem at 12% -8%, hsl(232 60% 62% / 0.22), transparent 62%),
+    radial-gradient(56rem 40rem at 92% 8%, hsl(182 45% 45% / 0.15), transparent 60%),
+    radial-gradient(72rem 52rem at 60% 45%, hsl(238 50% 58% / 0.08), transparent 65%),
+    radial-gradient(80rem 56rem at 45% 118%, hsl(28 40% 55% / 0.11), transparent 62%);
+  background-attachment: fixed;
+}
+
+:root[data-theme="liquid-glass"] body,
+:root[data-theme="liquid-glass"] #root {
+  background-color: transparent;
+}
+
+:root[data-theme="liquid-glass"] .eh-overlay-surface {
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  backdrop-filter: blur(28px) saturate(160%);
 }
 
 /* Electron frameless titlebar drag helpers */
@@ -412,4 +462,13 @@
   color: var(--eh-text-muted) !important;
   font-family: var(--eh-font-mono);
   font-size: 0.9em;
+}
+
+/* The Liquid Glass tile in the theme picker shows its ambient field. */
+.eh-theme-tile-glass {
+  background-color: hsl(240 10% 3%);
+  background-image:
+    radial-gradient(120% 90% at 10% 0%, hsl(232 60% 62% / 0.45), transparent 60%),
+    radial-gradient(90% 80% at 95% 15%, hsl(182 45% 45% / 0.35), transparent 60%),
+    radial-gradient(120% 90% at 45% 120%, hsl(28 40% 55% / 0.3), transparent 62%);
 }

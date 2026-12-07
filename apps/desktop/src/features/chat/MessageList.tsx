@@ -281,8 +281,8 @@ export function MessageList({
             <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]">
               <EmberMark variant="welcome" size={52} state="idle" alt={authorLabel} />
             </div>
-            <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Hi, I&apos;m {authorLabel}</h2>
-            <p className="mt-1.5 max-w-[400px] text-[13px] leading-relaxed text-[var(--eh-text-muted)]">
+            <h2 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Hi, I&apos;m {authorLabel}</h2>
+            <p className="mt-1.5 max-w-[400px] text-list leading-relaxed text-[var(--eh-text-muted)]">
               Start a conversation below, drop files to review, or pick a starter.
             </p>
 
@@ -306,8 +306,8 @@ export function MessageList({
                       className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-text-muted)] transition-colors group-hover:text-[var(--eh-accent)]"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="text-[13px] font-medium text-[var(--eh-text)]">{busy ? "Sending…" : chip.label}</div>
-                      <div className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-[var(--eh-text-faint)]">{chip.prompt}</div>
+                      <div className="text-list font-medium text-[var(--eh-text)]">{busy ? "Sending…" : chip.label}</div>
+                      <div className="mt-0.5 line-clamp-2 text-caption leading-snug text-[var(--eh-text-faint)]">{chip.prompt}</div>
                     </div>
                   </button>
                 );
@@ -398,11 +398,11 @@ export function MessageList({
           style={{ top: `${pillTop}px`, left: `${pillLeft}px` }}
           onMouseDown={(e) => e.preventDefault()}
           onClick={applySelectionQuote}
-          className="fixed z-40 inline-flex items-center gap-1.5 rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] px-3 py-1 text-[12px] font-medium text-[var(--eh-text)] shadow-[var(--eh-shadow-md)] transition-transform hover:border-[var(--eh-accent)]"
+          className="fixed z-40 inline-flex items-center gap-1.5 rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] px-3 py-1 text-caption font-medium text-[var(--eh-text)] shadow-[var(--eh-shadow-md)] transition-transform hover:border-[var(--eh-accent)]"
         >
           <Icon name="quote" className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" />
           <span>Quote</span>
-          <kbd className="font-mono text-[10px] text-[var(--eh-text-faint)]">{isMac ? "⌘⇧Q" : "Ctrl+Shift+Q"}</kbd>
+          <kbd className="font-mono text-micro text-[var(--eh-text-faint)]">{isMac ? "⌘⇧Q" : "Ctrl+Shift+Q"}</kbd>
         </button>
       )}
 
@@ -470,13 +470,13 @@ export function MessageList({
             <div
               key={failed.localId}
               data-testid={`failed-send-${failed.localId}`}
-              className="mt-2 flex items-center justify-between gap-3 self-end rounded-[12px] border border-[var(--eh-danger)] bg-[var(--eh-danger-soft)] px-3.5 py-2 text-[12.5px] text-[var(--eh-text)]"
+              className="mt-2 flex items-center justify-between gap-3 self-end rounded-[12px] border border-[var(--eh-danger)] bg-[var(--eh-danger-soft)] px-3.5 py-2 text-caption text-[var(--eh-text)]"
             >
               <div className="flex min-w-0 items-center gap-2">
                 <Icon name="alert-circle" className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" />
                 <div className="min-w-0">
                   <div className="truncate font-medium">{failed.text}</div>
-                  <div className="text-[11px] text-[var(--eh-danger)]">{failed.error}</div>
+                  <div className="text-micro text-[var(--eh-danger)]">{failed.error}</div>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1">

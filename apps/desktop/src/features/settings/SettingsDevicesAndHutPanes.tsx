@@ -157,8 +157,8 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
     <div className="flex flex-col gap-5" data-testid="settings-pane-devices">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Devices</h2>
-          <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          <h2 className="text-chat font-semibold text-[var(--eh-text)]">Devices</h2>
+          <p className="text-caption text-[var(--eh-text-muted)]">
             Check this computer&apos;s status, pair companion devices, add extra computers, and manage your local background service.
           </p>
         </div>
@@ -189,40 +189,40 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
         <CardBody className="flex flex-col gap-3.5 py-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="flex flex-col gap-1">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--eh-text-faint)]">This device</div>
+              <div className="text-micro font-semibold uppercase tracking-wider text-[var(--eh-text-faint)]">This device</div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[15px] font-semibold text-[var(--eh-text)]">{role.headline}</span>
+                <span className="text-body font-semibold text-[var(--eh-text)]">{role.headline}</span>
                 <Badge data-testid="machine-role-badge" tone={role.tone} dot>
                   {role.badge}
                 </Badge>
               </div>
             </div>
             {!singleLocalDevice && (
-              <span className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-1 font-mono text-[11.5px] text-[var(--eh-text-muted)]">
+              <span className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-1 font-mono text-caption text-[var(--eh-text-muted)]">
                 {role.endpointDisplay}
               </span>
             )}
           </div>
 
-          <p className="text-[12.5px] leading-relaxed text-[var(--eh-text-muted)]">{role.description}</p>
+          <p className="text-caption leading-relaxed text-[var(--eh-text-muted)]">{role.description}</p>
 
           {!singleLocalDevice && (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-                <div className="text-[12px] font-semibold text-[var(--eh-text)]">Home Device</div>
-                <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
+                <div className="text-caption font-semibold text-[var(--eh-text)]">Home Device</div>
+                <div className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
                   Your primary computer and workspace brain (rooms, memory, tasks, and local turns).
                 </div>
               </div>
               <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-                <div className="text-[12px] font-semibold text-[var(--eh-text)]">Companion Device</div>
-                <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
+                <div className="text-caption font-semibold text-[var(--eh-text)]">Companion Device</div>
+                <div className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
                   A phone or second laptop signed into your Home device.
                 </div>
               </div>
               <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-                <div className="text-[12px] font-semibold text-[var(--eh-text)]">Compute Device</div>
-                <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
+                <div className="text-caption font-semibold text-[var(--eh-text)]">Compute Device</div>
+                <div className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
                   An extra workstation paired to execute coding sessions and builds remotely.
                 </div>
               </div>
@@ -234,7 +234,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
             className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3.5 py-3"
           >
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-[var(--eh-text)]">
+              <div className="flex flex-wrap items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
                 <span>Add another computer</span>
                 {runners.length > 0 && (
                   <Badge tone="neutral">
@@ -242,7 +242,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                   </Badge>
                 )}
               </div>
-              <div className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">
+              <div className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
                 Run coding sessions and builds on another Mac, Linux workstation, or server while keeping this Home device in sync.
               </div>
             </div>
@@ -266,8 +266,8 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
         <CardBody className="flex flex-col gap-3.5 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Pair a companion device</div>
-              <div className="text-[12px] text-[var(--eh-text-muted)]">
+              <div className="text-list font-semibold text-[var(--eh-text)]">Pair a companion device</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">
                 One-time code valid for 10 minutes over encrypted session pairing for phones or companion laptops.
               </div>
             </div>
@@ -289,7 +289,10 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
               <QrMatrixSvg value={qrPayload} sizePx={128} label="Device pairing QR" />
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span data-testid="pairing-code-value" className="font-mono text-[18px] font-bold tracking-widest text-[var(--eh-text)]">
+                  <span
+                    data-testid="pairing-code-value"
+                    className="font-mono text-section-title font-semibold tracking-widest text-[var(--eh-text)]"
+                  >
                     {pairing.code}
                   </span>
                   <Button
@@ -301,8 +304,8 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                     Copy code
                   </Button>
                 </div>
-                {pairing.link && <div className="truncate font-mono text-[11.5px] text-[var(--eh-text-muted)]">{pairing.link}</div>}
-                <div className="text-[11.5px] text-[var(--eh-text-faint)]">
+                {pairing.link && <div className="truncate font-mono text-caption text-[var(--eh-text-muted)]">{pairing.link}</div>}
+                <div className="text-caption text-[var(--eh-text-faint)]">
                   Expires {new Date(pairing.expires).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
                 </div>
               </div>
@@ -314,7 +317,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
       {/* Paired Devices */}
       <Card>
         <CardBody className="flex flex-col gap-2.5 py-3.5">
-          <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Signed-in devices ({devices.length})</div>
+          <div className="text-list font-semibold text-[var(--eh-text)]">Signed-in devices ({devices.length})</div>
           {devices.length === 0 ? (
             <EmptyState title="No paired devices yet" description="Generate a pairing code above to link a laptop or phone." />
           ) : (
@@ -331,8 +334,8 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                         <Icon name="laptop" className="h-4 w-4 shrink-0 text-[var(--eh-info)]" />
                       )}
                       <div className="min-w-0">
-                        <div className="truncate text-[13px] font-medium text-[var(--eh-text)]">{dev.name ?? `Device #${dev.id}`}</div>
-                        <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">
+                        <div className="truncate text-list font-medium text-[var(--eh-text)]">{dev.name ?? `Device #${dev.id}`}</div>
+                        <div className="truncate text-caption text-[var(--eh-text-muted)]">
                           {dev.model ?? "Desktop / Web"} {seenIso ? `· Last seen ${new Date(seenIso).toLocaleDateString()}` : ""}
                         </div>
                       </div>
@@ -361,8 +364,8 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
           <CardBody className="flex flex-col gap-3 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Device Connections &amp; Failover</div>
-                <div className="text-[12px] text-[var(--eh-text-muted)]">
+                <div className="text-list font-semibold text-[var(--eh-text)]">Device Connections &amp; Failover</div>
+                <div className="text-caption text-[var(--eh-text-muted)]">
                   Active endpoint: <span className="font-mono text-[var(--eh-text)]">{activeUrl ?? primaryUrl ?? "Preview sandbox"}</span>
                 </div>
               </div>
@@ -384,13 +387,13 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                 </Button>
               )}
             </div>
-            <div className="grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 text-caption sm:grid-cols-2">
               <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
-                <div className="text-[11px] uppercase tracking-wide text-[var(--eh-text-faint)]">Primary</div>
+                <div className="text-micro uppercase tracking-wide text-[var(--eh-text-faint)]">Primary</div>
                 <div className="truncate font-mono text-[var(--eh-text)]">{primaryUrl ?? "http://127.0.0.1:18990"}</div>
               </div>
               <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
-                <div className="text-[11px] uppercase tracking-wide text-[var(--eh-text-faint)]">Fallback</div>
+                <div className="text-micro uppercase tracking-wide text-[var(--eh-text-faint)]">Fallback</div>
                 <div className="truncate font-mono text-[var(--eh-text)]">
                   {fallbackUrl ?? "None configured"} {failover?.role === "fallback" ? "(Active)" : ""}
                 </div>
@@ -407,13 +410,13 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
             <div className="flex items-center gap-2">
               <Icon name="terminal" className="h-4 w-4 text-[var(--eh-accent)]" />
               <div>
-                <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+                <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
                   <span>Local Background Service</span>
                   <Badge tone={hutStatus?.running ? "success" : hutStatus?.available ? "warn" : "neutral"} dot>
                     {hutStatus?.running ? "Running" : hutStatus?.available ? "Stopped" : "External / Unavailable"}
                   </Badge>
                 </div>
-                <div className="font-mono text-[11.5px] text-[var(--eh-text-muted)]">
+                <div className="font-mono text-caption text-[var(--eh-text-muted)]">
                   {hutStatus?.logPath ?? "~/.local/state/emberhut/hut.log"}
                 </div>
               </div>
@@ -477,7 +480,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
 
           <div className="flex flex-col gap-2 border-t border-[var(--eh-border-subtle)] pt-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] font-medium text-[var(--eh-text-muted)]">Recent Service Logs</span>
+              <span className="text-caption font-medium text-[var(--eh-text-muted)]">Recent Service Logs</span>
               <div className="flex items-center gap-1.5">
                 <Button
                   size="sm"
@@ -502,7 +505,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
             </div>
             <pre
               data-testid="hut-logs-viewer"
-              className="max-h-[180px] overflow-auto rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-code-bg)] p-3 font-mono text-[11.5px] leading-relaxed text-[var(--eh-text)]"
+              className="max-h-[180px] overflow-auto rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-code-bg)] p-3 font-mono text-caption leading-relaxed text-[var(--eh-text)]"
             >
               {logs || "No log output captured yet."}
             </pre>

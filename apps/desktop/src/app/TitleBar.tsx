@@ -40,7 +40,7 @@ export function TitleBar({ route, onRouteChange, onThemeChange, platform, onMini
         />
         <div className="flex items-center gap-2">
           <LivingEmberMark size={16} state="idle" />
-          <span className="text-[13px] font-semibold tracking-[-0.015em] text-[var(--eh-text)]">
+          <span className="text-list font-semibold tracking-[-0.015em] text-[var(--eh-text)]">
             {route === "connect" ? "Connect Hut" : "Emberhut"}
           </span>
         </div>

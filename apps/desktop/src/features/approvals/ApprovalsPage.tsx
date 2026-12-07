@@ -182,7 +182,7 @@ export function ApprovalsPage() {
       {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-6 py-3">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-[17px] font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Approvals</h1>
+          <h1 className="text-chat font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Approvals</h1>
           <Badge tone={counts.pending > 0 ? "danger" : "neutral"} dot={counts.pending > 0}>
             {counts.pending} pending
           </Badge>
@@ -191,16 +191,16 @@ export function ApprovalsPage() {
         <div className="flex flex-wrap items-center gap-3">
           <Tabs value={tab} onValueChange={(v) => setTab(v as StateTab)} variant="pill">
             <TabList aria-label="Approval state filter">
-              <Tab value="pending" badge={<span className="tabular-nums text-[11px] opacity-75">{counts.pending}</span>}>
+              <Tab value="pending" badge={<span className="tabular-nums text-micro opacity-75">{counts.pending}</span>}>
                 Pending
               </Tab>
-              <Tab value="approved" badge={<span className="tabular-nums text-[11px] opacity-75">{counts.approved}</span>}>
+              <Tab value="approved" badge={<span className="tabular-nums text-micro opacity-75">{counts.approved}</span>}>
                 Approved
               </Tab>
-              <Tab value="rejected" badge={<span className="tabular-nums text-[11px] opacity-75">{counts.rejected}</span>}>
+              <Tab value="rejected" badge={<span className="tabular-nums text-micro opacity-75">{counts.rejected}</span>}>
                 Rejected
               </Tab>
-              <Tab value="all" badge={<span className="tabular-nums text-[11px] opacity-75">{counts.all}</span>}>
+              <Tab value="all" badge={<span className="tabular-nums text-micro opacity-75">{counts.all}</span>}>
                 All
               </Tab>
             </TabList>
@@ -277,12 +277,10 @@ export function ApprovalsPage() {
                                   <Badge tone={approvalStateTone(item.state)}>{item.state}</Badge>
                                   {item.state === "pending" && item.waitsOnOwner !== false && <Badge tone="danger">Only you</Badge>}
                                 </div>
-                                <span className="text-[11px] text-[var(--eh-text-faint)]">{formatRelativeTime(item.createdAt)}</span>
+                                <span className="text-micro text-[var(--eh-text-faint)]">{formatRelativeTime(item.createdAt)}</span>
                               </div>
-                              <div className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--eh-text)]">
-                                {item.summary}
-                              </div>
-                              <div className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--eh-text-muted)]">
+                              <div className="line-clamp-2 text-list font-semibold leading-snug text-[var(--eh-text)]">{item.summary}</div>
+                              <div className="flex items-center justify-between gap-2 text-caption text-[var(--eh-text-muted)]">
                                 <span className="truncate font-mono">{item.target}</span>
                                 {amount && <span className="shrink-0 font-semibold text-[var(--eh-text)]">{amount}</span>}
                               </div>

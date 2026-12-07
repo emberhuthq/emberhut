@@ -92,7 +92,7 @@ open_enum! {
 }
 
 /// The preset a choice starts from when none was made.
-pub const DEFAULT_PRESET: &str = "linear";
+pub const DEFAULT_PRESET: &str = "monochrome";
 
 /// The ember's tint when none was chosen: the brand's own colours.
 pub const DEFAULT_TINT: &str = "ember";
@@ -106,7 +106,7 @@ fn default_tint() -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ThemeChoice {
-    /// The preset's id (`linear`, `raycast`, `paper`, `graphite`, ...).
+    /// The preset's id (`monochrome`, `pure-black`, `liquid-glass`, `linear`, `paper`, ...).
     pub preset: String,
     /// Light, dark or system.
     pub appearance: Appearance,
@@ -136,7 +136,7 @@ pub struct ThemeChoice {
 }
 
 impl Default for ThemeChoice {
-    /// The server's default: the linear preset, following the system, the ember in its own
+    /// The server's default: the monochrome preset, following the system, the ember in its own
     /// colours, standard layout/typography options, never set.
     fn default() -> Self {
         Self {
@@ -441,7 +441,7 @@ mod tests {
     #[test]
     fn the_default_choice_is_the_servers() {
         let choice = ThemeChoice::default();
-        assert_eq!(choice.preset, "linear");
+        assert_eq!(choice.preset, "monochrome");
         assert_eq!(choice.appearance, Appearance::System);
         assert_eq!(choice.ember_tint, "ember");
         assert_eq!(choice.density, Density::Comfortable);

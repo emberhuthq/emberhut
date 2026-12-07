@@ -18,7 +18,7 @@ export interface SegmentedControlProps<T extends string> {
   className?: string;
 }
 
-/** Tactile segmented radio group with roving arrow-key navigation. */
+/** Pill segmented radio group (h36 / h28): the active segment is a raised control with an inset edge. */
 export function SegmentedControl<T extends string>({
   options,
   value,
@@ -58,11 +58,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className={cn(
-        "inline-flex items-center rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-track)] p-0.5",
-        fullWidth && "w-full",
-        className,
-      )}
+      className={cn("inline-flex items-center rounded-full bg-[var(--eh-control-fill)] p-0.5", fullWidth && "w-full", className)}
     >
       {options.map((option, idx) => {
         const selected = option.value === value;
@@ -80,13 +76,13 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(option.value)}
             onKeyDown={(e) => handleKeyDown(idx, e)}
             className={cn(
-              "inline-flex items-center justify-center gap-1.5 rounded-[var(--eh-radius-sm)] font-medium transition-[background-color,color,box-shadow] duration-120",
-              "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-accent)]",
+              "inline-flex items-center justify-center gap-1.5 rounded-full font-medium transition-[background-color,color,border-color] duration-120",
+              "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-focus-ring)]",
               "disabled:pointer-events-none disabled:opacity-45",
-              size === "sm" ? "h-6 px-2.5 text-[12px]" : "h-7 px-3 text-[12.5px]",
+              size === "sm" ? "h-6 px-2.5 text-caption" : "h-8 px-3.5 text-list",
               fullWidth && "flex-1",
               selected
-                ? "border border-[var(--eh-raised-edge)] bg-[var(--eh-raised)] text-[var(--eh-text)] shadow-[var(--eh-shadow-sm)]"
+                ? "border border-[var(--eh-control-edge)] bg-[var(--eh-control-active)] text-[var(--eh-text)]"
                 : "border border-transparent text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]",
             )}
           >

@@ -35,7 +35,7 @@ export function UpdateBanner({ onOpenUpdatesPane }: { onOpenUpdatesPane: () => v
   return (
     <div
       data-testid="update-banner"
-      className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--eh-accent)]/25 bg-[var(--eh-accent-soft)]/50 px-4 py-1.5 text-[12px] text-[var(--eh-text)]"
+      className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--eh-accent)]/25 bg-[var(--eh-accent-soft)]/50 px-4 py-1.5 text-caption text-[var(--eh-text)]"
     >
       <div className="flex min-w-0 items-center gap-2">
         <Icon name="sparkles" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
@@ -50,7 +50,7 @@ export function UpdateBanner({ onOpenUpdatesPane }: { onOpenUpdatesPane: () => v
         <button
           type="button"
           onClick={onOpenUpdatesPane}
-          className="text-[11.5px] font-medium text-[var(--eh-accent)] underline underline-offset-2 hover:opacity-80"
+          className="text-caption font-medium text-[var(--eh-accent)] underline underline-offset-2 hover:opacity-80"
         >
           Release notes
         </button>

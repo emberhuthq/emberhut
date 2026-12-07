@@ -173,7 +173,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 {...aria}
               >
                 <LivingEmberMark size={16} state={emberBusy ? "working" : "idle"} />
-                <span className="truncate text-[13px] font-semibold tracking-[-0.015em] text-[var(--eh-text)]">{emberName}</span>
+                <span className="truncate text-list font-semibold tracking-[-0.015em] text-[var(--eh-text)]">{emberName}</span>
                 <Icon name="chevron-down" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
               </button>
             )}
@@ -213,13 +213,13 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             trailing={
               <div className="flex items-center gap-1.5">
                 {mainMuted && <Icon name="bell-off" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
-                <span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey}0</span>
+                <span className="font-mono text-micro text-[var(--eh-text-faint)]">{modKey}0</span>
               </div>
             }
             onClick={() => store.getState().selectRoom(mainRoomId)}
           />
           {showAllSidebarSections && (
-            <div className="px-2.5 pt-1.5 pb-0.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+            <div className="px-2.5 pt-1.5 pb-0.5 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
               Workspace
             </div>
           )}
@@ -259,7 +259,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                     {runningDelegated && (
                       <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-warn)]" title="Active agent work" />
                     )}
-                    {delegatedCount > 0 && <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{delegatedCount}</span>}
+                    {delegatedCount > 0 && <span className="text-micro tabular-nums text-[var(--eh-text-faint)]">{delegatedCount}</span>}
                   </span>
                 ) : undefined
               }
@@ -274,7 +274,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             leading={<Icon name="check-square" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             trailing={
               (showAllSidebarSections ? myTasksCount : openIssues.length) > 0 ? (
-                <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">
+                <span className="text-micro tabular-nums text-[var(--eh-text-faint)]">
                   {showAllSidebarSections ? myTasksCount : openIssues.length}
                 </span>
               ) : undefined
@@ -291,7 +291,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 leading={<Icon name="terminal" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
                 trailing={
                   state?.sessions && state.sessions.length > 0 ? (
-                    <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{state.sessions.length}</span>
+                    <span className="text-micro tabular-nums text-[var(--eh-text-faint)]">{state.sessions.length}</span>
                   ) : undefined
                 }
                 onClick={() => navigateTo({ kind: "sessions" })}
@@ -328,7 +328,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                   leading={<Icon name="search" className="h-3 w-3" />}
                   onClear={() => setRoomFilter("")}
                   inputSize="sm"
-                  className="text-[12px]"
+                  className="text-caption"
                 />
               </div>
             )}
@@ -363,7 +363,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                         </Badge>
                       )}
                       {shortcutIndex >= 0 && shortcutIndex < 9 && (
-                        <span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">
+                        <span className="font-mono text-micro text-[var(--eh-text-faint)]">
                           {modKey}
                           {shortcutIndex + 1}
                         </span>
@@ -389,7 +389,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 type="button"
                 data-testid="sidebar-manage-agents"
                 onClick={() => navigateTo({ kind: "settings", pane: "agents" })}
-                className="text-[10.5px] font-medium text-[var(--eh-accent)] hover:underline"
+                className="text-micro font-medium text-[var(--eh-accent)] hover:underline"
               >
                 Manage
               </button>
@@ -458,7 +458,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               <button
                 type="button"
                 onClick={() => navigateTo({ kind: "projects" })}
-                className="text-[10.5px] font-medium text-[var(--eh-accent)] hover:underline"
+                className="text-micro font-medium text-[var(--eh-accent)] hover:underline"
               >
                 All
               </button>
@@ -471,7 +471,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 title={p.name}
                 selected={route.kind === "project" && route.projectId === p.id}
                 leading={<Icon name="folder-kanban" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
-                trailing={<span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{p.open}</span>}
+                trailing={<span className="text-micro tabular-nums text-[var(--eh-text-faint)]">{p.open}</span>}
                 onClick={() => navigateTo({ kind: "project", projectId: p.id })}
               />
             ))}
@@ -488,7 +488,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               <button
                 type="button"
                 onClick={() => navigateTo({ kind: "goals" })}
-                className="text-[10.5px] font-medium text-[var(--eh-accent)] hover:underline"
+                className="text-micro font-medium text-[var(--eh-accent)] hover:underline"
               >
                 All
               </button>
@@ -511,7 +511,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
 
         {/* Grouped More Secondary Views */}
         <Section title="More" collapsible defaultExpanded={false}>
-          <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+          <div className="px-2.5 pt-1 pb-0.5 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
             Organize
           </div>
           {!showAllSidebarSections && (
@@ -530,7 +530,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                       {runningDelegated && (
                         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-warn)]" title="Active agent work" />
                       )}
-                      {delegatedCount > 0 && <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{delegatedCount}</span>}
+                      {delegatedCount > 0 && <span className="text-micro tabular-nums text-[var(--eh-text-faint)]">{delegatedCount}</span>}
                     </span>
                   ) : undefined
                 }
@@ -544,7 +544,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 leading={<Icon name="terminal" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
                 trailing={
                   state?.sessions && state.sessions.length > 0 ? (
-                    <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{state.sessions.length}</span>
+                    <span className="text-micro tabular-nums text-[var(--eh-text-faint)]">{state.sessions.length}</span>
                   ) : undefined
                 }
                 onClick={() => navigateTo({ kind: "sessions" })}
@@ -573,7 +573,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             leading={<Icon name="folder-kanban" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             trailing={
               projects.length > 0 ? (
-                <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{projects.length}</span>
+                <span className="text-micro tabular-nums text-[var(--eh-text-faint)]">{projects.length}</span>
               ) : undefined
             }
             onClick={() => navigateTo({ kind: "projects" })}
@@ -584,7 +584,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             selected={route.kind === "goals" || route.kind === "goal"}
             leading={<Icon name="target" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             trailing={
-              goals.length > 0 ? <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{goals.length}</span> : undefined
+              goals.length > 0 ? <span className="text-micro tabular-nums text-[var(--eh-text-faint)]">{goals.length}</span> : undefined
             }
             onClick={() => navigateTo({ kind: "goals" })}
           />
@@ -603,7 +603,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             onClick={() => navigateTo({ kind: "report" })}
           />
 
-          <div className="px-2.5 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+          <div className="px-2.5 pt-2 pb-0.5 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
             Devices & System
           </div>
           <ListRow
@@ -644,11 +644,11 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             title={PHASE_ROUTE_META.settings.label}
             selected={route.kind === "settings" && route.pane !== "connections"}
             leading={<Icon name="settings" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
-            trailing={<span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey},</span>}
+            trailing={<span className="font-mono text-micro text-[var(--eh-text-faint)]">{modKey},</span>}
             onClick={() => navigateTo({ kind: "settings" })}
           />
 
-          <div className="px-2.5 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Tools</div>
+          <div className="px-2.5 pt-2 pb-0.5 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Tools</div>
           <ListRow
             compact
             title={PHASE_ROUTE_META.calendar.label}
@@ -701,7 +701,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               <button
                 type="button"
                 onClick={() => navigateTo({ kind: "connect" })}
-                className="text-[11.5px] font-medium text-[var(--eh-accent)] hover:underline"
+                className="text-caption font-medium text-[var(--eh-accent)] hover:underline"
               >
                 {connectionMode === "signed_out" ? "Pair again" : "Switch device"}
               </button>
@@ -720,7 +720,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                     .catch(() => undefined)
                     .finally(() => setRetryingPrimary(false));
                 }}
-                className="h-6 text-[11px]"
+                className="h-6 text-micro"
               >
                 Retry primary
               </Button>
@@ -731,7 +731,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             <button
               type="button"
               onClick={() => navigateTo({ kind: "settings" })}
-              className="flex items-center gap-2 rounded-[7px] px-1.5 py-1 text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+              className="flex items-center gap-2 rounded-[7px] px-1.5 py-1 text-caption font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
             >
               <Icon
                 name="settings"

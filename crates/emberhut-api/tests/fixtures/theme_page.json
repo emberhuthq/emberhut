@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "choice": {
     "preset": "blue",
     "appearance": "dark",
@@ -64,6 +64,44 @@
     "aa": true
   },
   "presets": [
+    {
+      "id": "monochrome",
+      "name": "Monochrome",
+      "tagline": "Quiet ink on white & warm charcoal",
+      "group": "quiet",
+      "light": {
+        "accent": "#0A0A0A",
+        "accentSoft": "#E2E2E2",
+        "onAccent": "#FFFFFF",
+        "background": "#FFFFFF",
+        "surface": "#FFFFFF",
+        "surfaceRaised": "#F2F2F2",
+        "border": "#E8E8E8",
+        "text": "#0A0A0A",
+        "muted": "#525252",
+        "faint": "#6B6B6B",
+        "success": "#157E3C",
+        "warn": "#A35200",
+        "danger": "#C81E1A",
+        "info": "#1655A2"
+      },
+      "dark": {
+        "accent": "#D6D2C7",
+        "accentSoft": "#4E4D49",
+        "onAccent": "#1B1B18",
+        "background": "#1D1D1B",
+        "surface": "#272725",
+        "surfaceRaised": "#32322F",
+        "border": "#343432",
+        "text": "#F4F3F0",
+        "muted": "#CFCFCC",
+        "faint": "#B6B5B3",
+        "success": "#7FB88A",
+        "warn": "#E0B45C",
+        "danger": "#F87272",
+        "info": "#69A6E8"
+      }
+    },
     {
       "id": "linear",
       "name": "Linear",

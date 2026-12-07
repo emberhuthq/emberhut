@@ -46,8 +46,8 @@ export function ProjectClosureCard({
       </Badge>
 
       <div className="flex flex-col gap-1.5">
-        <h2 className="text-[19px] font-semibold tracking-[-0.025em] text-[var(--eh-text)]">{projectName} is clear</h2>
-        <p className="max-w-[460px] text-[13px] leading-relaxed text-[var(--eh-text-muted)]">
+        <h2 className="text-section-title font-semibold tracking-[-0.025em] text-[var(--eh-text)]">{projectName} is clear</h2>
+        <p className="max-w-[460px] text-list leading-relaxed text-[var(--eh-text-muted)]">
           {decisions.length > 0
             ? `All ${decisions.length} ${decisions.length === 1 ? "decision" : "decisions"} handled cleanly. Nothing remains blocking ${agentName} in ${projectName}.`
             : `Nothing active needs your decision in ${projectName}.`}
@@ -63,15 +63,15 @@ export function ProjectClosureCard({
           {decisions.map((decision) => (
             <div
               key={decision.id}
-              className="flex items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] px-3.5 py-2.5 text-[12.5px] last:border-b-0"
+              className="flex items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] px-3.5 py-2.5 text-caption last:border-b-0"
             >
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" aria-hidden="true" />
-                <span className="shrink-0 font-mono text-[11px] text-[var(--eh-text-faint)]">{decision.key}</span>
+                <span className="shrink-0 font-mono text-micro text-[var(--eh-text-faint)]">{decision.key}</span>
                 <span className="truncate font-medium text-[var(--eh-text)]">{decision.title}</span>
               </div>
               <span
-                className="max-w-[42%] shrink-0 truncate text-right text-[11.5px] font-medium text-[var(--eh-accent)]"
+                className="max-w-[42%] shrink-0 truncate text-right text-caption font-medium text-[var(--eh-accent)]"
                 title={decision.outcomeLabel}
               >
                 {decision.outcomeLabel}
@@ -81,7 +81,7 @@ export function ProjectClosureCard({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-center gap-2 text-[12px] text-[var(--eh-text-faint)] tabular-nums">
+      <div className="flex flex-wrap items-center justify-center gap-2 text-caption text-[var(--eh-text-faint)] tabular-nums">
         <span>
           {decisions.length} {decisions.length === 1 ? "decision" : "decisions"} resolved
         </span>

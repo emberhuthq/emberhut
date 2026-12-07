@@ -101,9 +101,9 @@ export function HutSparkline({ history, memTotalBytes, cpuCores }: HutSparklineP
 
   return (
     <div className="flex flex-col gap-1.5 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
-      <div className="flex items-center justify-between text-[11.5px]">
+      <div className="flex items-center justify-between text-caption">
         <span className="font-semibold text-[var(--eh-text)]">Last 24 h</span>
-        <div className="flex items-center gap-3 text-[11px] text-[var(--eh-text-muted)]">
+        <div className="flex items-center gap-3 text-micro text-[var(--eh-text-muted)]">
           <span className="inline-flex items-center gap-1">
             <span className="h-1.5 w-3 rounded-full bg-[var(--eh-success)]" />
             Memory free
@@ -152,7 +152,7 @@ export function HutSparkline({ history, memTotalBytes, cpuCores }: HutSparklineP
       </svg>
 
       {computed.leastFree !== null && (
-        <div className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">Least free memory: {formatGib(computed.leastFree)}</div>
+        <div className="text-micro tabular-nums text-[var(--eh-text-faint)]">Least free memory: {formatGib(computed.leastFree)}</div>
       )}
     </div>
   );

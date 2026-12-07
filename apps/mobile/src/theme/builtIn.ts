@@ -10,12 +10,12 @@ import type {
   ThemeTokens,
 } from "@/api";
 
-// The Linear preset as the server resolves it (version 2), the server's default, alongside curated modern
-// presets and the classic paper and slate palettes. What the app shows before Emberhut has ever answered, so
-// the first launch and offline theme switches match server theme v2 verbatim.
+// The Monochrome preset as the server resolves it (version 3), the server's default (Light and Warm Dark), with
+// Pure Black and Liquid Glass beside it and the earlier accent presets after them. What the app shows before
+// Emberhut has ever answered, so the first launch and offline theme switches match server theme v3 verbatim.
 
-export const THEME_VERSION = 2;
-export const DEFAULT_PRESET = "linear";
+export const THEME_VERSION = 3;
+export const DEFAULT_PRESET = "monochrome";
 export const DEFAULT_TINT = "ember";
 
 export interface ResolvedThemeOptions {
@@ -55,9 +55,9 @@ export function resolveThemeOptions(choice?: Partial<ThemeChoice> | null): Resol
   };
 }
 
-/** True when a theme page matches the current built-in theme version (v2). */
+/** True when a theme page has the current shape: v2 or newer (v3 only adds presets, so a v2 server still reads). */
 export function isCurrentThemePage(page: ThemePage | null | undefined): boolean {
-  return Boolean(page && page.version === THEME_VERSION);
+  return Boolean(page && page.version >= 2);
 }
 
 /** Fills any omitted v2 appearance options on a server theme page with defaults. */
@@ -157,6 +157,101 @@ function classicPreset(
     dark: classicTokens(CLASSIC_DARK, dark[0], dark[1], blueInfo),
   };
 }
+
+const monochromeLight: ThemeTokens = {
+  accent: "#0A0A0A",
+  accentSoft: "#E2E2E2",
+  onAccent: "#FFFFFF",
+  background: "#FFFFFF",
+  surface: "#FFFFFF",
+  surfaceRaised: "#F2F2F2",
+  border: "#E8E8E8",
+  text: "#0A0A0A",
+  muted: "#525252",
+  faint: "#6B6B6B",
+  success: "#157E3C",
+  warn: "#A35200",
+  danger: "#C81E1A",
+  info: "#1655A2",
+};
+
+const monochromeDark: ThemeTokens = {
+  accent: "#D6D2C7",
+  accentSoft: "#4E4D49",
+  onAccent: "#1B1B18",
+  background: "#1D1D1B",
+  surface: "#272725",
+  surfaceRaised: "#32322F",
+  border: "#343432",
+  text: "#F4F3F0",
+  muted: "#CFCFCC",
+  faint: "#B6B5B3",
+  success: "#7FB88A",
+  warn: "#E0B45C",
+  danger: "#F87272",
+  info: "#69A6E8",
+};
+
+const pureBlackDark: ThemeTokens = {
+  accent: "#F5F5F5",
+  accentSoft: "#484848",
+  onAccent: "#0F0F0F",
+  background: "#000000",
+  surface: "#171717",
+  surfaceRaised: "#212121",
+  border: "#292929",
+  text: "#FFFFFF",
+  muted: "#CCCCCC",
+  faint: "#B0B0B0",
+  success: "#77B692",
+  warn: "#D1A661",
+  danger: "#D47D7D",
+  info: "#69A6E8",
+};
+
+const liquidGlassDark: ThemeTokens = {
+  accent: "#F5F5F5",
+  accentSoft: "#474749",
+  onAccent: "#0F0F0F",
+  background: "#0C0C0D",
+  surface: "#161618",
+  surfaceRaised: "#1D1D20",
+  border: "#29292A",
+  text: "#F7F7F7",
+  muted: "#CFCFD0",
+  faint: "#B3B3B3",
+  success: "#77B692",
+  warn: "#D1A661",
+  danger: "#D47D7D",
+  info: "#69A6E8",
+};
+
+const quietPresets: ThemePreset[] = [
+  {
+    id: "monochrome",
+    name: "Monochrome",
+    tagline: "Quiet ink on white & warm charcoal",
+    group: "quiet",
+    light: monochromeLight,
+    dark: monochromeDark,
+  },
+  {
+    id: "pure-black",
+    name: "Pure Black",
+    tagline: "True black with soft white ink",
+    group: "quiet",
+    light: monochromeLight,
+    dark: pureBlackDark,
+  },
+  {
+    id: "liquid-glass",
+    name: "Liquid Glass",
+    tagline: "Translucent panes over a quiet field",
+    group: "quiet",
+    light: monochromeLight,
+    dark: liquidGlassDark,
+  },
+];
 
 const linearLight: ThemeTokens = {
   accent: "#4F46E5",
@@ -436,6 +531,7 @@ const paper: ThemePreset = {
 };
 
 export const builtInPresets: ThemePreset[] = [
+  ...quietPresets,
   linear,
   raycast,
   arc,
@@ -462,14 +558,14 @@ export const builtInTheme: ThemePage = {
     ...DEFAULT_APPEARANCE_OPTIONS,
     at: null,
   },
-  tokens: { light: linearLight, dark: linearDark },
+  tokens: { light: monochromeLight, dark: monochromeDark },
   contrast: {
-    light: { accentOnBackground: 6.01, accentOnSurface: 6.28, onAccent: 6.28, adjusted: false, asked: "#4F46E5" },
-    dark: { accentOnBackground: 6.56, accentOnSurface: 6.27, onAccent: 6.56, adjusted: false, asked: "#818CF8" },
+    light: { accentOnBackground: 19.79, accentOnSurface: 19.79, onAccent: 19.79, adjusted: false, asked: "#0A0A0A" },
+    dark: { accentOnBackground: 11.17, accentOnSurface: 9.9, onAccent: 11.42, adjusted: false, asked: "#D6D2C7" },
     aa: true,
   },
   presets: builtInPresets,
-  names: Object.keys(linearLight) as (keyof ThemeTokens)[],
+  names: Object.keys(monochromeLight) as (keyof ThemeTokens)[],
   tints: [
     { id: "ember", name: "Ember" },
     { id: "amber", name: "Amber" },

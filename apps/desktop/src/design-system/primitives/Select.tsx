@@ -2,6 +2,7 @@ import { Icon } from "./Icon.tsx";
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
 import { floatingStyle, renderPortal, useFloatingDismiss, useFloatingPosition } from "./useFloatingPosition.ts";
+import { FIELD_EDGE_SELF, FIELD_FRAME, FIELD_LABEL, MENU_ITEM, OVERLAY_SURFACE } from "./fieldLook.ts";
 
 export interface SelectOption<T extends string> {
   value: T;
@@ -113,7 +114,7 @@ export function Select<T extends string>({
       role="listbox"
       data-floating-side={position?.side ?? "bottom"}
       style={floatingStyle(position, { matchWidth: true })}
-      className="eh-no-drag fixed z-[70] max-h-60 overflow-auto rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] p-1 shadow-[var(--eh-shadow-md)]"
+      className={cn("eh-no-drag fixed z-[70] max-h-60 overflow-auto p-1", OVERLAY_SURFACE)}
     >
       {options.map((option, idx) => {
         const isSelected = option.value === value;
@@ -131,9 +132,10 @@ export function Select<T extends string>({
               setOpen(false);
             }}
             className={cn(
-              "flex cursor-pointer items-center justify-between gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] transition-colors",
-              isActive && "bg-[var(--eh-hover)]",
-              isSelected && "font-medium text-[var(--eh-accent)]",
+              "flex cursor-pointer items-center justify-between gap-2",
+              MENU_ITEM,
+              isActive && "bg-[var(--eh-nav-hover)]",
+              isSelected && "bg-[var(--eh-brand-accent-bg)] font-medium text-[var(--eh-text)]",
               option.disabled && "pointer-events-none opacity-45",
             )}
           >
@@ -142,7 +144,7 @@ export function Select<T extends string>({
               <span className="flex min-w-0 flex-col">
                 <span className="truncate">{option.label}</span>
                 {option.description && (
-                  <span className="truncate text-[11.5px] font-normal text-[var(--eh-text-muted)]">{option.description}</span>
+                  <span className="truncate text-caption font-normal text-[var(--eh-text-muted)]">{option.description}</span>
                 )}
               </span>
             </span>
@@ -156,7 +158,7 @@ export function Select<T extends string>({
   return (
     <div ref={rootRef} className={cn("relative flex w-full flex-col gap-1.5", className)}>
       {label && (
-        <label htmlFor={triggerId} className="text-[12.5px] font-medium text-[var(--eh-text)]">
+        <label htmlFor={triggerId} className={FIELD_LABEL}>
           {label}
         </label>
       )}
@@ -175,9 +177,10 @@ export function Select<T extends string>({
         }}
         onKeyDown={handleKeyDown}
         className={cn(
-          "flex h-9 w-full items-center justify-between gap-2 rounded-[9px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-3 text-left text-[13.5px] text-[var(--eh-text)]",
-          "transition-[border-color,box-shadow] duration-120 hover:border-[var(--eh-outline)]",
-          "focus-visible:border-[var(--eh-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eh-focus-ring)]",
+          "flex h-[var(--eh-control-h-md)] w-full items-center justify-between gap-2 px-3 text-left text-body",
+          FIELD_FRAME,
+          FIELD_EDGE_SELF,
+          "focus-visible:outline-none",
           "disabled:pointer-events-none disabled:opacity-50",
         )}
       >

@@ -25,12 +25,23 @@ const toneColor: Record<ChipTone, keyof Palette> = {
   muted: "textSecondary",
 };
 
-/** A small label in a capsule: a state, a deadline, Emberhut's pick. */
+/** A status shown as `dot + word`: the dot carries the colour, the word stays readable ink. */
+const dotColor: Record<ChipTone, keyof Palette> = {
+  needsYou: "statusWarning",
+  working: "statusInfo",
+  running: "statusWarning",
+  done: "statusSuccess",
+  warning: "statusWarning",
+  danger: "statusError",
+  muted: "textTertiary",
+};
+
+/** A small label in a pill (h28 on touch, r-full): a state, a deadline, Emberhut's pick. */
 export function Chip({ label, tone = "muted", strong = false, icon, accessibilityLabel }: ChipProps) {
   const { colors, radius, spacing } = useTheme();
   const color = colors[toneColor[tone]];
   // Filled: the accent's own text colour on the accent, the status one on the others.
-  const text = strong ? (tone === "needsYou" ? colors.onAccent : colors.onStatus) : color;
+  const text = strong ? (tone === "needsYou" ? colors.onAccent : colors.onStatus) : colors.textSecondary;
   return (
     <View
       accessibilityLabel={accessibilityLabel}
@@ -38,14 +49,15 @@ export function Chip({ label, tone = "muted", strong = false, icon, accessibilit
         flexDirection: "row",
         alignItems: "center",
         alignSelf: "flex-start",
-        gap: spacing.xs,
-        paddingHorizontal: spacing.sm,
-        paddingVertical: 2,
+        gap: spacing.xs + 2,
+        minHeight: 24,
+        paddingHorizontal: spacing.sm + 2,
         borderRadius: radius.pill,
-        backgroundColor: strong ? color : `${color}26`,
+        backgroundColor: strong ? color : colors.controlFill,
       }}
     >
-      {icon && <Icon name={icon} size={12} color={text} />}
+      {!strong && !icon && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors[dotColor[tone]] }} />}
+      {icon && <Icon name={icon} size={12} color={strong ? text : colors[dotColor[tone]]} />}
       <Text variant="caption" weight="600" style={{ color: text }} numberOfLines={1}>
         {label}
       </Text>
