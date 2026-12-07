@@ -121,7 +121,10 @@ async fn assert_geometry_icon_round_trips(app: &TestApp, session: &Session, rout
         })
     );
     let wire = serde_json::to_value(&mono.notifications).unwrap();
-    assert_eq!(wire["icon"], json!({ "kind": "geometry", "shape": "orbit" }));
+    assert_eq!(
+        wire["icon"],
+        json!({ "kind": "geometry", "shape": "orbit" })
+    );
 
     let tinted: RoomNotificationPage = app
         .call(Call::patch(route).token(session).json(&json!({
@@ -145,8 +148,14 @@ async fn assert_geometry_icon_round_trips(app: &TestApp, session: &Session, rout
         json!({ "icon": { "kind": "geometry", "shape": "hex", "color": "teal" } }),
         json!({ "icon": { "kind": "geometry" } }),
     ] {
-        let resp = app.call(Call::patch(route).token(session).json(&body)).await;
-        assert_eq!(resp.status, 400, "expected 400 for {body}, got {}", resp.text);
+        let resp = app
+            .call(Call::patch(route).token(session).json(&body))
+            .await;
+        assert_eq!(
+            resp.status, 400,
+            "expected 400 for {body}, got {}",
+            resp.text
+        );
     }
     let still: RoomNotificationPage = app.call(Call::get(route).token(session)).await.read_as();
     assert_eq!(still.notifications.icon, tinted.notifications.icon);
