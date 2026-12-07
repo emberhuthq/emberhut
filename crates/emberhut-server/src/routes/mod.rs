@@ -350,10 +350,7 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(plugins_external::list))
         .routes(routes!(plugins_external::install))
         .routes(routes!(plugins_external::approve))
-        .routes(routes!(
-            plugins_external::update,
-            plugins_external::remove
-        ))
+        .routes(routes!(plugins_external::update, plugins_external::remove))
         .routes(routes!(plugins_external::probe))
         .routes(routes!(plugins_external::proxy));
     family::routes(router)

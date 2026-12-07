@@ -9,8 +9,7 @@ use emberhut_api::plugins::{
     PluginUiSlot,
 };
 use emberhut_plugin_sdk::{
-    Capability, HookKind, PluginManifest, PluginSlotKind, ToolScope, UiSlotDecl,
-    is_valid_plugin_id,
+    Capability, HookKind, PluginManifest, PluginSlotKind, ToolScope, UiSlotDecl, is_valid_plugin_id,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -215,11 +214,7 @@ impl ValidatedExternalManifest {
                 .map(|tool| ExternalToolWire {
                     name: tool.name.clone(),
                     description: tool.description.clone(),
-                    scopes: tool
-                        .scopes
-                        .iter()
-                        .map(|s| s.as_str().to_owned())
-                        .collect(),
+                    scopes: tool.scopes.iter().map(|s| s.as_str().to_owned()).collect(),
                     input_schema: Some(tool.input_schema.clone()),
                 })
                 .collect(),
@@ -305,7 +300,12 @@ pub(crate) fn validate_manifest(
     let mcp_raw = mcp_override
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .or_else(|| wire.mcp_endpoint.as_deref().map(str::trim).filter(|s| !s.is_empty()));
+        .or_else(|| {
+            wire.mcp_endpoint
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        });
     let mcp_endpoint = match mcp_raw {
         Some(raw) if raw.starts_with('/') => Some(join_endpoint_path(base_url, raw)?),
         Some(raw) => Some(validate_loopback_base_url(raw)?),
@@ -543,7 +543,9 @@ pub(crate) fn validate_slot_payload(value: &Value) -> Option<ExternalSlotPayload
                 }
             }
             ExternalSlotBlock::List { title, items } => {
-                if title.as_deref().is_some_and(|s| s.len() > MAX_SLOT_STRING_LEN)
+                if title
+                    .as_deref()
+                    .is_some_and(|s| s.len() > MAX_SLOT_STRING_LEN)
                     || items.len() > MAX_SLOT_LIST_ITEMS
                     || items.iter().any(|item| {
                         item.label.len() > MAX_SLOT_STRING_LEN

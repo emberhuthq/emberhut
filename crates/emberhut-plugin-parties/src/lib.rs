@@ -62,7 +62,9 @@ const PARTIES_UI_SLOTS: &[UiSlotDecl] = &[
         slot: PluginSlotKind::SidebarSection,
         slot_id: Cow::Borrowed("parties-sidebar"),
         title: Cow::Borrowed("Parties"),
-        description: Some(Cow::Borrowed("Running multi-persona debates and quick launch.")),
+        description: Some(Cow::Borrowed(
+            "Running multi-persona debates and quick launch.",
+        )),
         route: Some(Cow::Borrowed("/api/plugins/parties/summary")),
         priority: 45,
     },

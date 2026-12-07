@@ -212,7 +212,8 @@ pub(crate) fn join_endpoint_path(base: &Url, path: &str) -> Result<Url, External
 ///
 /// [`ExternalPluginError::UpstreamUnreachable`].
 pub(crate) fn build_loopback_client(timeout: Duration) -> Result<Client, ExternalPluginError> {
-    let tls = tls_config().map_err(|err| ExternalPluginError::UpstreamUnreachable(err.to_string()))?;
+    let tls =
+        tls_config().map_err(|err| ExternalPluginError::UpstreamUnreachable(err.to_string()))?;
     let localhost_addrs = [
         SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
         SocketAddr::from((Ipv6Addr::LOCALHOST, 0)),

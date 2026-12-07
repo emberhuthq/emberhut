@@ -23,9 +23,7 @@ use emberhut_db::{
     Database, ExternalPluginProbeUpdate, ExternalPluginStoreError, NewExternalPlugin,
     StoredExternalPlugin,
 };
-use emberhut_plugin_sdk::{
-    Capability, PluginEvent, PluginHealth, PluginHealthStatus,
-};
+use emberhut_plugin_sdk::{Capability, PluginEvent, PluginHealth, PluginHealthStatus};
 use reqwest::Client;
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use serde_json::{Value, json};
@@ -125,7 +123,10 @@ impl ExternalPluginManager {
     /// # Errors
     ///
     /// [`ExternalPluginError::Storage`] on database query errors.
-    pub async fn list(&self, registry: &PluginRegistry) -> Result<ExternalPluginsPage, ExternalPluginError> {
+    pub async fn list(
+        &self,
+        registry: &PluginRegistry,
+    ) -> Result<ExternalPluginsPage, ExternalPluginError> {
         let rows = self
             .db
             .external_plugins()
@@ -284,7 +285,10 @@ impl ExternalPluginManager {
 
         let adapter = self.adapter_from_stored(&updated)?;
         registry
-            .upsert_external_adapter(Arc::new(adapter), updated.capabilities_approved && updated.enabled)
+            .upsert_external_adapter(
+                Arc::new(adapter),
+                updated.capabilities_approved && updated.enabled,
+            )
             .await
             .map_err(|err| ExternalPluginError::InvalidManifest(err.to_string()))?;
 
@@ -328,7 +332,10 @@ impl ExternalPluginManager {
 
         let adapter = self.adapter_from_stored(&updated)?;
         registry
-            .upsert_external_adapter(Arc::new(adapter), updated.capabilities_approved && updated.enabled)
+            .upsert_external_adapter(
+                Arc::new(adapter),
+                updated.capabilities_approved && updated.enabled,
+            )
             .await
             .map_err(|err| ExternalPluginError::InvalidManifest(err.to_string()))?;
 
@@ -596,9 +603,7 @@ impl ExternalPluginManager {
         if let Some(body) = req.body {
             let bytes = serde_json::to_vec(&body)
                 .map_err(|err| ExternalPluginError::InvalidConfig(err.to_string()))?;
-            builder = builder
-                .header(CONTENT_TYPE, "application/json")
-                .body(bytes);
+            builder = builder.header(CONTENT_TYPE, "application/json").body(bytes);
         }
 
         let (status, bytes) = send_bounded(builder, MAX_PROXY_BYTES).await?;
@@ -760,12 +765,18 @@ fn record_from_stored(stored: &StoredExternalPlugin, health: PluginHealth) -> Ex
     let hooks = validated
         .as_ref()
         .map_or_default(ValidatedExternalManifest::hook_names);
-    let ui_slots = validated
-        .as_ref()
-        .map_or_default(|v| v.ui_slots.iter().map(protocol::ValidatedUiSlot::to_api).collect());
-    let tools = validated
-        .as_ref()
-        .map_or_default(|v| v.tools.iter().map(protocol::ValidatedExternalTool::to_api).collect());
+    let ui_slots = validated.as_ref().map_or_default(|v| {
+        v.ui_slots
+            .iter()
+            .map(protocol::ValidatedUiSlot::to_api)
+            .collect()
+    });
+    let tools = validated.as_ref().map_or_default(|v| {
+        v.tools
+            .iter()
+            .map(protocol::ValidatedExternalTool::to_api)
+            .collect()
+    });
     let settings_schema = validated.and_then(|v| v.settings_schema);
     let config = serde_json::from_str(&stored.config_json).unwrap_or_else(|_| json!({}));
 

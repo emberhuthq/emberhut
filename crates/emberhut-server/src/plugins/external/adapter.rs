@@ -193,7 +193,10 @@ impl EmberhutPlugin for ExternalPluginAdapter {
     fn register_tools(&self, registry: &mut PluginToolRegistrar<'_>) -> Result<(), PluginError> {
         if !self.inner.capabilities_approved
             || !self.inner.enabled
-            || !self.inner.manifest.has_capability(Capability::RegisterTools)
+            || !self
+                .inner
+                .manifest
+                .has_capability(Capability::RegisterTools)
         {
             return Ok(());
         }
@@ -247,8 +250,7 @@ impl EmberhutPlugin for ExternalPluginAdapter {
             if !self.inner.capabilities_approved {
                 return PluginHealth::degraded("Capabilities pending owner approval");
             }
-            match probe_adapter_health(&self.inner.standard_client, &self.inner.endpoint_url)
-                .await
+            match probe_adapter_health(&self.inner.standard_client, &self.inner.endpoint_url).await
             {
                 Ok(health) => health,
                 Err(err) => PluginHealth::degraded(err.to_string()),
@@ -287,8 +289,8 @@ pub(crate) async fn probe_adapter_health(
             "Health endpoint returned HTTP {status}"
         )));
     }
-    let parsed: ExternalHealthWire = serde_json::from_slice(&body)
-        .map_err(|err| ExternalPluginError::UpstreamFailed {
+    let parsed: ExternalHealthWire =
+        serde_json::from_slice(&body).map_err(|err| ExternalPluginError::UpstreamFailed {
             status,
             message: format!("invalid health payload: {err}"),
         })?;
@@ -503,7 +505,10 @@ impl emberhut_plugin_sdk::AnyPluginTool for ExternalMcpTool {
         Box::pin(async move {
             if !self.inner.capabilities_approved
                 || !self.inner.enabled
-                || !self.inner.manifest.has_capability(Capability::RegisterTools)
+                || !self
+                    .inner
+                    .manifest
+                    .has_capability(Capability::RegisterTools)
             {
                 return Err(PluginError::CapabilityDenied {
                     plugin_id: self.inner.id.clone(),

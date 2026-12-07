@@ -272,8 +272,10 @@ impl HookBus {
                     plugin = %plugin_id,
                     "before_turn_context exceeded total phase cap"
                 );
-                self.health
-                    .record_failure(plugin_id.as_ref(), "before_turn_context exceeded total phase cap");
+                self.health.record_failure(
+                    plugin_id.as_ref(),
+                    "before_turn_context exceeded total phase cap",
+                );
             }
         }
 

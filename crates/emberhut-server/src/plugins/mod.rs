@@ -34,9 +34,9 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::services::live::LiveHub;
 
 pub use event_bus::{KernelEvent, KernelEventBus};
+pub use external::ExternalPluginManager;
 pub use external::adapter::ExternalPluginAdapter;
 pub use external::ssrf::ExternalPluginError;
-pub use external::ExternalPluginManager;
 pub use health::PluginHealthTracker;
 pub use hook_bus::{
     BEFORE_TURN_PER_PLUGIN_TIMEOUT, BEFORE_TURN_TOTAL_TIMEOUT, HookBus, HookBusConfig,
@@ -408,10 +408,7 @@ impl PluginRegistry {
                 });
                 continue;
             }
-            match self
-                .activate_external_entry(Arc::clone(&adapter))
-                .await
-            {
+            match self.activate_external_entry(Arc::clone(&adapter)).await {
                 Ok(entry) => booted_entries.push(entry),
                 Err(err) => {
                     tracing::warn!(plugin = %row.id, %err, "external plugin activation failed");
@@ -448,10 +445,10 @@ impl PluginRegistry {
             .register_from(id.as_str(), hook_registrar.into_registrations());
 
         let mut tool_registrar = PluginToolRegistrar::new(&manifest);
-        if let Err(err) = plugin
-            .register_tools(&mut tool_registrar)
-            .and_then(|()| self.tools.register_plugin_tools(tool_registrar.into_tools()))
-        {
+        if let Err(err) = plugin.register_tools(&mut tool_registrar).and_then(|()| {
+            self.tools
+                .register_plugin_tools(tool_registrar.into_tools())
+        }) {
             self.hooks.unregister_plugin(&id);
             return Err(err);
         }
@@ -520,9 +517,9 @@ impl PluginRegistry {
                 .registered
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let pos = guard
-                .iter()
-                .position(|entry| entry.source == PluginSource::External && entry.plugin.manifest().id == id);
+            let pos = guard.iter().position(|entry| {
+                entry.source == PluginSource::External && entry.plugin.manifest().id == id
+            });
             pos.map(|idx| guard.remove(idx))
         };
         self.hooks.unregister_plugin(id);

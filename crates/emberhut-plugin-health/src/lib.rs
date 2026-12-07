@@ -62,7 +62,9 @@ const HEALTH_UI_SLOTS: &[UiSlotDecl] = &[
         slot: PluginSlotKind::SidebarSection,
         slot_id: Cow::Borrowed("health-sidebar"),
         title: Cow::Borrowed("Health Today"),
-        description: Some(Cow::Borrowed("Daily steps, exercise minutes, and walk targets.")),
+        description: Some(Cow::Borrowed(
+            "Daily steps, exercise minutes, and walk targets.",
+        )),
         route: Some(Cow::Borrowed("/api/plugins/health/summary")),
         priority: 40,
     },

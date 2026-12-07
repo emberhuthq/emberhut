@@ -380,7 +380,10 @@ mod tests {
         assert!(inserted.approved_at.is_none());
 
         let dup = store.insert(sample_new("sample-ext"), t0).await;
-        assert!(matches!(dup, Err(ExternalPluginStoreError::AlreadyExists(_))));
+        assert!(matches!(
+            dup,
+            Err(ExternalPluginStoreError::AlreadyExists(_))
+        ));
 
         let unapproved = store.update("sample-ext", Some(true), None, t0).await;
         assert!(matches!(

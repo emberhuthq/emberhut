@@ -67,7 +67,9 @@ const FOCUS_UI_SLOTS: &[UiSlotDecl] = &[
         slot: PluginSlotKind::TaskBadge,
         slot_id: Cow::Borrowed("focus-task-badge"),
         title: Cow::Borrowed("Focus Frontier"),
-        description: Some(Cow::Borrowed("Compact Focus stack and DAG readiness pill on tasks.")),
+        description: Some(Cow::Borrowed(
+            "Compact Focus stack and DAG readiness pill on tasks.",
+        )),
         route: Some(Cow::Borrowed("/api/plugins/focus/summary")),
         priority: 60,
     },
@@ -75,7 +77,9 @@ const FOCUS_UI_SLOTS: &[UiSlotDecl] = &[
         slot: PluginSlotKind::CommandPalette,
         slot_id: Cow::Borrowed("focus-commands"),
         title: Cow::Borrowed("Focus Stack Actions"),
-        description: Some(Cow::Borrowed("Jump to active Focus room or inspect and toggle the Focus rail.")),
+        description: Some(Cow::Borrowed(
+            "Jump to active Focus room or inspect and toggle the Focus rail.",
+        )),
         route: Some(Cow::Borrowed("/api/plugins/focus/summary")),
         priority: 50,
     },
@@ -83,7 +87,9 @@ const FOCUS_UI_SLOTS: &[UiSlotDecl] = &[
         slot: PluginSlotKind::SettingsPanel,
         slot_id: Cow::Borrowed("focus-settings"),
         title: Cow::Borrowed("Focus Engine"),
-        description: Some(Cow::Borrowed("Health, tracked scopes, and Sticky-CRP routing telemetry for Focus.")),
+        description: Some(Cow::Borrowed(
+            "Health, tracked scopes, and Sticky-CRP routing telemetry for Focus.",
+        )),
         route: Some(Cow::Borrowed("/api/plugins/focus/summary")),
         priority: 70,
     },

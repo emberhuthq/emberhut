@@ -74,7 +74,9 @@ const BRIEFINGS_UI_SLOTS: &[UiSlotDecl] = &[
         slot: PluginSlotKind::SidebarSection,
         slot_id: Cow::Borrowed("briefings-sidebar"),
         title: Cow::Borrowed("Briefings"),
-        description: Some(Cow::Borrowed("Active meeting prep queue and recent workspace digests.")),
+        description: Some(Cow::Borrowed(
+            "Active meeting prep queue and recent workspace digests.",
+        )),
         route: Some(Cow::Borrowed("/api/plugins/briefings/summary")),
         priority: 60,
     },

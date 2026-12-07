@@ -198,9 +198,7 @@ async fn mock_on_task_event(State(st): State<Arc<MockExternalPluginState>>) -> i
     Json(json!({ "ok": true }))
 }
 
-async fn mock_on_signal_event(
-    State(st): State<Arc<MockExternalPluginState>>,
-) -> impl IntoResponse {
+async fn mock_on_signal_event(State(st): State<Arc<MockExternalPluginState>>) -> impl IntoResponse {
     st.signal_event_calls.fetch_add(1, Ordering::SeqCst);
     Json(json!({ "ok": true }))
 }
@@ -259,7 +257,10 @@ async fn mock_mcp(
 }
 
 async fn mock_slot_rail(State(st): State<Arc<MockExternalPluginState>>) -> impl IntoResponse {
-    st.proxy_paths.lock().unwrap().push("/slots/rail".to_owned());
+    st.proxy_paths
+        .lock()
+        .unwrap()
+        .push("/slots/rail".to_owned());
     if st.redirect_proxy.load(Ordering::SeqCst) {
         return Redirect::temporary("http://127.0.0.1/elsewhere").into_response();
     }
@@ -409,7 +410,10 @@ async fn ssrf_protection_blocks_non_loopback_schemes_creds_and_redirects() {
         Some(json!({ "endpointUrl": base_url, "probeOnly": false })),
     )
     .await;
-    assert_eq!(status, 502, "expected 502 on redirect, got {status}: {body}");
+    assert_eq!(
+        status, 502,
+        "expected 502 on redirect, got {status}: {body}"
+    );
 
     handle.abort();
     state.plugins().shutdown(Duration::from_secs(2)).await;
@@ -440,14 +444,8 @@ async fn external_plugin_full_lifecycle_hooks_circuit_breaker_mcp_proxy_and_pers
     assert_eq!(preview.plugin.tools.len(), 1);
     assert_eq!(preview.plugin.tools[0].name, "external_lookup");
 
-    let (st, list_body) = req_json(
-        &router,
-        Method::GET,
-        paths::EXTERNAL_PLUGINS,
-        &bearer,
-        None,
-    )
-    .await;
+    let (st, list_body) =
+        req_json(&router, Method::GET, paths::EXTERNAL_PLUGINS, &bearer, None).await;
     assert_eq!(st, 200);
     let page: ExternalPluginsPage = serde_json::from_str(&list_body).unwrap();
     assert_eq!(page.plugins.len(), 0);
@@ -549,7 +547,11 @@ async fn external_plugin_full_lifecycle_hooks_circuit_breaker_mcp_proxy_and_pers
         active_task_id: None,
         remaining_token_budget: 2000,
     };
-    let frames = state.plugins().hooks().before_turn_context(&turn_input).await;
+    let frames = state
+        .plugins()
+        .hooks()
+        .before_turn_context(&turn_input)
+        .await;
     assert!(
         frames
             .iter()
@@ -674,7 +676,9 @@ async fn external_plugin_full_lifecycle_hooks_circuit_breaker_mcp_proxy_and_pers
     .await;
     assert_eq!(st, 200, "proxy GET failed: {proxy_body}");
     let proxied: ExternalPluginProxyResponse = serde_json::from_str(&proxy_body).unwrap();
-    let slot = proxied.slot_payload.expect("expected validated slotPayload");
+    let slot = proxied
+        .slot_payload
+        .expect("expected validated slotPayload");
     assert_eq!(slot.version, 1);
     assert_eq!(slot.title.as_deref(), Some("Loopback Slot"));
     assert_eq!(slot.blocks.len(), 3);
@@ -735,28 +739,35 @@ async fn external_plugin_full_lifecycle_hooks_circuit_breaker_mcp_proxy_and_pers
     // 9. ADR 0042 150ms per-plugin timeout & circuit breaker + probe recovery.
     mock.slow_before_turn.store(true, Ordering::SeqCst);
     for _ in 0..3 {
-        let slow_frames = state.plugins().hooks().before_turn_context(&turn_input).await;
+        let slow_frames = state
+            .plugins()
+            .hooks()
+            .before_turn_context(&turn_input)
+            .await;
         assert!(
-            !slow_frames.iter().any(|f| f.source_plugin == "demo-external"),
+            !slow_frames
+                .iter()
+                .any(|f| f.source_plugin == "demo-external"),
             "timed-out hook must drop slow external frames"
         );
     }
     let calls_at_trip = mock.before_turn_calls.load(Ordering::SeqCst);
     // Subsequent call short-circuits cleanly without touching mock server.
-    let _ = state.plugins().hooks().before_turn_context(&turn_input).await;
+    let _ = state
+        .plugins()
+        .hooks()
+        .before_turn_context(&turn_input)
+        .await;
     assert_eq!(mock.before_turn_calls.load(Ordering::SeqCst), calls_at_trip);
 
-    let (st, ext_list_body) = req_json(
-        &router,
-        Method::GET,
-        paths::EXTERNAL_PLUGINS,
-        &bearer,
-        None,
-    )
-    .await;
+    let (st, ext_list_body) =
+        req_json(&router, Method::GET, paths::EXTERNAL_PLUGINS, &bearer, None).await;
     assert_eq!(st, 200);
     let ext_list: ExternalPluginsPage = serde_json::from_str(&ext_list_body).unwrap();
-    assert_eq!(ext_list.plugins[0].health.status, ApiHealthStatus::CircuitOpen);
+    assert_eq!(
+        ext_list.plugins[0].health.status,
+        ApiHealthStatus::CircuitOpen
+    );
 
     // Recover circuit breaker via live /probe once healthy again.
     mock.slow_before_turn.store(false, Ordering::SeqCst);
@@ -821,7 +832,14 @@ async fn external_plugin_full_lifecycle_hooks_circuit_breaker_mcp_proxy_and_pers
     let del: DeleteExternalPluginResponse = serde_json::from_str(&del_body).unwrap();
     assert!(del.removed);
 
-    let (st, after_del) = req_json(&router2, Method::GET, paths::EXTERNAL_PLUGINS, &bearer2, None).await;
+    let (st, after_del) = req_json(
+        &router2,
+        Method::GET,
+        paths::EXTERNAL_PLUGINS,
+        &bearer2,
+        None,
+    )
+    .await;
     assert_eq!(st, 200);
     let empty_page: ExternalPluginsPage = serde_json::from_str(&after_del).unwrap();
     assert_eq!(empty_page.plugins.len(), 0);
@@ -895,7 +913,12 @@ async fn external_plugin_openapi_status_coverage() {
 
     // 401 on all 7 routes without bearer token
     for (method, uri, doc_path, body_opt) in [
-        (Method::GET, paths::EXTERNAL_PLUGINS, paths::EXTERNAL_PLUGINS, None),
+        (
+            Method::GET,
+            paths::EXTERNAL_PLUGINS,
+            paths::EXTERNAL_PLUGINS,
+            None,
+        ),
         (
             Method::POST,
             paths::EXTERNAL_PLUGIN_INSTALL,
