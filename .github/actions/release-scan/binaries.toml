@@ -44,3 +44,11 @@ condition = "AND"
 paths = ['''\.strings\.txt$''']
 regexTarget = "match"
 regexes = ['''(?:^|Apache-2\.0|Kukkonen)juha7kukkonen@gmail\.com[A-Za-z]*$''']
+
+[[allowlists]]
+description = "ARMv8 AES-GCM assembly author credit compiled into aws-lc-sys (aesv8-gcm-armv8-unroll8.pl)"
+targetRules = ["email-address"]
+condition = "AND"
+paths = ['''\.strings\.txt$''']
+regexTarget = "match"
+regexes = ['''^xiaokang\.qian@arm\.com$''']
