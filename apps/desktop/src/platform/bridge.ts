@@ -113,6 +113,7 @@ const browserFallbackBridge: EmberhutBridge = {
         appVersion: "0.1.0",
         isMaximized: false,
         devToolsEnabled: Boolean(import.meta.env.DEV),
+        liteUrl: (import.meta.env.VITE_EMBERHUT_LITE_URL as string | undefined)?.trim() || null,
       }),
   },
   window: {
@@ -359,6 +360,7 @@ const browserFallbackBridge: EmberhutBridge = {
       });
       return Promise.resolve();
     },
+    getAccessToken: () => Promise.resolve(null),
     onChange: (listener) => {
       accountListeners.add(listener);
       return () => accountListeners.delete(listener);

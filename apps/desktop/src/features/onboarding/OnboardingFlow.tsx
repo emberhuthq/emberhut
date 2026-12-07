@@ -1,139 +1,121 @@
-import { useEffect, useState } from "react";
-import { cloudAccountApi, relayConnectHint } from "@/api/account.ts";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { cloudAccountApi } from "@/api/account.ts";
 import { EmberhutApiClient } from "@/api/client.ts";
-import type { ClaudeCliStatus, ProviderKind } from "@/api/types.ts";
-import type { ThemePage } from "@/design-system/theme/types.ts";
+import type { ClaudeCliStatus } from "@/api/types.ts";
 import {
   Badge,
   Button,
   Card,
   CardBody,
+  Icon,
   Input,
-  LivingEmberMark,
+  ProgressBar,
   SegmentedControl,
   Select,
   cn,
   useTheme,
   useToast,
-  Icon,
 } from "@/design-system/index.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
 import { ClaudeSubscriptionCard } from "@/features/onboarding/ClaudeSubscriptionCard.tsx";
-import { API_PROVIDER_CATALOG, buildProviderRequest, getProviderMeta } from "@/features/onboarding/providerCatalog.ts";
+import {
+  EmberLiteClient,
+  EmberLiteError,
+  buildEmberLiteProviderRequest,
+  summarizeEmberLiteQuota,
+  type EmberLiteQuota,
+} from "@/features/onboarding/emberLiteClient.ts";
+import {
+  ONBOARDING_API_PROVIDERS,
+  buildOnboardingProviderRequest,
+  buildProviderRequest,
+  getOnboardingApiProviderMeta,
+  type OnboardingApiProviderId,
+} from "@/features/onboarding/providerCatalog.ts";
 import { QrMatrixSvg } from "@/features/settings/QrMatrixSvg.tsx";
+import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { AccountAuthState, HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { EmberMark } from "@/ui/EmberMark.tsx";
 
 export interface OnboardingFlowProps {
   onStartHut: () => Promise<HutStatusSnapshot>;
   onMintLocalPairCode: () => Promise<string>;
   onSaveSession: (tokens: SessionTokens) => Promise<void>;
-  onSyncServerTheme: (page: ThemePage) => void;
+  onSyncServerTheme: (page: import("@/design-system/theme/types.ts").ThemePage) => void;
 }
 
-const STEPS = [
-  { id: 0, badge: "Optional", title: "Account", subtitle: "Sign in or skip" },
-  { id: 1, badge: "Step 1", title: "Hut", subtitle: "Central Hut or Remote Client" },
-  { id: 2, badge: "Step 2", title: "Model", subtitle: "Verify assistant provider" },
-  { id: 3, badge: "Step 3", title: "Reach", subtitle: "Connect another device" },
-  { id: 4, badge: "Step 4", title: "Ready", subtitle: "Personalize and start chatting" },
-] as const;
+type OnboardingStep = "ai" | "account" | "ready";
+type AiSetupChoice = "lite" | "subscription" | "api_key";
+type LocalSetupState = "starting" | "ready" | "error";
 
-/** Multi-step first-run onboarding wizard with optional Account step (`0. Account -> 1. Hut -> 2. Model -> 3. Reach -> 4. Ready`). */
+const STEPS: readonly { id: OnboardingStep; badge: string; title: string; subtitle: string }[] = [
+  { id: "ai", badge: "Step 1", title: "Choose AI", subtitle: "Ember Lite or your own" },
+  { id: "account", badge: "Optional", title: "Account", subtitle: "Ember Lite & sync" },
+  { id: "ready", badge: "Optional", title: "Personalize", subtitle: "Name, theme & phone" },
+];
+
+/** Zero-ceremony first-run onboarding: silent local server auto-start, Ember Lite or BYO AI, optional account & personalization. */
 export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession, onSyncServerTheme }: OnboardingFlowProps) {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const { choice, presets, setPreset, setAppearance } = useTheme();
   const hutStatus = useWorkspace((s) => s.hutStatus);
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const activeUrl = useWorkspace((s) => s.activeUrl);
 
-  const [step, setStep] = useState<number>(0);
+  const [step, setStep] = useState<OnboardingStep>("ai");
+  const isConnected = connectionMode === "live" || Boolean(activeUrl);
+  const [localSetup, setLocalSetup] = useState<LocalSetupState>(() =>
+    isConnected ? "ready" : hutStatus?.available ? "starting" : "ready",
+  );
+  const [localError, setLocalError] = useState<string | null>(null);
+  const autoStartedRef = useRef(false);
+
   const [accountAuth, setAccountAuth] = useState<AccountAuthState | null>(null);
-  const [hutChoice, setHutChoice] = useState<"local" | "remote" | "cloud">("local");
-  const [remoteUrl, setRemoteUrl] = useState("http://127.0.0.1:18990");
-  const [pairCodeInput, setPairCodeInput] = useState("");
-  const [connectingHut, setConnectingHut] = useState(false);
-  const [hutPaired, setHutPaired] = useState<boolean>(connectionMode === "live");
-  const [cloudWaitlistJoined, setCloudWaitlistJoined] = useState(false);
+  const [liteUrl, setLiteUrl] = useState<string | null>(null);
+  const [liteQuota, setLiteQuota] = useState<EmberLiteQuota | null>(null);
+  const [liteQuotaLoading, setLiteQuotaLoading] = useState(false);
+  const [liteQuotaError, setLiteQuotaError] = useState<string | null>(null);
+  const [startingLite, setStartingLite] = useState(false);
 
-  const [authChoice, setAuthChoice] = useState<"subscription" | "api_key">("subscription");
-  const [provider, setProvider] = useState<ProviderKind>("anthropic");
+  const [authChoice, setAuthChoice] = useState<AiSetupChoice>("lite");
+  const [apiProvider, setApiProvider] = useState<OnboardingApiProviderId>("anthropic");
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
+  const [apiModel, setApiModel] = useState("");
   const [claudeBinaryPath, setClaudeBinaryPath] = useState("");
   const [claudeConfigDir, setClaudeConfigDir] = useState("");
   const [claudeStatus, setClaudeStatus] = useState<ClaudeCliStatus | null>(null);
   const [testingModel, setTestingModel] = useState(false);
   const [modelVerified, setModelVerified] = useState(false);
 
+  const [remoteOpen, setRemoteOpen] = useState(false);
+  const [remoteUrl, setRemoteUrl] = useState("http://127.0.0.1:18990");
+  const [pairCodeInput, setPairCodeInput] = useState("");
+  const [connectingRemote, setConnectingRemote] = useState(false);
+
   const [mobilePairCode, setMobilePairCode] = useState<string>(() => (connectionMode === "preview" ? "PAIR-2048" : ""));
   const [emberName, setEmberName] = useState("Ember");
 
-  const activeEndpointUrl = store.getState().activeUrl ?? hutStatus?.url ?? remoteUrl.trim();
+  const activeEndpointUrl = activeUrl ?? hutStatus?.url ?? remoteUrl.trim();
   const accountSignedIn = Boolean(accountAuth?.phase === "signed_in" && accountAuth.activeAccount);
+  const selectedApiMeta = getOnboardingApiProviderMeta(apiProvider);
 
-  useEffect(() => {
-    let active = true;
-    let receivedLiveEvent = false;
-    const unsub = cloudAccountApi.onChange((next) => {
-      receivedLiveEvent = true;
-      if (active) setAccountAuth(next);
-    });
-    cloudAccountApi
-      .getStatus()
-      .then((initial) => {
-        if (active && !receivedLiveEvent) setAccountAuth(initial);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-      unsub();
-    };
-  }, []);
-
-  const refreshPairingCode = async () => {
-    const client = store.getState().getClient();
-    if (client && connectionMode !== "preview") {
-      try {
-        const res = await client.mintPairingCode();
-        setMobilePairCode(res.code);
-        return;
-      } catch (err) {
-        pushToast({ title: err instanceof Error ? err.message : "Could not mint pairing code", tone: "danger" });
-        return;
-      }
-    }
-    try {
-      const code = await onMintLocalPairCode();
-      setMobilePairCode(code);
-    } catch (err) {
-      if (connectionMode === "preview") {
-        setMobilePairCode("PAIR-2048");
-      } else {
-        pushToast({ title: err instanceof Error ? err.message : "Could not mint pairing code", tone: "danger" });
-      }
-    }
-  };
-
-  useEffect(() => {
-    if (step !== 3 || mobilePairCode || connectionMode === "preview") return;
-    refreshPairingCode().catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- loads pairing code once when entering Step 3
-  }, [step, connectionMode]);
-
-  const handleStartLocalHut = async () => {
-    setConnectingHut(true);
+  const startLocalAutomatically = useCallback(async () => {
+    setLocalSetup("starting");
+    setLocalError(null);
     try {
       const status = await onStartHut();
       store.getState().setHutStatus(status);
       if (!status.running || !status.url) {
-        throw new Error(status.error ?? "Local Hut failed to start cleanly.");
+        throw new Error(status.error ?? "Local server did not start cleanly.");
       }
       const code = await onMintLocalPairCode();
       const tempClient = new EmberhutApiClient({ baseUrl: status.url });
       const reply = await tempClient.pair({ code, name: "Emberhut Desktop" });
       if (!reply.ok || !reply.access) {
-        throw new Error("Local Hut refused pairing code.");
+        throw new Error("Local server refused the pairing code.");
       }
       const session: SessionTokens = {
         serverUrl: status.url,
@@ -148,61 +130,165 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
         session,
         onThemePage: onSyncServerTheme,
       });
-      setHutPaired(true);
-      setStep(2);
-      pushToast({ title: "Local Hut initialized and paired", tone: "success" });
+      setLocalSetup("ready");
+    } catch (err) {
+      setLocalSetup("error");
+      setLocalError(err instanceof Error ? err.message : "Could not start on this computer.");
+    }
+  }, [onMintLocalPairCode, onSaveSession, onStartHut, onSyncServerTheme, store]);
+
+  useEffect(() => {
+    let active = true;
+    let receivedLiveEvent = false;
+    const unsub = cloudAccountApi.onChange((next) => {
+      receivedLiveEvent = true;
+      if (active) setAccountAuth(next);
+    });
+    cloudAccountApi
+      .getStatus()
+      .then((initial) => {
+        if (active && !receivedLiveEvent) setAccountAuth(initial);
+      })
+      .catch(() => undefined);
+    getDesktopBridge()
+      .platform.getInfo()
+      .then((info) => {
+        if (!active) return;
+        if (info.liteUrl) setLiteUrl(info.liteUrl);
+        if (info.isElectron && !autoStartedRef.current && !isConnected) {
+          autoStartedRef.current = true;
+          startLocalAutomatically().catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [isConnected, startLocalAutomatically]);
+
+  useEffect(() => {
+    if (isConnected) {
+      setLocalSetup("ready");
+      autoStartedRef.current = true;
+      return;
+    }
+    if (autoStartedRef.current) return;
+    if (hutStatus?.available) {
+      autoStartedRef.current = true;
+      startLocalAutomatically().catch(() => undefined);
+    }
+  }, [hutStatus?.available, isConnected, startLocalAutomatically]);
+
+  // Check Ember Lite allowance whenever the user is signed in and viewing the Ember Lite card.
+  useEffect(() => {
+    if (!accountSignedIn) {
+      setLiteQuota(null);
+      setLiteQuotaError(null);
+      setLiteQuotaLoading(false);
+      return;
+    }
+    const bridge = getDesktopBridge();
+    if (!bridge.account.getAccessToken) return;
+
+    const ctrl = new AbortController();
+    setLiteQuotaLoading(true);
+    setLiteQuotaError(null);
+
+    const client = new EmberLiteClient({
+      endpointUrl: liteUrl,
+      getToken: () => bridge.account.getAccessToken?.() ?? Promise.resolve(null),
+    });
+
+    client
+      .getQuota(ctrl.signal)
+      .then((quota) => {
+        if (!ctrl.signal.aborted) {
+          setLiteQuota(quota);
+        }
+      })
+      .catch((err) => {
+        if (ctrl.signal.aborted) return;
+        if (err instanceof EmberLiteError && err.isQuotaExhausted) {
+          setLiteQuota({
+            used: 1,
+            limit: 1,
+            remaining: 0,
+            usedRatio: 1,
+            resetsAt: null,
+            tier: null,
+            nearingLimit: true,
+            exhausted: true,
+          });
+          return;
+        }
+        setLiteQuotaError(err instanceof Error ? err.message : "Could not check free allowance.");
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) {
+          setLiteQuotaLoading(false);
+        }
+      });
+
+    return () => ctrl.abort();
+  }, [accountSignedIn, liteUrl]);
+
+  const refreshPairingCode = useCallback(async () => {
+    const client = store.getState().getClient();
+    if (client && connectionMode !== "preview") {
+      try {
+        const res = await client.mintPairingCode();
+        setMobilePairCode(res.code);
+        return;
+      } catch (err) {
+        pushToast({ title: err instanceof Error ? err.message : "Could not generate pairing code", tone: "danger" });
+        return;
+      }
+    }
+    try {
+      const code = await onMintLocalPairCode();
+      setMobilePairCode(code);
     } catch (err) {
       if (connectionMode === "preview") {
-        setHutPaired(true);
-        setStep(2);
-        pushToast({ title: "Continuing in local preview workspace", tone: "info" });
+        setMobilePairCode("PAIR-2048");
       } else {
-        pushToast({
-          title: "Could not start local Hut",
-          description: err instanceof Error ? err.message : "Check Hut logs in Settings",
-          tone: "danger",
-        });
+        pushToast({ title: err instanceof Error ? err.message : "Could not generate pairing code", tone: "danger" });
       }
-    } finally {
-      setConnectingHut(false);
     }
-  };
+  }, [connectionMode, onMintLocalPairCode, pushToast, store]);
 
-  const handlePairRemote = async () => {
-    const cleanUrl = remoteUrl.trim().replace(/\/+$/, "");
-    const cleanCode = pairCodeInput.trim();
-    if (!cleanUrl || !cleanCode) return;
-    setConnectingHut(true);
+  useEffect(() => {
+    if (step !== "ready" || mobilePairCode || connectionMode === "preview") return;
+    refreshPairingCode().catch(() => undefined);
+  }, [step, mobilePairCode, connectionMode, refreshPairingCode]);
+
+  const handleStartWithEmberLite = async () => {
+    setStartingLite(true);
     try {
-      const tempClient = new EmberhutApiClient({ baseUrl: cleanUrl });
-      const reply = await tempClient.pair({ code: cleanCode, name: "Emberhut Desktop" });
-      if (!reply.ok || !reply.access) {
-        throw new Error("Server rejected the pairing code.");
+      const client = store.getState().getClient();
+      if (client && connectionMode !== "preview") {
+        const bearerToken =
+          (await getDesktopBridge()
+            .account.getAccessToken?.()
+            .catch(() => null)) ?? null;
+        await client.saveAgentProvider(
+          buildEmberLiteProviderRequest({
+            endpointUrl: liteUrl,
+            bearerToken,
+          }),
+        );
       }
-      const session: SessionTokens = {
-        serverUrl: cleanUrl,
-        accessToken: reply.access,
-        ...(reply.refresh ? { refreshToken: reply.refresh } : {}),
-        ...(reply.device ? { deviceId: reply.device } : {}),
-      };
-      await onSaveSession(session);
-      await store.getState().connect({
-        primaryUrl: cleanUrl,
-        accessToken: reply.access,
-        session,
-        onThemePage: onSyncServerTheme,
-      });
-      setHutPaired(true);
-      setStep(2);
-      pushToast({ title: "Connected to server", tone: "success" });
+      setModelVerified(true);
+      pushToast({ title: "Ember Lite ready", tone: "success" });
+      store.getState().navigate({ kind: "room", roomId: 1 });
     } catch (err) {
       pushToast({
-        title: "Pairing failed",
-        description: err instanceof Error ? err.message : "Check server URL and pairing code",
+        title: "Could not enable Ember Lite",
+        description: err instanceof Error ? err.message : "Try again or choose another AI option.",
         tone: "danger",
       });
     } finally {
-      setConnectingHut(false);
+      setStartingLite(false);
     }
   };
 
@@ -210,8 +296,8 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
     const client = store.getState().getClient();
     if (!client || connectionMode === "preview") {
       setModelVerified(true);
-      setStep(3);
-      pushToast({ title: "Claude Subscription configured", tone: "success" });
+      pushToast({ title: "Claude Subscription connected", tone: "success" });
+      store.getState().navigate({ kind: "room", roomId: 1 });
       return;
     }
     setTestingModel(true);
@@ -223,8 +309,8 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
       });
       await client.saveAgentProvider(payload);
       setModelVerified(true);
-      setStep(3);
       pushToast({ title: "Claude Subscription connected", tone: "success" });
+      store.getState().navigate({ kind: "room", roomId: 1 });
     } catch (err) {
       pushToast({ title: err instanceof Error ? err.message : "Could not save Claude Subscription", tone: "danger" });
     } finally {
@@ -241,10 +327,11 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
     }
     setTestingModel(true);
     try {
-      const payload = buildProviderRequest({
-        provider,
+      const payload = buildOnboardingProviderRequest({
+        provider: apiProvider,
         apiKey,
         baseUrl,
+        model: apiModel,
       });
       const testRes = await client.testAgentProvider(payload);
       if (!testRes.checked) {
@@ -268,15 +355,16 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
     const client = store.getState().getClient();
     if (!client || connectionMode === "preview") {
       setModelVerified(true);
-      setStep(3);
+      store.getState().navigate({ kind: "room", roomId: 1 });
       return;
     }
     setTestingModel(true);
     try {
-      const payload = buildProviderRequest({
-        provider,
+      const payload = buildOnboardingProviderRequest({
+        provider: apiProvider,
         apiKey,
         baseUrl,
+        model: apiModel,
       });
       const testRes = await client.testAgentProvider(payload);
       if (!testRes.checked) {
@@ -284,12 +372,51 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
       }
       await client.saveAgentProvider(payload);
       setModelVerified(true);
-      setStep(3);
-      pushToast({ title: "Model provider verified & saved", tone: "success" });
+      pushToast({ title: "AI provider verified & saved", tone: "success" });
+      store.getState().navigate({ kind: "room", roomId: 1 });
     } catch (err) {
       pushToast({ title: err instanceof Error ? err.message : "Could not save provider", tone: "danger" });
     } finally {
       setTestingModel(false);
+    }
+  };
+
+  const handlePairRemote = async () => {
+    const cleanUrl = remoteUrl.trim().replace(/\/+$/, "");
+    const cleanCode = pairCodeInput.trim();
+    if (!cleanUrl || !cleanCode) return;
+    setConnectingRemote(true);
+    try {
+      const tempClient = new EmberhutApiClient({ baseUrl: cleanUrl });
+      const reply = await tempClient.pair({ code: cleanCode, name: "Emberhut Desktop" });
+      if (!reply.ok || !reply.access) {
+        throw new Error("Server rejected the pairing code.");
+      }
+      const session: SessionTokens = {
+        serverUrl: cleanUrl,
+        accessToken: reply.access,
+        ...(reply.refresh ? { refreshToken: reply.refresh } : {}),
+        ...(reply.device ? { deviceId: reply.device } : {}),
+      };
+      await onSaveSession(session);
+      await store.getState().connect({
+        primaryUrl: cleanUrl,
+        accessToken: reply.access,
+        session,
+        onThemePage: onSyncServerTheme,
+      });
+      setLocalSetup("ready");
+      setLocalError(null);
+      setRemoteOpen(false);
+      pushToast({ title: "Connected to your Home device", tone: "success" });
+    } catch (err) {
+      pushToast({
+        title: "Connection failed",
+        description: err instanceof Error ? err.message : "Check server address and pairing code",
+        tone: "danger",
+      });
+    } finally {
+      setConnectingRemote(false);
     }
   };
 
@@ -316,34 +443,70 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
     store.getState().navigate({ kind: "settings", pane: "connections" });
   };
 
+  const quotaSummary = liteQuota ? summarizeEmberLiteQuota(liteQuota) : null;
+  const quotaPct = liteQuota && liteQuota.limit > 0 ? Math.min(100, (liteQuota.used / liteQuota.limit) * 100) : 0;
+
   return (
     <div data-testid="onboarding-flow" className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[var(--eh-bg)] px-6 py-8">
       <div className="mx-auto flex w-full max-w-[740px] flex-col gap-6">
         {/* Top Hero */}
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <LivingEmberMark size={34} state="working" />
+            <EmberMark variant="compact" size={36} state={localSetup === "starting" ? "working" : "idle"} />
             <div>
-              <h1 className="text-[20px] font-semibold tracking-tight text-[var(--eh-text)]">Welcome to Emberhut</h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-[20px] font-semibold tracking-tight text-[var(--eh-text)]">Welcome to Emberhut</h1>
+                <Badge
+                  data-testid="onboarding-local-status"
+                  tone={localSetup === "ready" ? "success" : localSetup === "error" ? "warn" : "info"}
+                  dot
+                >
+                  {localSetup === "ready"
+                    ? "Ready on this computer"
+                    : localSetup === "error"
+                      ? "Local setup paused"
+                      : "Starting on this computer…"}
+                </Badge>
+              </div>
               <p className="text-[13px] text-[var(--eh-text-muted)]">
-                Private assistant workspace on your hardware, with optional cloud account sync.
+                Private assistant workspace on this computer — pick how you want to think and start chatting right away.
               </p>
             </div>
           </div>
-          <Button size="sm" variant="ghost" onClick={() => store.getState().navigate({ kind: "room", roomId: 1 })}>
-            Skip to workspace
-          </Button>
+          <div className="flex items-center gap-2">
+            {localSetup === "error" && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  startLocalAutomatically().catch(() => undefined);
+                }}
+              >
+                Retry local setup
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => store.getState().navigate({ kind: "room", roomId: 1 })}>
+              Skip to workspace
+            </Button>
+          </div>
         </div>
 
-        {/* Stepper */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {localSetup === "error" && localError && (
+          <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3.5 py-2.5 text-[12.5px] text-[var(--eh-warn-text)]">
+            {localError} You can retry local setup above or connect to an existing server below.
+          </div>
+        )}
+
+        {/* Streamlined 3-step Bar */}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {STEPS.map((s) => {
             const active = s.id === step;
-            const done = s.id < step || (s.id === 0 && accountSignedIn);
+            const done = (s.id === "ai" && modelVerified) || (s.id === "account" && accountSignedIn);
             return (
               <button
                 key={s.id}
                 type="button"
+                data-testid={`onboarding-nav-${s.id}`}
                 onClick={() => setStep(s.id)}
                 className={cn(
                   "flex flex-col gap-0.5 rounded-[var(--eh-radius-md)] border px-3 py-2 text-left transition-colors",
@@ -351,7 +514,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                     ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
                     : done
                       ? "border-[var(--eh-success)]/40 bg-[var(--eh-surface)]"
-                      : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] opacity-75",
+                      : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] opacity-80 hover:opacity-100",
                 )}
               >
                 <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-[var(--eh-text-faint)]">
@@ -365,311 +528,41 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
           })}
         </div>
 
-        {/* Step 0: Optional Account */}
-        {step === 0 && (
-          <div data-testid="onboarding-step-account" className="flex flex-col gap-3">
-            <AccountSignInPanel variant="onboarding" onAuthChange={setAccountAuth} onSkip={() => setStep(1)} />
-            {accountSignedIn && (
-              <div className="flex justify-end">
-                <Button
-                  variant="primary"
-                  data-testid="onboarding-continue-from-account"
-                  iconRight={<Icon name="arrow-right" className="h-4 w-4" />}
-                  onClick={() => setStep(1)}
-                >
-                  Continue to Hut setup
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Step 1: Hut */}
-        {step === 1 && (
-          <Card data-testid="onboarding-step-1">
-            <CardBody className="flex flex-col gap-4 py-5">
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
-                  <Icon name="server" className="h-4 w-4 text-[var(--eh-accent)]" />
-                  <span>Choose this computer&apos;s role</span>
-                </div>
-                <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-                  Emberhut uses one <strong>Central Hut</strong> (your always-on server and brain). Your phone, companion desktops, and
-                  optional <strong>Runner/Worker</strong> machines connect to it.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3" role="radiogroup" aria-label="Where should your Hut live?">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={hutChoice === "local"}
-                  data-testid="onboarding-hut-choice-local"
-                  onClick={() => setHutChoice("local")}
-                  className={cn(
-                    "flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
-                    hutChoice === "local"
-                      ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
-                      : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)]",
-                  )}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">This computer is your Central Hut</span>
-                    <Badge tone="accent">Recommended</Badge>
-                  </div>
-                  <span className="text-[11px] font-medium text-[var(--eh-accent)]">Recommended for first install</span>
-                  <span className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
-                    Starts your central server and brain here — rooms, memory, tasks, and local agent sessions run on this machine.
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={hutChoice === "remote"}
-                  data-testid="onboarding-hut-choice-remote"
-                  onClick={() => setHutChoice("remote")}
-                  className={cn(
-                    "flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
-                    hutChoice === "remote"
-                      ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
-                      : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)]",
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">Connect to an existing Hut</span>
-                    <Icon name="server" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
-                  </div>
-                  <span className="text-[11px] font-medium text-[var(--eh-text-faint)]">Remote Client</span>
-                  <span className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
-                    Already run Emberhut on another PC, Mac, or server? Use this app as a client (and optionally pair as a Runner/Worker).
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={hutChoice === "cloud"}
-                  data-testid="onboarding-hut-choice-cloud"
-                  onClick={() => setHutChoice("cloud")}
-                  className={cn(
-                    "flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
-                    hutChoice === "cloud"
-                      ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
-                      : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)]",
-                  )}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">Hosted Cloud</span>
-                    <Badge tone="neutral">Coming soon</Badge>
-                  </div>
-                  <span className="text-[11px] font-medium text-[var(--eh-text-faint)]">Waitlist</span>
-                  <span className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
-                    Always-on managed cloud Huts are coming soon — join the waitlist or pick a linked Hut on your account.
-                  </span>
-                </button>
-              </div>
-
-              {hutChoice === "local" && (
-                <div className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4">
-                  <div className="flex flex-wrap items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
-                    <Icon name="laptop" className="h-4 w-4 text-[var(--eh-accent)]" />
-                    <span>Central Hut on this computer</span>
-                    <Badge tone={hutStatus?.running ? "success" : "neutral"}>{hutStatus?.running ? "Running" : "Managed locally"}</Badge>
-                  </div>
-                  <p className="text-[12.5px] leading-relaxed text-[var(--eh-text-muted)]">
-                    Installing here starts your central server and brain on loopback and pairs automatically with your OS keychain.
-                  </p>
-                  <ul className="flex flex-col gap-1.5 text-[12px] text-[var(--eh-text-muted)]">
-                    <li className="flex items-start gap-2">
-                      <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
-                      <span>Rooms, memory, tasks, and local agent sessions run right on this computer.</span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
-                      <span>Your phone and other laptops connect to this machine as Remote Clients (Step 3).</span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
-                      <span>Pair extra Macs, Linux boxes, or workstations anytime as Runner/Worker machines in Settings.</span>
-                    </li>
-                  </ul>
-                  <div className="flex items-center gap-2 pt-1">
-                    <Button
-                      variant="primary"
-                      loading={connectingHut}
-                      iconLeft={<Icon name="play" className="h-4 w-4" />}
-                      onClick={() => {
-                        handleStartLocalHut().catch(() => undefined);
-                      }}
-                    >
-                      Start &amp; pair Central Hut
-                    </Button>
-                    {hutPaired && <Badge tone="success">Connected</Badge>}
-                  </div>
-                </div>
-              )}
-
-              {hutChoice === "remote" && (
-                <div className="flex flex-col gap-3">
-                  <div
-                    data-testid="onboarding-remote-explainer"
-                    className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3.5"
-                  >
-                    <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--eh-text)]">
-                      <Icon name="laptop" className="h-4 w-4 text-[var(--eh-info)]" />
-                      <span>Remote Client mode</span>
-                      <Badge tone="info">Client only</Badge>
-                    </div>
-                    <p className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
-                      Your rooms, memory, and tasks stay on the Central Hut running on your other PC, Mac, or server. If you also want
-                      coding sessions to run locally on this machine, pair it as a <strong>Runner/Worker</strong> afterward in{" "}
-                      <strong>Settings › Devices, Hut &amp; Runners</strong>.
-                    </p>
-                  </div>
-                  <Input
-                    label="Central Hut URL"
-                    monospace
-                    value={remoteUrl}
-                    onChange={(e) => setRemoteUrl(e.target.value)}
-                    placeholder="https://hut.example.com"
-                  />
-                  <Input
-                    label="Pairing code"
-                    monospace
-                    value={pairCodeInput}
-                    onChange={(e) => setPairCodeInput(e.target.value)}
-                    placeholder="e.g. PAIR-1234"
-                  />
-                  <div>
-                    <Button
-                      variant="primary"
-                      loading={connectingHut}
-                      disabled={!remoteUrl.trim() || !pairCodeInput.trim()}
-                      iconLeft={<Icon name="server" className="h-4 w-4" />}
-                      onClick={() => {
-                        handlePairRemote().catch(() => undefined);
-                      }}
-                    >
-                      Connect as Remote Client
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {hutChoice === "cloud" &&
-                (!accountSignedIn ? (
-                  <div
-                    data-testid="onboarding-cloud-signin-prompt"
-                    className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
-                        <Icon name="user-check" className="h-4 w-4 text-[var(--eh-accent)]" />
-                        <span>Hosted Cloud (Waitlist)</span>
-                      </div>
-                      <Badge tone="neutral">Coming soon</Badge>
-                    </div>
-                    <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-                      Managed cloud Huts are coming soon and link to your Emberhut cloud account so you can reach them from any device. Sign
-                      in to join the waitlist, or switch back to make this computer your Central Hut with no account needed.
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button variant="primary" data-testid="onboarding-jump-to-account" onClick={() => setStep(0)}>
-                        Sign in to Emberhut
-                      </Button>
-                      <Button variant="secondary" onClick={() => setHutChoice("local")}>
-                        Make this computer my Central Hut
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <div className="text-[14px] font-semibold text-[var(--eh-text)]">Hosted Cloud (Waitlist)</div>
-                        <Badge tone="neutral">Coming soon</Badge>
-                      </div>
-                      <Badge tone="success" dot>
-                        {accountAuth?.activeAccount?.email ?? accountAuth?.activeAccount?.accountId}
-                      </Badge>
-                    </div>
-                    {accountAuth?.machines && accountAuth.machines.length > 0 && (
-                      <div className="flex flex-col gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-                        <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--eh-text-faint)]">
-                          Linked Huts on your account
-                        </div>
-                        {accountAuth.machines.map((machine) => (
-                          <div key={machine.id} className="flex items-center justify-between gap-2 text-[12.5px]">
-                            <span className="truncate font-medium text-[var(--eh-text)]">{machine.name}</span>
-                            <Button
-                              size="sm"
-                              variant="subtle"
-                              onClick={() => {
-                                setRemoteUrl(relayConnectHint(machine));
-                                setHutChoice("remote");
-                              }}
-                            >
-                              Use hut
-                            </Button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-                      Always-on dedicated cloud Hut containers are coming soon and rolling out progressively. Join the waitlist or connect
-                      an existing linked Hut today.
-                    </p>
-                    <div>
-                      <Button
-                        variant={cloudWaitlistJoined ? "secondary" : "primary"}
-                        disabled={cloudWaitlistJoined}
-                        onClick={() => {
-                          const client = store.getState().getClient();
-                          if (!client || connectionMode === "preview") {
-                            setCloudWaitlistJoined(true);
-                            pushToast({ title: "Joined hosted Hut waitlist", tone: "success" });
-                            return;
-                          }
-                          client
-                            .joinWaitlist("cloud")
-                            .then(() => {
-                              setCloudWaitlistJoined(true);
-                              pushToast({ title: "Joined hosted Hut waitlist", tone: "success" });
-                            })
-                            .catch((err) => {
-                              pushToast({
-                                title: "Could not join waitlist",
-                                description: err instanceof Error ? err.message : "Request failed",
-                                tone: "danger",
-                              });
-                            });
-                        }}
-                      >
-                        {cloudWaitlistJoined ? "On waitlist" : "Join hosted Hut waitlist"}
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-            </CardBody>
-          </Card>
-        )}
-
-        {/* Step 2: Model */}
-        {step === 2 && (
-          <Card data-testid="onboarding-step-2">
+        {/* Step 1: Choose AI */}
+        {step === "ai" && (
+          <Card data-testid="onboarding-step-ai">
             <CardBody className="flex flex-col gap-4 py-5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
                   <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" />
-                  <span>Connect Your AI Model</span>
+                  <span>Choose Your AI</span>
                 </div>
                 {(modelVerified || (authChoice === "subscription" && claudeStatus?.state === "ready")) && (
-                  <Badge tone="success">Verified</Badge>
+                  <Badge tone="success">Ready</Badge>
                 )}
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="radiogroup" aria-label="Model connection method">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3" role="radiogroup" aria-label="AI setup choice">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={authChoice === "lite"}
+                  data-testid="onboarding-choice-lite"
+                  onClick={() => setAuthChoice("lite")}
+                  className={cn(
+                    "flex flex-col gap-1 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
+                    authChoice === "lite"
+                      ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
+                      : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)]",
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">Start with Ember Lite (free)</span>
+                    <Badge tone="accent">Fastest</Badge>
+                  </div>
+                  <span className="text-[12px] text-[var(--eh-text-muted)]">Reach chat in under 30 seconds — zero API keys needed.</span>
+                </button>
+
                 <button
                   type="button"
                   role="radio"
@@ -685,7 +578,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[13px] font-semibold text-[var(--eh-text)]">Claude Subscription</span>
-                    <Badge tone="accent">Recommended</Badge>
+                    <Icon name="terminal" className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
                   </div>
                   <span className="text-[12px] text-[var(--eh-text-muted)]">
                     Use your Claude Pro or Max plan via Claude Code — no API key needed.
@@ -706,14 +599,153 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">API Key / Other Provider</span>
+                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">Bring your own AI</span>
                     <Icon name="key" className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
                   </div>
-                  <span className="text-[12px] text-[var(--eh-text-muted)]">Anthropic, OpenAI, OpenRouter, DeepSeek, or local Ollama.</span>
+                  <span className="text-[12px] text-[var(--eh-text-muted)]">
+                    Connect Claude, OpenAI, Gemini, Ollama, or any compatible endpoint.
+                  </span>
                 </button>
               </div>
 
-              {authChoice === "subscription" ? (
+              {authChoice === "lite" && (
+                <div
+                  data-testid="onboarding-lite-panel"
+                  className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[14px] font-semibold text-[var(--eh-text)]">Ember Lite (free starter allowance)</div>
+                      <p className="mt-0.5 text-[12.5px] text-[var(--eh-text-muted)]">
+                        Start chatting immediately on this computer without managing keys or billing. Switch to your own AI anytime.
+                      </p>
+                    </div>
+                    {accountSignedIn && (
+                      <Badge tone="success" dot>
+                        {accountAuth?.activeAccount?.email ?? accountAuth?.activeAccount?.accountId}
+                      </Badge>
+                    )}
+                  </div>
+
+                  {accountSignedIn ? (
+                    <>
+                      {liteQuotaLoading && (
+                        <div className="flex items-center gap-2 text-[12.5px] text-[var(--eh-text-muted)]">
+                          <Icon name="loader" className="h-4 w-4 animate-spin text-[var(--eh-accent)]" />
+                          <span>Checking your Ember Lite allowance…</span>
+                        </div>
+                      )}
+
+                      {liteQuota && quotaSummary && (
+                        <div
+                          data-testid="ember-lite-quota-card"
+                          className="flex flex-col gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+                            <span className="font-medium text-[var(--eh-text)]">{quotaSummary.headline}</span>
+                            {liteQuota.tier && <Badge tone="neutral">{liteQuota.tier}</Badge>}
+                          </div>
+                          {liteQuota.limit > 0 && (
+                            <ProgressBar
+                              value={quotaPct}
+                              tone={quotaSummary.tone === "danger" ? "danger" : quotaSummary.tone === "warn" ? "warn" : "accent"}
+                              size="sm"
+                            />
+                          )}
+                          {liteQuota.resetsAt && (
+                            <div className="text-[11.5px] text-[var(--eh-text-faint)]">Resets {liteQuota.resetsAt}</div>
+                          )}
+                        </div>
+                      )}
+
+                      {liteQuotaError && (
+                        <div className="text-[12px] text-[var(--eh-text-muted)]">
+                          Could not preview quota right now ({liteQuotaError}). You can still start chatting or connect your own AI.
+                        </div>
+                      )}
+
+                      {(liteQuota?.nearingLimit || liteQuota?.exhausted) && quotaSummary?.nudge && (
+                        <div
+                          data-testid="ember-lite-upgrade-nudge"
+                          className="flex flex-wrap items-center justify-between gap-2.5 rounded-[var(--eh-radius-sm)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3 py-2.5 text-[12.5px] text-[var(--eh-warn-text)]"
+                        >
+                          <span>{quotaSummary.nudge}</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Button size="sm" variant="secondary" onClick={() => setAuthChoice("subscription")}>
+                              Connect Claude
+                            </Button>
+                            <Button size="sm" variant="secondary" onClick={() => setAuthChoice("api_key")}>
+                              Use API key / Ollama
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <Button size="sm" variant="ghost" onClick={() => setStep("ready")}>
+                          Personalize first
+                        </Button>
+                        <Button
+                          variant="primary"
+                          data-testid="onboarding-start-lite-btn"
+                          loading={startingLite}
+                          iconRight={<Icon name="arrow-right" className="h-4 w-4" />}
+                          onClick={() => {
+                            handleStartWithEmberLite().catch(() => undefined);
+                          }}
+                        >
+                          Start with Ember Lite (free)
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <div data-testid="ember-lite-signin-box" className="flex flex-col gap-3">
+                      <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+                        {accountAuth?.configured
+                          ? "Sign in once with your Emberhut account to unlock your free Ember Lite allowance — no API key needed."
+                          : "Start with Ember Lite right away, or sign in to sync your free allowance across devices."}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button size="sm" variant="ghost" onClick={() => setAuthChoice("subscription")}>
+                            Use Claude Subscription
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setAuthChoice("api_key")}>
+                            Use API key / Ollama
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setStep("ready")}>
+                            Personalize first
+                          </Button>
+                        </div>
+                        {accountAuth?.configured ? (
+                          <Button
+                            variant="primary"
+                            data-testid="onboarding-lite-signin-btn"
+                            iconRight={<Icon name="arrow-right" className="h-4 w-4" />}
+                            onClick={() => setStep("account")}
+                          >
+                            Sign in to start with Ember Lite
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="primary"
+                            data-testid="onboarding-start-lite-btn"
+                            loading={startingLite}
+                            iconRight={<Icon name="arrow-right" className="h-4 w-4" />}
+                            onClick={() => {
+                              handleStartWithEmberLite().catch(() => undefined);
+                            }}
+                          >
+                            Start with Ember Lite (free)
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {authChoice === "subscription" && (
                 <>
                   <ClaudeSubscriptionCard
                     client={store.getState().getClient()}
@@ -733,8 +765,8 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                   />
 
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <Button variant="ghost" onClick={() => setStep(3)}>
-                      Configure later
+                    <Button variant="ghost" onClick={() => setStep("ready")}>
+                      Personalize &amp; configure later
                     </Button>
                     {claudeStatus?.state !== "ready" && (
                       <Button
@@ -749,22 +781,25 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                     )}
                   </div>
                 </>
-              ) : (
+              )}
+
+              {authChoice === "api_key" && (
                 <>
                   <Select
                     label="Provider"
-                    value={provider}
+                    value={apiProvider}
                     onChange={(nextProvider) => {
-                      setProvider(nextProvider);
-                      const nextMeta = getProviderMeta(nextProvider);
+                      setApiProvider(nextProvider);
+                      const nextMeta = getOnboardingApiProviderMeta(nextProvider);
                       setBaseUrl(nextMeta.takesBaseUrl !== "no" ? nextMeta.defaultUrl : "");
+                      setApiModel(nextMeta.defaultModel);
                     }}
-                    options={API_PROVIDER_CATALOG.map((p) => ({ value: p.id, label: p.label }))}
+                    options={ONBOARDING_API_PROVIDERS.map((p) => ({ value: p.id, label: p.label }))}
                   />
 
-                  {getProviderMeta(provider).takesKey !== "no" && (
+                  {selectedApiMeta.takesKey !== "no" && (
                     <Input
-                      label={getProviderMeta(provider).takesKey === "optional" ? "API Key (optional)" : "API Key"}
+                      label={selectedApiMeta.takesKey === "optional" ? "API Key (optional)" : "API Key"}
                       type="password"
                       value={apiKey}
                       onChange={(e) => setApiKey(e.target.value)}
@@ -772,19 +807,29 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                     />
                   )}
 
-                  {getProviderMeta(provider).takesBaseUrl !== "no" && (
+                  {selectedApiMeta.takesBaseUrl !== "no" && (
                     <Input
-                      label={getProviderMeta(provider).takesBaseUrl === "required" ? "Base URL" : "Base URL (optional)"}
+                      label={selectedApiMeta.takesBaseUrl === "required" ? "Base URL" : "Base URL (optional)"}
                       monospace
                       value={baseUrl}
                       onChange={(e) => setBaseUrl(e.target.value)}
-                      placeholder={getProviderMeta(provider).defaultUrl || "https://api.example.com/v1"}
+                      placeholder={selectedApiMeta.defaultUrl || "https://api.example.com/v1"}
+                    />
+                  )}
+
+                  {(selectedApiMeta.defaultModel !== "" || selectedApiMeta.serverProvider === "openai-compatible") && (
+                    <Input
+                      label="Model (optional)"
+                      monospace
+                      value={apiModel}
+                      onChange={(e) => setApiModel(e.target.value)}
+                      placeholder={selectedApiMeta.defaultModel || "model-id"}
                     />
                   )}
 
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <Button variant="ghost" onClick={() => setStep(3)}>
-                      Configure later
+                    <Button variant="ghost" onClick={() => setStep("ready")}>
+                      Personalize &amp; configure later
                     </Button>
                     <div className="flex items-center gap-2">
                       <Button
@@ -804,7 +849,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                           handleTestAndSaveProvider().catch(() => undefined);
                         }}
                       >
-                        Save &amp; continue
+                        Save &amp; start chatting
                       </Button>
                     </div>
                   </div>
@@ -814,54 +859,28 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
           </Card>
         )}
 
-        {/* Step 3: Reachability & Mobile QR */}
-        {step === 3 && (
-          <Card data-testid="onboarding-step-3">
-            <CardBody className="flex flex-col gap-4 py-5">
-              <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
-                <Icon name="smartphone" className="h-4 w-4 text-[var(--eh-accent)]" />
-                <span>Reach Your Hut Anywhere</span>
-              </div>
-              <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-                Scan from the Emberhut mobile app or copy this one-time code to add a second device over encrypted peer pairing.
-              </p>
-
-              <div className="flex flex-wrap items-center gap-4 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4">
-                <QrMatrixSvg
-                  value={mobilePairCode ? `emberhut://connect?code=${mobilePairCode}` : activeEndpointUrl}
-                  sizePx={124}
-                  label="Onboarding pairing QR"
-                />
-                <div className="flex flex-col gap-2">
-                  <div className="font-mono text-[18px] font-bold tracking-widest text-[var(--eh-text)]">{mobilePairCode || "—"}</div>
-                  <div className="text-[12px] text-[var(--eh-text-muted)]">Endpoint: {activeEndpointUrl}</div>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      refreshPairingCode().catch(() => undefined);
-                    }}
-                  >
-                    {mobilePairCode ? "Refresh code" : "Generate code"}
-                  </Button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-1">
-                <Button variant="ghost" iconLeft={<Icon name="arrow-left" className="h-4 w-4" />} onClick={() => setStep(2)}>
-                  Back
-                </Button>
-                <Button variant="primary" iconRight={<Icon name="arrow-right" className="h-4 w-4" />} onClick={() => setStep(4)}>
-                  Continue
+        {/* Step 2 (Optional): Emberhut Cloud Account */}
+        {step === "account" && (
+          <div data-testid="onboarding-step-account" className="flex flex-col gap-3">
+            <AccountSignInPanel variant="onboarding" onAuthChange={setAccountAuth} onSkip={() => setStep("ai")} />
+            {accountSignedIn && (
+              <div className="flex justify-end">
+                <Button
+                  variant="primary"
+                  data-testid="onboarding-continue-from-account"
+                  iconRight={<Icon name="arrow-right" className="h-4 w-4" />}
+                  onClick={() => setStep("ai")}
+                >
+                  Continue to AI setup
                 </Button>
               </div>
-            </CardBody>
-          </Card>
+            )}
+          </div>
         )}
 
-        {/* Step 4: Ready */}
-        {step === 4 && (
-          <Card data-testid="onboarding-step-4">
+        {/* Step 3 (Optional): Personalize, Phone QR & Connections */}
+        {step === "ready" && (
+          <Card data-testid="onboarding-step-ready">
             <CardBody className="flex flex-col gap-4 py-5">
               <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
                 <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" />
@@ -913,8 +932,37 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center gap-4 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4">
+                <QrMatrixSvg
+                  value={mobilePairCode ? `emberhut://connect?code=${mobilePairCode}` : activeEndpointUrl}
+                  sizePx={108}
+                  label="Phone pairing QR"
+                />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+                    <Icon name="smartphone" className="h-4 w-4 text-[var(--eh-accent)]" />
+                    <span>Pair your phone with your Home device</span>
+                  </div>
+                  <p className="text-[12px] text-[var(--eh-text-muted)]">
+                    Scan from the Emberhut mobile app or enter this one-time code later in Settings › Devices.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                    <span className="font-mono text-[15px] font-bold tracking-widest text-[var(--eh-text)]">{mobilePairCode || "—"}</span>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        refreshPairingCode().catch(() => undefined);
+                      }}
+                    >
+                      {mobilePairCode ? "Refresh code" : "Generate code"}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
               <div
-                data-testid="onboarding-step-4-connections"
+                data-testid="onboarding-step-ready-connections"
                 className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3.5"
               >
                 <div className="min-w-0 flex-1">
@@ -923,8 +971,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                     <span>Connect your tools &amp; accounts</span>
                   </div>
                   <p className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">
-                    Link Gmail, Slack, WhatsApp, Chrome Extension, Mac Helper (Hands), Runner machines, and MCP plugins in the Plugins &amp;
-                    Connections hub.
+                    Link Gmail, Slack, WhatsApp, Chrome Extension, Mac Helper, worker machines, and MCP plugins anytime.
                   </p>
                 </div>
                 <Button
@@ -941,7 +988,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
               </div>
 
               <div className="flex items-center justify-between border-t border-[var(--eh-border-subtle)] pt-3">
-                <Button variant="ghost" iconLeft={<Icon name="arrow-left" className="h-4 w-4" />} onClick={() => setStep(3)}>
+                <Button variant="ghost" iconLeft={<Icon name="arrow-left" className="h-4 w-4" />} onClick={() => setStep("ai")}>
                   Back
                 </Button>
                 <Button
@@ -957,6 +1004,58 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
             </CardBody>
           </Card>
         )}
+
+        {/* Subtle Secondary Remote Server Disclosure */}
+        <div className="flex flex-col gap-3">
+          <button
+            type="button"
+            data-testid="onboarding-remote-disclosure-toggle"
+            aria-expanded={remoteOpen}
+            onClick={() => setRemoteOpen((open) => !open)}
+            className="flex items-center justify-center gap-1.5 self-center rounded-[var(--eh-radius-sm)] px-2.5 py-1 text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors hover:text-[var(--eh-text)]"
+          >
+            <Icon name={remoteOpen ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5" />
+            <span>Connect to an existing or remote server</span>
+          </button>
+
+          {remoteOpen && (
+            <Card data-testid="onboarding-remote-disclosure-panel">
+              <CardBody className="flex flex-col gap-3 py-4">
+                <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+                  Already run Emberhut on your Home device? Pair this app directly with that server instead of running locally.
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Input
+                    label="Your Home device address"
+                    monospace
+                    value={remoteUrl}
+                    onChange={(e) => setRemoteUrl(e.target.value)}
+                    placeholder="https://home.example.com"
+                  />
+                  <Input
+                    label="Pairing code"
+                    monospace
+                    value={pairCodeInput}
+                    onChange={(e) => setPairCodeInput(e.target.value)}
+                    placeholder="e.g. PAIR-1234"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <Button
+                    variant="secondary"
+                    loading={connectingRemote}
+                    disabled={!remoteUrl.trim() || !pairCodeInput.trim()}
+                    onClick={() => {
+                      handlePairRemote().catch(() => undefined);
+                    }}
+                  >
+                    Connect to server
+                  </Button>
+                </div>
+              </CardBody>
+            </Card>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -211,6 +211,28 @@ export function databaseUrlFromPath(dbPath: string): string {
   return out;
 }
 
+function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the bundled local server should start silently on Electron app launch. */
+export function shouldAutoStartLocalServer(options: {
+  hasBinary: boolean;
+  savedServerUrls: readonly string[];
+  env: Record<string, string | undefined>;
+}): boolean {
+  if (!options.hasBinary) return false;
+  if (options.env.EMBERHUT_DISABLE_AUTO_START === "1") return false;
+  if (options.savedServerUrls.length === 0) return true;
+  return options.savedServerUrls.some(isLoopbackUrl);
+}
+
 /** Searches bundle, resources, executable directory, and `EMBERHUT_SERVER_BIN` in ADR 0030 order. */
 export function findServerBinary(options: {
   platform: NodeJS.Platform;

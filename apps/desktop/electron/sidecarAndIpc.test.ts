@@ -13,6 +13,7 @@ import {
   HutSidecar,
   parsePairOutput,
   resolveHutPaths,
+  shouldAutoStartLocalServer,
   type LoopbackProber,
   type ProcessRunner,
   type SidecarFs,
@@ -340,5 +341,19 @@ describe("CredentialStore and external URL security", () => {
     expect(new TextDecoder().decode(read.bytes)).toBe("hello world");
 
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("auto-starts the bundled local server silently on Day-0 or loopback-paired machines only", () => {
+    expect(shouldAutoStartLocalServer({ hasBinary: true, savedServerUrls: [], env: {} })).toBe(true);
+    expect(shouldAutoStartLocalServer({ hasBinary: true, savedServerUrls: ["http://127.0.0.1:18990"], env: {} })).toBe(true);
+    expect(shouldAutoStartLocalServer({ hasBinary: true, savedServerUrls: ["https://remote.example.com"], env: {} })).toBe(false);
+    expect(
+      shouldAutoStartLocalServer({
+        hasBinary: true,
+        savedServerUrls: [],
+        env: { EMBERHUT_DISABLE_AUTO_START: "1" },
+      }),
+    ).toBe(false);
+    expect(shouldAutoStartLocalServer({ hasBinary: false, savedServerUrls: [], env: {} })).toBe(false);
   });
 });

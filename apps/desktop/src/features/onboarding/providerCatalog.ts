@@ -125,3 +125,93 @@ export function buildProviderRequest(input: {
 
   return req;
 }
+
+export type OnboardingApiProviderId = "anthropic" | "openai" | "gemini" | "ollama" | "anthropic-compatible" | "openai-compatible";
+
+export interface OnboardingApiProviderMeta {
+  id: OnboardingApiProviderId;
+  label: string;
+  serverProvider: ProviderKind;
+  defaultUrl: string;
+  defaultModel: string;
+  takesKey: FieldRequirement;
+  takesBaseUrl: FieldRequirement;
+}
+
+export const ONBOARDING_API_PROVIDERS: readonly OnboardingApiProviderMeta[] = [
+  {
+    id: "anthropic",
+    label: "Anthropic (Claude API)",
+    serverProvider: "anthropic",
+    defaultUrl: "",
+    defaultModel: "",
+    takesKey: "required",
+    takesBaseUrl: "no",
+  },
+  {
+    id: "openai",
+    label: "OpenAI API",
+    serverProvider: "openai",
+    defaultUrl: "https://api.openai.com/v1",
+    defaultModel: "gpt-4.1",
+    takesKey: "required",
+    takesBaseUrl: "optional",
+  },
+  {
+    id: "gemini",
+    label: "Google Gemini",
+    serverProvider: "openai-compatible",
+    defaultUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    defaultModel: "gemini-2.5-flash",
+    takesKey: "required",
+    takesBaseUrl: "optional",
+  },
+  {
+    id: "ollama",
+    label: "Ollama (Local)",
+    serverProvider: "ollama",
+    defaultUrl: "http://localhost:11434",
+    defaultModel: "llama3.2",
+    takesKey: "no",
+    takesBaseUrl: "optional",
+  },
+  {
+    id: "anthropic-compatible",
+    label: "Anthropic-Compatible",
+    serverProvider: "anthropic-compatible",
+    defaultUrl: "",
+    defaultModel: "",
+    takesKey: "required",
+    takesBaseUrl: "required",
+  },
+  {
+    id: "openai-compatible",
+    label: "OpenAI-Compatible",
+    serverProvider: "openai-compatible",
+    defaultUrl: "",
+    defaultModel: "",
+    takesKey: "optional",
+    takesBaseUrl: "required",
+  },
+];
+
+export function getOnboardingApiProviderMeta(id: OnboardingApiProviderId): OnboardingApiProviderMeta {
+  return ONBOARDING_API_PROVIDERS.find((entry) => entry.id === id) ?? ONBOARDING_API_PROVIDERS[0]!;
+}
+
+export function buildOnboardingProviderRequest(input: {
+  provider: OnboardingApiProviderId;
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+}): ProviderRequest {
+  const meta = getOnboardingApiProviderMeta(input.provider);
+  const resolvedBaseUrl = input.baseUrl?.trim() || (meta.defaultUrl && meta.serverProvider === "openai-compatible" ? meta.defaultUrl : "");
+  const resolvedModel = input.model?.trim() || meta.defaultModel;
+  return buildProviderRequest({
+    provider: meta.serverProvider,
+    apiKey: input.apiKey,
+    baseUrl: meta.takesBaseUrl !== "no" ? resolvedBaseUrl : undefined,
+    model: resolvedModel || undefined,
+  });
+}

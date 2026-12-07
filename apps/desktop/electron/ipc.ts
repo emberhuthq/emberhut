@@ -178,6 +178,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       appVersion: deps.appVersion,
       isMaximized: win?.isMaximized() ?? false,
       devToolsEnabled: process.env.EMBERHUT_DEV_TOOLS === "1",
+      liteUrl: process.env.EMBERHUT_LITE_URL?.trim() || null,
     };
   });
 
@@ -578,6 +579,11 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     if (!deps.accountAuth) throw new Error("Cloud account support is unavailable.");
     if (typeof machineId !== "string" || !machineId.trim()) throw new Error("machineId must be non-empty");
     return deps.accountAuth.unlinkMachine(machineId);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_ACCESS_TOKEN, () => {
+    if (!deps.accountAuth) return null;
+    return deps.accountAuth.getActiveAccessToken();
   });
 
   ipcMain.handle(IPC_CHANNELS.CACHE_READ_WORKSPACE, (_event, serverUrl: unknown) => {

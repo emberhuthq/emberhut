@@ -83,7 +83,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     expect(screen.getByText("Open Spotlight command palette")).toBeInTheDocument();
   });
 
-  it("advances OnboardingFlow across optional Account step + Steps 1-4 and finishes into Room 1", () => {
+  it("advances OnboardingFlow across Choose AI, optional Account & Personalize steps and finishes into Room 1", () => {
     const { store } = renderInApp(
       <OnboardingFlow
         onStartHut={() => Promise.resolve({ ...NOOP_HUT, running: true })}
@@ -93,15 +93,13 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
       />,
     );
 
+    expect(screen.getByTestId("onboarding-step-ai")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("onboarding-nav-account"));
     expect(screen.getByTestId("onboarding-step-account")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("onboarding-skip-account"));
-    expect(screen.getByTestId("onboarding-step-1")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Step 2"));
-    expect(screen.getByTestId("onboarding-step-2")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Configure later"));
-    expect(screen.getByTestId("onboarding-step-3")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^Continue$/i }));
-    expect(screen.getByTestId("onboarding-step-4")).toBeInTheDocument();
+    expect(screen.getByTestId("onboarding-step-ai")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("onboarding-nav-ready"));
+    expect(screen.getByTestId("onboarding-step-ready")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Say hello/i }));
     expect(store.getState().route).toEqual({ kind: "room", roomId: 1 });
   });
@@ -303,7 +301,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     store.getState().dispose();
   });
 
-  it("frames Onboarding Step 1 as Central Hut vs Remote Client vs Hosted Cloud and jumps to Connections from Step 4", async () => {
+  it("removes Central Hut wizard jargon, keeps remote server in a disclosure, and jumps to Connections from Personalize", async () => {
     const { store } = renderInApp(
       <OnboardingFlow
         onStartHut={() => Promise.resolve({ ...NOOP_HUT, running: true })}
@@ -313,20 +311,15 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("onboarding-skip-account"));
-    expect(screen.getByTestId("onboarding-step-1")).toBeInTheDocument();
-    expect(screen.getByTestId("onboarding-hut-choice-local")).toHaveTextContent("This computer is your Central Hut");
-    expect(screen.getByTestId("onboarding-hut-choice-local")).toHaveTextContent("Recommended for first install");
-    expect(screen.getByTestId("onboarding-hut-choice-remote")).toHaveTextContent("Connect to an existing Hut");
-    expect(screen.getByTestId("onboarding-hut-choice-cloud")).toHaveTextContent("Hosted Cloud");
-    expect(screen.getByTestId("onboarding-hut-choice-cloud")).toHaveTextContent("Coming soon");
+    expect(screen.getByTestId("onboarding-step-ai")).toBeInTheDocument();
+    expect(screen.queryByText(/Central Hut/i)).toBeNull();
+    expect(screen.queryByTestId("onboarding-remote-disclosure-panel")).toBeNull();
 
-    fireEvent.click(screen.getByTestId("onboarding-hut-choice-remote"));
-    expect(screen.getByTestId("onboarding-remote-explainer")).toHaveTextContent("Remote Client mode");
-    expect(screen.getByTestId("onboarding-remote-explainer")).toHaveTextContent("Runner/Worker");
+    fireEvent.click(screen.getByTestId("onboarding-remote-disclosure-toggle"));
+    expect(screen.getByTestId("onboarding-remote-disclosure-panel")).toHaveTextContent("Home device");
 
-    fireEvent.click(screen.getByText("Step 4"));
-    expect(screen.getByTestId("onboarding-step-4-connections")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("onboarding-nav-ready"));
+    expect(screen.getByTestId("onboarding-step-ready-connections")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("onboarding-setup-connections"));
     await waitFor(() => {
       expect(store.getState().route).toEqual({ kind: "settings", pane: "connections" });

@@ -92,6 +92,7 @@ const bridge: EmberhutBridge = {
     listMachines: () => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_LIST_MACHINES),
     linkMachine: (signedLink) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_LINK_MACHINE, signedLink),
     unlinkMachine: (machineId) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_UNLINK_MACHINE, machineId),
+    getAccessToken: () => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_ACCESS_TOKEN),
     onChange: (listener) => on<AccountAuthState>(IPC_CHANNELS.ACCOUNT_ON_CHANGE, listener),
   },
   cache: {

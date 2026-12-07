@@ -7,6 +7,7 @@ import { getDesktopBridge } from "@/platform/bridge.ts";
 const FOCUS_RECHECK_DEBOUNCE_MS = 1_500;
 const INSTALL_COMMAND_UNIX = "curl -fsSL https://claude.ai/install.sh | bash";
 const INSTALL_COMMAND_WIN = "irm https://claude.ai/install.ps1 | iex";
+export const CLAUDE_INSTALL_DOCS_URL = "https://docs.anthropic.com/en/docs/claude-code/getting-started";
 
 export interface ClaudeSubscriptionCardProps {
   client: EmberhutApiClient | null;
@@ -153,7 +154,7 @@ export function ClaudeSubscriptionCard({
           next = {
             state: "not_installed",
             loggedIn: false,
-            detail: "Connect to a Hut first to probe Claude Code on that host.",
+            detail: "Connect to your Home device first to probe Claude Code on that host.",
           };
         }
 
@@ -268,14 +269,18 @@ export function ClaudeSubscriptionCard({
   const installCommand = defaultInstallCommandForUi();
   const loginCommand = buildDisplayLoginCommand(binaryPath, configDir, status?.binaryPath);
 
-  const renderCommandBox = (command: string, label: string) => (
+  const renderCommandBox = (command: string, label: string, testIds?: { code?: string; copy?: string }) => (
     <div className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-1.5">
-      <code className="min-w-0 flex-1 overflow-x-auto font-mono text-[11.5px] text-[var(--eh-text)] select-all whitespace-nowrap">
+      <code
+        data-testid={testIds?.code}
+        className="min-w-0 flex-1 overflow-x-auto font-mono text-[11.5px] text-[var(--eh-text)] select-all whitespace-nowrap"
+      >
         {command}
       </code>
       <Button
         size="sm"
         variant="ghost"
+        data-testid={testIds?.copy}
         onClick={() => {
           copyCommand(command, label).catch(() => undefined);
         }}
@@ -410,7 +415,7 @@ export function ClaudeSubscriptionCard({
             )}
             {!isLocalHost && (
               <p className="pl-6 text-[11.5px] text-[var(--eh-text-faint)]">
-                Run this command on your remote Hut host, complete OAuth login, then click Re-check.
+                Run this command on your remote Home device, complete OAuth login, then click Re-check.
               </p>
             )}
           </div>
@@ -462,18 +467,35 @@ export function ClaudeSubscriptionCard({
             <p className="pl-6 text-[12px] text-[var(--eh-text-muted)]">
               {isLocalHost
                 ? "Install Claude Code, sign in with your Claude account, and Emberhut will detect it automatically."
-                : "Install and sign in to Claude Code on your remote Hut host machine, then click Re-check."}
+                : "Install and sign in to Claude Code on your remote Home device, then click Re-check."}
             </p>
           </div>
-          {renderCommandBox(installCommand, "install command")}
+          {renderCommandBox(installCommand, "install command", {
+            code: "claude-install-command",
+            copy: "claude-copy-install-btn",
+          })}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            {onSwitchToApiKey ? (
-              <Button size="sm" variant="ghost" onClick={onSwitchToApiKey}>
-                Use an API key instead
-              </Button>
-            ) : (
-              <span />
-            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href={CLAUDE_INSTALL_DOCS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="claude-official-install-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  bridge.shell.openExternal(CLAUDE_INSTALL_DOCS_URL).catch(() => undefined);
+                }}
+                className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--eh-accent)] hover:underline"
+              >
+                <Icon name="external-link" className="h-3.5 w-3.5" />
+                <span>Official install guide</span>
+              </a>
+              {onSwitchToApiKey && (
+                <Button size="sm" variant="ghost" onClick={onSwitchToApiKey}>
+                  Use an API key instead
+                </Button>
+              )}
+            </div>
             <div className="flex items-center gap-2">
               {hasDesktopHelpers && (
                 <Button

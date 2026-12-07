@@ -1161,6 +1161,18 @@ export class AccountAuthManager {
     return promise;
   }
 
+  /** Returns a fresh OIDC/Clerk Bearer JWT for the active signed-in account, or null when signed out. */
+  async getActiveAccessToken(): Promise<string | null> {
+    const initial = this.activeKey ? this.accounts.get(this.activeKey) : undefined;
+    if (!initial) return null;
+    try {
+      const fresh = await this.getFreshRecord(initial);
+      return fresh.accessToken || null;
+    } catch {
+      return null;
+    }
+  }
+
   private async authorizedDirectory<T>(makeReq: () => { path: string; method: string; body?: string }, expectedStatus: number): Promise<T> {
     const initial = this.activeKey ? this.accounts.get(this.activeKey) : undefined;
     if (!initial) {

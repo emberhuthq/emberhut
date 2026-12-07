@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { EmberhutApiClient } from "@/api/client.ts";
 import {
   Badge,
@@ -9,14 +9,14 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
+  Icon,
   Input,
-  LivingEmberMark,
   Surface,
   useToast,
-  Icon,
 } from "@/design-system/index.ts";
-import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
+import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
+import { EmberMark } from "@/ui/EmberMark.tsx";
 import type { AppRoute } from "./TitleBar.tsx";
 
 export interface ConnectScreenProps {
@@ -42,7 +42,7 @@ function extractPairCode(input: string): string {
   return trimmed;
 }
 
-/** Server connection, local hut sidecar control, and pairing screen. */
+/** Local computer connection and optional remote Home device pairing screen. */
 export function ConnectScreen({
   initialServerUrl,
   hutStatus,
@@ -55,13 +55,99 @@ export function ConnectScreen({
   onStartOnboarding,
 }: ConnectScreenProps) {
   const { pushToast } = useToast();
+  const [localStatus, setLocalStatus] = useState<HutStatusSnapshot | null>(hutStatus);
   const [serverUrl, setServerUrl] = useState(initialServerUrl);
   const [pairCode, setPairCode] = useState("");
   const [probing, setProbing] = useState(false);
   const [pairing, setPairing] = useState(false);
   const [hutBusy, setHutBusy] = useState(false);
+  const [connectingLocal, setConnectingLocal] = useState(false);
+  const [remoteOpen, setRemoteOpen] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const autoStartRef = useRef(false);
+
+  useEffect(() => {
+    setLocalStatus(hutStatus);
+    if (hutStatus?.url) {
+      setServerUrl(hutStatus.url);
+    }
+  }, [hutStatus]);
+
+  const effectiveStatus = localStatus ?? hutStatus;
+
+  const startLocalServer = useCallback(
+    async (silent: boolean) => {
+      setHutBusy(true);
+      if (!silent) setErrorMessage(null);
+      try {
+        const next = await onStartHut();
+        setLocalStatus(next);
+        if (next.url) {
+          setServerUrl(next.url);
+          if (!silent) {
+            setStatusMessage(`Local server running at ${next.url}`);
+          }
+        } else if (!silent && next.error) {
+          setErrorMessage(next.error);
+        }
+        return next;
+      } catch (err) {
+        if (!silent) {
+          setErrorMessage(err instanceof Error ? err.message : "Could not start on this computer.");
+        }
+        return null;
+      } finally {
+        setHutBusy(false);
+      }
+    },
+    [onStartHut],
+  );
+
+  useEffect(() => {
+    if (autoStartRef.current) return;
+    if (!effectiveStatus?.available || effectiveStatus.running) return;
+    autoStartRef.current = true;
+    startLocalServer(true).catch(() => undefined);
+  }, [effectiveStatus?.available, effectiveStatus?.running, startLocalServer]);
+
+  const handleContinueOnThisComputer = async () => {
+    setConnectingLocal(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      let targetUrl = effectiveStatus?.url ?? null;
+      if (!effectiveStatus?.running || !targetUrl) {
+        const started = await startLocalServer(false);
+        targetUrl = started?.url ?? null;
+        if (!started?.running || !targetUrl) {
+          throw new Error(started?.error || "Could not start the local server on this computer.");
+        }
+      }
+      const code = await onMintLocalPairCode();
+      const client = new EmberhutApiClient({ baseUrl: targetUrl });
+      const reply = await client.pair({ code, name: "Emberhut Desktop (Electron)", model: "desktop" });
+      if (!reply.ok || !reply.access) {
+        throw new Error(reply.error || "Could not sign in to this computer.");
+      }
+      const session: SessionTokens = {
+        serverUrl: targetUrl.replace(/\/+$/, ""),
+        accessToken: reply.access,
+        refreshToken: reply.refresh ?? undefined,
+        deviceId: reply.device ?? undefined,
+        expires: reply.expires ?? undefined,
+        machineId: reply.machine?.id,
+        pairedAt: new Date().toISOString(),
+      };
+      await onSaveSession(session);
+      pushToast({ title: "Connected on this computer", tone: "success" });
+      onConnected(session.serverUrl, session);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Could not connect on this computer.");
+    } finally {
+      setConnectingLocal(false);
+    }
+  };
 
   const handleProbe = async () => {
     setProbing(true);
@@ -107,7 +193,7 @@ export function ConnectScreen({
         pairedAt: new Date().toISOString(),
       };
       await onSaveSession(session);
-      pushToast({ title: "Paired with Emberhut server", tone: "success" });
+      pushToast({ title: "Connected to your Home device", tone: "success" });
       onConnected(session.serverUrl, session);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Pairing failed");
@@ -116,29 +202,12 @@ export function ConnectScreen({
     }
   };
 
-  const handleHutStart = async () => {
-    setHutBusy(true);
-    setErrorMessage(null);
-    try {
-      const next = await onStartHut();
-      if (next.url) {
-        setServerUrl(next.url);
-        setStatusMessage(`Local hut listening on ${next.url}`);
-      } else if (next.error) {
-        setErrorMessage(next.error);
-      }
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Failed to start local hut");
-    } finally {
-      setHutBusy(false);
-    }
-  };
-
-  const handleHutStop = async () => {
+  const handleLocalStop = async () => {
     setHutBusy(true);
     try {
-      await onStopHut();
-      setStatusMessage("Local hut drained and stopped cleanly.");
+      const next = await onStopHut();
+      setLocalStatus(next);
+      setStatusMessage("Stopped on this computer.");
     } finally {
       setHutBusy(false);
     }
@@ -148,21 +217,30 @@ export function ConnectScreen({
     try {
       const code = await onMintLocalPairCode();
       setPairCode(code);
-      setStatusMessage("Generated one-time pairing code from local hut.");
+      setStatusMessage("Generated a one-time pairing code for this computer.");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Could not generate pairing code");
     }
   };
 
+  const localBadgeTone = effectiveStatus?.running ? "success" : hutBusy ? "info" : effectiveStatus?.available ? "info" : "neutral";
+  const localBadgeLabel = effectiveStatus?.running
+    ? "Running"
+    : hutBusy
+      ? "Starting…"
+      : effectiveStatus?.available
+        ? "Ready"
+        : "Not installed locally";
+
   return (
     <div className="flex flex-1 items-center justify-center overflow-y-auto bg-[var(--eh-bg)] px-6 py-10">
       <div className="flex w-full max-w-[480px] flex-col gap-5">
         <div className="flex flex-col items-center gap-3 text-center">
-          <LivingEmberMark size={64} state={hutStatus?.running ? "working" : "idle"} alt="Emberhut" />
+          <EmberMark variant="welcome" size={56} state={hutBusy || effectiveStatus?.running ? "working" : "idle"} alt="Emberhut" />
           <div>
-            <h1 className="text-[22px] font-bold tracking-[-0.025em] text-[var(--eh-text)]">Sign in to Emberhut</h1>
+            <h1 className="text-[22px] font-bold tracking-[-0.025em] text-[var(--eh-text)]">Ready on this computer</h1>
             <p className="mt-1 text-[13px] text-[var(--eh-text-muted)]">
-              Connect to your local Rust hut sidecar or pair with an existing Emberhut server.
+              Your private assistant workspace runs locally with zero setup required.
             </p>
           </div>
         </div>
@@ -170,113 +248,60 @@ export function ConnectScreen({
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Local Hut Sidecar</CardTitle>
-              <CardDescription>Runs emberhut-server locally with SQLite, Recall, and clean SIGTERM shutdown.</CardDescription>
+              <CardTitle>This computer</CardTitle>
+              <CardDescription>Runs privately on this computer — your conversations, memory, and local tools stay here.</CardDescription>
             </div>
-            <Badge tone={hutStatus?.running ? "success" : hutStatus?.available ? "info" : "neutral"} dot>
-              {hutStatus?.running ? "Running" : hutStatus?.available ? "Ready" : "External"}
+            <Badge tone={localBadgeTone} dot>
+              {localBadgeLabel}
             </Badge>
           </CardHeader>
           <CardBody className="flex flex-col gap-3">
             <Surface elevation="raised" padding="sm" className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2.5">
-                <Icon name="server" className="h-4 w-4 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
+                <Icon name="laptop" className="h-4 w-4 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
                 <div className="min-w-0">
                   <div className="truncate font-mono text-[12px] font-medium text-[var(--eh-text)]">
-                    {hutStatus?.url ?? "127.0.0.1:18990"}
+                    {effectiveStatus?.url ?? "127.0.0.1:18990"}
                   </div>
                   <div className="truncate text-[11.5px] text-[var(--eh-text-faint)]">
-                    {hutStatus?.binaryPath
-                      ? "Bundled server binary detected"
-                      : "Start locally in Electron or connect to an existing server"}
+                    {effectiveStatus?.running
+                      ? "Local server is running and ready"
+                      : hutBusy
+                        ? "Starting local server automatically…"
+                        : effectiveStatus?.available
+                          ? "Ready to start automatically on this computer"
+                          : "Connect to your Home device below"}
                   </div>
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {hutStatus?.running ? (
-                  <>
-                    <Button
-                      size="sm"
-                      variant="subtle"
-                      onClick={() => {
-                        handleMintCode().catch(() => undefined);
-                      }}
-                      iconLeft={<Icon name="key" className="h-3.5 w-3.5" />}
-                    >
-                      Mint Code
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      loading={hutBusy}
-                      onClick={() => {
-                        handleHutStop().catch(() => undefined);
-                      }}
-                      iconLeft={<Icon name="square" className="h-3 w-3" />}
-                    >
-                      Stop
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={!hutStatus?.available}
-                    loading={hutBusy}
-                    onClick={() => {
-                      handleHutStart().catch(() => undefined);
-                    }}
-                    iconLeft={<Icon name="play" className="h-3.5 w-3.5" />}
-                  >
-                    Start Hut
-                  </Button>
-                )}
-              </div>
+              {effectiveStatus?.running && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  loading={hutBusy}
+                  onClick={() => {
+                    handleLocalStop().catch(() => undefined);
+                  }}
+                  iconLeft={<Icon name="square" className="h-3 w-3" />}
+                >
+                  Stop
+                </Button>
+              )}
             </Surface>
 
-            <div className="flex items-end gap-2">
-              <Input
-                label="Server address"
-                value={serverUrl}
-                onChange={(e) => setServerUrl(e.target.value)}
-                monospace
-                placeholder="http://127.0.0.1:18990"
-              />
-              <Button
-                size="lg"
-                variant="secondary"
-                loading={probing}
-                onClick={() => {
-                  handleProbe().catch(() => undefined);
-                }}
-                iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
-              >
-                Probe
-              </Button>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-end gap-2">
-                <Input
-                  label="Pairing code or link"
-                  value={pairCode}
-                  onChange={(e) => setPairCode(e.target.value)}
-                  monospace
-                  placeholder="ABCD-EFGH"
-                />
-                <Button
-                  size="lg"
-                  variant="primary"
-                  loading={pairing}
-                  onClick={() => {
-                    handlePair().catch(() => undefined);
-                  }}
-                >
-                  Sign in
-                </Button>
-              </div>
-              <p className="text-[12px] text-[var(--eh-text-muted)]">Get a code in Settings › Devices or via emberhut-server pair.</p>
-            </div>
+            <Button
+              size="lg"
+              variant="primary"
+              data-testid="connect-local-primary"
+              disabled={!effectiveStatus?.available && !effectiveStatus?.running}
+              loading={connectingLocal || hutBusy}
+              iconRight={<Icon name="arrow-right" className="h-4 w-4" />}
+              onClick={() => {
+                handleContinueOnThisComputer().catch(() => undefined);
+              }}
+            >
+              {effectiveStatus?.running ? "Continue on this computer" : "Start on this computer"}
+            </Button>
 
             {statusMessage && (
               <div className="flex items-center gap-2 rounded-[8px] bg-[var(--eh-success-soft)] px-3 py-2 text-[12.5px] text-[var(--eh-success-text)]">
@@ -295,24 +320,108 @@ export function ConnectScreen({
             <Button size="sm" variant="ghost" onClick={() => onNavigateRoute("workspace")}>
               Return to Workspace
             </Button>
-            <div className="flex items-center gap-2">
-              {onStartOnboarding && (
-                <Button size="sm" variant="secondary" onClick={onStartOnboarding}>
-                  Setup Wizard
-                </Button>
-              )}
-            </div>
+            {onStartOnboarding && (
+              <Button size="sm" variant="secondary" onClick={onStartOnboarding}>
+                Setup Guide
+              </Button>
+            )}
           </CardFooter>
         </Card>
 
-        <AccountSignInPanel
-          variant="connect"
-          activeServerUrl={serverUrl}
-          onSelectServerUrl={(url) => {
-            setServerUrl(url);
-            setStatusMessage(`Selected hut ${url}. Click Probe or sign in with a pairing code.`);
-          }}
-        />
+        <div className="flex flex-col gap-3">
+          <button
+            type="button"
+            data-testid="connect-remote-disclosure-toggle"
+            aria-expanded={remoteOpen}
+            onClick={() => setRemoteOpen((open) => !open)}
+            className="flex items-center justify-center gap-1.5 self-center rounded-[var(--eh-radius-sm)] px-2.5 py-1 text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors hover:text-[var(--eh-text)]"
+          >
+            <Icon name={remoteOpen ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Connect to an existing or remote server</span>
+          </button>
+
+          {remoteOpen && (
+            <div data-testid="connect-remote-disclosure-panel" className="flex flex-col gap-4">
+              <Card>
+                <CardBody className="flex flex-col gap-3 py-4">
+                  <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+                    Already have Emberhut running on your Home device or another server? Enter its address and a one-time pairing code.
+                  </p>
+
+                  <div className="flex items-end gap-2">
+                    <Input
+                      label="Server address"
+                      value={serverUrl}
+                      onChange={(e) => setServerUrl(e.target.value)}
+                      monospace
+                      placeholder="http://127.0.0.1:18990"
+                    />
+                    <Button
+                      size="lg"
+                      variant="secondary"
+                      loading={probing}
+                      onClick={() => {
+                        handleProbe().catch(() => undefined);
+                      }}
+                      iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
+                    >
+                      Check
+                    </Button>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-end gap-2">
+                      <Input
+                        label="Pairing code or link"
+                        value={pairCode}
+                        onChange={(e) => setPairCode(e.target.value)}
+                        monospace
+                        placeholder="ABCD-EFGH"
+                      />
+                      <Button
+                        size="lg"
+                        variant="primary"
+                        loading={pairing}
+                        onClick={() => {
+                          handlePair().catch(() => undefined);
+                        }}
+                      >
+                        Connect
+                      </Button>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[12px] text-[var(--eh-text-muted)]">
+                        Get a pairing code in Settings › Devices on your Home device.
+                      </p>
+                      {effectiveStatus?.running && (
+                        <Button
+                          size="sm"
+                          variant="subtle"
+                          onClick={() => {
+                            handleMintCode().catch(() => undefined);
+                          }}
+                          iconLeft={<Icon name="key" className="h-3.5 w-3.5" />}
+                        >
+                          Generate code for this computer
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </CardBody>
+              </Card>
+
+              <AccountSignInPanel
+                variant="connect"
+                activeServerUrl={serverUrl}
+                onSelectServerUrl={(url) => {
+                  setServerUrl(url);
+                  setRemoteOpen(true);
+                  setStatusMessage(`Selected ${url}. Click Check or enter a pairing code.`);
+                }}
+              />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

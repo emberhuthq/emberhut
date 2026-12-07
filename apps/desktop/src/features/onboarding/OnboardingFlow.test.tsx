@@ -1,12 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ClaudeCliStatus } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
+import { CLAUDE_INSTALL_DOCS_URL } from "@/features/onboarding/ClaudeSubscriptionCard.tsx";
 import { OnboardingFlow } from "@/features/onboarding/OnboardingFlow.tsx";
 import { SettingsCredentialsPane } from "@/features/settings/SettingsCredentialsAndAgentsPanes.tsx";
 import { getDesktopBridge } from "@/platform/bridge.ts";
+import type { AccountAuthState } from "@/shared/ipc.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
-import type { ClaudeCliStatus } from "@/api/types.ts";
 
 function selectProviderOption(label: string) {
   fireEvent.click(screen.getByLabelText("Provider"));
@@ -16,6 +18,7 @@ function selectProviderOption(label: string) {
 afterEach(() => {
   cleanup();
   delete window.emberhut;
+  vi.unstubAllGlobals();
 });
 
 const NOOP_HUT = {
@@ -23,23 +26,31 @@ const NOOP_HUT = {
   running: true,
   url: "http://127.0.0.1:18990",
   port: 18990,
-  binaryPath: null,
-  dataDir: "/home/example/.local/share/emberhut/hut",
-  logPath: "/home/example/.local/state/emberhut/hut.log",
+  binaryPath: "/opt/bin/emberhut-server",
+  dataDir: "~/.local/share/emberhut/hut",
+  logPath: "~/.local/state/emberhut/hut.log",
   keep: { whenClosed: false, atLogin: false },
   error: null,
 };
 
 function makeFetchForStatus(options: {
-  claudeStatus: () => ClaudeCliStatus | Promise<ClaudeCliStatus>;
+  claudeStatus?: () => ClaudeCliStatus | Promise<ClaudeCliStatus>;
   onGetClaudeQuery?: (searchParams: URLSearchParams) => void;
   onSaveProvider?: (body: Record<string, unknown>) => void;
+  onTestProvider?: (body: Record<string, unknown>) => void;
   getProvider?: () => Record<string, unknown>;
 }) {
   return vi.fn<typeof fetch>(async (input, init) => {
     const urlStr = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     const url = new URL(urlStr);
     const method = (init?.method ?? "GET").toUpperCase();
+
+    if (url.pathname === "/api/auth/pair") {
+      return new Response(JSON.stringify({ ok: true, access: "tok-auto", refresh: "ref-auto", device: 1 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
 
     if (url.pathname === "/api/state") {
       return new Response(
@@ -67,7 +78,7 @@ function makeFetchForStatus(options: {
 
     if (url.pathname === "/api/agent/provider/claude") {
       options.onGetClaudeQuery?.(url.searchParams);
-      const body = await options.claudeStatus();
+      const body = (await options.claudeStatus?.()) ?? { state: "not_installed", loggedIn: false };
       return new Response(JSON.stringify(body), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -83,6 +94,18 @@ function makeFetchForStatus(options: {
             inUse: false,
           },
         ),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    if (url.pathname === "/api/agent/provider/test" && method === "POST") {
+      const parsed = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+      options.onTestProvider?.(parsed);
+      return new Response(
+        JSON.stringify({
+          checked: true,
+          models: [{ id: (parsed.model as string | undefined) ?? "verified-model" }],
+        }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }
@@ -113,7 +136,7 @@ function makeFetchForStatus(options: {
   });
 }
 
-async function renderConnectedOnboarding(fetchImpl: typeof fetch) {
+async function renderConnectedOnboarding(fetchImpl: typeof fetch, selectTab: "lite" | "subscription" | "api_key" = "lite") {
   const store = createWorkspaceStore({ fetchImpl });
   await store.getState().connect({ primaryUrl: "http://127.0.0.1:18990", accessToken: "tok" });
   const utils = render(
@@ -130,19 +153,147 @@ async function renderConnectedOnboarding(fetchImpl: typeof fetch) {
       </ToastProvider>
     </ThemeProvider>,
   );
-  fireEvent.click(screen.getByText("Step 2"));
-  expect(screen.getByTestId("onboarding-step-2")).toBeInTheDocument();
+  expect(screen.getByTestId("onboarding-step-ai")).toBeInTheDocument();
+  if (selectTab === "subscription") {
+    fireEvent.click(screen.getByTestId("onboarding-choice-subscription"));
+  } else if (selectTab === "api_key") {
+    fireEvent.click(screen.getByTestId("onboarding-choice-api-key"));
+  }
   return { store, ...utils };
 }
 
-describe("OnboardingFlow Claude Subscription & SettingsCredentialsPane", () => {
-  it("defaults Step 2 to Claude Subscription, saves ready subscription + advanced options, and advances to Step 3", async () => {
+describe("OnboardingFlow zero-ceremony auto-setup, Ember Lite, Claude CLI & SettingsCredentialsPane", () => {
+  it("silently auto-starts and pairs the local server on mount, avoids jargon, and collapses remote setup", async () => {
+    const fetchImpl = makeFetchForStatus({});
+    vi.stubGlobal("fetch", fetchImpl);
+    const onStartHut = vi.fn().mockResolvedValue(NOOP_HUT);
+    const onMintLocalPairCode = vi.fn().mockResolvedValue("PAIR-7700");
+    const onSaveSession = vi.fn().mockResolvedValue(undefined);
+
+    const store = createWorkspaceStore({ fetchImpl, demoMode: null });
+    store.getState().setHutStatus({ ...NOOP_HUT, running: false, url: null });
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <OnboardingFlow
+              onStartHut={onStartHut}
+              onMintLocalPairCode={onMintLocalPairCode}
+              onSaveSession={onSaveSession}
+              onSyncServerTheme={vi.fn()}
+            />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => expect(onStartHut).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onMintLocalPairCode).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onSaveSession).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId("onboarding-local-status")).toHaveTextContent("Ready on this computer"));
+
+    expect(document.body.textContent ?? "").not.toMatch(/\bhut\b/i);
+    expect(screen.getByTestId("onboarding-choice-lite")).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByTestId("onboarding-remote-disclosure-panel")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("onboarding-remote-disclosure-toggle"));
+    expect(screen.getByTestId("onboarding-remote-disclosure-panel")).toBeInTheDocument();
+    expect(screen.getByLabelText("Your Home device address")).toBeInTheDocument();
+    store.getState().dispose();
+  });
+
+  it("shows Ember Lite quota + nearing-limit upgrade nudge, saves openai-compatible ember-lite, and navigates to Room 1", async () => {
+    const savedPayloads: Array<Record<string, unknown>> = [];
+    const baseFetch = makeFetchForStatus({
+      onSaveProvider: (body) => savedPayloads.push(body),
+    });
+
+    const combinedFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const urlStr = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url = new URL(urlStr);
+      if (url.origin === "https://lite.example.test" && url.pathname === "/v1/quota") {
+        return new Response(JSON.stringify({ used: 45, limit: 50, remaining: 5, tier: "Starter" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return baseFetch(input, init);
+    });
+    vi.stubGlobal("fetch", combinedFetch);
+
+    const signedInState: AccountAuthState = {
+      configured: true,
+      defaultConfig: {
+        issuer: "https://auth.example.com",
+        clientId: "cli-1",
+        directoryUrl: "https://relay.example.com",
+        relayDomain: "relay.example.com",
+      },
+      phase: "signed_in",
+      activeAccount: {
+        key: "https://auth.example.com::acct-1",
+        accountId: "acct-1",
+        email: "user@example.com",
+        issuer: "https://auth.example.com",
+        clientId: "cli-1",
+        directoryUrl: "https://relay.example.com",
+        relayDomain: "relay.example.com",
+        expiresAt: 9999999999,
+      },
+      accounts: [],
+      signIn: null,
+      machines: null,
+      fetchingMachines: false,
+      error: null,
+    };
+
+    const bridge = getDesktopBridge();
+    window.emberhut = {
+      ...bridge,
+      platform: {
+        getInfo: async () => ({
+          ...(await bridge.platform.getInfo()),
+          liteUrl: "https://lite.example.test/v1/chat/completions",
+        }),
+      },
+      account: {
+        ...bridge.account,
+        getStatus: () => Promise.resolve(signedInState),
+        getAccessToken: () => Promise.resolve("clerk-jwt-abc"),
+      },
+    };
+
+    const { store } = await renderConnectedOnboarding(combinedFetch, "lite");
+
+    const quotaCard = await screen.findByTestId("ember-lite-quota-card");
+    expect(quotaCard).toHaveTextContent("5 of 50 free Ember Lite messages remaining");
+    expect(quotaCard).toHaveTextContent("Starter");
+
+    const nudge = await screen.findByTestId("ember-lite-upgrade-nudge");
+    expect(nudge).toHaveTextContent("Claude, OpenAI, Gemini, or Ollama");
+
+    fireEvent.click(screen.getByTestId("onboarding-start-lite-btn"));
+    await waitFor(() => {
+      expect(savedPayloads).toEqual([
+        {
+          provider: "openai-compatible",
+          baseUrl: "https://lite.example.test/v1",
+          model: "ember-lite",
+          apiKey: "clerk-jwt-abc",
+        },
+      ]);
+    });
+    expect(store.getState().route).toEqual({ kind: "room", roomId: 1 });
+    store.getState().dispose();
+  });
+
+  it("saves ready Claude subscription + advanced options and advances cleanly to Room 1", async () => {
     const savedPayloads: Array<Record<string, unknown>> = [];
     const seenQueries: Array<URLSearchParams> = [];
     const fetchImpl = makeFetchForStatus({
       claudeStatus: () => ({
         state: "ready",
-        binaryPath: "/home/example/.local/bin/claude",
+        binaryPath: "/usr/local/bin/claude",
         version: "2.1.322",
         loggedIn: true,
         authMethod: "claude.ai",
@@ -153,38 +304,36 @@ describe("OnboardingFlow Claude Subscription & SettingsCredentialsPane", () => {
       onSaveProvider: (body) => savedPayloads.push(body),
     });
 
-    const { store } = await renderConnectedOnboarding(fetchImpl);
-    expect(screen.getByTestId("onboarding-choice-subscription")).toHaveAttribute("aria-checked", "true");
+    const { store } = await renderConnectedOnboarding(fetchImpl, "subscription");
 
     const readyBox = await screen.findByTestId("claude-status-ready");
     expect(readyBox).toHaveTextContent("user@example.com");
     expect(readyBox).toHaveTextContent("Claude Max");
-    expect(readyBox).toHaveTextContent("/home/example/.local/bin/claude");
+    expect(readyBox).toHaveTextContent("/usr/local/bin/claude");
 
-    // Expand Advanced options and re-probe with binaryPath + CLAUDE_CONFIG_DIR
     fireEvent.click(screen.getByTestId("claude-advanced-toggle"));
     fireEvent.change(screen.getByLabelText("Custom claude binary path"), {
       target: { value: "/opt/bin/claude" },
     });
     fireEvent.change(screen.getByLabelText("CLAUDE_CONFIG_DIR"), {
-      target: { value: "/home/example/.claude-alt" },
+      target: { value: "/opt/claude-alt" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Apply & re-check/i }));
 
     await waitFor(() => {
       expect(seenQueries.some((q) => q.get("binaryPath") === "/opt/bin/claude")).toBe(true);
     });
-    expect(seenQueries.at(-1)?.get("configDir")).toBe("/home/example/.claude-alt");
+    expect(seenQueries.at(-1)?.get("configDir")).toBe("/opt/claude-alt");
 
     fireEvent.click(screen.getByRole("button", { name: /Continue with Claude Subscription/i }));
     await waitFor(() => {
-      expect(screen.getByTestId("onboarding-step-3")).toBeInTheDocument();
+      expect(store.getState().route).toEqual({ kind: "room", roomId: 1 });
     });
     expect(savedPayloads).toEqual([
       {
         provider: "claude",
         binaryPath: "/opt/bin/claude",
-        configDir: "/home/example/.claude-alt",
+        configDir: "/opt/claude-alt",
       },
     ]);
     store.getState().dispose();
@@ -225,7 +374,7 @@ describe("OnboardingFlow Claude Subscription & SettingsCredentialsPane", () => {
             },
     });
 
-    const { store } = await renderConnectedOnboarding(fetchImpl);
+    const { store } = await renderConnectedOnboarding(fetchImpl, "subscription");
     const pendingBox = await screen.findByTestId("claude-status-not-logged-in");
     expect(pendingBox).toHaveTextContent("/usr/local/bin/claude");
     expect(pendingBox).toHaveTextContent("claude auth login");
@@ -241,14 +390,20 @@ describe("OnboardingFlow Claude Subscription & SettingsCredentialsPane", () => {
     store.getState().dispose();
   });
 
-  it("renders not_installed and error states and allows switching cleanly to API key providers", async () => {
+  it("renders not_installed with copyable command, official install link, and error states, and saves Gemini/Anthropic/Ollama BYO AI", async () => {
     const installMock = vi.fn().mockResolvedValue({
       launched: true,
       command: "curl -fsSL https://claude.ai/install.sh | bash",
       method: "terminal",
     });
+    const openExternalMock = vi.fn().mockResolvedValue(true);
+    const bridge = getDesktopBridge();
     window.emberhut = {
-      ...getDesktopBridge(),
+      ...bridge,
+      shell: {
+        ...bridge.shell,
+        openExternal: openExternalMock,
+      },
       claude: {
         getStatus: vi.fn(),
         signIn: vi.fn(),
@@ -256,6 +411,7 @@ describe("OnboardingFlow Claude Subscription & SettingsCredentialsPane", () => {
       },
     };
 
+    const savedPayloads: Array<Record<string, unknown>> = [];
     let currentState: "not_installed" | "error" = "not_installed";
     const fetchImpl = makeFetchForStatus({
       claudeStatus: () =>
@@ -270,11 +426,19 @@ describe("OnboardingFlow Claude Subscription & SettingsCredentialsPane", () => {
               loggedIn: false,
               detail: "Timed out checking status",
             },
+      onSaveProvider: (body) => savedPayloads.push(body),
     });
 
-    const { store } = await renderConnectedOnboarding(fetchImpl);
+    const { store } = await renderConnectedOnboarding(fetchImpl, "subscription");
     const missingBox = await screen.findByTestId("claude-status-not-installed");
     expect(missingBox).toHaveTextContent("https://claude.ai/install");
+    expect(screen.getByTestId("claude-install-command")).toHaveTextContent("https://claude.ai/install");
+    expect(screen.getByTestId("claude-copy-install-btn")).toBeInTheDocument();
+
+    const officialLink = screen.getByTestId("claude-official-install-link");
+    expect(officialLink).toHaveAttribute("href", CLAUDE_INSTALL_DOCS_URL);
+    fireEvent.click(officialLink);
+    await waitFor(() => expect(openExternalMock).toHaveBeenCalledWith(CLAUDE_INSTALL_DOCS_URL));
 
     fireEvent.click(screen.getByRole("button", { name: /Install Claude Code/i }));
     await waitFor(() => expect(installMock).toHaveBeenCalledTimes(1));
@@ -287,12 +451,27 @@ describe("OnboardingFlow Claude Subscription & SettingsCredentialsPane", () => {
     fireEvent.click(screen.getByRole("button", { name: /Use an API key instead/i }));
     expect(screen.getByLabelText("Provider")).toBeInTheDocument();
     expect(screen.getByLabelText("API Key")).toBeInTheDocument();
-    // Anthropic does not take Base URL
     expect(screen.queryByLabelText(/Base URL/i)).not.toBeInTheDocument();
 
     selectProviderOption("Ollama (Local)");
     expect(screen.queryByLabelText(/API Key/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Base URL/i)).toBeInTheDocument();
+
+    selectProviderOption("Google Gemini");
+    expect(screen.getByLabelText("API Key")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "gem-test-key" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save & start chatting/i }));
+    await waitFor(() => {
+      expect(savedPayloads).toEqual([
+        {
+          provider: "openai-compatible",
+          apiKey: "gem-test-key",
+          baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+          model: "gemini-2.5-flash",
+        },
+      ]);
+    });
+    expect(store.getState().route).toEqual({ kind: "room", roomId: 1 });
     store.getState().dispose();
   });
 
@@ -300,7 +479,7 @@ describe("OnboardingFlow Claude Subscription & SettingsCredentialsPane", () => {
     const fetchImpl = makeFetchForStatus({
       claudeStatus: () => ({
         state: "ready",
-        binaryPath: "/home/example/.local/bin/claude",
+        binaryPath: "/usr/local/bin/claude",
         version: "2.1.322",
         loggedIn: true,
         subscription: "Claude Max",
@@ -308,8 +487,8 @@ describe("OnboardingFlow Claude Subscription & SettingsCredentialsPane", () => {
       getProvider: () => ({
         provider: "claude",
         keySet: false,
-        binaryPath: "/home/example/.local/bin/claude",
-        configDir: "/home/example/.claude-work",
+        binaryPath: "/usr/local/bin/claude",
+        configDir: "/opt/claude-work",
         usable: true,
         inUse: true,
       }),

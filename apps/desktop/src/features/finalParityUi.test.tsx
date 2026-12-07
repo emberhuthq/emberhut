@@ -258,7 +258,7 @@ describe("AccountSignInPanel & Cloud Account helpers", () => {
     await waitFor(() => expect(unlinkMachine).toHaveBeenCalledWith("hut-1"));
   });
 
-  it("renders Apple/Google/GitHub/Email in OnboardingFlow with Skip-to-local, Hosted Hut sign-in jump, and Delete Account confirmation", async () => {
+  it("renders Apple/Google/GitHub/Email in OnboardingFlow Account tab, skips cleanly back to Ember Lite AI setup, and confirms Delete Account", async () => {
     const startPkce = vi.fn<(cfg?: AccountProviderConfig, provider?: AccountSignInProvider) => Promise<AccountAuthState>>(() =>
       Promise.resolve(currentBase()),
     );
@@ -346,6 +346,11 @@ describe("AccountSignInPanel & Cloud Account helpers", () => {
       />,
     );
 
+    expect(screen.getByTestId("onboarding-step-ai")).toBeInTheDocument();
+    expect(await screen.findByTestId("onboarding-lite-signin-btn")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("onboarding-lite-signin-btn"));
+    expect(screen.getByTestId("onboarding-step-account")).toBeInTheDocument();
+
     const appleBtn = await screen.findByTestId("cloud-signin-apple");
     const googleBtn = screen.getByTestId("cloud-signin-google");
     const githubBtn = screen.getByTestId("cloud-signin-github");
@@ -374,16 +379,13 @@ describe("AccountSignInPanel & Cloud Account helpers", () => {
       expect(btn).toBeTruthy();
     }
 
-    // Skip for now jumps straight into Local / Remote Hut setup with no cloud account required
+    // Skip for now returns to AI setup with Ember Lite + BYO AI options
     fireEvent.click(screen.getByTestId("onboarding-skip-account"));
-    expect(screen.getByTestId("onboarding-step-1")).toBeInTheDocument();
-    expect(screen.getByText("This computer is your Central Hut")).toBeInTheDocument();
-    expect(screen.getByText("Connect to an existing Hut")).toBeInTheDocument();
+    expect(screen.getByTestId("onboarding-step-ai")).toBeInTheDocument();
+    expect(screen.getByTestId("onboarding-choice-lite")).toHaveTextContent("Start with Ember Lite (free)");
+    expect(screen.getByTestId("onboarding-choice-api-key")).toHaveTextContent("Bring your own AI");
 
-    // Selecting Hosted Cloud while signed out prompts sign-in and jumps back to Account step
-    fireEvent.click(screen.getByText("Hosted Cloud"));
-    expect(screen.getByTestId("onboarding-cloud-signin-prompt")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("onboarding-jump-to-account"));
+    fireEvent.click(screen.getByTestId("onboarding-nav-account"));
     expect(screen.getByTestId("onboarding-step-account")).toBeInTheDocument();
     await screen.findByTestId("cloud-signin-apple");
 

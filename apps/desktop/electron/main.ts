@@ -24,7 +24,15 @@ import { CredentialStore } from "./credentials.ts";
 import { detectLocalClaudeBinary, resolveUserShellPath } from "./claudeCli.ts";
 import { extractDeepLinkFromArgv, isOAuthCallbackDeepLink, normalizeDeepLinkUrl } from "./deepLink.ts";
 import { HtmlPreviewStore, handleHtmlPreviewRequest } from "./htmlPreview.ts";
-import { fetchLoopbackProber, findServerBinary, HutSidecar, nodeProcessRunner, nodeSidecarFs, resolveHutPaths } from "./hutSidecar.ts";
+import {
+  fetchLoopbackProber,
+  findServerBinary,
+  HutSidecar,
+  nodeProcessRunner,
+  nodeSidecarFs,
+  resolveHutPaths,
+  shouldAutoStartLocalServer,
+} from "./hutSidecar.ts";
 import { normalizeExternalUrl, registerIpcHandlers } from "./ipc.ts";
 import { AppLockController, createElectronLockBackend } from "./lock.ts";
 import { SnapshotCacheStore } from "./snapshotCache.ts";
@@ -551,6 +559,16 @@ if (!gotSingleInstance) {
     event.preventDefault();
     dispatchDeepLink(url);
     if (app.isReady() && (!mainWindow || mainWindow.isDestroyed())) {
+      if (
+        shouldAutoStartLocalServer({
+          hasBinary: Boolean(serverBinary),
+          savedServerUrls: credentials.listServers(),
+          env: process.env,
+        })
+      ) {
+        hutSidecar.start().catch(() => undefined);
+      }
+
       createMainWindow();
     }
   });
@@ -807,6 +825,16 @@ if (!gotSingleInstance) {
           }
         },
       });
+
+      if (
+        shouldAutoStartLocalServer({
+          hasBinary: Boolean(serverBinary),
+          savedServerUrls: credentials.listServers(),
+          env: process.env,
+        })
+      ) {
+        hutSidecar.start().catch(() => undefined);
+      }
 
       createMainWindow();
 

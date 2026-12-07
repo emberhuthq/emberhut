@@ -7,6 +7,7 @@ export interface PlatformInfo {
   appVersion: string;
   isMaximized: boolean;
   devToolsEnabled?: boolean;
+  liteUrl?: string | null;
 }
 
 export interface HutKeepLit {
@@ -320,6 +321,7 @@ export const IPC_CHANNELS = {
   ACCOUNT_LIST_MACHINES: "emberhut:account:listMachines",
   ACCOUNT_LINK_MACHINE: "emberhut:account:linkMachine",
   ACCOUNT_UNLINK_MACHINE: "emberhut:account:unlinkMachine",
+  ACCOUNT_ACCESS_TOKEN: "emberhut:account:accessToken",
   ACCOUNT_ON_CHANGE: "emberhut:account:onChange",
   CACHE_READ_WORKSPACE: "emberhut:cache:readWorkspace",
   CACHE_WRITE_WORKSPACE: "emberhut:cache:writeWorkspace",
@@ -439,6 +441,7 @@ export interface EmberhutBridge {
     listMachines: () => Promise<AccountLinkedMachine[]>;
     linkMachine: (signedLink: AccountSignedLink) => Promise<AccountLinkedMachine>;
     unlinkMachine: (machineId: string) => Promise<void>;
+    getAccessToken?: () => Promise<string | null>;
     onChange: (listener: (state: AccountAuthState) => void) => () => void;
   };
   cache: {
