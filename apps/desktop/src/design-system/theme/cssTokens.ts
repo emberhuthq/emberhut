@@ -76,6 +76,12 @@ function derivedPalette(tokens: ThemeTokens, dark: boolean): QuietPalette {
     brandFg: tokens.onAccent,
     brandAccent: tokens.accent,
     brandAccentBg: tokens.accentSoft,
+    focal: tokens.accent,
+    focalSoft: tokens.accentSoft,
+    focalText: tokens.text,
+    cta: tokens.accent,
+    ctaHover: mixHex(tokens.text, tokens.accent, 0.12),
+    ctaFg: tokens.onAccent,
     controlRest: tokens.surface,
     controlFill: dark ? tokens.surfaceRaised : hexToRgba(tokens.text, 0.04),
     controlFillHover: dark ? mixHex(tokens.text, tokens.surfaceRaised, 0.06) : hexToRgba(tokens.text, 0.06),
@@ -129,6 +135,12 @@ function quietVars(p: QuietPalette): CssTokenMap {
     "--eh-brand-fg": p.brandFg,
     "--eh-brand-accent": p.brandAccent,
     "--eh-brand-accent-bg": p.brandAccentBg,
+    "--eh-focal": p.focal,
+    "--eh-focal-soft": p.focalSoft,
+    "--eh-focal-text": p.focalText,
+    "--eh-cta": p.cta,
+    "--eh-cta-hover": p.ctaHover,
+    "--eh-cta-fg": p.ctaFg,
     "--eh-control-rest": p.controlRest,
     "--eh-control-fill": p.controlFill,
     "--eh-control-fill-hover": p.controlFillHover,
@@ -169,7 +181,7 @@ function quietVars(p: QuietPalette): CssTokenMap {
  * For a quiet theme, the earlier `--eh-*` names follow its palette too, so every screen goes
  * monochrome: neutral focus and selection, alpha hairlines, flat (shadowless) resting chrome.
  */
-function quietOverrides(p: QuietPalette, highContrast: boolean): CssTokenMap {
+function quietOverrides(p: QuietPalette, highContrast: boolean, dark: boolean): CssTokenMap {
   return {
     "--eh-bg": p.bgPrimary,
     // The inset panel and every page ground paint the content step, so the sidebar and chrome sit apart from it.
@@ -182,6 +194,10 @@ function quietOverrides(p: QuietPalette, highContrast: boolean): CssTokenMap {
     "--eh-text-muted": p.textSecondary,
     "--eh-text-faint": highContrast ? p.textSecondary : p.textTertiary,
     "--eh-on-bubble-mine": p.textPrimary,
+    // The earlier accent names stay neutral slate in a quiet theme: only the focal tokens carry hue.
+    "--eh-accent": p.textPrimary,
+    "--eh-on-accent": p.brandFg,
+    "--eh-selection": p.borderHeavy,
     "--eh-border": highContrast ? p.borderHeavy : p.borderDefault,
     "--eh-border-subtle": highContrast ? p.borderDefault : p.borderLight,
     "--eh-outline": p.borderHeavy,
@@ -201,18 +217,28 @@ function quietOverrides(p: QuietPalette, highContrast: boolean): CssTokenMap {
     "--eh-info-soft": p.statusInfoBg,
     "--eh-info-text": p.statusInfoText,
     "--eh-bubble-mine": p.surfaceL3,
-    "--eh-bubble-mine-edge": "transparent",
+    "--eh-bubble-mine-edge": p.borderLight,
     "--eh-composer-bg": p.surfaceL2,
-    "--eh-composer-border": p.borderDefault,
+    "--eh-composer-border": p.borderHeavy,
     "--eh-composer-focus-border": p.borderHeavy,
-    "--eh-focus-ring": p.brandAccent,
+    "--eh-focus-ring": p.focal,
     "--eh-glow": "transparent",
     "--eh-overlay": p.bgScrim,
-    "--eh-inner-highlight": "transparent",
-    "--eh-shadow-xs": "none",
-    "--eh-shadow-sm": "none",
-    "--eh-shadow-composer": "none",
+    // Four elevation planes: borderless wells (0), cards with a top highlight and a soft lift (1), the floating
+    // composer and inline asks (2), and overlays with the deepest ambient lift (3). Fields sit recessed.
+    "--eh-inner-highlight": dark ? "rgba(255, 255, 255, 0.05)" : "rgba(255, 255, 255, 0.9)",
+    "--eh-shadow-xs": dark ? "0 1px 2px rgba(0, 0, 0, 0.35)" : "0 1px 2px rgba(15, 20, 30, 0.05)",
+    "--eh-shadow-sm": dark ? "0 1px 3px rgba(0, 0, 0, 0.4)" : "0 1px 3px rgba(15, 20, 30, 0.07)",
+    "--eh-shadow-md": dark
+      ? "0 8px 24px -6px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3)"
+      : "0 8px 24px -8px rgba(15, 20, 30, 0.14), 0 2px 6px rgba(15, 20, 30, 0.05)",
+    "--eh-shadow-lg": dark
+      ? "0 24px 56px -12px rgba(0, 0, 0, 0.72), 0 6px 16px rgba(0, 0, 0, 0.4)"
+      : "0 24px 56px -16px rgba(15, 20, 30, 0.24), 0 6px 16px rgba(15, 20, 30, 0.08)",
+    "--eh-shadow-inset": dark ? "inset 0 1px 2px rgba(0, 0, 0, 0.35)" : "inset 0 1px 2px rgba(15, 20, 30, 0.06)",
+    "--eh-shadow-composer": `0 0 0 1px ${p.borderHeavy}, inset 0 1px 0 ${dark ? "rgba(255, 255, 255, 0.05)" : "rgba(255, 255, 255, 0.9)"}`,
     "--eh-shadow-composer-focus": "none",
+    "--eh-card-bg": p.desktopRaised,
   };
 }
 
@@ -317,6 +343,8 @@ export function tokensToCssVars(tokens: ThemeTokens, scheme: ColorScheme, option
     "--eh-code-bg": dark ? mixHex(tokens.background, tokens.surface, 0.45) : mixHex(tokens.surfaceRaised, tokens.surface, 0.6),
     "--eh-code-header": dark ? mixHex(tokens.surfaceRaised, tokens.surface, 0.45) : mixHex(tokens.surfaceRaised, tokens.surface, 0.4),
     "--eh-inner-highlight": dark ? "rgba(255, 248, 239, 0.045)" : "rgba(255, 255, 255, 0.78)",
+    "--eh-shadow-inset": dark ? "inset 0 1px 2px rgba(0, 0, 0, 0.3)" : "inset 0 1px 2px rgba(29, 23, 18, 0.05)",
+    "--eh-card-bg": tokens.surface,
     "--eh-shadow-xs": dark ? "0 1px 2px rgba(0, 0, 0, 0.28)" : "0 1px 2px rgba(29, 23, 18, 0.04)",
     "--eh-shadow-sm": dark ? "0 1px 3px rgba(0, 0, 0, 0.34)" : "0 1px 3px rgba(29, 23, 18, 0.05)",
     "--eh-shadow-md": dark ? "0 8px 24px rgba(0, 0, 0, 0.46)" : "0 8px 24px rgba(29, 23, 18, 0.09)",
@@ -353,5 +381,5 @@ export function tokensToCssVars(tokens: ThemeTokens, scheme: ColorScheme, option
     "--eh-goal-7": goals[6],
   };
 
-  return { ...base, ...quietVars(palette), ...(quietId ? quietOverrides(palette, highContrast) : {}) };
+  return { ...base, ...quietVars(palette), ...(quietId ? quietOverrides(palette, highContrast, dark) : {}) };
 }

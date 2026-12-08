@@ -1,7 +1,7 @@
 import type { HTMLAttributes, ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
 
-export type BadgeTone = "neutral" | "accent" | "success" | "warn" | "danger" | "info";
+export type BadgeTone = "neutral" | "accent" | "focal" | "success" | "warn" | "danger" | "info";
 export type BadgeVariant = "soft" | "solid" | "outline";
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
@@ -15,6 +15,7 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 const SOFT_CLASSES: Record<BadgeTone, string> = {
   neutral: "bg-[var(--eh-control-fill)] text-[var(--eh-text-muted)] border border-transparent",
   accent: "bg-[var(--eh-brand-accent-bg)] text-[var(--eh-text)] border border-transparent",
+  focal: "bg-[var(--eh-focal-soft)] text-[var(--eh-focal-text)] border border-transparent font-semibold",
   success: "bg-[var(--eh-status-success-bg)] text-[var(--eh-status-success-text)] border border-transparent",
   warn: "bg-[var(--eh-status-warning-bg)] text-[var(--eh-status-warning-text)] border border-transparent",
   danger: "bg-[var(--eh-status-error-bg)] text-[var(--eh-status-error-text)] border border-transparent",
@@ -24,6 +25,7 @@ const SOFT_CLASSES: Record<BadgeTone, string> = {
 const SOLID_CLASSES: Record<BadgeTone, string> = {
   neutral: "bg-[var(--eh-text-muted)] text-[var(--eh-surface)] border border-transparent",
   accent: "bg-[var(--eh-brand)] text-[var(--eh-brand-fg)] border border-transparent",
+  focal: "bg-[var(--eh-cta)] text-[var(--eh-cta-fg)] border border-transparent",
   success: "bg-[var(--eh-success)] text-[var(--eh-on-status)] border border-transparent",
   warn: "bg-[var(--eh-warn)] text-[var(--eh-on-status)] border border-transparent",
   danger: "bg-[var(--eh-danger)] text-[var(--eh-on-status)] border border-transparent",
@@ -34,6 +36,7 @@ const SOLID_CLASSES: Record<BadgeTone, string> = {
 const OUTLINE_CLASSES: Record<BadgeTone, string> = {
   neutral: "bg-transparent text-[var(--eh-text-muted)] border border-[var(--eh-border-default)]",
   accent: "bg-transparent text-[var(--eh-text)] border border-[var(--eh-border-default)]",
+  focal: "bg-transparent text-[var(--eh-focal-text)] border border-[var(--eh-focal)]",
   success: "bg-transparent text-[var(--eh-text-muted)] border border-[var(--eh-border-default)]",
   warn: "bg-transparent text-[var(--eh-text-muted)] border border-[var(--eh-border-default)]",
   danger: "bg-transparent text-[var(--eh-text-muted)] border border-[var(--eh-border-default)]",
@@ -43,6 +46,7 @@ const OUTLINE_CLASSES: Record<BadgeTone, string> = {
 const DOT_CLASSES: Record<BadgeTone, string> = {
   neutral: "bg-[var(--eh-text-faint)]",
   accent: "bg-[var(--eh-brand)]",
+  focal: "bg-[var(--eh-focal)]",
   success: "bg-[var(--eh-status-success)]",
   warn: "bg-[var(--eh-status-warning)]",
   danger: "bg-[var(--eh-status-error)]",
@@ -55,7 +59,7 @@ const DOT_CLASSES: Record<BadgeTone, string> = {
  */
 export function Badge({ tone = "neutral", variant = "soft", dot, icon, className, children, ...rest }: BadgeProps) {
   const palette = variant === "solid" ? SOLID_CLASSES[tone] : variant === "outline" ? OUTLINE_CLASSES[tone] : SOFT_CLASSES[tone];
-  const showDot = dot ?? (variant !== "solid" && tone !== "neutral" && tone !== "accent" && !icon);
+  const showDot = dot ?? (variant !== "solid" && tone !== "neutral" && tone !== "accent" && tone !== "focal" && !icon);
   return (
     <span
       className={cn("inline-flex h-5 items-center gap-1.5 rounded-full px-2 text-micro font-medium tabular-nums", palette, className)}

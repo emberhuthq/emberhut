@@ -299,7 +299,7 @@ function RoomLine({
           </Text>
           {muted && <Icon name="notifications-off-outline" size={14} color={colors.textTertiary} />}
           {room.busy && <View style={[styles.small, { backgroundColor: colors.working }]} />}
-          {unread && <View style={[styles.small, { backgroundColor: colors.accent }]} />}
+          {unread && <View style={[styles.small, { backgroundColor: colors.focal }]} />}
           <View style={styles.fill} />
           {isPaused(room) ? (
             <Text variant="footnote" tone="secondary">

@@ -249,7 +249,11 @@ describe("Theme tokens and WCAG AA contrast", () => {
     expect(light["--eh-border-default"]).toBe("rgba(15, 20, 30, 0.14)");
     expect(light["--eh-surface"]).toBe("#FFFFFF");
     expect(light["--eh-sidebar-bg"]).toBe("#F4F5F8");
-    expect(light["--eh-shadow-sm"]).toBe("none");
+    // Quiet themes lift cards, the composer and overlays on real elevation planes.
+    expect(light["--eh-shadow-sm"]).not.toBe("none");
+    expect(light["--eh-inner-highlight"]).not.toBe("transparent");
+    expect(light["--eh-focus-ring"]).toBe(QUIET_PALETTES.light.focal);
+    expect(light["--eh-cta"]).toBe("#4F46E5");
     expect(light["--eh-agent-hue-6"]).toBe("hsl(200 65% 48%)");
 
     const warm = tokensToCssVars(monochromeDark, "dark", { preset: "monochrome" });
@@ -342,6 +346,27 @@ describe("Theme tokens and WCAG AA contrast", () => {
     expect(oklchLightness(hex(text.panel)) - oklchLightness(hex(text.sidebar))).toBeGreaterThanOrEqual(0.025);
     expect(oklchLightness(hex(text.sidebar)) - oklchLightness(hex(text.chrome))).toBeGreaterThanOrEqual(0.015);
     expect(lc(p.brandFg, over(p.brand, text.panel))).toBeGreaterThanOrEqual(90);
+  });
+
+  it("keeps the one focal accent legible at its four landmarks in every quiet theme", () => {
+    for (const id of Object.keys(QUIET_PALETTES) as QuietThemeId[]) {
+      const p = QUIET_PALETTES[id];
+      const ctaFloor = id === "light" ? 75 : 60;
+      for (const windowGround of windowGroundsFor(id)) {
+        const { text } = quietGrounds(p, windowGround);
+        // Primary action: the label on the fill and on its hover.
+        expect(lc(p.ctaFg, over(p.cta, text.panel)), `${id} cta label`).toBeGreaterThanOrEqual(ctaFloor);
+        expect(lc(p.ctaFg, over(p.ctaHover, text.panel)), `${id} cta hover label`).toBeGreaterThanOrEqual(ctaFloor);
+        // Active nav row: primary ink stays fluent on the soft fill; the accent bar and icon read as spot marks.
+        const activeRow = over(p.focalSoft, text.sidebar);
+        expect(lc(p.textPrimary, activeRow), `${id} active nav label`).toBeGreaterThanOrEqual(90);
+        expect(lc(p.focal, activeRow), `${id} active nav icon`).toBeGreaterThanOrEqual(40);
+        // Counts that wait on you: accent ink on the soft pill.
+        expect(lc(p.focalText, over(p.focalSoft, text.sidebar)), `${id} count pill`).toBeGreaterThanOrEqual(60);
+        // Focus ring and selected option edge stand off the canvas.
+        expect(lc(p.focal, text.panel), `${id} focus ring`).toBeGreaterThanOrEqual(40);
+      }
+    }
   });
 
   it("keeps every quiet status pill readable and the hairlines and user bubble visible", () => {

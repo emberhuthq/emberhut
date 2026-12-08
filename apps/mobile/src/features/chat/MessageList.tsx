@@ -410,6 +410,8 @@ export function MessageList(props: MessageListProps) {
             quotes={m.quotes}
             trace={m.trace}
             workedMs={workedById.get(m.id) ?? null}
+            author={noticer}
+            at={m.at}
             refs={m.refs}
             rollup={m.rollup}
             threads={m.threads}

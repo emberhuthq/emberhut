@@ -62,9 +62,9 @@ export function Tabs() {
         hapticFeedbackEnabled
         // Every tab's label on Android too (Material's default with five shows only the picked one's), as on iOS.
         labeled
-        tabBarActiveTintColor={colors.accent}
+        tabBarActiveTintColor={colors.focal}
         tabBarInactiveTintColor={colors.textTertiary}
-        activeIndicatorColor={colors.surfaceRaised}
+        activeIndicatorColor={colors.focalSoft}
         tabBarStyle={Platform.OS === "android" ? { backgroundColor: colors.surface } : undefined}
         screenOptions={{ sceneStyle: { backgroundColor: colors.background } }}
       >

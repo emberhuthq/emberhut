@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import type { ChatFile, ChatMsg, MessageRef } from "@/api/types.ts";
 import { parseDeepLink, type DesktopRoute } from "@/app/routes.ts";
-import { Badge, ContextMenu, IconButton, Markdown, cn, useToast, type MenuEntry, Icon } from "@/design-system/index.ts";
+import { Badge, ContextMenu, IconButton, LivingEmberMark, Markdown, cn, useToast, type MenuEntry, Icon } from "@/design-system/index.ts";
 import type { ReplyTarget } from "@/state/workspaceStore.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { CHAT_PROSE, recapLabel } from "./agent/agentSurfaces.ts";
@@ -38,7 +38,7 @@ export interface MessageBubbleProps {
   workedMs?: number | null;
 }
 
-/** A chat turn: avatar-less 14/22 prose for the assistant (with its "Worked for" recap), an r18 bubble for the user. */
+/** A chat turn: the assistant's 14/22 prose under a quiet mark · name · time header (with its "Worked for" recap inline), an r18 bubble for the user. */
 export function MessageBubble({
   message,
   authorLabel,
@@ -363,7 +363,7 @@ export function MessageBubble({
         >
           <div
             data-testid={`user-bubble-${message.id}`}
-            className="flex max-w-[70%] min-w-0 flex-col gap-2 rounded-[var(--eh-radius-bubble)] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2 text-[var(--eh-on-bubble-mine)]"
+            className="flex max-w-[70%] min-w-0 flex-col gap-2 rounded-[var(--eh-radius-bubble)] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2 shadow-[var(--eh-shadow-xs)] text-[var(--eh-on-bubble-mine)]"
           >
             {sharedQuoteBlock}
             <Markdown source={message.text} onOpenLink={handleLink} taskRefs resolveTaskTitle={resolveTaskTitle} className={CHAT_PROSE} />
@@ -378,6 +378,15 @@ export function MessageBubble({
     );
   }
 
+  // Every assistant turn starts on a quiet landmark: the ember mark, its name and the time.
+  const turnHead = (
+    <div data-testid={`assistant-turn-head-${message.id}`} className="flex min-w-0 items-center gap-2">
+      <LivingEmberMark size={16} state="idle" />
+      <span className="text-caption font-semibold text-[var(--eh-text)]">{authorLabel}</span>
+      {message.time && <span className="text-micro tabular-nums text-[var(--eh-text-tertiary)]">{message.time}</span>}
+    </div>
+  );
+
   return (
     <ContextMenu items={buildMenuItems} aria-label="Message actions">
       <div
@@ -385,12 +394,12 @@ export function MessageBubble({
         data-chat-role="assistant"
         data-testid={`chat-message-${message.id}`}
         className={cn(
-          "group flex w-full flex-col items-start gap-2 rounded-[var(--eh-radius-md)] transition-all duration-200",
+          "group flex w-full flex-col items-start gap-1.5 rounded-[var(--eh-radius-md)] transition-all duration-200",
           isHighlighted && "bg-[var(--eh-accent-soft)] px-2.5 ring-2 ring-[var(--eh-accent)]",
         )}
       >
-        {message.trace && (
-          <WorkedRecap label={recapLabel(workedMs ?? null, message.trace.steps)}>
+        {message.trace ? (
+          <WorkedRecap lead={turnHead} label={recapLabel(workedMs ?? null, message.trace.steps)}>
             <RecapLine icon="list-checks">
               {message.trace.steps} {message.trace.steps === 1 ? "step" : "steps"}
             </RecapLine>
@@ -415,6 +424,8 @@ export function MessageBubble({
               Inspect the trace
             </button>
           </WorkedRecap>
+        ) : (
+          turnHead
         )}
 
         {statusBadges}

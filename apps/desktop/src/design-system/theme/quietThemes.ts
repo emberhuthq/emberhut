@@ -34,9 +34,20 @@ export interface QuietPalette {
   brand: string;
   brandHover: string;
   brandFg: string;
-  /** Hue-less accent: focus edge, selection and active nav only. */
+  /** Hue-less neutral selection tint (chips, menus, pickers); `brandAccent` is kept for the earlier presets. */
   brandAccent: string;
   brandAccentBg: string;
+  /**
+   * The one focal accent, kept to four landmarks: the active nav row (soft fill, 2px bar, accent icon), the primary
+   * action (cta), the focus ring and selected option, and the counts that wait on you. Everything else stays slate.
+   */
+  focal: string;
+  focalSoft: string;
+  /** Accent ink for small counts on `focalSoft` (APCA |Lc| 60+). */
+  focalText: string;
+  cta: string;
+  ctaHover: string;
+  ctaFg: string;
   controlRest: string;
   controlFill: string;
   controlFillHover: string;
@@ -118,6 +129,12 @@ const light: QuietPalette = {
   brandFg: "#FFFFFF",
   brandAccent: "#6B7385",
   brandAccentBg: "rgba(15, 20, 30, 0.06)",
+  focal: "#4F46E5",
+  focalSoft: "#EEF0FF",
+  focalText: "#4338CA",
+  cta: "#4F46E5",
+  ctaHover: "#4338CA",
+  ctaFg: "#FFFFFF",
   controlRest: "#FFFFFF",
   controlFill: "rgba(15, 20, 30, 0.045)",
   controlFillHover: "rgba(15, 20, 30, 0.075)",
@@ -127,7 +144,7 @@ const light: QuietPalette = {
   navHover: "rgba(15, 20, 30, 0.05)",
   popoverBg: "#FFFFFF",
   toastBg: "#FFFFFF",
-  inputBg: "#FFFFFF",
+  inputBg: "#F9FAFB",
   statusSuccess: "hsl(142 71% 45%)",
   statusWarning: "hsl(38 92% 50%)",
   statusError: "hsl(0 84% 60%)",
@@ -169,6 +186,12 @@ const warmDark: QuietPalette = {
   brandFg: "#0B0C0F",
   brandAccent: "#8A93A6",
   brandAccentBg: "rgba(210, 220, 240, 0.1)",
+  focal: "#818CF8",
+  focalSoft: "rgba(129, 140, 248, 0.13)",
+  focalText: "#B4BFFD",
+  cta: "#5B5CE6",
+  ctaHover: "#6B6CF0",
+  ctaFg: "#FFFFFF",
   controlRest: "#1D2129",
   controlFill: "#1D2129",
   controlFillHover: "#242933",
@@ -178,7 +201,7 @@ const warmDark: QuietPalette = {
   navHover: "rgba(210, 220, 240, 0.06)",
   popoverBg: "#1A1D24",
   toastBg: "#1A1D24",
-  inputBg: "#171A20",
+  inputBg: "#0D0F12",
   statusSuccess: "hsl(140 40% 62%)",
   statusWarning: "hsl(40 72% 62%)",
   statusError: "hsl(0 85% 70%)",
@@ -230,7 +253,7 @@ const pureBlack: QuietPalette = {
   navHover: "rgba(255, 255, 255, 0.06)",
   popoverBg: "#15161A",
   toastBg: "#15161A",
-  inputBg: "#121317",
+  inputBg: "#050608",
   statusSuccess: "hsl(146 30% 59%)",
   statusWarning: "hsl(37 55% 60%)",
   statusError: "hsl(0 60% 68%)",
@@ -275,7 +298,7 @@ const liquidGlass: QuietPalette = {
   navHover: "rgba(220, 228, 245, 0.07)",
   popoverBg: "rgba(22, 25, 31, 0.66)",
   toastBg: "#16181E",
-  inputBg: "rgba(220, 228, 245, 0.06)",
+  inputBg: "rgba(0, 0, 0, 0.22)",
   desktopChrome: "rgba(8, 9, 12, 0.75)",
   desktopSidebar: "rgba(8, 9, 12, 0.75)",
   desktopContent: "rgba(24, 27, 33, 0.78)",

@@ -524,7 +524,7 @@ export function Composer({
           data-testid="stop-turn-button"
           aria-label="Stop"
           onClick={handleStopTurn}
-          className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full bg-[var(--eh-brand)] text-[var(--eh-brand-fg)] transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.96]"
+          className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full bg-[var(--eh-cta)] text-[var(--eh-cta-fg)] transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.96]"
         >
           <Icon name="square" weight="fill" className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -559,7 +559,7 @@ export function Composer({
             className={cn(
               "inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full transition-[opacity,transform,background-color] duration-150",
               canSubmit
-                ? "bg-[var(--eh-brand)] text-[var(--eh-brand-fg)] hover:opacity-90 active:scale-[0.96]"
+                ? "bg-[var(--eh-cta)] text-[var(--eh-cta-fg)] hover:bg-[var(--eh-cta-hover)] active:scale-[0.96]"
                 : "cursor-not-allowed bg-[var(--eh-bg-tertiary)] text-[var(--eh-text-tertiary)]",
             )}
           >
@@ -628,11 +628,11 @@ export function Composer({
         }}
       />
 
-      {/* r20 shell, 6px padding, a 1px hairline ring and no focus glow; it grows to 40% of the window, then scrolls. */}
+      {/* Plane 2: r20 shell, 6px padding, a 1px heavy ring, a top highlight and a soft float lift, no focus glow; it grows to 40% of the window, then scrolls. */}
       <div
         data-testid="composer-shell"
         className={cn(
-          "mx-auto flex w-full max-w-column flex-col rounded-[var(--eh-radius-composer)] bg-[var(--eh-composer-bg)] p-[6px] shadow-[0_0_0_1px_var(--eh-composer-border)]",
+          "mx-auto flex w-full max-w-column flex-col rounded-[var(--eh-radius-composer)] bg-[var(--eh-composer-bg)] p-[6px] eh-composer-plane",
           stacked ? "min-h-[104px]" : "min-h-[44px]",
         )}
       >

@@ -17,13 +17,13 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 /**
- * Shadowless, crisp-cornered buttons (r6 small, r9 default). `primary` is the one loud action per view (the brand trio); `secondary` is
+ * Crisp-cornered buttons (r6 small, r9 default). `primary` is the one loud action per view, in the focal accent; `secondary` is
  * the resting control; `outline` and `ghost` stay quiet; `danger` is reserved for destruction.
  */
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: "bg-[var(--eh-brand)] text-[var(--eh-brand-fg)] border border-transparent hover:bg-[var(--eh-brand-hover)]",
+  primary: "bg-[var(--eh-cta)] text-[var(--eh-cta-fg)] border border-transparent hover:bg-[var(--eh-cta-hover)]",
   secondary:
-    "bg-[var(--eh-control-fill)] text-[var(--eh-text)] border border-transparent hover:bg-[var(--eh-control-fill-hover)] active:bg-[var(--eh-control-active)]",
+    "bg-[var(--eh-control-fill)] text-[var(--eh-text)] border border-[var(--eh-border-default)] eh-plane-1 hover:bg-[var(--eh-control-fill-hover)] active:bg-[var(--eh-control-active)]",
   outline:
     "bg-transparent text-[var(--eh-text)] border border-[var(--eh-border-default)] hover:bg-[var(--eh-nav-hover)] hover:border-[var(--eh-border-heavy)]",
   subtle:

@@ -34,21 +34,51 @@ export function PhaseWord({ label, className, testId = "phase-word" }: { label: 
 }
 
 /** "Worked for 1m 4s ▾": a recap, not a log. The steps stay folded until asked for. */
-export function WorkedRecap({ label, children, defaultOpen = false }: { label: string; children: ReactNode; defaultOpen?: boolean }) {
+export function WorkedRecap({
+  label,
+  children,
+  defaultOpen = false,
+  lead,
+}: {
+  label: string;
+  children: ReactNode;
+  defaultOpen?: boolean;
+  /** A turn header (mark, author, time) the folded recap sits inline beside, as a quiet caption. */
+  lead?: ReactNode;
+}) {
   const [open, setOpen] = useState(defaultOpen);
   const panelId = useId();
+  const toggle = (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={panelId}
+      onClick={() => setOpen((v) => !v)}
+      className={cn(
+        "inline-flex items-center self-start rounded-[var(--eh-radius-sm)] transition-colors duration-150 hover:text-[var(--eh-text-primary)]",
+        lead ? "gap-1 text-caption text-[var(--eh-text-tertiary)]" : "gap-1.5 text-chat text-[var(--eh-text-secondary)]",
+      )}
+    >
+      <span>{label}</span>
+      <Icon
+        name="chevron-down"
+        className={cn(lead ? "h-3 w-3" : "h-[16px] w-[16px]", "transition-transform duration-200", open && "rotate-180")}
+      />
+    </button>
+  );
   return (
     <div data-testid="worked-recap" className="flex flex-col">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 self-start rounded-[var(--eh-radius-sm)] text-chat text-[var(--eh-text-secondary)] transition-colors duration-150 hover:text-[var(--eh-text-primary)]"
-      >
-        <span>{label}</span>
-        <Icon name="chevron-down" className={cn("h-[16px] w-[16px] transition-transform duration-200", open && "rotate-180")} />
-      </button>
+      {lead ? (
+        <div className="flex min-w-0 items-center gap-2">
+          {lead}
+          <span aria-hidden="true" className="text-micro text-[var(--eh-text-tertiary)]">
+            ·
+          </span>
+          {toggle}
+        </div>
+      ) : (
+        toggle
+      )}
       {open && (
         <div
           id={panelId}

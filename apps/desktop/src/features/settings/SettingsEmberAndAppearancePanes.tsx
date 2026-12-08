@@ -630,7 +630,9 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-body font-semibold text-[var(--eh-text)]">Theme</div>
-              <div className="text-caption text-[var(--eh-text-muted)]">Quiet monochrome. Color is kept for meaning.</div>
+              <div className="text-caption text-[var(--eh-text-muted)]">
+                Calm surfaces with one focal accent; status colours keep their meaning.
+              </div>
             </div>
             <Switch
               label="Match system"

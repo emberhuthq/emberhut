@@ -30,7 +30,7 @@ const SURFACE_BOX_CLS = "flex flex-col gap-2 rounded-[10px] border border-[var(-
 const CONSEQUENCE_CLS =
   "flex items-center gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-3 py-2 text-caption text-[var(--eh-text-muted)]";
 const ACTIONS_ROW_CLS = "flex flex-wrap items-center justify-between gap-2 pt-0.5";
-const CHOICE_SELECTED_CLS = "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/45";
+const CHOICE_SELECTED_CLS = "border-[var(--eh-focal)] bg-[var(--eh-focal-soft)]";
 const CHOICE_IDLE_CLS = "border-[var(--eh-border)] bg-[var(--eh-surface)] hover:border-[var(--eh-outline)] hover:bg-[var(--eh-hover)]/45";
 const TITLE_CLS = "text-body font-semibold leading-snug tracking-[-0.015em] text-[var(--eh-text)]";
 
@@ -538,7 +538,7 @@ export function DecisionCard({
                   <div className="flex flex-col gap-2">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <span className={cn(SUB_HEAD_CLS, "inline-flex items-center gap-1.5 text-[var(--eh-text-muted)]")}>
-                        {isSelected && <Icon name="check-circle" className="h-3.5 w-3.5 text-[var(--eh-accent)]" aria-hidden="true" />}
+                        {isSelected && <Icon name="check-circle" className="h-3.5 w-3.5 text-[var(--eh-focal)]" aria-hidden="true" />}
                         <span>{choice.label}</span>
                       </span>
                       <div className="flex flex-wrap items-center gap-1">

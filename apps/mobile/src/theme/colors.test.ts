@@ -209,9 +209,11 @@ describe("palette from the theme's tokens", () => {
     const mono = builtInTheme.presets[0]!;
     const lightP = paletteFrom(mono.light, "light", "standard", "monochrome");
     expect(lightP).toMatchObject({
-      brand: "#111318",
+      brand: "#4F46E5",
       onBrand: "#FFFFFF",
-      primary: "#111318",
+      primary: "#4F46E5",
+      accent: QUIET_TONES.light.text,
+      needsYou: QUIET_TONES.light.focal,
       bubbleMine: QUIET_TONES.light.surfaceL3,
       background: "#FFFFFF",
       text: QUIET_TONES.light.text,
@@ -220,7 +222,7 @@ describe("palette from the theme's tokens", () => {
     });
     const warm = paletteFrom(mono.dark, "dark", "standard", "monochrome");
     expect(warm).toMatchObject({
-      brand: QUIET_TONES["warm-dark"].brand,
+      brand: QUIET_TONES["warm-dark"].cta,
       background: "#111317",
       surfaceL4: "#2B313D",
       selected: QUIET_TONES["warm-dark"].brandAccentBg,
@@ -275,7 +277,7 @@ describe("palette from the theme's tokens", () => {
         const high = paletteFrom(preset[scheme], scheme, "high", id);
         for (const ground of grounds) expect(lc(high.textTertiary, ground)).toBeGreaterThanOrEqual(secLo);
         // The brand action and the status pills read.
-        expect(lc(p.onBrand, p.brand), `${id} ${scheme} brand`).toBeGreaterThanOrEqual(90);
+        expect(lc(p.onBrand, p.brand), `${id} ${scheme} brand`).toBeGreaterThanOrEqual(dark ? 60 : 75);
         for (const [ink, fill] of [
           [p.statusSuccessText, p.statusSuccessBg],
           [p.statusWarningText, p.statusWarningBg],
@@ -284,6 +286,24 @@ describe("palette from the theme's tokens", () => {
         ] as const) {
           expect(lc(ink, fill), `${id} ${scheme} pill ${ink} on ${fill}`).toBeGreaterThanOrEqual(60);
         }
+      }
+    }
+  });
+
+  it("keeps the one focal accent legible on the primary action, the active tab, the picked option and its badges", () => {
+    for (const id of ["monochrome", "pure-black", "liquid-glass"]) {
+      const preset = builtInTheme.presets.find((p) => p.id === id)!;
+      for (const scheme of ["light", "dark"] as const) {
+        const p = paletteFrom(preset[scheme], scheme, "standard", id);
+        const ctaFloor = scheme === "light" ? 75 : 60;
+        expect(lc(p.onPrimary, p.primary), `${id} ${scheme} primary action`).toBeGreaterThanOrEqual(ctaFloor);
+        expect(lc(p.onBrand, p.brandPressed), `${id} ${scheme} pressed primary`).toBeGreaterThanOrEqual(ctaFloor);
+        expect(lc(p.onFocal, p.focal), `${id} ${scheme} badge`).toBeGreaterThanOrEqual(60);
+        expect(lc(p.focalText, p.focalSoft), `${id} ${scheme} count pill`).toBeGreaterThanOrEqual(60);
+        expect(lc(p.text, p.focalSoft), `${id} ${scheme} text on the active fill`).toBeGreaterThanOrEqual(90);
+        expect(lc(p.focal, p.background), `${id} ${scheme} active tab icon`).toBeGreaterThanOrEqual(40);
+        // The earlier accent stays neutral ink in the quiet themes.
+        expect(p.accent).toBe(p.text);
       }
     }
   });

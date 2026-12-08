@@ -20,7 +20,7 @@ export function Toggle({
       onValueChange={onChange}
       disabled={disabled}
       accessibilityLabel={label}
-      trackColor={{ false: colors.border, true: colors.primary }}
+      trackColor={{ false: colors.border, true: colors.toggleOn }}
       thumbColor={value ? colors.switchThumb : colors.textSecondary}
     />
   );

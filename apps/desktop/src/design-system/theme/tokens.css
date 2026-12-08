@@ -612,3 +612,58 @@
   color: var(--eh-text-secondary);
   background-image: none;
 }
+
+/*
+ * Elevation planes. 0: borderless tonal wells. 1: cards and secondary buttons (top highlight, soft lift).
+ * 2: the floating composer and inline asks. 3: dialogs, popovers and menus. Fields sit recessed.
+ */
+@layer components {
+  .eh-plane-1 {
+    box-shadow:
+      inset 0 1px 0 var(--eh-inner-highlight),
+      var(--eh-shadow-xs);
+  }
+
+  .eh-plane-2 {
+    box-shadow:
+      inset 0 1px 0 var(--eh-inner-highlight),
+      var(--eh-shadow-md);
+  }
+
+  .eh-plane-3 {
+    box-shadow:
+      inset 0 1px 0 var(--eh-inner-highlight),
+      var(--eh-shadow-lg);
+  }
+
+  .eh-composer-plane {
+    box-shadow:
+      0 0 0 1px var(--eh-composer-border),
+      inset 0 1px 0 var(--eh-inner-highlight),
+      var(--eh-shadow-md);
+  }
+
+  .eh-recessed {
+    box-shadow: var(--eh-shadow-inset);
+  }
+}
+
+/* The active nav row: the soft focal fill, a 2px focal bar on its left edge, and its icon in the accent. */
+.eh-nav-active {
+  background-color: var(--eh-focal-soft);
+}
+
+.eh-nav-active::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 2px;
+  border-radius: 9999px;
+  background-color: var(--eh-focal);
+}
+
+.eh-nav-active .eh-nav-icon svg {
+  color: var(--eh-focal);
+}

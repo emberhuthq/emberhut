@@ -630,7 +630,7 @@ function useChatHeader(
         />
         {waiting > 0 && (
           <View style={[ios ? styles.badge : styles.actionBadge, { backgroundColor: colors.needsYou, borderColor: colors.surface }]}>
-            <Text variant="caption" weight="600" style={[!ios && styles.badgeText, { color: colors.onAccent }]}>
+            <Text variant="caption" weight="600" style={[!ios && styles.badgeText, { color: colors.onFocal }]}>
               {waiting}
             </Text>
           </View>
@@ -718,8 +718,8 @@ function useChatHeader(
                   {leftState.label}
                 </Text>
                 {leftState.kind === "rooms" && leftState.unreadCount > 0 ? (
-                  <View style={[styles.roomsUnreadBadge, { backgroundColor: colors.accent }]}>
-                    <Text variant="caption" weight="600" style={[styles.badgeText, { color: colors.onAccent }]}>
+                  <View style={[styles.roomsUnreadBadge, { backgroundColor: colors.focal }]}>
+                    <Text variant="caption" weight="600" style={[styles.badgeText, { color: colors.onFocal }]}>
                       {leftState.unreadCount > 99 ? "99+" : leftState.unreadCount}
                     </Text>
                   </View>
@@ -749,7 +749,7 @@ function useChatHeader(
                           label: `${visible(agent.name)}'s approvals, ${waitingWords(waiting)}`,
                           onPress: () => navigation.navigate("Approvals", { agent: agent.id }),
                           count: waiting,
-                          badge: { color: colors.onAccent, background: colors.needsYou },
+                          badge: { color: colors.onFocal, background: colors.needsYou },
                         },
                       ]
                     : []),

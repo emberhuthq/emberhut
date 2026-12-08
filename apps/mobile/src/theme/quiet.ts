@@ -41,6 +41,17 @@ export interface QuietTones {
   brandFg: string;
   /** Hue-less selection tint. */
   brandAccentBg: string;
+  /**
+   * The one focal accent, kept to the landmarks: the active tab, the primary action (cta), the picked option and what
+   * waits on you (badges, counts). `focalText` is the accent as small text on `focalSoft`; `onFocal` reads on `focal`.
+   */
+  focal: string;
+  focalSoft: string;
+  focalText: string;
+  onFocal: string;
+  cta: string;
+  ctaPressed: string;
+  ctaFg: string;
   controlFill: string;
   controlActive: string;
   controlEdge: string;
@@ -78,6 +89,13 @@ const light: QuietTones = {
   brandHover: "#2A2F3A",
   brandFg: "#FFFFFF",
   brandAccentBg: "#F1F1F2",
+  focal: "#4F46E5",
+  focalSoft: "#EEF0FF",
+  focalText: "#4338CA",
+  onFocal: "#FFFFFF",
+  cta: "#4F46E5",
+  ctaPressed: "#4338CA",
+  ctaFg: "#FFFFFF",
   controlFill: "#F4F4F5",
   controlActive: "#FFFFFF",
   controlEdge: "#C3C5CA",
@@ -114,6 +132,13 @@ const warmDark: QuietTones = {
   brandHover: "#D5D9E0",
   brandFg: "#0B0C0F",
   brandAccentBg: "#24272D",
+  focal: "#818CF8",
+  focalSoft: "#202334",
+  focalText: "#B4BFFD",
+  onFocal: "#FFFFFF",
+  cta: "#5B5CE6",
+  ctaPressed: "#6B6CF0",
+  ctaFg: "#FFFFFF",
   controlFill: "#1D2129",
   controlActive: "#2B313D",
   controlEdge: "#393D45",
@@ -150,6 +175,13 @@ const pureBlack: QuietTones = {
   brandHover: "#D4D6DA",
   brandFg: "#0A0B0D",
   brandAccentBg: "#171717",
+  focal: "#818CF8",
+  focalSoft: "#111220",
+  focalText: "#B4BFFD",
+  onFocal: "#FFFFFF",
+  cta: "#5B5CE6",
+  ctaPressed: "#6B6CF0",
+  ctaFg: "#FFFFFF",
   controlFill: "#1A1C21",
   controlActive: "#2B2F38",
   controlEdge: "#3D3D41",
@@ -186,6 +218,13 @@ const liquidGlass: QuietTones = {
   brandHover: "#D5D9E0",
   brandFg: "#0B0C0F",
   brandAccentBg: "#2C3036",
+  focal: "#818CF8",
+  focalSoft: "#222639",
+  focalText: "#B4BFFD",
+  onFocal: "#FFFFFF",
+  cta: "#5B5CE6",
+  ctaPressed: "#6B6CF0",
+  ctaFg: "#FFFFFF",
   controlFill: "#252933",
   controlActive: "#313743",
   controlEdge: "#454953",

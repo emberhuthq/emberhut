@@ -53,6 +53,15 @@ export interface Palette {
   raisedEdge: string;
   /** The edge of a choice not chosen (a look's card): the border in light; in dark, a line lifted off the row so it shows. */
   outline: string;
+  /** The one focal accent (active tab, picked option, what waits on you), its soft fill, its small-text ink and the ink on it. */
+  focal: string;
+  focalSoft: string;
+  focalText: string;
+  onFocal: string;
+  /** An on switch's track. */
+  toggleOn: string;
+  /** The colour of a card's soft lift shadow. */
+  shadow: string;
   /** Tonal elevation ladder: tracks, composer/sheet, your bubble, selected. */
   surfaceL1: string;
   surfaceL2: string;
@@ -133,6 +142,12 @@ function derivedQuiet(t: ThemeTokens, dark: boolean): Omit<Palette, keyof Return
     brand: t.accent,
     brandPressed: mix(t.text, t.accent, 0.12),
     onBrand: t.onAccent,
+    focal: t.accent,
+    focalSoft: t.accentSoft,
+    focalText: t.accent,
+    onFocal: t.onAccent,
+    toggleOn: t.accent,
+    shadow: "#000000",
     selected: t.accentSoft,
     controlFill: t.surfaceRaised,
     controlActive: dark ? mix(t.text, t.surface, 0.12) : t.surface,
@@ -155,7 +170,7 @@ function derivedQuiet(t: ThemeTokens, dark: boolean): Omit<Palette, keyof Return
 
 /**
  * The palette of one appearance, optionally adapted for high-contrast controls. A quiet preset (Monochrome, Pure
- * Black, Liquid Glass) swaps in its monochrome tones: neutral selection, a tonal user bubble, ink-filled primary.
+ * Black, Liquid Glass) swaps in its slate tones: neutral selection, a tonal user bubble, and one focal accent on the primary action, the active tab and what waits on you.
  */
 export function paletteFrom(
   t: ThemeTokens,
@@ -171,14 +186,25 @@ export function paletteFrom(
   return {
     ...base,
     // The quiet grounds and three ink tiers (high contrast lifts tertiary to secondary).
+    border: high ? q.borderHeavy : q.borderDefault,
+    // The earlier accent stays neutral ink; the focal accent carries the hue at its landmarks only.
+    accent: q.text,
+    onAccent: q.brandFg,
+    needsYou: q.focal,
+    focal: q.focal,
+    focalSoft: q.focalSoft,
+    focalText: q.focalText,
+    onFocal: q.onFocal,
+    toggleOn: q.brand,
+    shadow: scheme === "dark" ? "#000000" : "#0F141E",
     background: q.background,
     surface: q.surface,
     text: q.text,
     textSecondary: q.textSecondary,
     textTertiary: high ? q.textSecondary : q.textTertiary,
     accentSoft: q.brandAccentBg,
-    primary: q.brand,
-    onPrimary: q.brandFg,
+    primary: q.cta,
+    onPrimary: q.ctaFg,
     // Your bubble is the third tonal step; the assistant's, in bubbles, the one tint (light) or its lifted fill (dark).
     bubbleMine: q.surfaceL3,
     bubbleTheirs: scheme === "light" ? t.surfaceRaised : base.bubbleTheirs,
@@ -195,9 +221,9 @@ export function paletteFrom(
     borderLight: q.borderLight,
     borderDefault: high ? q.borderHeavy : q.borderDefault,
     borderHeavy: q.borderHeavy,
-    brand: q.brand,
-    brandPressed: q.brandHover,
-    onBrand: q.brandFg,
+    brand: q.cta,
+    brandPressed: q.ctaPressed,
+    onBrand: q.ctaFg,
     selected: q.brandAccentBg,
     controlFill: q.controlFill,
     controlActive: q.controlActive,

@@ -90,13 +90,24 @@ function NavRow({ subtitle, className, ...rest }: ListRowProps) {
   return <ListRow subtitle={subtitle} className={cn(subtitle ? undefined : "h-[32px]", className)} {...rest} />;
 }
 
-/** The trailing count beside a row: a quiet number, with a 6px amber dot when it waits on you. */
+/**
+ * The trailing count beside a row: a quiet number; when it waits on you, a 6px amber dot and the number in a small
+ * focal-accent pill (one of the four places the accent shows).
+ */
 function Count({ value, waiting = false, testId }: { value: number; waiting?: boolean; testId?: string }) {
   if (value <= 0) return null;
   return (
     <span className="inline-flex items-center gap-1.5">
       {waiting && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-status-warning)]" />}
-      <span data-testid={testId} className="text-caption tabular-nums text-[var(--eh-text-tertiary)]">
+      <span
+        data-testid={testId}
+        className={cn(
+          "text-caption tabular-nums",
+          waiting
+            ? "rounded-full bg-[var(--eh-focal-soft)] px-1.5 font-semibold text-[var(--eh-focal-text)]"
+            : "text-[var(--eh-text-tertiary)]",
+        )}
+      >
         {value}
       </span>
     </span>
@@ -217,10 +228,10 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
       ref={navContainerRef}
       onKeyDown={handleNavKeyDown}
       data-testid="workspace-sidebar"
-      className="flex h-full flex-col pt-2 text-[var(--eh-text)]"
+      className="flex h-full flex-col pt-[9px] text-[var(--eh-text)]"
     >
       {/* Identity row: lines up with the panel's 46px header. */}
-      <div className="eh-drag-region flex h-[46px] shrink-0 select-none items-center justify-between gap-1.5 px-2.5">
+      <div className="eh-drag-region flex h-[46px] shrink-0 select-none items-center justify-between gap-1.5 border-b border-[var(--eh-border-light)] px-2.5">
         <div className="eh-no-drag flex min-w-0 flex-1 items-center gap-1">
           {isMac && <div className="w-[64px] shrink-0" aria-hidden="true" />}
           <DropdownMenu
@@ -284,7 +295,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-2 pt-1 pb-3">
+      <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-2 pt-2 pb-3">
         {/* Primary: flat, no label. */}
         <div className="flex flex-col gap-px">
           <NavRow
@@ -435,7 +446,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                       {room.unread > 0 && !isQuiet && (
                         <span
                           data-testid={`sidebar-agent-unread-${room.id}`}
-                          className="text-caption tabular-nums text-[var(--eh-text-tertiary)]"
+                          className="rounded-full bg-[var(--eh-focal-soft)] px-1.5 text-caption font-semibold tabular-nums text-[var(--eh-focal-text)]"
                         >
                           {room.unread}
                         </span>
@@ -590,7 +601,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
       </div>
 
       {/* Quiet footer: Settings and a health dot; a status line only when the connection is degraded. */}
-      <div className="shrink-0 px-2 pt-1 pb-2">
+      <div className="shrink-0 border-t border-[var(--eh-border-light)] px-2 pt-1.5 pb-2">
         {isDegraded && (
           <div className="mb-1 flex flex-col gap-1.5 rounded-[var(--eh-radius-row)] bg-[var(--eh-control-fill)] px-2.5 py-2">
             <div className="flex items-center justify-between gap-2">

@@ -212,13 +212,13 @@ export function SettingsPage({
                       aria-current={isActive ? "page" : undefined}
                       onClick={() => selectPane(item.id)}
                       className={cn(
-                        "flex h-[36px] items-center gap-2.5 rounded-[var(--eh-radius-row)] px-2.5 text-left text-list font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]",
+                        "relative flex h-[32px] items-center gap-2.5 rounded-[var(--eh-radius-row)] px-2.5 text-left text-list font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]",
                         isActive
-                          ? "bg-[var(--eh-brand-accent-bg)] text-[var(--eh-text)]"
+                          ? "eh-nav-active text-[var(--eh-text)]"
                           : "text-[var(--eh-text-secondary)] hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]",
                       )}
                     >
-                      <span className={isActive ? "text-[var(--eh-text)]" : "text-[var(--eh-text-muted)]"}>
+                      <span className={isActive ? "eh-nav-icon" : "text-[var(--eh-text-muted)]"}>
                         <IconScope weight={isActive ? "duotone" : "regular"}>{item.icon}</IconScope>
                       </span>
                       <span className="truncate">{item.label}</span>

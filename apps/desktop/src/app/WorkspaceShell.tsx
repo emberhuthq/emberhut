@@ -116,7 +116,7 @@ export function WorkspaceShell({
         <main
           data-testid="workspace-panel"
           inert={settingsOpen || undefined}
-          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-tl-[12px] border-t border-l border-[var(--eh-border-light)] bg-[var(--eh-surface)]"
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-tl-[12px] border-t border-l border-[var(--eh-border-default)] bg-[var(--eh-surface)]"
         >
           <WorkspaceHeader
             isMac={isMac}

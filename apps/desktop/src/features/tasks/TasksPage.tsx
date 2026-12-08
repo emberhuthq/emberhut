@@ -939,7 +939,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
               <div
                 key={proj.projectId ?? "unassigned"}
                 data-testid={`task-project-${proj.projectId ?? "none"}`}
-                className="flex flex-col gap-3 rounded-[var(--eh-radius-card)] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)]/35 p-4"
+                className="flex flex-col gap-3 rounded-[var(--eh-radius-card)] border border-[var(--eh-border-default)] bg-[var(--eh-card-bg)] p-4 eh-plane-1"
               >
                 {/* Project Header with Rollups */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-border-subtle)] pb-2.5">
@@ -948,7 +948,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
                     <h2 className="text-body font-semibold tracking-[-0.01em] text-[var(--eh-text)]">{proj.name}</h2>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 text-caption">
-                    {proj.counts.needsYou > 0 && <Badge tone="accent">{proj.counts.needsYou} needs you</Badge>}
+                    {proj.counts.needsYou > 0 && <Badge tone="focal">{proj.counts.needsYou} needs you</Badge>}
                     {proj.counts.working > 0 && <Badge tone="info">{proj.counts.working} active</Badge>}
                     {proj.counts.done > 0 && <Badge tone="success">{proj.counts.done} done</Badge>}
                     {proj.counts.openFindings > 0 && <Badge tone="warn">{proj.counts.openFindings} open findings</Badge>}

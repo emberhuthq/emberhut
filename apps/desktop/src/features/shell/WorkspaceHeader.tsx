@@ -21,7 +21,7 @@ export interface WorkspaceHeaderProps {
   onClose?: () => void;
 }
 
-/** Borderless 46px drag header on the inset panel: back, room/page title, quiet inline pins, search trigger, and appearance popover. */
+/** 46px drag header with a light bottom divider on the inset panel: back, room/page title, quiet inline pins, search trigger, and appearance popover. */
 export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize, onClose }: WorkspaceHeaderProps) {
   const store = useWorkspaceStoreApi();
   const route = useWorkspace((s) => s.route);
@@ -66,7 +66,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
   return (
     <header
       className={cn(
-        "eh-drag-region relative z-20 flex h-[46px] shrink-0 select-none items-center justify-between gap-3 bg-[var(--eh-surface)] px-4",
+        "eh-drag-region relative z-20 flex h-[46px] shrink-0 select-none items-center justify-between gap-3 border-b border-[var(--eh-border-light)] bg-[var(--eh-surface)] px-4",
         isWin && "pr-[140px]",
       )}
     >
@@ -135,7 +135,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
           aria-label="Search workspace"
           data-testid="titlebar-spotlight-trigger"
           onClick={() => store.getState().setSpotlightOpen(true)}
-          className="inline-flex h-[30px] items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-control-fill)] pr-1.5 pl-2.5 text-caption text-[var(--eh-text-tertiary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill-hover)] hover:text-[var(--eh-text-secondary)]"
+          className="inline-flex h-[30px] items-center gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-default)] bg-[var(--eh-input-bg)] pr-1.5 pl-2.5 text-caption text-[var(--eh-text-tertiary)] eh-recessed transition-colors duration-150 hover:border-[var(--eh-border-heavy)] hover:text-[var(--eh-text-secondary)]"
         >
           <Icon name="search" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">Search…</span>

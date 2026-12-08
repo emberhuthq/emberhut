@@ -863,7 +863,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
               </Badge>
             ) : (
               <Badge
-                tone={urgentCount > 0 ? "accent" : "neutral"}
+                tone={urgentCount > 0 ? "focal" : "neutral"}
                 variant={urgentCount > 0 ? "solid" : "soft"}
                 data-testid="header-urgent-count"
               >

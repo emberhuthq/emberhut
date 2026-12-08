@@ -1,9 +1,9 @@
 /**
- * The shared field look for Input, Textarea and the Select trigger: r9, a resting fill, a
- * hairline, and focus shown as a heavier border edge (never a glow ring).
+ * The shared field look for Input, Textarea and the Select trigger: r9, a recessed fill and
+ * inset shade, a hairline, and focus shown as a heavier border edge (never a glow ring).
  */
 export const FIELD_FRAME =
-  "rounded-[var(--eh-radius-field)] border bg-[var(--eh-input-bg)] text-[var(--eh-text)] shadow-none transition-[border-color,background-color] duration-120";
+  "rounded-[var(--eh-radius-field)] border bg-[var(--eh-input-bg)] text-[var(--eh-text)] eh-recessed transition-[border-color,background-color] duration-120";
 
 /** Resting and focus edges for a frame that wraps the real control (`focus-within`). */
 export const FIELD_EDGE_WITHIN =
@@ -21,9 +21,9 @@ export const FIELD_LABEL = "text-caption font-medium text-[var(--eh-text)]";
 export const FIELD_HINT = "text-caption text-[var(--eh-text-muted)]";
 export const FIELD_ERROR_TEXT = "text-caption text-[var(--eh-status-error-text)]";
 
-/** The shared floating overlay look: r12 popover ground, hairline, the one overlay shadow. */
+/** Plane 3, the shared floating overlay look: r12 popover ground, heavy hairline, the deepest ambient lift. */
 export const OVERLAY_SURFACE =
-  "eh-overlay-surface rounded-[var(--eh-radius-card)] border border-[var(--eh-border-default)] bg-[var(--eh-popover-bg)] text-[var(--eh-text)] shadow-[var(--eh-shadow-lg)]";
+  "eh-overlay-surface rounded-[var(--eh-radius-card)] border border-[var(--eh-border-heavy)] bg-[var(--eh-popover-bg)] text-[var(--eh-text)] eh-plane-3";
 
 /** A menu or option row: r9, flat hover tint. */
 export const MENU_ITEM = "rounded-[var(--eh-radius-field)] px-2.5 py-1.5 text-list transition-colors";

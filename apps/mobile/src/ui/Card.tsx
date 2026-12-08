@@ -12,16 +12,21 @@ export interface CardProps {
 }
 
 export function Card({ children, onPress, accent, style, accessibilityLabel }: CardProps) {
-  const { colors, radius, spacing, contrast } = useTheme();
+  const { colors, radius, spacing, contrast, scheme } = useTheme();
   const look: StyleProp<ViewStyle> = [
     {
-      // r16, one hairline, no shadow: depth comes from tone.
+      // r16 on the first raised step, one crisp hairline and a soft lift, so a card reads above the screen.
       backgroundColor: colors.surfaceL1,
       borderRadius: radius.lg,
       padding: spacing.lg,
       gap: spacing.sm,
       borderWidth: contrast === "high" ? 1.5 : 1,
       borderColor: accent ?? colors.borderDefault,
+      shadowColor: colors.shadow,
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: scheme === "dark" ? 0.35 : 0.06,
+      shadowRadius: 3,
+      elevation: 1,
     },
     style,
   ];

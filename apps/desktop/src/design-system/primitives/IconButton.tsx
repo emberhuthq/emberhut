@@ -22,7 +22,7 @@ const VARIANT_CLASSES: Record<IconButtonVariant, string> = {
   secondary:
     "bg-[var(--eh-control-fill)] text-[var(--eh-text)] border border-transparent hover:bg-[var(--eh-control-fill-hover)] active:bg-[var(--eh-control-active)]",
   subtle: "bg-[var(--eh-brand-accent-bg)] text-[var(--eh-text)] border border-transparent hover:bg-[var(--eh-control-fill-hover)]",
-  primary: "bg-[var(--eh-brand)] text-[var(--eh-brand-fg)] border border-transparent hover:bg-[var(--eh-brand-hover)]",
+  primary: "bg-[var(--eh-cta)] text-[var(--eh-cta-fg)] border border-transparent hover:bg-[var(--eh-cta-hover)]",
 };
 
 /** Icon trio: round 28 / 32 / 36 targets, shadowless. */

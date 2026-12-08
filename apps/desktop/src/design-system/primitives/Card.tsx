@@ -7,14 +7,14 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
   ref?: Ref<HTMLDivElement>;
 }
 
-/** Flat r12 surface card: tone and a hairline give depth, never a drop shadow. */
+/** Plane 1 r12 card: the raised step, a crisp hairline, a top inner highlight and a soft lift. */
 export function Card({ interactive = false, elevated = false, className, ref, ...rest }: CardProps) {
   return (
     <div
       ref={ref}
       className={cn(
-        "rounded-[var(--eh-radius-card)] border border-[var(--eh-border-default)] text-[var(--eh-text)] shadow-none",
-        elevated ? "bg-[var(--eh-surface-l2)]" : "bg-[var(--eh-surface)]",
+        "rounded-[var(--eh-radius-card)] border border-[var(--eh-border-default)] text-[var(--eh-text)] eh-plane-1",
+        elevated ? "bg-[var(--eh-surface-l2)]" : "bg-[var(--eh-card-bg)]",
         interactive && "transition-[border-color,background-color] duration-150 hover:border-[var(--eh-border-heavy)]",
         className,
       )}

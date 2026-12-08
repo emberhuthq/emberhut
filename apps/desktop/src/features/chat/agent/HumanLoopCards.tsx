@@ -3,7 +3,7 @@ import { Icon, cn } from "@/design-system/index.ts";
 import { isTypingTarget } from "./agentSurfaces.ts";
 
 const CARD_SHELL =
-  "eh-rise-in mx-auto w-full max-w-column rounded-[var(--eh-radius-composer)] border border-[var(--eh-border-default)] bg-[var(--eh-composer-bg)]";
+  "eh-rise-in mx-auto w-full max-w-column rounded-[var(--eh-radius-composer)] border border-[var(--eh-border-heavy)] bg-[var(--eh-composer-bg)] eh-plane-2";
 
 const KBD = "font-sans text-caption font-medium opacity-60";
 
@@ -86,7 +86,7 @@ export function NeedsYouCard({
             data-testid="needs-you-review"
             disabled={busy}
             onClick={onReview}
-            className="inline-flex h-[var(--eh-control-h-md)] items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-brand)] px-3.5 text-list font-semibold text-[var(--eh-brand-fg)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-[var(--eh-control-h-md)] items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-cta)] px-3.5 text-list font-semibold text-[var(--eh-cta-fg)] transition-colors duration-150 hover:bg-[var(--eh-cta-hover)] disabled:opacity-50"
           >
             Review
             <Icon name="arrow-right" className="h-3.5 w-3.5" />
@@ -97,7 +97,7 @@ export function NeedsYouCard({
             data-testid="needs-you-approve"
             disabled={busy}
             onClick={onApprove}
-            className="inline-flex h-[var(--eh-control-h-md)] items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-brand)] px-3.5 text-list font-semibold text-[var(--eh-brand-fg)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-[var(--eh-control-h-md)] items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-cta)] px-3.5 text-list font-semibold text-[var(--eh-cta-fg)] transition-colors duration-150 hover:bg-[var(--eh-cta-hover)] disabled:opacity-50"
           >
             Approve <kbd className={KBD}>↵</kbd>
           </button>
@@ -215,8 +215,8 @@ export function QuestionCard({ question, options, position, busy = false, onAnsw
                 className={cn(
                   "grid h-[28px] w-[28px] shrink-0 place-items-center rounded-full text-list font-medium transition-colors duration-150",
                   on
-                    ? "bg-[var(--eh-brand)] text-[var(--eh-brand-fg)]"
-                    : "border border-[var(--eh-border-heavy)] group-hover:border-transparent group-hover:bg-[var(--eh-brand)] group-hover:text-[var(--eh-brand-fg)]",
+                    ? "bg-[var(--eh-cta)] text-[var(--eh-cta-fg)]"
+                    : "border border-[var(--eh-border-heavy)] group-hover:border-[var(--eh-focal)]",
                 )}
               >
                 {i + 1}
@@ -245,7 +245,7 @@ export function QuestionCard({ question, options, position, busy = false, onAnsw
           onClick={() => {
             if (selected !== null && selected < options.length) onAnswer(options[selected]!);
           }}
-          className="inline-flex h-[var(--eh-control-h-md)] items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-brand)] px-3.5 text-list font-semibold text-[var(--eh-brand-fg)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex h-[var(--eh-control-h-md)] items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-cta)] px-3.5 text-list font-semibold text-[var(--eh-cta-fg)] transition-colors hover:bg-[var(--eh-cta-hover)] disabled:cursor-not-allowed disabled:opacity-40"
         >
           Send <kbd className={KBD}>↵</kbd>
         </button>

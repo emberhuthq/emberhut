@@ -36,16 +36,14 @@ export function ListRow({
         "group relative flex w-full items-center gap-2 rounded-[var(--eh-radius-row)] px-2.5 text-left transition-colors duration-100",
         "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-focus-ring)]",
         compact ? "min-h-[28px] py-1" : "min-h-[32px] py-1",
-        selected
-          ? "bg-[var(--eh-brand-accent-bg)] text-[var(--eh-text)] font-medium"
-          : "text-[var(--eh-text)] hover:bg-[var(--eh-nav-hover)]",
+        selected ? "eh-nav-active text-[var(--eh-text)] font-medium" : "text-[var(--eh-text)] hover:bg-[var(--eh-nav-hover)]",
         "disabled:pointer-events-none disabled:opacity-45",
         className,
       )}
       {...rest}
     >
       {leading && (
-        <span className="flex shrink-0 items-center justify-center">
+        <span className="eh-nav-icon flex shrink-0 items-center justify-center">
           <IconScope weight={selected ? "duotone" : "regular"}>{leading}</IconScope>
         </span>
       )}
@@ -53,7 +51,7 @@ export function ListRow({
         <span className={cn("truncate text-list", selected ? "font-semibold" : "font-medium")}>{title}</span>
         {subtitle && <span className="truncate text-caption text-[var(--eh-text-faint)]">{subtitle}</span>}
       </span>
-      {unread && <span aria-label="Unread" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--eh-brand)]" />}
+      {unread && <span aria-label="Unread" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--eh-focal)]" />}
       {trailing && <span className="flex shrink-0 items-center gap-1.5 text-caption text-[var(--eh-text-muted)]">{trailing}</span>}
     </button>
   );

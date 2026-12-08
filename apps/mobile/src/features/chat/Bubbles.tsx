@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { AnchorThread, ChatFile, ChatQuote, MessageRef, RollupMeta, TaskStatus, TraceSummary } from "@/api";
 import { ServerImage } from "@/features/files/ServerImage";
 import { useTheme } from "@/theme";
-import { Icon, Markdown, Text } from "@/ui";
+import { Face, Icon, Markdown, Text } from "@/ui";
 import { parseBlocks } from "@/ui/markdownParse";
 import { AnchorThreadLine } from "./AnchorThreadLine";
 import { Attachments } from "./Attachments";
@@ -170,6 +170,17 @@ export interface AssistantBubbleProps extends BubbleProps {
   taskStatus: (id: number) => TaskStatus | undefined;
   /** How long the agent worked on this reply, for the "Worked for" recap, when known. */
   workedMs?: number | null;
+  /** Who answered (the ember by its name, or the room's agent) and when: the quiet landmark that starts the turn. */
+  author?: string;
+  at?: string | null;
+}
+
+/** "09:42": the clock time of an instant, or null when it has none. */
+function clockOf(at: string | null | undefined): string | null {
+  if (!at) return null;
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 }
 
 function rollupToneColor(trigger: RollupMeta["trigger"], colors: ReturnType<typeof useTheme>["colors"]): string {
@@ -200,6 +211,8 @@ export const AssistantBubble = memo(function AssistantBubble({
   pinned,
   highlighted,
   workedMs,
+  author,
+  at,
 }: AssistantBubbleProps) {
   const theme = useTheme();
   const { colors, radius, spacing } = theme;
@@ -219,6 +232,19 @@ export const AssistantBubble = memo(function AssistantBubble({
         { gap: spacing.sm },
       ]}
     >
+      {author ? (
+        <View testID="assistant-turn-head" style={styles.turnHead}>
+          <Face size={16} />
+          <Text variant="caption" weight="600">
+            {author}
+          </Text>
+          {clockOf(at) ? (
+            <Text variant="caption" tone="tertiary" style={styles.tabular}>
+              {clockOf(at)}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       {rollup ? (
         <View style={[styles.rollupBadge, { borderColor: badgeColor, backgroundColor: colors.surfaceRaised }]}>
           <Text variant="caption" weight="600" style={{ color: badgeColor }}>
@@ -281,6 +307,8 @@ function dayWord(date: Date, now: Date): string {
 }
 
 const styles = StyleSheet.create({
+  turnHead: { flexDirection: "row", alignItems: "center", gap: 6 },
+  tabular: { fontVariant: ["tabular-nums"] },
   mine: { alignSelf: "flex-end", alignItems: "flex-end", maxWidth: "70%" },
   // A bubble holding a list, a quote or code gets the full 70%: sized to its words, its rows would be measured at one
   // width and drawn at another, and lines would spill out of it.
