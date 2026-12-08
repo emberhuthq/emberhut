@@ -121,8 +121,9 @@ export interface WorkspaceSidebarProps {
 }
 
 /**
- * The open sidebar (244px): the ember's menu, a flat primary group (Chat, Needs You, Tasks), Rooms, then quiet folded
- * groups (Work, Vault, Tools) and a quiet footer that only speaks up when the connection is degraded.
+ * The open sidebar (244px): the ember's menu, a flat primary group (Chat, Needs You, Tasks), Rooms, then two quiet folded
+ * groups (Work, Tools) and a quiet footer that only speaks up when the connection is degraded. Memory, Connections,
+ * Agents & Approvals, Devices and Activity live in Settings; Approvals also under Needs You, Goals in the Weekly Report.
  */
 export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const store = useWorkspaceStoreApi();
@@ -135,7 +136,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const lastError = useWorkspace((s) => s.lastError);
   const roomNotificationsByRoom = useWorkspace((s) => s.roomNotificationsByRoom);
   const showAllSidebarSections = useWorkspace((s) => s.showAllSidebarSections);
-  const { openTaskCount, delegatedCount, myTasksCount, runningDelegated, pendingApprovals, needsCount } = useShellCounts();
+  const { openTaskCount, needsCount } = useShellCounts();
 
   const [roomFilter, setRoomFilter] = useState("");
   const [iconRoomId, setIconRoomId] = useState<number | null>(null);
@@ -154,7 +155,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   }, [regularRooms, roomFilter]);
 
   const projects = state?.projects ?? [];
-  const goals = state?.goals ?? [];
   const activeRouteKey = routeKey(route);
 
   const emberName = state?.emberName?.name?.trim() || "Ember";
@@ -193,36 +193,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const mainMuted = effectiveNotificationMode(mainPrefs) === "muted";
   const mutedIcon = <Icon name="bell-off" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />;
 
-  const withEmberRow = (
-    <NavRow
-      data-testid="sidebar-nav-with-agent"
-      title={`With ${emberName}`}
-      selected={route.kind === "tasks" && route.owner === "assistant"}
-      leading={<Icon name="flame" className={ICON} />}
-      trailing={
-        delegatedCount > 0 || runningDelegated ? (
-          <span className="inline-flex items-center gap-1.5">
-            {runningDelegated && (
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-status-success)]" title="Active agent work" />
-            )}
-            {delegatedCount > 0 && <span className="text-caption tabular-nums text-[var(--eh-text-tertiary)]">{delegatedCount}</span>}
-          </span>
-        ) : undefined
-      }
-      onClick={() => navigateTo({ kind: "tasks", owner: "assistant" })}
-    />
-  );
-  const approvalsRow = (
-    <NavRow
-      data-testid="sidebar-nav-approvals"
-      title="Approvals"
-      selected={route.kind === "approvals" || route.kind === "approval"}
-      leading={<Icon name="shield-check" className={ICON} />}
-      trailing={<Count value={pendingApprovals} waiting />}
-      onClick={() => navigateTo({ kind: "approvals" })}
-    />
-  );
-
   return (
     <div
       ref={navContainerRef}
@@ -251,12 +221,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 icon: <Icon name="sticky-note" className="h-3.5 w-3.5" />,
                 shortcut: isMac ? "⇧⌘N" : "Ctrl+Shift+N",
                 onSelect: () => store.getState().setQuickNoteOpen(true),
-              },
-              {
-                id: "machines",
-                label: "Devices",
-                icon: <Icon name="laptop" className="h-3.5 w-3.5" />,
-                onSelect: () => navigateTo({ kind: "machines" }),
               },
               {
                 id: "settings",
@@ -321,20 +285,14 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             trailing={<Count value={needsCount} waiting testId="sidebar-needs-badge" />}
             onClick={() => navigateTo({ kind: "needs" })}
           />
-          {showAllSidebarSections && withEmberRow}
           <NavRow
             data-testid="sidebar-nav-tasks"
-            title={showAllSidebarSections ? "My Tasks" : "Tasks"}
-            selected={
-              (route.kind === "tasks" && (showAllSidebarSections ? route.owner !== "assistant" : true)) ||
-              route.kind === "task" ||
-              route.kind === "session"
-            }
+            title="Tasks"
+            selected={route.kind === "tasks" || route.kind === "task" || route.kind === "session"}
             leading={<Icon name="check-square" className={ICON} />}
-            trailing={<Count value={showAllSidebarSections ? myTasksCount : openTaskCount} />}
-            onClick={() => navigateTo(showAllSidebarSections ? { kind: "tasks", owner: "owner" } : { kind: "tasks" })}
+            trailing={<Count value={openTaskCount} />}
+            onClick={() => navigateTo({ kind: "tasks" })}
           />
-          {showAllSidebarSections && approvalsRow}
         </div>
 
         {(showAllSidebarSections || regularRooms.length > 0) && (
@@ -476,30 +434,11 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           </SidebarGroup>
         )}
 
-        {showAllSidebarSections && !state?.ui?.hideGoals && goals.length > 0 && (
-          <SidebarGroup id="goals" title="Goals" count={goals.length} defaultOpen={false}>
-            {goals.map((g) => (
-              <NavRow
-                key={g.id}
-                title={g.short ?? g.title}
-                selected={route.kind === "goal" && route.goalId === g.id}
-                leading={<Icon name="target" className={ICON} />}
-                onClick={() => navigateTo({ kind: "goal", goalId: g.id })}
-              />
-            ))}
-          </SidebarGroup>
-        )}
-
         {showAllSidebarSections && <PluginSlot slot="sidebar.section" context={{ route, activeRoom }} />}
 
         <SidebarGroup id="work" title="Work" defaultOpen={false} data-testid="sidebar-work-group">
-          {!showAllSidebarSections && (
-            <>
-              {withEmberRow}
-              {approvalsRow}
-            </>
-          )}
           <NavRow
+            data-testid="sidebar-nav-projects"
             title="Projects"
             selected={route.kind === "projects" || route.kind === "project"}
             leading={<Icon name="folder-kanban" className={ICON} />}
@@ -507,61 +446,18 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             onClick={() => navigateTo({ kind: "projects" })}
           />
           <NavRow
-            title="Goals"
-            selected={route.kind === "goals" || route.kind === "goal"}
-            leading={<Icon name="target" className={ICON} />}
-            trailing={<Count value={goals.length} />}
-            onClick={() => navigateTo({ kind: "goals" })}
-          />
-          <NavRow
+            data-testid="sidebar-nav-people"
             title={PHASE_ROUTE_META.people.label}
             selected={route.kind === "people" || route.kind === "person"}
             leading={<Icon name="users" className={ICON} />}
             onClick={() => navigateTo({ kind: "people" })}
           />
           <NavRow
+            data-testid="sidebar-nav-report"
             title={PHASE_ROUTE_META.report.label}
-            selected={route.kind === "report"}
+            selected={route.kind === "report" || route.kind === "goals" || route.kind === "goal"}
             leading={<Icon name="compass" className={ICON} />}
             onClick={() => navigateTo({ kind: "report" })}
-          />
-        </SidebarGroup>
-
-        <SidebarGroup id="vault" title="Vault" defaultOpen={false} data-testid="sidebar-vault-group">
-          <NavRow
-            data-testid="sidebar-nav-memory"
-            title="Memory"
-            selected={route.kind === "settings" && route.pane === "aboutYou"}
-            leading={<Icon name="heart-handshake" className={ICON} />}
-            onClick={() => navigateTo({ kind: "settings", pane: "aboutYou" })}
-          />
-          <NavRow
-            data-testid="sidebar-nav-connections"
-            title="Connections"
-            selected={(route.kind === "settings" && route.pane === "connections") || route.kind === "environment"}
-            leading={<Icon name="plug-zap" className={ICON} />}
-            onClick={() => navigateTo({ kind: "settings", pane: "connections" })}
-          />
-          <NavRow
-            data-testid="sidebar-nav-agents"
-            title="Agents"
-            selected={route.kind === "settings" && route.pane === "agents"}
-            leading={<Icon name="bot" className={ICON} />}
-            onClick={() => navigateTo({ kind: "settings", pane: "agents" })}
-          />
-          <NavRow
-            data-testid="sidebar-nav-machines"
-            title="Devices"
-            selected={route.kind === "machines"}
-            leading={<Icon name="laptop" className={ICON} />}
-            onClick={() => navigateTo({ kind: "machines" })}
-          />
-          <NavRow
-            data-testid="sidebar-nav-activity"
-            title="Activity"
-            selected={route.kind === "jobs" || route.kind === "job" || route.kind === "scheduled"}
-            leading={<Icon name="activity" className={ICON} />}
-            onClick={() => navigateTo({ kind: "jobs" })}
           />
         </SidebarGroup>
 

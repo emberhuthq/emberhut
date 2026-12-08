@@ -63,4 +63,18 @@ describe("Projects, Goals, People & Weekly Report views", () => {
     const chartSvg = container.querySelector("svg[aria-label]");
     expect(chartSvg).not.toBeNull();
   });
+
+  it("keeps Goals one click away from the Weekly Report and Projects", () => {
+    const { store } = renderWithWorkspace(<WeeklyReportPage />);
+    const goals = store.getState().state?.goals ?? [];
+    const fromReport = screen.getByTestId("weekly-report-goals");
+    expect(fromReport).toHaveTextContent(goals.length > 0 ? `Goals · ${goals.length}` : "Goals");
+    fireEvent.click(fromReport);
+    expect(store.getState().route).toEqual({ kind: "goals" });
+    cleanup();
+
+    const projects = renderWithWorkspace(<ProjectsPage />);
+    fireEvent.click(screen.getByTestId("projects-goals"));
+    expect(projects.store.getState().route).toEqual({ kind: "goals" });
+  });
 });

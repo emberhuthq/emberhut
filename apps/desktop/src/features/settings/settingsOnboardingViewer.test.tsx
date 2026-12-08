@@ -83,6 +83,34 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     expect(screen.getByText("Open Spotlight command palette")).toBeInTheDocument();
   });
 
+  it("holds what left the sidebar: Devices, Connections, Agents & Approvals, About You & Memory, and Activity & Scheduled", async () => {
+    const { store } = renderInApp(
+      <SettingsPage
+        isMac={false}
+        onStartHut={() => Promise.resolve({ ...NOOP_HUT, running: true })}
+        onStopHut={() => Promise.resolve(NOOP_HUT)}
+        onMintLocalPairCode={() => Promise.resolve("PAIR-1122")}
+        onSyncServerTheme={vi.fn()}
+      />,
+    );
+
+    for (const pane of ["devices", "connections", "agents", "aboutYou", "activity"]) {
+      expect(screen.getByTestId(`settings-nav-${pane}`)).toBeInTheDocument();
+    }
+    expect(screen.getByTestId("settings-nav-activity")).toHaveTextContent("Activity & Scheduled");
+
+    fireEvent.click(screen.getByTestId("settings-nav-activity"));
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "activity" });
+    const activity = await screen.findByTestId("working-page");
+    expect(screen.getByRole("tab", { name: /Scheduled/ })).toBeInTheDocument();
+    // Embedded: the pane header names it, so the page drops its own title.
+    expect(activity.querySelector("h1")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("settings-nav-agents"));
+    fireEvent.click(await screen.findByTestId("settings-agents-approval-history"));
+    expect(store.getState().route).toEqual({ kind: "approvals" });
+  });
+
   it("advances OnboardingFlow across Choose AI, optional Account & Personalize steps and finishes into Room 1", () => {
     const { store } = renderInApp(
       <OnboardingFlow
