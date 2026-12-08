@@ -7,7 +7,7 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
   ref?: Ref<HTMLDivElement>;
 }
 
-/** Flat r16 surface card: tone and a hairline give depth, never a drop shadow. */
+/** Flat r12 surface card: tone and a hairline give depth, never a drop shadow. */
 export function Card({ interactive = false, elevated = false, className, ref, ...rest }: CardProps) {
   return (
     <div

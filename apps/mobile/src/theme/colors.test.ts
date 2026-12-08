@@ -169,13 +169,26 @@ describe("palette from the theme's tokens", () => {
   it("swaps in the quiet monochrome tones for Light, Warm Dark, Pure Black and Liquid Glass", () => {
     const mono = builtInTheme.presets[0]!;
     const lightP = paletteFrom(mono.light, "light", "standard", "monochrome");
-    expect(lightP).toMatchObject({ brand: "#0A0A0A", onBrand: "#FFFFFF", primary: "#0A0A0A", bubbleMine: QUIET_TONES.light.surfaceL3 });
+    expect(lightP).toMatchObject({
+      brand: "#111318",
+      onBrand: "#FFFFFF",
+      primary: "#111318",
+      bubbleMine: QUIET_TONES.light.surfaceL3,
+      background: "#FFFFFF",
+      text: QUIET_TONES.light.text,
+      textSecondary: QUIET_TONES.light.textSecondary,
+      textTertiary: QUIET_TONES.light.textTertiary,
+    });
     const warm = paletteFrom(mono.dark, "dark", "standard", "monochrome");
     expect(warm).toMatchObject({
       brand: QUIET_TONES["warm-dark"].brand,
-      surfaceL4: "#464642",
+      background: "#1E1E1C",
+      surfaceL4: "#484744",
       selected: QUIET_TONES["warm-dark"].brandAccentBg,
+      onBubbleMine: QUIET_TONES["warm-dark"].text,
     });
+    // High contrast lifts the tertiary ink to the secondary one.
+    expect(paletteFrom(mono.dark, "dark", "high", "monochrome").textTertiary).toBe(QUIET_TONES["warm-dark"].textSecondary);
     const pure = builtInTheme.presets.find((p) => p.id === "pure-black")!;
     expect(paletteFrom(pure.dark, "dark", "standard", "pure-black").background).toBe("#000000");
     for (const tones of Object.values(QUIET_TONES)) {
@@ -188,16 +201,48 @@ describe("palette from the theme's tokens", () => {
     }
   });
 
-  it("keeps every ink at 4.5:1 on each step of the quiet tonal ladder, selection included", () => {
+  it("holds the quiet three-tier ink contract on every ground and ladder step", () => {
     for (const id of ["monochrome", "pure-black", "liquid-glass"]) {
       const preset = builtInTheme.presets.find((p) => p.id === id)!;
       for (const scheme of ["light", "dark"] as const) {
         const p = paletteFrom(preset[scheme], scheme, "standard", id);
-        for (const ground of [p.surfaceL1, p.surfaceL2, p.surfaceL3, p.surfaceL4, p.track, p.raised]) {
-          for (const ink of [p.text, p.textSecondary, p.textTertiary]) {
-            expect(ratio(ink, ground), `${id} ${scheme} ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
-          }
+        const textGrounds = [p.background, p.surface, p.surfaceL1, p.surfaceL2, p.surfaceL3, p.track];
+        const selectedGrounds = [p.surfaceL4, p.raised];
+        for (const ground of [...textGrounds, ...selectedGrounds]) {
+          expect(ratio(p.text, ground), `${id} ${scheme} primary on ${ground}`).toBeGreaterThanOrEqual(7);
+          expect(ratio(p.textSecondary, ground), `${id} ${scheme} secondary on ${ground}`).toBeGreaterThanOrEqual(4.5);
         }
+        for (const ground of textGrounds) {
+          expect(ratio(p.textTertiary, ground), `${id} ${scheme} tertiary on ${ground}`).toBeGreaterThanOrEqual(4.5);
+        }
+        // L4 is the selected fill: it carries primary ink, and tertiary still reads at the 3:1 large-text floor.
+        for (const ground of selectedGrounds) {
+          expect(ratio(p.textTertiary, ground), `${id} ${scheme} tertiary on selected ${ground}`).toBeGreaterThanOrEqual(3);
+        }
+        const high = paletteFrom(preset[scheme], scheme, "high", id);
+        for (const ground of [...textGrounds, ...selectedGrounds]) {
+          expect(ratio(high.textTertiary, ground), `${id} ${scheme} high tertiary on ${ground}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it("keeps the three ink tiers and the tonal ladder visibly apart", () => {
+    for (const id of ["monochrome", "pure-black", "liquid-glass"]) {
+      const preset = builtInTheme.presets.find((p) => p.id === id)!;
+      for (const scheme of ["light", "dark"] as const) {
+        const p = paletteFrom(preset[scheme], scheme, "standard", id);
+        const primary = ratio(p.text, p.background);
+        const secondary = ratio(p.textSecondary, p.background);
+        const tertiary = ratio(p.textTertiary, p.background);
+        expect(primary / secondary, `${id} ${scheme} primary vs secondary`).toBeGreaterThanOrEqual(1.5);
+        expect(secondary / tertiary, `${id} ${scheme} secondary vs tertiary`).toBeGreaterThanOrEqual(1.2);
+        // Cards sit off the screen ground, and your bubble and the selected fill off the card.
+        expect(ratio(p.surface, p.background), `${id} ${scheme} surface vs ground`).toBeGreaterThanOrEqual(1.05);
+        expect(ratio(p.surfaceL3, p.background), `${id} ${scheme} L3 vs ground`).toBeGreaterThanOrEqual(1.15);
+        expect(ratio(p.surfaceL4, p.surfaceL3), `${id} ${scheme} L4 vs L3`).toBeGreaterThanOrEqual(1.1);
+        // Hairlines are visible against the card they sit on.
+        expect(ratio(p.borderDefault, p.surfaceL1), `${id} ${scheme} hairline`).toBeGreaterThanOrEqual(1.25);
       }
     }
   });

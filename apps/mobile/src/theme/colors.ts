@@ -170,6 +170,12 @@ export function paletteFrom(
   const high = contrastMode === "high";
   return {
     ...base,
+    // The quiet grounds and three ink tiers (high contrast lifts tertiary to secondary).
+    background: q.background,
+    surface: q.surface,
+    text: q.text,
+    textSecondary: q.textSecondary,
+    textTertiary: high ? q.textSecondary : q.textTertiary,
     accentSoft: q.brandAccentBg,
     primary: q.brand,
     onPrimary: q.brandFg,
@@ -177,7 +183,7 @@ export function paletteFrom(
     bubbleMine: q.surfaceL3,
     bubbleTheirs: scheme === "light" ? t.surfaceRaised : base.bubbleTheirs,
     bubbleTheirsEdge: scheme === "light" ? q.borderDefault : base.bubbleTheirsEdge,
-    onBubbleMine: t.text,
+    onBubbleMine: q.text,
     track: q.controlFill,
     raised: q.controlActive,
     raisedEdge: high ? q.borderHeavy : q.controlEdge,

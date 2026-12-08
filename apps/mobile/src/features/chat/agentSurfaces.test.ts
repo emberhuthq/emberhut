@@ -49,10 +49,10 @@ describe("mobile agent surfaces", () => {
     expect(USER_TURN_GAP).toBe(40);
   });
 
-  it("speaks in the 16/26 chat voice on both platforms", () => {
-    expect(type.chat).toEqual({ fontSize: 16, lineHeight: 26, fontWeight: "400" });
-    expect(typeFor("android").chat.fontSize).toBe(16);
-    expect(typeFor("ios", "editorial").chat.lineHeight).toBe(26);
+  it("speaks in the 14.5/22 chat voice on both platforms", () => {
+    expect(type.chat).toEqual({ fontSize: 14.5, lineHeight: 22, fontWeight: "400" });
+    expect(typeFor("android").chat.fontSize).toBe(14.5);
+    expect(typeFor("ios", "editorial").chat.lineHeight).toBe(22);
   });
 
   it("recaps the turn as Worked for, from your turn to the traced reply", () => {

@@ -154,7 +154,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
               "inline-flex items-center transition-colors duration-150",
               isInline
                 ? cn(
-                    "h-[36px] rounded-full px-[12px]",
+                    "h-[32px] rounded-[var(--eh-radius-md)] px-[10px]",
                     limitedAccount
                       ? "bg-[var(--eh-danger-soft)]"
                       : offlineHut || unavailableModel

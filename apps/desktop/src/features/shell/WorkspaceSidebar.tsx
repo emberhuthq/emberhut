@@ -57,7 +57,7 @@ function SidebarGroup({ id, title, count, defaultOpen = true, action, children, 
   const [open, setOpen] = useState(() => readGroupOpen(id, defaultOpen));
   return (
     <section data-testid={testId} className="flex flex-col">
-      <div className="group/label flex h-[32px] items-center justify-between gap-2 pr-1 pl-2.5">
+      <div className="group/label flex h-[28px] items-center justify-between gap-2 pr-1 pl-2.5">
         <button
           type="button"
           aria-expanded={open}
@@ -85,9 +85,9 @@ function SidebarGroup({ id, title, count, defaultOpen = true, action, children, 
   );
 }
 
-/** A 36px sidebar row (rows with a second line grow to fit it). */
+/** A 32px sidebar row (rows with a second line grow to fit it). */
 function NavRow({ subtitle, className, ...rest }: ListRowProps) {
-  return <ListRow subtitle={subtitle} className={cn(subtitle ? undefined : "h-[36px]", className)} {...rest} />;
+  return <ListRow subtitle={subtitle} className={cn(subtitle ? undefined : "h-[32px]", className)} {...rest} />;
 }
 
 /** The trailing count beside a row: a quiet number, with a 6px amber dot when it waits on you. */
@@ -103,14 +103,14 @@ function Count({ value, waiting = false, testId }: { value: number; waiting?: bo
   );
 }
 
-const ICON = "h-4 w-4 text-[var(--eh-text-muted)]";
+const ICON = "h-3.5 w-3.5 text-[var(--eh-text-muted)]";
 
 export interface WorkspaceSidebarProps {
   isMac: boolean;
 }
 
 /**
- * The open sidebar (260px): the ember's menu, a flat primary group (Chat, Needs You, Tasks), Rooms, then quiet folded
+ * The open sidebar (244px): the ember's menu, a flat primary group (Chat, Needs You, Tasks), Rooms, then quiet folded
  * groups (Work, Vault, Tools) and a quiet footer that only speaks up when the connection is degraded.
  */
 export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
@@ -219,8 +219,8 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
       data-testid="workspace-sidebar"
       className="flex h-full flex-col pt-2 text-[var(--eh-text)]"
     >
-      {/* Identity row: lines up with the panel's 52px header. */}
-      <div className="eh-drag-region flex h-[52px] shrink-0 select-none items-center justify-between gap-1.5 px-2.5">
+      {/* Identity row: lines up with the panel's 46px header. */}
+      <div className="eh-drag-region flex h-[46px] shrink-0 select-none items-center justify-between gap-1.5 px-2.5">
         <div className="eh-no-drag flex min-w-0 flex-1 items-center gap-1">
           {isMac && <div className="w-[64px] shrink-0" aria-hidden="true" />}
           <DropdownMenu
@@ -260,7 +260,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 type="button"
                 aria-label="Workspace menu"
                 onClick={toggle}
-                className="flex h-[36px] min-w-0 items-center gap-2 rounded-[var(--eh-radius-row)] px-2 text-left transition-colors duration-150 hover:bg-[var(--eh-nav-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-focus-ring)]"
+                className="flex h-[32px] min-w-0 items-center gap-2 rounded-[var(--eh-radius-row)] px-2 text-left transition-colors duration-150 hover:bg-[var(--eh-nav-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-focus-ring)]"
                 {...aria}
               >
                 <LivingEmberMark size={18} state={emberBusy ? "working" : "idle"} />
@@ -284,7 +284,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-2 pt-1 pb-3">
+      <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-2 pt-1 pb-3">
         {/* Primary: flat, no label. */}
         <div className="flex flex-col gap-px">
           <NavRow

@@ -35,7 +35,7 @@ export function ListRow({
       className={cn(
         "group relative flex w-full items-center gap-2 rounded-[var(--eh-radius-row)] px-2.5 text-left transition-colors duration-100",
         "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-focus-ring)]",
-        compact ? "min-h-[28px] py-1" : "min-h-[36px] py-1.5",
+        compact ? "min-h-[28px] py-1" : "min-h-[32px] py-1",
         selected
           ? "bg-[var(--eh-brand-accent-bg)] text-[var(--eh-text)] font-medium"
           : "text-[var(--eh-text)] hover:bg-[var(--eh-nav-hover)]",

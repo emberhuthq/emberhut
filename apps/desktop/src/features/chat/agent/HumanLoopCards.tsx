@@ -62,7 +62,7 @@ export function NeedsYouCard({
   }, []);
 
   return (
-    <div ref={cardRef} data-testid="needs-you-card" role="group" aria-label="Needs you" className={cn(CARD_SHELL, "px-[20px] py-[16px]")}>
+    <div ref={cardRef} data-testid="needs-you-card" role="group" aria-label="Needs you" className={cn(CARD_SHELL, "px-[18px] py-[14px]")}>
       <div className="flex items-center gap-1.5 text-micro font-semibold tracking-[0.05em] text-[var(--eh-text-tertiary)] uppercase">
         <span aria-hidden="true" className="h-[6px] w-[6px] rounded-full bg-[var(--eh-status-warning)]" />
         Needs you
@@ -76,7 +76,7 @@ export function NeedsYouCard({
           data-testid="needs-you-reject"
           disabled={busy}
           onClick={onReject}
-          className="inline-flex h-[32px] items-center gap-2 rounded-full border border-[var(--eh-border-heavy)] px-3.5 text-list font-semibold text-[var(--eh-text-primary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)] disabled:opacity-50"
+          className="inline-flex h-[var(--eh-control-h-md)] items-center gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-heavy)] px-3.5 text-list font-semibold text-[var(--eh-text-primary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)] disabled:opacity-50"
         >
           Reject <kbd className={KBD}>Esc</kbd>
         </button>
@@ -86,7 +86,7 @@ export function NeedsYouCard({
             data-testid="needs-you-review"
             disabled={busy}
             onClick={onReview}
-            className="inline-flex h-[32px] items-center gap-2 rounded-full bg-[var(--eh-brand)] px-4 text-list font-semibold text-[var(--eh-brand-fg)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-[var(--eh-control-h-md)] items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-brand)] px-3.5 text-list font-semibold text-[var(--eh-brand-fg)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
           >
             Review
             <Icon name="arrow-right" className="h-3.5 w-3.5" />
@@ -97,7 +97,7 @@ export function NeedsYouCard({
             data-testid="needs-you-approve"
             disabled={busy}
             onClick={onApprove}
-            className="inline-flex h-[32px] items-center gap-2 rounded-full bg-[var(--eh-brand)] px-4 text-list font-semibold text-[var(--eh-brand-fg)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-[var(--eh-control-h-md)] items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-brand)] px-3.5 text-list font-semibold text-[var(--eh-brand-fg)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
           >
             Approve <kbd className={KBD}>↵</kbd>
           </button>
@@ -136,7 +136,7 @@ export interface QuestionCardProps {
 }
 
 const OPTION_ROW =
-  "group flex min-h-[46px] w-[calc(100%+16px)] -mx-2 items-center gap-[16px] rounded-[24px] py-[7px] pr-[17px] pl-2 text-left text-chat text-[var(--eh-text-primary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)]";
+  "group flex min-h-[42px] w-[calc(100%+16px)] -mx-2 items-center gap-[14px] rounded-[var(--eh-radius-md)] py-[6px] pr-[17px] pl-2 text-left text-chat text-[var(--eh-text-primary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)]";
 
 /** The question card above the composer: numbered 46px options and a "Describe something else" escape. */
 export function QuestionCard({ question, options, position, busy = false, onAnswer, onDescribe, onSkip }: QuestionCardProps) {
@@ -179,7 +179,7 @@ export function QuestionCard({ question, options, position, busy = false, onAnsw
       data-testid="question-card"
       role="group"
       aria-label={question}
-      className={cn(CARD_SHELL, "px-[20px] pt-[16px] pb-[12px]")}
+      className={cn(CARD_SHELL, "px-[18px] pt-[14px] pb-[10px]")}
     >
       <div className="mb-1.5 flex items-center gap-2 text-chat font-medium text-[var(--eh-text-primary)]">
         <span className="min-w-0">{question}</span>
@@ -213,7 +213,7 @@ export function QuestionCard({ question, options, position, busy = false, onAnsw
             >
               <span
                 className={cn(
-                  "grid h-[32px] w-[32px] shrink-0 place-items-center rounded-full text-list font-medium transition-colors duration-150",
+                  "grid h-[28px] w-[28px] shrink-0 place-items-center rounded-full text-list font-medium transition-colors duration-150",
                   on
                     ? "bg-[var(--eh-brand)] text-[var(--eh-brand-fg)]"
                     : "border border-[var(--eh-border-heavy)] group-hover:border-transparent group-hover:bg-[var(--eh-brand)] group-hover:text-[var(--eh-brand-fg)]",
@@ -234,7 +234,7 @@ export function QuestionCard({ question, options, position, busy = false, onAnsw
         <button
           type="button"
           onClick={onSkip}
-          className="inline-flex h-[32px] items-center rounded-full px-3.5 text-list font-medium text-[var(--eh-text-secondary)] transition-colors hover:bg-[var(--eh-control-fill)] hover:text-[var(--eh-text-primary)]"
+          className="inline-flex h-[var(--eh-control-h-md)] items-center rounded-[var(--eh-radius-md)] px-3.5 text-list font-medium text-[var(--eh-text-secondary)] transition-colors hover:bg-[var(--eh-control-fill)] hover:text-[var(--eh-text-primary)]"
         >
           Skip
         </button>
@@ -245,7 +245,7 @@ export function QuestionCard({ question, options, position, busy = false, onAnsw
           onClick={() => {
             if (selected !== null && selected < options.length) onAnswer(options[selected]!);
           }}
-          className="inline-flex h-[32px] items-center gap-2 rounded-full bg-[var(--eh-brand)] px-4 text-list font-semibold text-[var(--eh-brand-fg)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex h-[var(--eh-control-h-md)] items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-brand)] px-3.5 text-list font-semibold text-[var(--eh-brand-fg)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           Send <kbd className={KBD}>↵</kbd>
         </button>

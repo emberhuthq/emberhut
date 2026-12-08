@@ -840,7 +840,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       route: options.initialRoute ?? { kind: "room", roomId: 1 },
       history: [],
       sidebarOpen: readSidebarOpen(),
-      sidebarWidth: 260,
+      sidebarWidth: 244,
       showAllSidebarSections: readShowAllSidebarSections(),
       spotlightOpen: options.demoMode === "spotlight",
       runtimePopoverOpen: false,

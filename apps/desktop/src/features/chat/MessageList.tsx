@@ -43,10 +43,10 @@ export interface MessageListProps {
   isMac: boolean;
 }
 
-/** A generous 40px after the user's turns, 24px after the assistant's, tighter after event batches. */
+/** 28px after the user's turns, 24px after the assistant's, tighter after event batches. */
 function rowGap(row: Row): string {
   if (row.kind === "events") return "pb-3.5";
-  return row.msg.mine ? "pb-[40px]" : "pb-[24px]";
+  return row.msg.mine ? "pb-[28px]" : "pb-[24px]";
 }
 
 /** Virtualized message list supporting pagination, jump-to highlight, LiveTurnV3 tail, and floating Quote selection pill. */

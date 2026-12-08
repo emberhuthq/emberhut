@@ -1191,7 +1191,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                     <span className={SECTION_HEAD_CLS}>
                       <span aria-hidden="true" style={{ backgroundColor: goalDotVar(block.goalId) }} className={GOAL_DOT_CLS} />
                       <span className="truncate">{block.name}</span>
-                      <span className="font-normal text-[var(--eh-text-faint)] tabular-nums">
+                      <span className="shrink-0 font-normal whitespace-nowrap text-[var(--eh-text-faint)] tabular-nums">
                         {block.nonBlockers.length}
                         {block.blockingCount > 0 ? ` · +${block.blockingCount} blocking` : ""}
                       </span>

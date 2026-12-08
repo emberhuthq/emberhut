@@ -95,7 +95,7 @@ function BubbleQuotesStrip({
   );
 }
 
-/** Your words: an r22 bubble on the right, at most 70% wide, in the 16/26 chat voice; the message it answers quoted on top. */
+/** Your words: an r22 bubble on the right, at most 70% wide, in the 14.5/22 chat voice; the message it answers quoted on top. */
 export const UserBubble = memo(function UserBubble({
   text,
   files,

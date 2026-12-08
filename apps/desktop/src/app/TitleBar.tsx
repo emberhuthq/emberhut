@@ -14,7 +14,7 @@ export interface TitleBarProps {
   onClose: () => void;
 }
 
-/** Borderless 52px native drag title bar used only for standalone pre-workspace routes (connect / dev gallery). */
+/** Borderless 46px native drag title bar used only for standalone pre-workspace routes (connect / dev gallery). */
 export function TitleBar({ route, onRouteChange, onThemeChange, platform, onMinimize, onToggleMaximize, onClose }: TitleBarProps) {
   const { scheme, setAppearance } = useTheme();
   const isMac = platform.platform === "darwin";
@@ -24,7 +24,7 @@ export function TitleBar({ route, onRouteChange, onThemeChange, platform, onMini
   return (
     <header
       className={cn(
-        "eh-drag-region flex h-[52px] shrink-0 select-none items-center justify-between gap-3 bg-[var(--eh-bg)] px-4",
+        "eh-drag-region flex h-[46px] shrink-0 select-none items-center justify-between gap-3 bg-[var(--eh-bg)] px-4",
         isWin && "pr-[140px]",
       )}
     >

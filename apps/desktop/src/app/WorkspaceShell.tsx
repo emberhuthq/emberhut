@@ -19,8 +19,8 @@ import type { DesktopRoute } from "./routes.ts";
 import { routeKey, routeTitle } from "./routes.ts";
 import { SettingsOverlay } from "./SettingsOverlay.tsx";
 
-/** Shell geometry: the 260px sidebar, its 52px icon rail, and the resize bounds of the open sidebar. */
-export const SHELL_SIDEBAR_PX = 260;
+/** Shell geometry: the 244px sidebar, its 52px icon rail, and the resize bounds of the open sidebar. */
+export const SHELL_SIDEBAR_PX = 244;
 export const SHELL_RAIL_PX = 52;
 const SIDEBAR_BOUNDS = { minPx: 200, maxPx: 420, defaultPx: SHELL_SIDEBAR_PX, minOtherPx: 420 } as const;
 
@@ -49,8 +49,8 @@ function pageUnderSettings(history: readonly DesktopRoute[], activeRoom: number)
 }
 
 /**
- * The desktop workspace: the sidebar (260px, or its 52px icon rail) sits on the quiet window surface, and every page
- * lives in one opaque inset panel with a 12px top-left corner and a borderless 52px header. Settings opens as a
+ * The desktop workspace: the sidebar (244px, or its 52px icon rail) sits on the quiet window surface, and every page
+ * lives in one opaque inset panel with a 12px top-left corner and a borderless 46px header. Settings opens as a
  * full-window overlay above it all.
  */
 export function WorkspaceShell({

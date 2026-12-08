@@ -376,7 +376,7 @@ export const PREVIEW_RECAP_REPLY: ChatMsg = {
   mine: false,
   time: "09:42",
   at: "2026-12-03T06:42:04Z",
-  text: "Done. The release notes are drafted and the changelog is grouped by area.\n\n- **Desktop**: Ask Home, the phase word and the inline cards.\n- **Mobile**: matching bubbles, recap and the Needs you card.\n\nPosting them needs your approval below.",
+  text: "# Alpha 14 release notes\n\nDone. The release notes are drafted and the changelog is grouped by area.\n\n## What changed\n\n- **Desktop**: Ask Home, the phase word and the inline cards.\n- **Mobile**: matching bubbles, recap and the Needs you card.\n\n### Next step\n\n> Nothing is posted until you approve it.\n\nPosting them needs your approval below.",
   trace: { steps: 5, files: 3, added: 96, removed: 14, commands: 2 },
 };
 

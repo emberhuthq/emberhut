@@ -253,7 +253,7 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(within(roomsSection).getByText("Design System")).toBeInTheDocument();
     expect(within(roomsSection).queryByText("Ctrl+1")).not.toBeInTheDocument();
     expect(within(roomsSection).queryByText("Ctrl+2")).not.toBeInTheDocument();
-    expect(screen.getByTestId("sidebar-room-2")).toHaveClass("h-[36px]");
+    expect(screen.getByTestId("sidebar-room-2")).toHaveClass("h-[32px]");
     expect(within(roomsSection).queryByText("Support Bot")).not.toBeInTheDocument();
     expect(within(roomsSection).queryByText("Support Room")).not.toBeInTheDocument();
     expect(within(roomsSection).queryByText("Ops Helper")).not.toBeInTheDocument();
@@ -593,13 +593,13 @@ function renderShell(store: ReturnType<typeof createWorkspaceStore>) {
 }
 
 describe("Quiet shell geometry", () => {
-  it("collapses the 260px sidebar to a 52px icon rail and back, remembering the choice", () => {
+  it("collapses the 244px sidebar to a 52px icon rail and back, remembering the choice", () => {
     const store = createWorkspaceStore({ demoMode: null });
     renderShell(store);
 
     const frame = screen.getByTestId("workspace-sidebar-frame");
     expect(frame).toHaveAttribute("data-state", "open");
-    expect(frame.style.width).toBe("260px");
+    expect(frame.style.width).toBe("244px");
     expect(frame.className).toContain("duration-200");
     expect(screen.getByTestId("workspace-panel").className).toContain("rounded-tl-[12px]");
     expect(screen.getByRole("separator", { name: "Resize workspace sidebar" })).toBeInTheDocument();

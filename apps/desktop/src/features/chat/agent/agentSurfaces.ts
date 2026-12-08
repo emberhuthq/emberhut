@@ -1,8 +1,8 @@
 import type { AgentRow, Approval, ChatMsg, Live, LiveSubagent, RoomRow, WorkRow } from "@/api/types.ts";
 import type { IconName } from "@/design-system/index.ts";
 
-/** Assistant prose: the 16/26 chat voice, with no avatar. */
-export const CHAT_PROSE = "text-chat [&_li]:leading-[26px] [&_p]:leading-[26px]";
+/** Assistant prose: the 14/22 chat voice, with no avatar (headings stay above it at 20 / 15.5 / 14 semibold). */
+export const CHAT_PROSE = "text-chat [&_li]:leading-[22px] [&_p]:leading-[22px]";
 
 /** "Worked for 1m 4s": seconds under a minute, minutes and seconds under an hour, then hours and minutes. */
 export function formatWorkedFor(ms: number): string {

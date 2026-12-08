@@ -8,7 +8,7 @@ import type { IconName } from "@/ui/Icon";
 /** The space after your turn: generous, so each exchange reads as one. */
 export const USER_TURN_GAP = 40;
 
-/** Your bubble: r22 (the house bubble radius), at most 70% of the column, 16/26 words. */
+/** Your bubble: r22 (the house bubble radius), at most 70% of the column, 14.5/22 words. */
 export function userBubbleSurface(colors: Pick<Palette, "bubbleMine">, radius: Pick<RadiusScale, "bubble">): ViewStyle {
   return {
     backgroundColor: colors.bubbleMine,

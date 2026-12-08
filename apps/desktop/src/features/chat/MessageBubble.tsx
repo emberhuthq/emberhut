@@ -38,7 +38,7 @@ export interface MessageBubbleProps {
   workedMs?: number | null;
 }
 
-/** A chat turn: avatar-less 16/26 prose for the assistant (with its "Worked for" recap), an r22 bubble for the user. */
+/** A chat turn: avatar-less 14/22 prose for the assistant (with its "Worked for" recap), an r18 bubble for the user. */
 export function MessageBubble({
   message,
   authorLabel,
@@ -363,7 +363,7 @@ export function MessageBubble({
         >
           <div
             data-testid={`user-bubble-${message.id}`}
-            className="flex max-w-[70%] min-w-0 flex-col gap-2 rounded-[var(--eh-radius-bubble)] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-[16px] py-[10px] text-[var(--eh-on-bubble-mine)]"
+            className="flex max-w-[70%] min-w-0 flex-col gap-2 rounded-[var(--eh-radius-bubble)] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2 text-[var(--eh-on-bubble-mine)]"
           >
             {sharedQuoteBlock}
             <Markdown source={message.text} onOpenLink={handleLink} taskRefs resolveTaskTitle={resolveTaskTitle} className={CHAT_PROSE} />

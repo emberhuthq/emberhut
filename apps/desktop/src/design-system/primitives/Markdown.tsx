@@ -286,10 +286,10 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, ctx: InlineRe
         const content = renderInline(t.tokens, key, ctx);
         const headingClass =
           t.depth === 1
-            ? "mt-3 mb-1.5 text-section-title font-semibold tracking-[-0.02em]"
+            ? "mt-4 mb-1.5 text-page-title font-semibold tracking-[-0.02em] first:mt-0"
             : t.depth === 2
-              ? "mt-3 mb-1.5 text-body font-semibold tracking-[-0.015em]"
-              : "mt-2.5 mb-1 text-body font-semibold";
+              ? "mt-3.5 mb-1.5 text-section-title font-semibold tracking-[-0.015em] first:mt-0"
+              : "mt-3 mb-1 text-body font-semibold tracking-[-0.01em] first:mt-0";
         const Tag = `h${Math.min(Math.max(t.depth, 1), 6)}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
         return (
           <Tag key={key} className={headingClass}>
@@ -326,7 +326,7 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, ctx: InlineRe
           <blockquote
             key={key}
             className={cn(
-              "my-2.5 border-l-2 pl-3.5 text-body italic",
+              "my-2.5 border-l-2 pl-3.5 text-chat italic",
               ctx.inverted ? "border-current/50 opacity-90" : "border-[var(--eh-border)] text-[var(--eh-text-muted)]",
             )}
           >

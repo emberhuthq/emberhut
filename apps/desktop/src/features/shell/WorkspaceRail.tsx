@@ -23,7 +23,7 @@ interface RailButtonProps {
   children: ReactNode;
 }
 
-/** One 36px rail target: r10, neutral tint when it is the current page, its name in a tooltip to the right. */
+/** One 36px rail target: r8, neutral tint when it is the current page, its name in a tooltip to the right. */
 function RailButton({ label, shortcut, selected = false, dot, testId, onClick, children }: RailButtonProps) {
   return (
     <Tooltip content={label} shortcut={shortcut} side="right" delayMs={300}>
@@ -95,7 +95,7 @@ export function WorkspaceRail({ isMac }: WorkspaceRailProps) {
   return (
     <nav aria-label="Workspace rail" data-testid="workspace-rail" className="flex h-full w-[52px] flex-col items-center pt-2 pb-2">
       <div
-        className={cn("eh-drag-region flex w-full shrink-0 justify-center", isMac ? "h-[84px] items-end pb-2" : "h-[52px] items-center")}
+        className={cn("eh-drag-region flex w-full shrink-0 justify-center", isMac ? "h-[84px] items-end pb-2" : "h-[46px] items-center")}
       >
         <div className="eh-no-drag">
           <Tooltip content="Open sidebar" shortcut={`${mod}B`} side="right" delayMs={300}>

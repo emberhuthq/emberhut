@@ -64,6 +64,17 @@ export const Markdown = memo(function Markdown({
   );
 });
 
+/**
+ * A heading in the chat voice steps above its 14.5/22 prose: 19/26 (#), 16/22 (##), then 14.5/22 semibold. Elsewhere a
+ * heading is its variant's size in semibold.
+ */
+export function headingStyle(variant: TypeVariant, level: number): TextStyle {
+  if (variant !== "chat") return { fontWeight: "600" };
+  if (level <= 1) return { fontWeight: "600", fontSize: 19, lineHeight: 26, letterSpacing: -0.3 };
+  if (level === 2) return { fontWeight: "600", fontSize: 16, lineHeight: 22, letterSpacing: -0.2 };
+  return { fontWeight: "600", fontSize: 14.5, lineHeight: 22, letterSpacing: -0.1 };
+}
+
 export function BlockView({
   block,
   inline,
@@ -82,7 +93,7 @@ export function BlockView({
     case "para":
       return inline(block.text, direction(block.text));
     case "heading":
-      return inline(block.text, { fontWeight: "600", ...direction(block.text) });
+      return inline(block.text, { ...headingStyle(variant, block.level), ...direction(block.text) });
     case "item":
       return (
         <View style={[styles.row, { gap: spacing.sm, paddingLeft: block.depth * 18 }]}>

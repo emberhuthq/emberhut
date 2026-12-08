@@ -105,7 +105,7 @@ vi.mock("@/theme", () => ({
       caption: { fontSize: 12, lineHeight: 16, fontWeight: "400" },
       footnote: { fontSize: 13, lineHeight: 18, fontWeight: "400" },
       callout: { fontSize: 15, lineHeight: 20, fontWeight: "400" },
-      chat: { fontSize: 16, lineHeight: 26, fontWeight: "400" },
+      chat: { fontSize: 14.5, lineHeight: 22, fontWeight: "400" },
     },
   }),
 }));

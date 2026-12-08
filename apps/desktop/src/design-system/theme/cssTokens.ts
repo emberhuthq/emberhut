@@ -18,12 +18,13 @@ export interface AppearanceCssOptions {
 }
 
 /**
- * Shape scale. `balanced` is the house contract: r8 small chips, r12 fields and menu items,
- * r16 cards, menus, dialogs and toasts, r22 user bubble, r28 composer and question card.
+ * Shape scale. `balanced` is the house contract: r6 small chips and buttons, r9 fields, menu
+ * items and default buttons, r12 cards, menus, dialogs and toasts, r8 list rows, r18 user
+ * bubble, r20 composer and question card.
  */
 const RADIUS_SCALE: Record<Radius, { sm: string; md: string; lg: string; bubble: string; composer: string; row: string }> = {
   sharp: { sm: "4px", md: "6px", lg: "8px", bubble: "10px", composer: "12px", row: "6px" },
-  balanced: { sm: "8px", md: "12px", lg: "16px", bubble: "22px", composer: "28px", row: "10px" },
+  balanced: { sm: "6px", md: "9px", lg: "12px", bubble: "18px", composer: "20px", row: "8px" },
   rounded: { sm: "10px", md: "14px", lg: "20px", bubble: "24px", composer: "32px", row: "12px" },
 };
 
@@ -31,13 +32,13 @@ const DENSITY_SCALE: Record<
   Density,
   { fontSize: string; lineHeight: string; smH: string; mdH: string; lgH: string; cardPad: string; msgGap: string }
 > = {
-  compact: { fontSize: "13px", lineHeight: "1.42", smH: "28px", mdH: "32px", lgH: "40px", cardPad: "12px", msgGap: "4px" },
-  comfortable: { fontSize: "14px", lineHeight: "1.5715", smH: "32px", mdH: "36px", lgH: "44px", cardPad: "16px", msgGap: "8px" },
-  spacious: { fontSize: "14px", lineHeight: "1.6", smH: "36px", mdH: "40px", lgH: "48px", cardPad: "20px", msgGap: "12px" },
+  compact: { fontSize: "13px", lineHeight: "1.42", smH: "26px", mdH: "30px", lgH: "34px", cardPad: "11px", msgGap: "4px" },
+  comfortable: { fontSize: "14px", lineHeight: "1.5", smH: "28px", mdH: "32px", lgH: "36px", cardPad: "14px", msgGap: "8px" },
+  spacious: { fontSize: "14px", lineHeight: "1.6", smH: "32px", mdH: "36px", lgH: "40px", cardPad: "18px", msgGap: "12px" },
 };
 
 const FONT_FAMILIES: Record<FontFamily, string> = {
-  sans: '-apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, "Helvetica Neue", system-ui, sans-serif',
+  sans: '"Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif',
   geometric: '"Plus Jakarta Sans", "Avenir Next", "Avenir", "Century Gothic", "Inter", system-ui, sans-serif',
   editorial: '"Newsreader", "Iowan Old Style", "Charter", "Georgia", "Times New Roman", serif',
   mono: '"JetBrains Mono", "SF Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
@@ -171,10 +172,16 @@ function quietVars(p: QuietPalette): CssTokenMap {
 function quietOverrides(p: QuietPalette, highContrast: boolean): CssTokenMap {
   return {
     "--eh-bg": p.bgPrimary,
-    "--eh-surface": p.surfaceL1,
+    // The inset panel and every page ground paint the content step, so the sidebar and chrome sit apart from it.
+    "--eh-surface": p.desktopContent,
     "--eh-surface-raised": p.bgTertiary,
     "--eh-surface-popover": p.popoverBg,
     "--eh-sidebar-bg": p.desktopSidebar,
+    // The earlier ink names follow the quiet three tiers (high contrast lifts tertiary to secondary).
+    "--eh-text": p.textPrimary,
+    "--eh-text-muted": p.textSecondary,
+    "--eh-text-faint": highContrast ? p.textSecondary : p.textTertiary,
+    "--eh-on-bubble-mine": p.textPrimary,
     "--eh-border": highContrast ? p.borderHeavy : p.borderDefault,
     "--eh-border-subtle": highContrast ? p.borderDefault : p.borderLight,
     "--eh-outline": p.borderHeavy,

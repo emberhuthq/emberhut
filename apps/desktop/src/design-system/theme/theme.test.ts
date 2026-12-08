@@ -13,7 +13,7 @@ import {
   paperLight,
   pureBlackDark,
 } from "./builtIn.ts";
-import { quietThemeFor } from "./quietThemes.ts";
+import { QUIET_PALETTES, quietThemeFor, type QuietPalette, type QuietThemeId } from "./quietThemes.ts";
 import {
   applyHighContrastTokens,
   contrastRatio,
@@ -24,6 +24,84 @@ import {
   tintedPillColors,
 } from "./colorMath.ts";
 import { tokensToCssVars } from "./cssTokens.ts";
+
+/** An `hsl(h s% l% / a)` or `#RRGGBB` colour as linear-free sRGB channels 0..1 plus alpha. */
+type Rgba = readonly [number, number, number, number];
+
+function parseColor(value: string): Rgba {
+  const hex = /^#([0-9a-f]{6})$/i.exec(value);
+  if (hex) {
+    const n = Number.parseInt(hex[1]!, 16);
+    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 1];
+  }
+  const m = /^hsl\(([\d.]+) ([\d.]+)% ([\d.]+)%(?: \/ ([\d.]+))?\)$/.exec(value);
+  if (!m) throw new Error(`unparsed colour ${value}`);
+  const h = Number(m[1]) / 360;
+  const sat = Number(m[2]) / 100;
+  const l = Number(m[3]) / 100;
+  const a = m[4] === undefined ? 1 : Number(m[4]);
+  const q = l < 0.5 ? l * (1 + sat) : l + sat - l * sat;
+  const p = 2 * l - q;
+  const channel = (t0: number) => {
+    const t = t0 < 0 ? t0 + 1 : t0 > 1 ? t0 - 1 : t0;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return [channel(h + 1 / 3), channel(h), channel(h - 1 / 3), a];
+}
+
+/** Paints `fg` (with its alpha) over an opaque `ground`. */
+function over(fg: string | Rgba, ground: Rgba): Rgba {
+  const c = typeof fg === "string" ? parseColor(fg) : fg;
+  const a = c[3];
+  return [c[0] * a + ground[0] * (1 - a), c[1] * a + ground[1] * (1 - a), c[2] * a + ground[2] * (1 - a), 1];
+}
+
+function luminance(c: Rgba): number {
+  const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+}
+
+function ratio(a: Rgba, b: Rgba): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/**
+ * The opaque grounds a quiet theme paints, composited as they stack: the window (Liquid Glass's ambient field, at
+ * its darkest and at its brightest glow), the chrome and sidebar on it, the inset panel on it, and every ladder step,
+ * popover and field on the panel.
+ */
+function quietGrounds(p: QuietPalette, windowGround: Rgba) {
+  const panel = over(p.desktopContent, windowGround);
+  return {
+    text: {
+      chrome: over(p.desktopChrome, windowGround),
+      sidebar: over(p.desktopSidebar, windowGround),
+      panel,
+      bgPrimary: over(p.bgPrimary, windowGround),
+      l1: over(p.surfaceL1, panel),
+      l2: over(p.surfaceL2, panel),
+      l3: over(p.surfaceL3, panel),
+      popover: over(p.popoverBg, panel),
+      input: over(p.inputBg, panel),
+      raised: over(p.bgTertiary, panel),
+    },
+    selected: { l4: over(p.surfaceL4, panel), controlActive: over(p.controlActive, panel) },
+  };
+}
+
+const OPAQUE_WHITE: Rgba = [1, 1, 1, 1];
+const GLASS_DARK: Rgba = parseColor("#07070A");
+const GLASS_GLOW: Rgba = over("hsl(238 50% 58% / 0.08)", over("hsl(232 60% 62% / 0.22)", GLASS_DARK));
+
+function windowGroundsFor(id: QuietThemeId): Rgba[] {
+  if (id === "liquid-glass") return [GLASS_DARK, GLASS_GLOW];
+  return [id === "light" ? OPAQUE_WHITE : parseColor("#000000")];
+}
 
 describe("Theme tokens and WCAG AA contrast", () => {
   it("matches server v3 Monochrome default and preserves Linear and Paper tokens", () => {
@@ -103,11 +181,17 @@ describe("Theme tokens and WCAG AA contrast", () => {
     expect(vars["--eh-surface"]).toBe("#111215");
     expect(vars["--eh-accent"]).toBe("#818CF8");
     expect(vars["--eh-goal-1"]).toBe("#FF9F0A");
-    expect(vars["--eh-radius-md"]).toBe("12px");
-    expect(vars["--eh-radius-lg"]).toBe("16px");
-    expect(vars["--eh-radius-composer"]).toBe("28px");
-    expect(vars["--eh-control-h-md"]).toBe("36px");
-    expect(vars["--eh-control-h-lg"]).toBe("44px");
+    expect(vars["--eh-radius-sm"]).toBe("6px");
+    expect(vars["--eh-radius-md"]).toBe("9px");
+    expect(vars["--eh-radius-lg"]).toBe("12px");
+    expect(vars["--eh-radius-row"]).toBe("8px");
+    expect(vars["--eh-radius-bubble"]).toBe("18px");
+    expect(vars["--eh-radius-composer"]).toBe("20px");
+    expect(vars["--eh-control-h-sm"]).toBe("28px");
+    expect(vars["--eh-control-h-md"]).toBe("32px");
+    expect(vars["--eh-control-h-lg"]).toBe("36px");
+    expect(vars["--eh-card-pad"]).toBe("14px");
+    expect(vars["--eh-font-ui"]).toMatch(/^"Inter", /);
     expect(vars["--eh-font-size-base"]).toBe("14px");
 
     const compactSharpMono = tokensToCssVars(applyHighContrastTokens(linearLight), "light", {
@@ -120,7 +204,7 @@ describe("Theme tokens and WCAG AA contrast", () => {
     expect(compactSharpMono["--eh-radius-sm"]).toBe("4px");
     expect(compactSharpMono["--eh-radius-lg"]).toBe("8px");
     expect(compactSharpMono["--eh-font-size-base"]).toBe("13px");
-    expect(compactSharpMono["--eh-control-h-md"]).toBe("32px");
+    expect(compactSharpMono["--eh-control-h-md"]).toBe("30px");
     expect(compactSharpMono["--eh-font-ui"]).toContain("JetBrains Mono");
     expect(compactSharpMono["--eh-border"]).toBe(applyHighContrastTokens(linearLight).border);
     expect(compactSharpMono["--eh-border"]).not.toBe(tokensToCssVars(linearLight, "light")["--eh-border"]);
@@ -141,15 +225,25 @@ describe("Theme tokens and WCAG AA contrast", () => {
 
   it("swaps in the quiet monochrome palettes for the four themes and leaves earlier presets alone", () => {
     const light = tokensToCssVars(monochromeLight, "light", { preset: "monochrome" });
-    expect(light["--eh-brand"]).toBe("hsl(0 0% 4%)");
-    expect(light["--eh-border-default"]).toBe("hsl(0 0% 0% / 0.09)");
+    expect(light["--eh-brand"]).toBe("hsl(220 16% 8%)");
+    expect(light["--eh-border-default"]).toBe("hsl(220 15% 10% / 0.14)");
+    expect(light["--eh-surface"]).toBe("hsl(0 0% 100%)");
+    expect(light["--eh-sidebar-bg"]).toBe("hsl(220 14% 96.5%)");
     expect(light["--eh-shadow-sm"]).toBe("none");
     expect(light["--eh-agent-hue-6"]).toBe("hsl(200 65% 48%)");
 
     const warm = tokensToCssVars(monochromeDark, "dark", { preset: "monochrome" });
-    expect(warm["--eh-bg"]).toBe("hsl(60 4% 11%)");
-    expect(warm["--eh-brand"]).toBe("hsl(44 16% 81%)");
-    expect(warm["--eh-surface-l4"]).toBe("hsl(60 3% 29%)");
+    expect(warm["--eh-bg"]).toBe("hsl(40 4% 11.5%)");
+    expect(warm["--eh-surface"]).toBe(warm["--eh-desktop-content"]);
+    expect(warm["--eh-brand"]).toBe("hsl(42 20% 92%)");
+    expect(warm["--eh-surface-l4"]).toBe("hsl(40 3% 27.5%)");
+    // The earlier ink names follow the quiet tiers, and high contrast lifts tertiary to secondary.
+    expect(warm["--eh-text"]).toBe(QUIET_PALETTES["warm-dark"].textPrimary);
+    expect(warm["--eh-text-muted"]).toBe(QUIET_PALETTES["warm-dark"].textSecondary);
+    expect(warm["--eh-text-faint"]).toBe(QUIET_PALETTES["warm-dark"].textTertiary);
+    expect(tokensToCssVars(monochromeDark, "dark", { preset: "monochrome", contrast: "high" })["--eh-text-faint"]).toBe(
+      QUIET_PALETTES["warm-dark"].textSecondary,
+    );
 
     expect(tokensToCssVars(pureBlackDark, "dark", { preset: "pure-black" })["--eh-bg"]).toBe("hsl(0 0% 0%)");
     const glass = tokensToCssVars(liquidGlassDark, "dark", { preset: "liquid-glass" });
@@ -162,6 +256,45 @@ describe("Theme tokens and WCAG AA contrast", () => {
     expect(linear["--eh-accent"]).toBe("#818CF8");
     expect(linear["--eh-brand"]).toBe("#818CF8");
     expect(linear["--eh-shadow-sm"]).not.toBe("none");
+  });
+
+  it("holds every quiet theme to the three-tier ink contract on each ground it paints", () => {
+    for (const id of Object.keys(QUIET_PALETTES) as QuietThemeId[]) {
+      const p = QUIET_PALETTES[id];
+      for (const windowGround of windowGroundsFor(id)) {
+        const { text, selected } = quietGrounds(p, windowGround);
+        for (const [name, ground] of [...Object.entries(text), ...Object.entries(selected)]) {
+          expect(ratio(over(p.textPrimary, ground), ground), `${id} primary on ${name}`).toBeGreaterThanOrEqual(7);
+          expect(ratio(over(p.textSecondary, ground), ground), `${id} secondary on ${name}`).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const [name, ground] of Object.entries(text)) {
+          expect(ratio(over(p.textTertiary, ground), ground), `${id} tertiary on ${name}`).toBeGreaterThanOrEqual(4.5);
+        }
+        // L4 and the active control are the selected fill: primary ink sits there; tertiary keeps the 3:1 floor.
+        for (const [name, ground] of Object.entries(selected)) {
+          expect(ratio(over(p.textTertiary, ground), ground), `${id} tertiary on ${name}`).toBeGreaterThanOrEqual(3);
+        }
+        expect(ratio(over(p.brandFg, over(p.brand, text.panel)), over(p.brand, text.panel)), `${id} brand`).toBeGreaterThanOrEqual(7);
+      }
+    }
+  });
+
+  it("keeps the ink tiers, the sidebar and the panel, and the hairlines visibly apart in every quiet theme", () => {
+    for (const id of Object.keys(QUIET_PALETTES) as QuietThemeId[]) {
+      const p = QUIET_PALETTES[id];
+      for (const windowGround of windowGroundsFor(id)) {
+        const { text } = quietGrounds(p, windowGround);
+        const primary = ratio(over(p.textPrimary, text.panel), text.panel);
+        const secondary = ratio(over(p.textSecondary, text.panel), text.panel);
+        const tertiary = ratio(over(p.textTertiary, text.panel), text.panel);
+        expect(primary / secondary, `${id} primary vs secondary`).toBeGreaterThanOrEqual(1.5);
+        expect(secondary / tertiary, `${id} secondary vs tertiary`).toBeGreaterThanOrEqual(1.2);
+        expect(ratio(text.sidebar, text.panel), `${id} sidebar vs panel`).toBeGreaterThanOrEqual(1.05);
+        expect(ratio(text.l3, text.panel), `${id} user bubble vs panel`).toBeGreaterThanOrEqual(1.1);
+        expect(ratio(over(p.borderDefault, text.panel), text.panel), `${id} hairline on panel`).toBeGreaterThanOrEqual(1.25);
+        expect(ratio(over(p.borderHeavy, text.panel), text.panel), `${id} heavy edge on panel`).toBeGreaterThanOrEqual(1.5);
+      }
+    }
   });
 
   it("contains zero hardcoded hex color literals in UI primitives, gallery, shell, settings, chat, or app views", () => {

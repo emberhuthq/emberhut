@@ -59,8 +59,8 @@ export function AskHome({ roomId, roomName, composer, onPrefill }: AskHomeProps)
         {composer}
 
         {/*
-          The tray tucks 20px under the composer with r16 bottom corners. It sits one tonal step off
-          the page: the chat panel here is already surface-l1, so the tray takes the tertiary tint.
+          The tray tucks 20px under the composer with r12 bottom corners. It sits one tonal step off
+          the page: the chat panel paints the content step, so the tray takes the tertiary tint.
         */}
         <div
           data-testid="ask-home-tray"

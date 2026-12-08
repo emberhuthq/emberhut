@@ -19,7 +19,7 @@ export interface ComposerProps {
   isWorking: boolean;
   voiceSupported: boolean;
   onPickFilesRequest?: () => Promise<void>;
-  /** `stacked`: the 128px Ask Home composer. `compact` (default): the 52px single-row thread composer. */
+  /** `stacked`: the 104px Ask Home composer. `compact` (default): the 44px single-row thread composer. */
   variant?: "stacked" | "compact";
   placeholder?: string;
   inputRef?: Ref<HTMLTextAreaElement>;
@@ -171,7 +171,7 @@ function ComposerAttachmentItem({ attachment, onRemove }: { attachment: Composer
   );
 }
 
-/** The r28 composer (stacked on Ask Home, single-row in threads) supporting integrated quote/attachment strip, auto-grow textarea, inline runtime selector, dictation, and Queue/Interrupt toggle. */
+/** The r20 composer (stacked on Ask Home, single-row in threads) supporting integrated quote/attachment strip, auto-grow textarea, inline runtime selector, dictation, and Queue/Interrupt toggle. */
 export function Composer({
   roomId,
   roomName,
@@ -398,7 +398,7 @@ export function Composer({
   const resolvedPlaceholder = placeholder ?? (isWorking ? "Add a follow-up…" : stacked ? "Work on anything" : `Reply to ${roomName}…`);
 
   const iconButtonClass =
-    "inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full text-[var(--eh-text-tertiary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)] hover:text-[var(--eh-text-primary)] disabled:opacity-45";
+    "inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full text-[var(--eh-text-tertiary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)] hover:text-[var(--eh-text-primary)] disabled:opacity-45";
 
   const attachButton = (
     <Tooltip content="Attach files">
@@ -524,7 +524,7 @@ export function Composer({
           data-testid="stop-turn-button"
           aria-label="Stop"
           onClick={handleStopTurn}
-          className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full bg-[var(--eh-brand)] text-[var(--eh-brand-fg)] transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.96]"
+          className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full bg-[var(--eh-brand)] text-[var(--eh-brand-fg)] transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.96]"
         >
           <Icon name="square" weight="fill" className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -538,7 +538,7 @@ export function Composer({
               data-testid="stop-turn-button"
               aria-label="Stop"
               onClick={handleStopTurn}
-              className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full border border-[var(--eh-border-default)] text-[var(--eh-text-secondary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)] hover:text-[var(--eh-text-primary)]"
+              className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full border border-[var(--eh-border-default)] text-[var(--eh-text-secondary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)] hover:text-[var(--eh-text-primary)]"
             >
               <Icon name="square" weight="fill" className="h-3 w-3" aria-hidden="true" />
             </button>
@@ -557,7 +557,7 @@ export function Composer({
                 .catch(() => undefined);
             }}
             className={cn(
-              "inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full transition-[opacity,transform,background-color] duration-150",
+              "inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full transition-[opacity,transform,background-color] duration-150",
               canSubmit
                 ? "bg-[var(--eh-brand)] text-[var(--eh-brand-fg)] hover:opacity-90 active:scale-[0.96]"
                 : "cursor-not-allowed bg-[var(--eh-bg-tertiary)] text-[var(--eh-text-tertiary)]",
@@ -594,8 +594,8 @@ export function Composer({
       className={cn(
         "min-w-0 flex-1 gap-0 [&_textarea]:max-h-[40vh] [&_textarea]:overflow-y-auto [&_textarea]:rounded-none [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:text-chat [&_textarea]:text-[var(--eh-text-primary)] [&_textarea]:shadow-none [&_textarea]:placeholder:text-[var(--eh-text-tertiary)] [&_textarea]:focus:ring-0 [&_textarea]:focus-visible:outline-none",
         stacked
-          ? "[&_textarea]:min-h-[70px] [&_textarea]:px-[9px] [&_textarea]:pt-1.5 [&_textarea]:pb-0"
-          : "[&_textarea]:min-h-[36px] [&_textarea]:px-[8px] [&_textarea]:py-[5px]",
+          ? "[&_textarea]:min-h-[56px] [&_textarea]:px-[9px] [&_textarea]:pt-1.5 [&_textarea]:pb-0"
+          : "[&_textarea]:min-h-[32px] [&_textarea]:px-[8px] [&_textarea]:py-[5px] [&_textarea]:leading-[22px]",
       )}
     />
   );
@@ -628,12 +628,12 @@ export function Composer({
         }}
       />
 
-      {/* r28 shell, 8px padding, a 1px hairline ring and no focus glow; it grows to 40% of the window, then scrolls. */}
+      {/* r20 shell, 6px padding, a 1px hairline ring and no focus glow; it grows to 40% of the window, then scrolls. */}
       <div
         data-testid="composer-shell"
         className={cn(
-          "mx-auto flex w-full max-w-column flex-col rounded-[var(--eh-radius-composer)] bg-[var(--eh-composer-bg)] p-[8px] shadow-[0_0_0_1px_var(--eh-composer-border)]",
-          stacked ? "min-h-[128px]" : "min-h-[52px]",
+          "mx-auto flex w-full max-w-column flex-col rounded-[var(--eh-radius-composer)] bg-[var(--eh-composer-bg)] p-[6px] shadow-[0_0_0_1px_var(--eh-composer-border)]",
+          stacked ? "min-h-[104px]" : "min-h-[44px]",
         )}
       >
         {replies.length > 0 && (
