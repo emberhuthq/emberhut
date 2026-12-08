@@ -7,26 +7,33 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use bunyan_focus::{
-    CandidateId, CandidateSignal, CandidateSignalExtractor, EdgeKind, FocusEdge, FocusEngine,
-    FocusError, FocusFrame, FocusStatus, FocusStep, FrameId, LexicalTurnScorer, NodeRef,
-    RouteDecision, RouteReceipt, ScopeId, StepId, StepStatus, Timestamp as FocusTimestamp,
-    TurnRecord, TurnScorer as _, estimate_tokens,
+    CandidateId, EdgeKind, FocusEdge, FocusEngine, FocusError, FocusFrame, FocusStatus, FocusStep,
+    FrameId, LexicalTurnScorer, NodeRef, RouteDecision, RouteReceipt, ScopeId, StepId, StepStatus,
+    Timestamp as FocusTimestamp, TurnRecord, TurnScorer as _, estimate_tokens,
 };
 use emberhut_core::RoomId;
 use emberhut_core::task::Status as CoreTaskStatus;
+use emberhut_core::task::plan::StepState;
 use emberhut_plugin_sdk::{
     ContextFrame, PluginContext, PluginError, PluginHealth, SignalEvent, TaskLifecycleEvent,
-    TaskLifecycleKind, TaskSummary, TurnCompletedEvent, TurnContextInput, TurnOutcome,
+    TaskLifecycleKind, TaskPlanStepSummary, TaskSummary, TurnCompletedEvent, TurnContextInput,
+    TurnMessageSummary, TurnOutcome,
 };
 use jiff::Timestamp as JiffTimestamp;
 use serde_json::{Value, json};
 
 use crate::FOCUS_PLUGIN_ID;
 use crate::dto::{
-    FocusCandidateView, FocusEdgeCreateRequest, FocusEdgeView, FocusFrameActionRequest,
-    FocusFrameView, FocusRoomStateResponse, FocusScopeSummary, FocusSignalView,
-    FocusStackEntryView, FocusStepMutationRequest, FocusStepView, FocusSummaryResponse,
-    FocusTaskFrontier,
+    FocusCandidateView, FocusEdgeCreateRequest, FocusEdgeView, FocusExtractionStatusView,
+    FocusFrameActionRequest, FocusFrameView, FocusRoomStateResponse, FocusScopeSummary,
+    FocusSignalView, FocusStackEntryView, FocusStepMutationRequest, FocusStepView,
+    FocusSummaryResponse, FocusSweepResponse, FocusTaskFrontier,
+};
+use crate::hygiene::{CandidateMeta, FocusSweepReport, SEMANTIC_FRAME_PREFIX, sweep_engine};
+use crate::semantic::{
+    ExtractionInput, ExtractionMode, ExtractionOutcome, FocusExtraction, MAX_STEPS,
+    MIN_ROUTE_CONFIDENCE, PROMOTE_CONFIDENCE, SemanticCandidateExtractor, SemanticTurnScorer,
+    SpeechAct, StepBrief, TaskBrief, TurnExtraction, frame_briefs,
 };
 use crate::store::FocusPersistence;
 use crate::store::room_scope;
@@ -40,610 +47,209 @@ const MIN_CONTEXT_BUDGET: usize = 24;
 /// Maximum recent signals returned inside room state responses.
 const RECENT_SIGNALS_LIMIT: i64 = 12;
 
-/// Minimum substantive (non-stopword, non-filler) tokens before a turn can seed or promote a Focus frame.
-const MIN_SUBSTANTIVE_TOKENS: usize = 4;
+/// Most suspended frames shown to the extractor.
+const EXTRACTION_SUSPENDED_FRAMES: usize = 6;
 
-/// Minimum shared substantive keywords required between a reinforcement turn and a candidate before promoting to an active frame.
-const MIN_PROMOTION_SHARED_KEYWORDS: usize = 2;
+/// Most characters of the assistant's last reply shown to the extractor.
+const EXTRACTION_REPLY_CHARS: usize = 600;
 
-/// Maximum characters allowed for synthesized candidate titles before trimming cleanly on a word boundary.
-const MAX_CANDIDATE_TITLE_CHARS: usize = 64;
+/// `bunyan_focus` promotes a candidate after this many reinforcements; Focus sets it out of
+/// reach and decides promotion itself, from the semantic reading.
+const SEMANTIC_PROMOTION_THRESHOLD: usize = 1_000;
 
-const TRIVIAL_ACK_PHRASES: &[&str] = &[
-    "yes",
-    "yes please",
-    "yes perfect",
-    "yeah",
-    "yep",
-    "yup",
-    "no",
-    "nope",
-    "no thanks",
-    "ok",
-    "okay",
-    "k",
-    "kk",
-    "sure",
-    "thanks",
-    "thank you",
-    "thx",
-    "ty",
-    "sounds good",
-    "looks good",
-    "lgtm",
-    "got it",
-    "makes sense",
-    "all good",
-    "perfect",
-    "awesome",
-    "great",
-    "cool",
-    "nice",
-    "done",
-    "go ahead",
-    "please go ahead",
-    "do it",
-    "proceed",
-    "continue",
-    "carry on",
-    "right",
-    "agreed",
-    "fine",
-    "alright",
-    "of course",
-    "no problem",
-    "np",
-];
+/// Reinforcing readings after which a semantic candidate is promoted whatever its confidence.
+const REINFORCEMENTS_TO_PROMOTE: usize = 2;
 
-const ACK_ONLY_WORDS: &[&str] = &[
-    "yes", "yeah", "yep", "yup", "no", "nope", "ok", "okay", "k", "kk", "sure", "thanks", "thank",
-    "you", "thx", "ty", "please", "pls", "perfect", "awesome", "great", "cool", "nice", "good",
-    "fine", "alright", "right", "agreed", "done", "sounds", "looks", "lgtm", "got", "it", "makes",
-    "sense", "all", "go", "ahead", "do", "proceed", "continue", "carry", "on", "of", "course",
-    "problem", "np",
-];
-
-const STOP_AND_FILLER_WORDS: &[&str] = &[
-    "a",
-    "about",
-    "above",
-    "actually",
-    "after",
-    "again",
-    "against",
-    "all",
-    "almost",
-    "already",
-    "also",
-    "am",
-    "an",
-    "and",
-    "any",
-    "anything",
-    "are",
-    "aren",
-    "around",
-    "as",
-    "at",
-    "awesome",
-    "basically",
-    "be",
-    "because",
-    "been",
-    "before",
-    "being",
-    "below",
-    "between",
-    "both",
-    "but",
-    "by",
-    "can",
-    "cant",
-    "cool",
-    "could",
-    "did",
-    "didn",
-    "do",
-    "does",
-    "doesn",
-    "doing",
-    "don",
-    "done",
-    "down",
-    "during",
-    "each",
-    "either",
-    "enough",
-    "etc",
-    "even",
-    "ever",
-    "every",
-    "everything",
-    "feel",
-    "feels",
-    "few",
-    "fine",
-    "for",
-    "from",
-    "further",
-    "get",
-    "gets",
-    "go",
-    "going",
-    "good",
-    "got",
-    "great",
-    "had",
-    "has",
-    "have",
-    "having",
-    "he",
-    "her",
-    "here",
-    "hers",
-    "herself",
-    "hey",
-    "hi",
-    "him",
-    "himself",
-    "his",
-    "how",
-    "i",
-    "if",
-    "in",
-    "into",
-    "is",
-    "isn",
-    "it",
-    "its",
-    "itself",
-    "just",
-    "kind",
-    "know",
-    "let",
-    "lets",
-    "like",
-    "literally",
-    "ll",
-    "look",
-    "looks",
-    "made",
-    "make",
-    "makes",
-    "many",
-    "maybe",
-    "me",
-    "might",
-    "more",
-    "most",
-    "much",
-    "must",
-    "my",
-    "myself",
-    "need",
-    "needs",
-    "nice",
-    "no",
-    "nope",
-    "nor",
-    "not",
-    "now",
-    "of",
-    "off",
-    "ok",
-    "okay",
-    "on",
-    "once",
-    "only",
-    "or",
-    "other",
-    "our",
-    "ours",
-    "ourselves",
-    "out",
-    "over",
-    "own",
-    "perfect",
-    "please",
-    "pls",
-    "re",
-    "really",
-    "right",
-    "same",
-    "see",
-    "seem",
-    "seems",
-    "she",
-    "should",
-    "so",
-    "some",
-    "something",
-    "sort",
-    "sounds",
-    "stuff",
-    "such",
-    "sure",
-    "take",
-    "than",
-    "thank",
-    "thanks",
-    "that",
-    "thats",
-    "the",
-    "their",
-    "theirs",
-    "them",
-    "themselves",
-    "then",
-    "there",
-    "these",
-    "they",
-    "thing",
-    "things",
-    "think",
-    "this",
-    "those",
-    "through",
-    "thx",
-    "to",
-    "too",
-    "ty",
-    "under",
-    "until",
-    "up",
-    "us",
-    "ve",
-    "very",
-    "want",
-    "wants",
-    "was",
-    "we",
-    "well",
-    "were",
-    "what",
-    "when",
-    "where",
-    "which",
-    "while",
-    "who",
-    "whom",
-    "why",
-    "will",
-    "with",
-    "would",
-    "yeah",
-    "yep",
-    "yes",
-    "you",
-    "your",
-    "yours",
-    "yourself",
-    "yup",
-    "alright",
-];
-
-const SHORT_DOMAIN_TOKENS: &[&str] = &[
-    "api", "ci", "cd", "db", "pr", "sql", "ui", "ux", "q1", "q2", "q3", "q4", "v1", "v2", "v3",
-];
-
-fn normalize_phrase_words(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '-')
-        .filter_map(|raw| {
-            let trimmed = raw.trim_matches(|c: char| !c.is_alphanumeric());
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.to_ascii_lowercase())
-            }
-        })
-        .collect()
+fn ensure_semantic_router(engine: &mut FocusEngine) -> Result<(), FocusError> {
+    if engine.config().router.promotion_threshold == SEMANTIC_PROMOTION_THRESHOLD {
+        return Ok(());
+    }
+    let mut snap = engine.export_snapshot();
+    snap.config.router.promotion_threshold = SEMANTIC_PROMOTION_THRESHOLD;
+    *engine = FocusEngine::from_snapshot(snap)?;
+    Ok(())
 }
 
-fn is_trivial_acknowledgement(text: &str) -> bool {
-    let words = normalize_phrase_words(text);
-    if words.is_empty() {
-        return true;
-    }
-    let joined = words.join(" ");
-    if TRIVIAL_ACK_PHRASES.contains(&joined.as_str()) {
-        return true;
-    }
-    words.len() <= 5 && words.iter().all(|w| ACK_ONLY_WORDS.contains(&w.as_str()))
+/// What routing one semantic reading did.
+#[derive(Debug)]
+pub(crate) struct SemanticRoute {
+    pub(crate) receipt: RouteReceipt,
+    /// Metadata for a candidate left waiting for more evidence.
+    pub(crate) candidate_meta: Option<CandidateMeta>,
+    /// Frame a candidate became.
+    pub(crate) promoted_frame_id: Option<FrameId>,
+    /// Steps the reading ticked.
+    pub(crate) completed_steps: usize,
+    /// Frame the reading completed.
+    pub(crate) completed_frame: Option<FrameId>,
 }
 
-fn is_substantive_token(token: &str) -> bool {
-    if token.is_empty() || token.chars().all(|c| c.is_ascii_digit()) {
-        return false;
-    }
-    if STOP_AND_FILLER_WORDS.contains(&token) {
-        return false;
-    }
-    token.len() >= 3 || SHORT_DOMAIN_TOKENS.contains(&token)
-}
-
-fn extract_substantive_tokens(text: &str) -> Vec<String> {
-    let mut seen = BTreeSet::new();
-    let mut ordered = Vec::new();
-    for raw in text.split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_') {
-        let token = raw
-            .trim_matches(|c: char| !c.is_alphanumeric())
-            .to_ascii_lowercase();
-        if is_substantive_token(&token) && seen.insert(token.clone()) {
-            ordered.push(token);
-        }
-    }
-    ordered
-}
-
-fn normalize_stem(tok: &str) -> &str {
-    if tok.len() > 4 && tok.ends_with('s') {
-        &tok[..tok.len() - 1]
-    } else {
-        tok
-    }
-}
-
-fn strip_leading_discourse_fillers(segment: &str) -> &str {
-    const LEADING_PREFIXES: &[&str] = &[
-        "by the way",
-        "on another note",
-        "on a side note",
-        "side note",
-        "switching to",
-        "quick question",
-        "btw",
-        "okay",
-        "ok",
-        "alright",
-        "also",
-        "please",
-        "hey",
-        "so",
-        "well",
-        "wait",
-        "actually",
-    ];
-    let mut current = segment.trim();
-    loop {
-        let lower = current.to_ascii_lowercase();
-        let mut advanced = false;
-        for prefix in LEADING_PREFIXES {
-            if let Some(after) = lower.strip_prefix(prefix)
-                && (after.is_empty() || after.starts_with([' ', ',', ':', ';', '-', '—']))
-            {
-                let rest = &current[prefix.len()..];
-                current = rest.trim_start_matches([' ', ',', ':', ';', '-', '—']);
-                advanced = true;
-                break;
-            }
-        }
-        if !advanced {
-            break;
-        }
-    }
-    current.trim()
-}
-
-fn synthesize_clean_title(text: &str, substantive: &[String]) -> String {
-    let clause = text
-        .split(['\n', '.', '!', '?', ';'])
-        .map(strip_leading_discourse_fillers)
-        .find(|seg| extract_substantive_tokens(seg).len() >= 2)
-        .or_else(|| {
-            let trimmed = strip_leading_discourse_fillers(text);
-            (!trimmed.is_empty()).then_some(trimmed)
-        })
-        .unwrap_or_default();
-
-    let mut words: Vec<&str> = clause.split_whitespace().collect();
-    while words.len() > 1 {
-        let last_norm = words.last().map_or_default(|w| {
-            w.trim_matches(|c: char| !c.is_alphanumeric())
-                .to_ascii_lowercase()
-        });
-        if matches!(
-            last_norm.as_str(),
-            "a" | "an"
-                | "the"
-                | "and"
-                | "or"
-                | "for"
-                | "with"
-                | "to"
-                | "of"
-                | "in"
-                | "on"
-                | "nice"
-                | "good"
-                | "please"
-                | "okay"
-        ) {
-            words.pop();
-        } else {
-            break;
-        }
-    }
-
-    let candidate_phrase = if words.len() >= 2 && words.len() <= 10 {
-        words.join(" ")
-    } else if words.len() > 10 {
-        let mut chosen = Vec::new();
-        for w in words {
-            if chosen.len() >= 8 {
-                let norm = w
-                    .trim_matches(|c: char| !c.is_alphanumeric())
-                    .to_ascii_lowercase();
-                if STOP_AND_FILLER_WORDS.contains(&norm.as_str()) {
-                    break;
-                }
-            }
-            chosen.push(w);
-            if chosen.len() >= 10 {
-                break;
-            }
-        }
-        chosen.join(" ")
-    } else {
-        substantive
-            .iter()
-            .take(5)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-
-    let cleaned = candidate_phrase
-        .trim()
-        .trim_end_matches([',', ':', ';', '-', '—', '.']);
-    if cleaned.is_empty() {
-        return substantive
-            .iter()
-            .take(4)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" ");
-    }
-
-    let clipped = if cleaned.len() > MAX_CANDIDATE_TITLE_CHARS {
-        let boundary = cleaned
-            .char_indices()
-            .take_while(|(idx, _)| *idx <= MAX_CANDIDATE_TITLE_CHARS)
-            .filter_map(|(idx, ch)| ch.is_whitespace().then_some(idx))
-            .last()
-            .unwrap_or(MAX_CANDIDATE_TITLE_CHARS);
-        cleaned[..boundary].trim_end()
-    } else {
-        cleaned
-    };
-
-    let mut chars = clipped.chars();
-    match chars.next() {
-        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
-        None => String::new(),
-    }
-}
-
-struct SubstantiveCandidateExtractor;
-
-impl CandidateSignalExtractor for SubstantiveCandidateExtractor {
-    fn extract(&self, turn: &TurnRecord) -> CandidateSignal {
-        if is_trivial_acknowledgement(&turn.text) {
-            return CandidateSignal {
-                suggested_title: String::new(),
-                keywords: BTreeSet::new(),
-                explicit_switch_cue: false,
-                explicit_return_cue: false,
-                content_token_count: 0,
-            };
-        }
-
-        let mut substantive = extract_substantive_tokens(&turn.text);
-        for tag in &turn.tags {
-            for tok in extract_substantive_tokens(tag) {
-                if !substantive.contains(&tok) {
-                    substantive.push(tok);
-                }
-            }
-        }
-
-        let lower = turn.text.to_ascii_lowercase();
-        let explicit_return_cue = ["back to", "returning to", "resuming"]
-            .iter()
-            .any(|cue| lower.contains(cue));
-
-        if substantive.len() < MIN_SUBSTANTIVE_TOKENS {
-            return CandidateSignal {
-                suggested_title: String::new(),
-                keywords: BTreeSet::new(),
-                explicit_switch_cue: false,
-                explicit_return_cue,
-                content_token_count: 0,
-            };
-        }
-
-        let explicit_switch_cue = [
-            "by the way",
-            "switching to",
-            "separate topic",
-            "new topic",
-            "side note",
-            "unrelated",
-            "off-topic",
-        ]
-        .iter()
-        .any(|cue| lower.contains(cue));
-
-        let keywords: BTreeSet<String> = substantive.iter().cloned().collect();
-        let suggested_title = synthesize_clean_title(&turn.text, &substantive);
-
-        CandidateSignal {
-            suggested_title,
-            keywords,
-            explicit_switch_cue,
-            explicit_return_cue,
-            content_token_count: substantive.len(),
-        }
-    }
-}
-
-pub(crate) fn route_turn_with_hygiene(
+/// Routes one validated reading through `bunyan_focus` Sticky-CRP with the semantic scorer
+/// and candidate extractor; none when the reading may not change Focus.
+pub(crate) fn route_semantic_turn(
     engine: &mut FocusEngine,
     turn: TurnRecord,
-) -> Result<Option<RouteReceipt>, FocusError> {
-    let trimmed = turn.text.trim();
-    if trimmed.is_empty() || trimmed.starts_with("Event:") || is_trivial_acknowledgement(trimmed) {
+    extraction: &TurnExtraction,
+    meta: &HashMap<String, CandidateMeta>,
+    now: FocusTimestamp,
+) -> Result<Option<SemanticRoute>, FocusError> {
+    if extraction.speech_act.is_conversational() || extraction.confidence < MIN_ROUTE_CONFIDENCE {
         return Ok(None);
     }
-
-    let substantive = extract_substantive_tokens(trimmed);
-    let has_frames = engine.frames().next().is_some();
-    if substantive.len() < MIN_SUBSTANTIVE_TOKENS && !has_frames {
-        return Ok(None);
-    }
-
+    ensure_semantic_router(engine)?;
     let before = engine.export_snapshot();
-    let prior_candidates: Vec<(CandidateId, BTreeSet<String>)> = engine
-        .candidates()
-        .map(|c| (c.id.clone(), c.keywords.clone()))
-        .collect();
-    let turn_stems: BTreeSet<&str> = substantive.iter().map(|t| normalize_stem(t)).collect();
-
     let receipt = engine.route_turn_with(
         turn,
-        &LexicalTurnScorer::new(),
-        &SubstantiveCandidateExtractor,
+        &SemanticTurnScorer::new(extraction),
+        &SemanticCandidateExtractor::new(extraction),
     )?;
-
-    match &receipt.decision {
+    let mut route = SemanticRoute {
+        receipt,
+        candidate_meta: None,
+        promoted_frame_id: None,
+        completed_steps: 0,
+        completed_frame: None,
+    };
+    match route.receipt.decision.clone() {
+        RouteDecision::Abstain { .. } => {}
         RouteDecision::CreateCandidate {
             candidate_id,
-            promoted_frame_id,
+            reinforcements,
             ..
         } => {
-            if substantive.len() < MIN_SUBSTANTIVE_TOKENS {
+            if extraction.speech_act != SpeechAct::NewWorkstream {
                 *engine = FocusEngine::from_snapshot(before)?;
                 return Ok(None);
             }
-            if promoted_frame_id.is_some() {
-                let coherent = prior_candidates
-                    .iter()
-                    .find(|(id, _)| id == candidate_id)
-                    .is_some_and(|(_, kws)| {
-                        let cand_stems: BTreeSet<&str> =
-                            kws.iter().map(|t| normalize_stem(t)).collect();
-                        cand_stems.intersection(&turn_stems).count()
-                            >= MIN_PROMOTION_SHARED_KEYWORDS
-                    });
-                if !coherent {
-                    *engine = FocusEngine::from_snapshot(before)?;
-                    return Ok(None);
+            let prior = meta.get(candidate_id.as_str());
+            let merged = CandidateMeta {
+                candidate_id: candidate_id.as_str().to_owned(),
+                confidence: prior.map_or(extraction.confidence, |m| {
+                    m.confidence.max(extraction.confidence)
+                }),
+                goal_summary: if extraction.goal_summary.is_empty() {
+                    prior.map_or_default(|m| m.goal_summary.clone())
+                } else {
+                    extraction.goal_summary.clone()
+                },
+                steps: if extraction.steps.is_empty() {
+                    prior.map_or_default(|m| m.steps.clone())
+                } else {
+                    extraction.steps.clone()
+                },
+            };
+            if merged.confidence >= PROMOTE_CONFIDENCE
+                || reinforcements >= REINFORCEMENTS_TO_PROMOTE
+            {
+                let frame_id =
+                    promote_semantic_candidate(engine, &candidate_id, &merged, None, true, now)?;
+                route.promoted_frame_id = Some(frame_id);
+            } else {
+                route.candidate_meta = Some(merged);
+            }
+        }
+        RouteDecision::Attach { frame_id, .. } => {
+            if parse_task_id_from_frame(&frame_id).is_none() {
+                route.completed_steps =
+                    complete_steps(engine, &frame_id, &extraction.completed_step_ids, now);
+                if !extraction.steps.is_empty() && !engine.steps().any(|s| s.frame_id == frame_id) {
+                    add_plan_steps(engine, &frame_id, &extraction.steps, now)?;
+                }
+                if extraction.speech_act == SpeechAct::CompleteActive
+                    && extraction.confidence >= PROMOTE_CONFIDENCE
+                {
+                    engine.complete_frame(&frame_id, now)?;
+                    route.completed_frame = Some(frame_id);
                 }
             }
         }
-        RouteDecision::Attach { .. } | RouteDecision::Abstain { .. } => {}
     }
+    Ok(Some(route))
+}
 
-    Ok(Some(receipt))
+/// Promotes `candidate_id` into a frame with a semantic id, the synthesized goal as its
+/// summary (never the raw evidence text) and the proposed steps as a precedence chain.
+fn promote_semantic_candidate(
+    engine: &mut FocusEngine,
+    candidate_id: &CandidateId,
+    meta: &CandidateMeta,
+    frame_id: Option<FrameId>,
+    push: bool,
+    now: FocusTimestamp,
+) -> Result<FrameId, FocusError> {
+    let title = engine
+        .candidates()
+        .find(|c| &c.id == candidate_id)
+        .map(|c| c.provisional_title.clone())
+        .ok_or_else(|| FocusError::CandidateNotFound(candidate_id.clone()))?;
+    let frame_id = frame_id
+        .unwrap_or_else(|| generated_frame_id(engine, &format!("{SEMANTIC_FRAME_PREFIX}{title}")));
+    engine.promote_candidate(candidate_id, Some(frame_id.clone()), push, now)?;
+    set_frame_summary(engine, &frame_id, &meta.goal_summary)?;
+    if !meta.steps.is_empty() {
+        add_plan_steps(engine, &frame_id, &meta.steps, now)?;
+    }
+    Ok(frame_id)
+}
+
+fn set_frame_summary(
+    engine: &mut FocusEngine,
+    frame_id: &FrameId,
+    summary: &str,
+) -> Result<(), FocusError> {
+    let mut snap = engine.export_snapshot();
+    if let Some(frame) = snap.frames.iter_mut().find(|f| &f.id == frame_id) {
+        summary.clone_into(&mut frame.summary);
+        frame.recent_turns.clear();
+    }
+    *engine = FocusEngine::from_snapshot(snap)?;
+    Ok(())
+}
+
+/// Adds `steps` to `frame_id` in order, each blocked by the one before it.
+fn add_plan_steps(
+    engine: &mut FocusEngine,
+    frame_id: &FrameId,
+    steps: &[String],
+    now: FocusTimestamp,
+) -> Result<(), FocusError> {
+    let mut previous: Option<StepId> = None;
+    for title in steps.iter().take(MAX_STEPS) {
+        let id = next_generated_step_id(engine, frame_id);
+        engine.add_step(FocusStep::new(
+            id.clone(),
+            frame_id.clone(),
+            title.as_str(),
+            now,
+        ))?;
+        if let Some(prev) = previous.replace(id.clone()) {
+            engine.add_edge(FocusEdge::precedence_steps(prev, id), now)?;
+        }
+    }
+    Ok(())
+}
+
+fn complete_steps(
+    engine: &mut FocusEngine,
+    frame_id: &FrameId,
+    ids: &[String],
+    now: FocusTimestamp,
+) -> usize {
+    let mut done = 0;
+    for raw in ids {
+        let id = StepId::new(raw.as_str());
+        let open = engine
+            .step(&id)
+            .is_some_and(|s| &s.frame_id == frame_id && !s.status.is_satisfied());
+        if open
+            && engine
+                .update_step_status(&id, StepStatus::Done, None, now)
+                .is_ok()
+        {
+            done += 1;
+        }
+    }
+    done
 }
 
 /// Structured domain/infrastructure error mapped to HTTP status codes or MCP refusals.
@@ -681,7 +287,9 @@ struct FocusStats {
     routed_turns: AtomicU64,
     signals_scored: AtomicU64,
     task_syncs: AtomicU64,
+    abstained_turns: AtomicU64,
     last_route_decision: Mutex<Option<String>>,
+    last_abstain_reason: Mutex<Option<String>>,
 }
 
 #[derive(Debug)]
@@ -690,6 +298,7 @@ struct FocusServiceInner {
     persistence: OnceLock<FocusPersistence>,
     scope_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     stats: FocusStats,
+    extraction: FocusExtraction,
 }
 
 /// Shared, cheaply cloneable Focus plugin coordinator used by hooks, MCP tools, and HTTP routes.
@@ -700,20 +309,243 @@ pub(crate) struct FocusService {
 
 impl Default for FocusService {
     fn default() -> Self {
-        Self::new()
+        Self::new(FocusExtraction::default())
     }
 }
 
 impl FocusService {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(extraction: FocusExtraction) -> Self {
         Self {
             inner: Arc::new(FocusServiceInner {
                 ctx: OnceLock::new(),
                 persistence: OnceLock::new(),
                 scope_locks: Mutex::new(HashMap::new()),
                 stats: FocusStats::default(),
+                extraction,
             }),
         }
+    }
+
+    /// The extraction mode and its latest abstention, for status DTOs.
+    pub(crate) fn extraction_status(&self) -> FocusExtractionStatusView {
+        let extraction = &self.inner.extraction;
+        let mode = extraction.mode();
+        FocusExtractionStatusView {
+            mode,
+            label: match mode {
+                ExtractionMode::PerceiveLocal => "Perceive",
+                ExtractionMode::LlmStructured => "Semantic model",
+                ExtractionMode::ManualAndTasksOnly => "Tasks & Manual",
+            }
+            .to_owned(),
+            perceive_ready: extraction.perceive.as_ref().is_some_and(|p| p.is_ready()),
+            structured_configured: extraction.structured.is_some(),
+            abstained_turns: self.inner.stats.abstained_turns.load(Ordering::Relaxed),
+            last_abstain_reason: self
+                .inner
+                .stats
+                .last_abstain_reason
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        }
+    }
+
+    fn record_abstain(&self, reason: &str) {
+        self.inner
+            .stats
+            .abstained_turns
+            .fetch_add(1, Ordering::Relaxed);
+        *self
+            .inner
+            .stats
+            .last_abstain_reason
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(reason.to_owned());
+        *self
+            .inner
+            .stats
+            .last_route_decision
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some("abstain".to_owned());
+    }
+
+    /// Loads `scope` and runs the hygiene sweep on it, saving and logging when it removed
+    /// anything; also drops metadata of candidates that are gone. Callers hold the scope lock.
+    async fn load_clean(
+        &self,
+        room: RoomId,
+        scope: &ScopeId,
+        now: FocusTimestamp,
+    ) -> Result<
+        (
+            FocusEngine,
+            HashMap<String, CandidateMeta>,
+            FocusSweepReport,
+        ),
+        PluginError,
+    > {
+        let persistence = self.persistence()?;
+        let mut engine = persistence.load_engine(scope).await?;
+        let stored = persistence.candidate_meta(scope).await?;
+        let report = sweep_engine(&mut engine, &stored, now)
+            .map_err(|err| PluginError::Storage(err.to_string()))?;
+        if report.changed() {
+            persistence
+                .save_engine(Some(room), &engine, now.as_secs())
+                .await?;
+            persistence
+                .append_event(
+                    scope,
+                    "swept",
+                    "Swept stale focus candidates and placeholder frames",
+                    &json!(report),
+                    now.as_secs(),
+                )
+                .await?;
+        }
+        let keep: BTreeSet<String> = engine
+            .candidates()
+            .map(|c| c.id.as_str().to_owned())
+            .collect();
+        if stored.keys().any(|id| !keep.contains(id)) {
+            persistence
+                .prune_candidate_meta(scope, &stored, &keep)
+                .await?;
+        }
+        let meta = stored
+            .into_iter()
+            .filter(|(id, _)| keep.contains(id))
+            .collect();
+        Ok((engine, meta, report))
+    }
+
+    async fn state_view(
+        &self,
+        room: RoomId,
+        engine: &FocusEngine,
+        meta: &HashMap<String, CandidateMeta>,
+        now: FocusTimestamp,
+    ) -> Result<FocusRoomStateResponse, FocusOpError> {
+        let persistence = self.persistence()?;
+        let signals = persistence
+            .recent_signals(&room_scope(room), RECENT_SIGNALS_LIMIT)
+            .await?;
+        build_room_state_view(
+            room.get(),
+            engine,
+            meta,
+            signals,
+            self.extraction_status(),
+            now,
+        )
+    }
+
+    /// Runs the hygiene sweep on `room` now and returns what it removed with the new state.
+    pub(crate) async fn sweep_room(
+        &self,
+        room: RoomId,
+    ) -> Result<FocusSweepResponse, FocusOpError> {
+        let scope = room_scope(room);
+        let lock = self.scope_lock(&scope);
+        let _guard = lock.lock().await;
+        let now = now_focus_ts();
+        let (engine, meta, report) = self.load_clean(room, &scope, now).await?;
+        if report.changed() {
+            self.publish_event(
+                "stack_updated",
+                json!({
+                    "roomId": room.get(),
+                    "scopeId": scope.as_str(),
+                    "reason": "swept",
+                    "activeFrameId": engine.active_frame().map(|f| f.id.as_str()),
+                    "stackDepth": engine.focus_stack().len(),
+                    "frameCount": engine.frames().count(),
+                    "candidateCount": engine.candidates().count(),
+                }),
+            );
+        }
+        let state = self.state_view(room, &engine, &meta, now).await?;
+        Ok(FocusSweepResponse { report, state })
+    }
+
+    async fn extraction_input(
+        &self,
+        room: RoomId,
+        engine: &FocusEngine,
+        recent: &[TurnMessageSummary],
+        turn_text: String,
+    ) -> ExtractionInput {
+        let recent_assistant_summary = recent
+            .iter()
+            .rev()
+            .find(|m| m.author == "assistant")
+            .map(|m| truncate_chars(m.text.trim(), EXTRACTION_REPLY_CHARS))
+            .filter(|s| !s.is_empty());
+        let mut steps: BTreeMap<String, Vec<StepBrief>> = BTreeMap::new();
+        for step in engine.steps() {
+            steps
+                .entry(step.frame_id.as_str().to_owned())
+                .or_default()
+                .push(StepBrief {
+                    id: step.id.as_str().to_owned(),
+                    title: step.title.clone(),
+                    status: step.status.as_str().to_owned(),
+                });
+        }
+        let frames: Vec<FocusFrame> = engine.frames().cloned().collect();
+        let (active_frame, suspended_frames) = frame_briefs(
+            &frames,
+            engine.focus_stack(),
+            &steps,
+            EXTRACTION_SUSPENDED_FRAMES,
+        );
+        let room_open_tasks = match self.room_open_tasks(room).await {
+            Ok(tasks) => tasks,
+            Err(err) => {
+                tracing::debug!(%err, "focus could not list the room's open tasks");
+                Vec::new()
+            }
+        };
+        ExtractionInput {
+            turn_text,
+            recent_assistant_summary,
+            active_frame,
+            suspended_frames,
+            room_open_tasks,
+        }
+    }
+
+    async fn room_open_tasks(&self, room: RoomId) -> Result<Vec<TaskBrief>, PluginError> {
+        let ctx = self.context()?;
+        let tasks = ctx.task_reader()?;
+        let open =
+            |t: &TaskSummary| !matches!(t.status, CoreTaskStatus::Done | CoreTaskStatus::Canceled);
+        let brief = |t: TaskSummary| TaskBrief {
+            key: t.id.key(),
+            title: t.title,
+            status: t.status.as_str().to_owned(),
+        };
+        let mut out = Vec::new();
+        if let Some(linked) = ctx
+            .room_reader()?
+            .get_room(room)
+            .await?
+            .and_then(|r| r.task)
+            && let Some(task) = tasks.get_task(linked).await?
+            && open(&task)
+        {
+            out.push(brief(task));
+        }
+        if room == RoomId::MAIN {
+            for task in tasks.list_open_tasks(8).await? {
+                let key = task.id.key();
+                if !out.iter().any(|t| t.key == key) {
+                    out.push(brief(task));
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Binds kernel handles after verifying every declared capability is available.
@@ -779,27 +611,23 @@ impl FocusService {
         }
     }
 
-    /// Reads the complete Focus Stack + DAG state for `room`.
+    /// Reads the complete Focus Stack + DAG state for `room` (after the hygiene sweep).
     pub(crate) async fn room_state(
         &self,
         room: RoomId,
     ) -> Result<FocusRoomStateResponse, FocusOpError> {
-        let persistence = self.persistence()?;
         let scope = room_scope(room);
         let lock = self.scope_lock(&scope);
         let _guard = lock.lock().await;
-        let engine = persistence.load_engine(&scope).await?;
-        let signals = persistence
-            .recent_signals(&scope, RECENT_SIGNALS_LIMIT)
-            .await?;
         let now = now_focus_ts();
-        build_room_state_view(room.get(), &engine, signals, now)
+        let (engine, meta, _) = self.load_clean(room, &scope, now).await?;
+        self.state_view(room, &engine, &meta, now).await
     }
 
     /// Aggregates cross-room scopes, task frontiers, and runtime metrics.
     pub(crate) async fn summary(&self) -> Result<FocusSummaryResponse, FocusOpError> {
         let Some(persistence) = self.inner.persistence.get() else {
-            return Ok(empty_summary_response());
+            return Ok(empty_summary_response(self.extraction_status()));
         };
 
         let records = persistence.list_all_snapshots().await?;
@@ -868,6 +696,7 @@ impl FocusService {
             signals_scored: self.inner.stats.signals_scored.load(Ordering::Relaxed),
             task_syncs: self.inner.stats.task_syncs.load(Ordering::Relaxed),
             last_route_decision,
+            extraction: self.extraction_status(),
         })
     }
 
@@ -877,24 +706,18 @@ impl FocusService {
         &self,
         req: FocusFrameActionRequest,
     ) -> Result<FocusRoomStateResponse, FocusOpError> {
-        let room_id = req.room_id.unwrap_or(1);
-        let room = RoomId::new(room_id);
+        let room = RoomId::new(req.room_id.unwrap_or(1));
         let scope = room_scope(room);
-        let persistence = self.persistence()?;
         let lock = self.scope_lock(&scope);
         let _guard = lock.lock().await;
 
-        let mut engine = persistence.load_engine(&scope).await?;
         let now = now_focus_ts();
-        let (action, audit_summary) = apply_frame_mutation(&mut engine, &scope, req, now)?;
+        let (mut engine, meta, _) = self.load_clean(room, &scope, now).await?;
+        let (action, audit_summary) = apply_frame_mutation(&mut engine, &scope, req, &meta, now)?;
 
         self.save_and_broadcast(room, &engine, &action, &audit_summary, now)
             .await?;
-
-        let signals = persistence
-            .recent_signals(&scope, RECENT_SIGNALS_LIMIT)
-            .await?;
-        build_room_state_view(room_id, &engine, signals, now)
+        self.state_view(room, &engine, &meta, now).await
     }
 
     /// Adds or updates a `FocusStep` inside a room's Focus DAG and emits `stack_updated`.
@@ -902,15 +725,13 @@ impl FocusService {
         &self,
         req: FocusStepMutationRequest,
     ) -> Result<FocusRoomStateResponse, FocusOpError> {
-        let room_id = req.room_id.unwrap_or(1);
-        let room = RoomId::new(room_id);
+        let room = RoomId::new(req.room_id.unwrap_or(1));
         let scope = room_scope(room);
-        let persistence = self.persistence()?;
         let lock = self.scope_lock(&scope);
         let _guard = lock.lock().await;
 
-        let mut engine = persistence.load_engine(&scope).await?;
         let now = now_focus_ts();
+        let (mut engine, meta, _) = self.load_clean(room, &scope, now).await?;
         let (action, audit_summary) = apply_step_change(&mut engine, &req, now)?;
 
         self.save_and_broadcast(
@@ -921,11 +742,7 @@ impl FocusService {
             now,
         )
         .await?;
-
-        let signals = persistence
-            .recent_signals(&scope, RECENT_SIGNALS_LIMIT)
-            .await?;
-        build_room_state_view(room_id, &engine, signals, now)
+        self.state_view(room, &engine, &meta, now).await
     }
 
     /// Validates and inserts a `Precedence` or `Dominance` edge into the Focus DAG.
@@ -933,26 +750,20 @@ impl FocusService {
         &self,
         req: FocusEdgeCreateRequest,
     ) -> Result<FocusRoomStateResponse, FocusOpError> {
-        let room_id = req.room_id.unwrap_or(1);
-        let room = RoomId::new(room_id);
+        let room = RoomId::new(req.room_id.unwrap_or(1));
         let scope = room_scope(room);
-        let persistence = self.persistence()?;
         let lock = self.scope_lock(&scope);
         let _guard = lock.lock().await;
 
-        let mut engine = persistence.load_engine(&scope).await?;
         let now = now_focus_ts();
+        let (mut engine, meta, _) = self.load_clean(room, &scope, now).await?;
         let edge = build_focus_edge(&req)?;
         let summary = format!("Linked {} {} -> {}", edge.kind, edge.from, edge.to);
         engine.add_edge(edge, now)?;
 
         self.save_and_broadcast(room, &engine, "edge_added", &summary, now)
             .await?;
-
-        let signals = persistence
-            .recent_signals(&scope, RECENT_SIGNALS_LIMIT)
-            .await?;
-        build_room_state_view(room_id, &engine, signals, now)
+        self.state_view(room, &engine, &meta, now).await
     }
 
     /// `before_turn_context`: packs Focus stack & DAG context within budget using `bunyan_focus` MCKP.
@@ -1009,10 +820,16 @@ impl FocusService {
         }])
     }
 
-    /// `after_turn`: evaluates Sticky-CRP 3-way routing, persists updated snapshot, and emits
-    /// `PluginEvent` (`stack_updated` | `candidate_created` | `abstained`) onto `KernelEventBus`.
+    /// `after_turn`: reads the owner's turn through the semantic tiers (Perceive, structured
+    /// extractor, abstain); a validated reading is routed by `bunyan_focus` Sticky-CRP, the
+    /// snapshot persisted and a `PluginEvent` (`stack_updated` | `candidate_created` |
+    /// `abstained`) emitted. Abstentions never change Focus state.
     pub(crate) async fn after_turn(&self, event: &TurnCompletedEvent) -> Result<(), PluginError> {
         if matches!(event.outcome, TurnOutcome::Stopped | TurnOutcome::Failed) {
+            return Ok(());
+        }
+        if self.inner.extraction.mode() == ExtractionMode::ManualAndTasksOnly {
+            self.record_abstain("no semantic extractor configured");
             return Ok(());
         }
 
@@ -1027,25 +844,74 @@ impl FocusService {
         }
 
         let scope = room_scope(event.room);
+        let ts = to_focus_ts(event.completed_at);
+        // What the extractor reads is taken under the lock; the lock is not held while a
+        // model answers.
+        let (input, frames) = {
+            let lock = self.scope_lock(&scope);
+            let _guard = lock.lock().await;
+            let (engine, _, _) = self.load_clean(event.room, &scope, ts).await?;
+            let input = self
+                .extraction_input(event.room, &engine, &recent, text.clone())
+                .await;
+            (input, engine.frames().cloned().collect::<Vec<_>>())
+        };
+
+        let outcome = self
+            .inner
+            .extraction
+            .read_turn(event.room, event.prompt_message_id, &input, &frames)
+            .await;
+        let (mode, extraction) = match outcome {
+            ExtractionOutcome::Route { mode, extraction } => (mode, extraction),
+            ExtractionOutcome::Abstain { mode, reason } => {
+                return self.log_abstain(event, &scope, mode, &reason, ts).await;
+            }
+        };
+
         let lock = self.scope_lock(&scope);
         let _guard = lock.lock().await;
-        let mut engine = persistence.load_engine(&scope).await?;
-
-        let ts = to_focus_ts(event.completed_at);
+        let (mut engine, mut meta, _) = self.load_clean(event.room, &scope, ts).await?;
         let turn = TurnRecord::new(
             format!("msg-{}", event.prompt_message_id.get()),
             scope.clone(),
             text,
             ts,
         );
-        let Some(receipt) = route_turn_with_hygiene(&mut engine, turn)
+        let Some(route) = route_semantic_turn(&mut engine, turn, &extraction, &meta, ts)
             .map_err(|err| PluginError::HookFailed(err.to_string()))?
         else {
+            self.record_abstain("the reading did not route to a frame or a new workstream");
             return Ok(());
         };
 
-        let (topic, decision_label, payload) =
-            route_outcome_details(&engine, event.room, &scope, &receipt.decision);
+        if let Some(candidate) = &route.candidate_meta {
+            persistence
+                .put_candidate_meta(&scope, candidate, ts.as_secs())
+                .await?;
+            meta.insert(candidate.candidate_id.clone(), candidate.clone());
+        }
+        sweep_engine(&mut engine, &meta, ts)
+            .map_err(|err| PluginError::HookFailed(err.to_string()))?;
+        let keep: BTreeSet<String> = engine
+            .candidates()
+            .map(|c| c.id.as_str().to_owned())
+            .collect();
+        persistence
+            .prune_candidate_meta(&scope, &meta, &keep)
+            .await?;
+
+        let (topic, decision_label, mut payload) =
+            route_outcome_details(&engine, event.room, &scope, &route.receipt.decision);
+        enrich_route_payload(&mut payload, mode, &extraction, &route);
+        let (topic, decision_label) = if route.promoted_frame_id.is_some() {
+            ("stack_updated", "candidate_promoted")
+        } else {
+            (topic, decision_label)
+        };
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert("decision".to_owned(), json!(decision_label));
+        }
 
         persistence
             .save_engine(Some(event.room), &engine, ts.as_secs())
@@ -1054,12 +920,18 @@ impl FocusService {
             .append_event(
                 &scope,
                 topic,
-                &format!("Routed turn {} -> {decision_label}", receipt.turn_id),
+                &format!("Routed turn {} -> {decision_label}", route.receipt.turn_id),
                 &payload,
                 ts.as_secs(),
             )
             .await?;
 
+        self.record_route(decision_label);
+        self.publish_event(topic, payload);
+        Ok(())
+    }
+
+    fn record_route(&self, decision_label: &str) {
         self.inner
             .stats
             .routed_turns
@@ -1070,12 +942,43 @@ impl FocusService {
             .last_route_decision
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(decision_label.to_owned());
+    }
 
-        self.publish_event(topic, payload);
+    async fn log_abstain(
+        &self,
+        event: &TurnCompletedEvent,
+        scope: &ScopeId,
+        mode: ExtractionMode,
+        reason: &str,
+        ts: FocusTimestamp,
+    ) -> Result<(), PluginError> {
+        self.record_abstain(reason);
+        let payload = json!({
+            "roomId": event.room.get(),
+            "scopeId": scope.as_str(),
+            "decision": "abstain",
+            "mode": mode,
+            "reason": reason,
+        });
+        self.persistence()?
+            .append_event(
+                scope,
+                "abstained",
+                &format!(
+                    "Abstained on msg-{}: {reason}",
+                    event.prompt_message_id.get()
+                ),
+                &payload,
+                ts.as_secs(),
+            )
+            .await?;
+        self.publish_event("abstained", payload);
         Ok(())
     }
 
-    /// `on_task_event`: synchronizes task lifecycle and plan updates into Focus frames and DAG edges.
+    /// `on_task_event`: grounds Focus in task plans. Rooms linked to the task get a task frame
+    /// whose steps mirror the plan (created once the plan has steps, so no empty
+    /// placeholders); the main room only keeps a task frame it already holds up to date.
     pub(crate) async fn on_task_event(
         &self,
         event: &TaskLifecycleEvent,
@@ -1088,19 +991,32 @@ impl FocusService {
             Some(parent_id) => ctx.task_reader()?.get_task(parent_id).await?,
             None => None,
         };
+        let plan = ctx.task_reader()?.task_plan(event.task_id).await?;
+        let frame_id = task_frame_id(event.task_id.get());
         let rooms = ctx.room_reader()?.list_rooms().await?;
-        let mut target_rooms = vec![RoomId::MAIN];
-        for room in rooms {
-            if room.task == Some(event.task_id) && !target_rooms.contains(&room.id) {
-                target_rooms.push(room.id);
-            }
+        let mut target_rooms: Vec<RoomId> = rooms
+            .iter()
+            .filter(|r| r.task == Some(event.task_id) && !r.archived)
+            .map(|r| r.id)
+            .collect();
+        if !target_rooms.contains(&RoomId::MAIN) {
+            target_rooms.push(RoomId::MAIN);
         }
 
+        let ts = to_focus_ts(event.occurred_at);
         for room in target_rooms {
             let scope = room_scope(room);
             let lock = self.scope_lock(&scope);
             let _guard = lock.lock().await;
-            let mut engine = persistence.load_engine(&scope).await?;
+            let (mut engine, _, _) = self.load_clean(room, &scope, ts).await?;
+            let linked = room != RoomId::MAIN
+                || rooms
+                    .iter()
+                    .any(|r| r.id == RoomId::MAIN && r.task == Some(event.task_id));
+            let has_frame = engine.frame(&frame_id).is_some();
+            if !has_frame && (!linked || plan.is_empty()) {
+                continue;
+            }
             let payload = sync_task_into_engine(
                 &mut engine,
                 room,
@@ -1108,8 +1024,8 @@ impl FocusService {
                 event,
                 task_summary.as_ref(),
                 parent_summary.as_ref(),
+                &plan,
             )?;
-            let ts = to_focus_ts(event.occurred_at);
             persistence
                 .save_engine(Some(room), &engine, ts.as_secs())
                 .await?;
@@ -1209,7 +1125,29 @@ impl FocusService {
     }
 }
 
-fn empty_summary_response() -> FocusSummaryResponse {
+fn enrich_route_payload(
+    payload: &mut Value,
+    mode: ExtractionMode,
+    extraction: &TurnExtraction,
+    route: &SemanticRoute,
+) {
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("mode".to_owned(), json!(mode));
+        obj.insert("speechAct".to_owned(), json!(extraction.speech_act));
+        obj.insert("confidence".to_owned(), json!(extraction.confidence));
+        obj.insert(
+            "promotedFrameId".to_owned(),
+            json!(route.promoted_frame_id.as_ref().map(FrameId::as_str)),
+        );
+        obj.insert("completedSteps".to_owned(), json!(route.completed_steps));
+        obj.insert(
+            "completedFrameId".to_owned(),
+            json!(route.completed_frame.as_ref().map(FrameId::as_str)),
+        );
+    }
+}
+
+fn empty_summary_response(extraction: FocusExtractionStatusView) -> FocusSummaryResponse {
     FocusSummaryResponse {
         initialized: false,
         scopes: Vec::new(),
@@ -1221,6 +1159,7 @@ fn empty_summary_response() -> FocusSummaryResponse {
         signals_scored: 0,
         task_syncs: 0,
         last_route_decision: None,
+        extraction,
     }
 }
 
@@ -1228,6 +1167,7 @@ fn apply_frame_mutation(
     engine: &mut FocusEngine,
     scope: &ScopeId,
     req: FocusFrameActionRequest,
+    meta: &HashMap<String, CandidateMeta>,
     now: FocusTimestamp,
 ) -> Result<(String, String), FocusOpError> {
     let action = req.action.trim().to_ascii_lowercase();
@@ -1272,7 +1212,23 @@ fn apply_frame_mutation(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(FrameId::new);
-            let frame_id = engine.promote_candidate(&cand_id, target_frame_id, push_flag, now)?;
+            let candidate_meta =
+                meta.get(cand_id.as_str())
+                    .cloned()
+                    .unwrap_or_else(|| CandidateMeta {
+                        candidate_id: cand_id.as_str().to_owned(),
+                        confidence: 0.0,
+                        goal_summary: String::new(),
+                        steps: Vec::new(),
+                    });
+            let frame_id = promote_semantic_candidate(
+                engine,
+                &cand_id,
+                &candidate_meta,
+                target_frame_id,
+                push_flag,
+                now,
+            )?;
             format!(
                 "Promoted candidate {} into frame {}",
                 cand_id.as_str(),
@@ -1311,7 +1267,7 @@ fn create_frame_in_engine(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map_or_else(|| next_generated_frame_id(engine, title), FrameId::new);
+        .map_or_else(|| generated_frame_id(engine, title), FrameId::new);
     let mut frame = FocusFrame::new(frame_id.clone(), scope.clone(), title, now);
     if let Some(summary) = req.summary.as_deref().map(str::trim)
         && !summary.is_empty()
@@ -1517,26 +1473,24 @@ fn render_turn_context(
     Ok(sections.join("\n"))
 }
 
+/// The owner's prompt of the turn; never the assistant's reply or an automated event.
 fn extract_turn_prompt_text(
-    recent: &[emberhut_plugin_sdk::TurnMessageSummary],
+    recent: &[TurnMessageSummary],
     event: &TurnCompletedEvent,
 ) -> Option<String> {
-    let matched = recent.iter().find(|m| m.id == event.prompt_message_id);
-    if matched.is_some_and(|m| m.author == "event") {
-        return None;
-    }
-    matched
-        .or_else(|| recent.iter().rev().find(|m| m.author == "owner"))
+    recent
+        .iter()
+        .find(|m| m.id == event.prompt_message_id)
+        .filter(|m| m.author == "owner")
         .map(|m| m.text.trim().to_owned())
         .filter(|s| !s.is_empty())
-        .or_else(|| {
-            event
-                .reply_preview
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        })
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    match text.char_indices().nth(max_chars) {
+        Some((idx, _)) => format!("{}…", &text[..idx]),
+        None => text.to_owned(),
+    }
 }
 
 fn route_outcome_details(
@@ -1616,6 +1570,14 @@ fn route_outcome_details(
     }
 }
 
+fn task_frame_id(task: i64) -> FrameId {
+    FrameId::new(format!("task-{task}"))
+}
+
+fn task_step_id(task: i64, step: u32) -> StepId {
+    StepId::new(format!("task-{task}-step-{step}"))
+}
+
 fn sync_task_into_engine(
     engine: &mut FocusEngine,
     room: RoomId,
@@ -1623,9 +1585,10 @@ fn sync_task_into_engine(
     event: &TaskLifecycleEvent,
     task_summary: Option<&TaskSummary>,
     parent_summary: Option<&TaskSummary>,
+    plan: &[TaskPlanStepSummary],
 ) -> Result<Value, PluginError> {
     let ts = to_focus_ts(event.occurred_at);
-    let frame_id = FrameId::new(format!("task-{}", event.task_id.get()));
+    let frame_id = task_frame_id(event.task_id.get());
     let title = task_summary
         .map(|t| t.title.clone())
         .or_else(|| event.title.clone())
@@ -1633,7 +1596,7 @@ fn sync_task_into_engine(
     let effective_status = task_summary.map(|t| t.status).or(event.status);
 
     if let Some(parent) = parent_summary {
-        let parent_fid = FrameId::new(format!("task-{}", parent.id.get()));
+        let parent_fid = task_frame_id(parent.id.get());
         if engine.frame(&parent_fid).is_none() {
             let parent_frame = FocusFrame::new(parent_fid, scope.clone(), &parent.title, ts)
                 .with_keywords([format!("t-{}", parent.id.get())]);
@@ -1652,7 +1615,7 @@ fn sync_task_into_engine(
     )?;
 
     if let Some(parent) = parent_summary {
-        let parent_fid = FrameId::new(format!("task-{}", parent.id.get()));
+        let parent_fid = task_frame_id(parent.id.get());
         let has_edge = engine.edges().iter().any(|e| {
             e.kind == EdgeKind::Dominance
                 && e.from == NodeRef::Frame(parent_fid.clone())
@@ -1663,7 +1626,9 @@ fn sync_task_into_engine(
         }
     }
 
-    apply_task_status_and_plan(engine, &frame_id, effective_status, event, ts);
+    sync_plan_steps(engine, event.task_id.get(), &frame_id, plan, ts)
+        .map_err(|err| PluginError::HookFailed(err.to_string()))?;
+    apply_task_status(engine, &frame_id, effective_status, ts);
 
     let rollup = engine
         .progress_rollup()
@@ -1677,6 +1642,7 @@ fn sync_task_into_engine(
         "taskId": event.task_id.get(),
         "taskKind": event.kind,
         "frameId": frame_id.as_str(),
+        "planSteps": plan.len(),
         "progress": frame_progress,
         "activeFrameId": engine.active_frame().map(|f| f.id.as_str()),
         "stackDepth": engine.focus_stack().len(),
@@ -1692,6 +1658,15 @@ fn ensure_task_frame(
     event: &TaskLifecycleEvent,
     ts: FocusTimestamp,
 ) -> Result<(), PluginError> {
+    let describes_task = matches!(
+        event.kind,
+        TaskLifecycleKind::Created | TaskLifecycleKind::Updated
+    );
+    let summary = event
+        .summary
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| describes_task && !s.is_empty());
     if engine.frame(frame_id).is_none() {
         let push = effective_status == Some(CoreTaskStatus::Working)
             || (engine.active_frame().is_none()
@@ -1701,9 +1676,7 @@ fn ensure_task_frame(
                 ));
         let mut frame = FocusFrame::new(frame_id.clone(), scope.clone(), title, ts)
             .with_keywords([format!("t-{}", event.task_id.get())]);
-        if let Some(summary) = event.summary.as_deref().map(str::trim)
-            && !summary.is_empty()
-        {
+        if let Some(summary) = summary {
             frame = frame.with_summary(summary);
         }
         return engine
@@ -1718,8 +1691,7 @@ fn ensure_task_frame(
             title.clone_into(&mut existing.title);
             changed = true;
         }
-        if let Some(summary) = event.summary.as_deref().map(str::trim)
-            && !summary.is_empty()
+        if let Some(summary) = summary
             && existing.summary != summary
         {
             summary.clone_into(&mut existing.summary);
@@ -1737,11 +1709,76 @@ fn ensure_task_frame(
     Ok(())
 }
 
-fn apply_task_status_and_plan(
+const fn plan_state_to_step(state: StepState) -> StepStatus {
+    match state {
+        StepState::Todo => StepStatus::Todo,
+        StepState::Doing => StepStatus::Doing,
+        StepState::Done => StepStatus::Done,
+        StepState::Blocked => StepStatus::Blocked,
+        StepState::Skipped => StepStatus::Skipped,
+    }
+}
+
+/// Makes `frame_id`'s steps mirror the task plan: one step per plan step (title, state and
+/// note), steps no longer in the plan dropped.
+fn sync_plan_steps(
+    engine: &mut FocusEngine,
+    task: i64,
+    frame_id: &FrameId,
+    plan: &[TaskPlanStepSummary],
+    ts: FocusTimestamp,
+) -> Result<(), FocusError> {
+    let mut snap = engine.export_snapshot();
+    let wanted: BTreeMap<StepId, &TaskPlanStepSummary> =
+        plan.iter().map(|s| (task_step_id(task, s.id), s)).collect();
+    let before = snap.steps.len();
+    snap.steps
+        .retain(|s| &s.frame_id != frame_id || wanted.contains_key(&s.id));
+    let mut changed = snap.steps.len() != before;
+    for step in snap.steps.iter_mut().filter(|s| &s.frame_id == frame_id) {
+        let Some(source) = wanted.get(&step.id) else {
+            continue;
+        };
+        let status = plan_state_to_step(source.state);
+        let notes = source.note.clone().filter(|n| !n.trim().is_empty());
+        if step.title != source.title || step.status != status || step.notes != notes {
+            step.title.clone_from(&source.title);
+            step.status = status;
+            step.notes = notes;
+            step.updated_at = ts;
+            changed = true;
+        }
+    }
+    for (id, source) in &wanted {
+        if snap.steps.iter().any(|s| &s.id == id) {
+            continue;
+        }
+        let mut step = FocusStep::new(id.clone(), frame_id.clone(), source.title.as_str(), ts)
+            .with_status(plan_state_to_step(source.state));
+        if let Some(note) = source.note.as_deref().filter(|n| !n.trim().is_empty()) {
+            step = step.with_notes(note);
+        }
+        snap.steps.push(step);
+        changed = true;
+    }
+    if !changed {
+        return Ok(());
+    }
+    let live: BTreeSet<StepId> = snap.steps.iter().map(|s| s.id.clone()).collect();
+    snap.edges.retain(|e| {
+        [&e.from, &e.to].iter().all(|node| match node {
+            NodeRef::Step(id) => live.contains(id),
+            NodeRef::Frame(_) => true,
+        })
+    });
+    *engine = FocusEngine::from_snapshot(snap)?;
+    Ok(())
+}
+
+fn apply_task_status(
     engine: &mut FocusEngine,
     frame_id: &FrameId,
     effective_status: Option<CoreTaskStatus>,
-    event: &TaskLifecycleEvent,
     ts: FocusTimestamp,
 ) {
     match effective_status {
@@ -1760,30 +1797,6 @@ fn apply_task_status_and_plan(
             }
         }
         Some(CoreTaskStatus::Todo) | None => {}
-    }
-
-    if matches!(
-        event.kind,
-        TaskLifecycleKind::PlanSet | TaskLifecycleKind::PlanStepUpdated
-    ) && let Some(step_text) = event.summary.as_deref().map(str::trim)
-        && !step_text.is_empty()
-    {
-        let step_id = StepId::new(format!("task-{}-plan", event.task_id.get()));
-        if engine.step(&step_id).is_some() {
-            drop(engine.update_step_status(
-                &step_id,
-                StepStatus::Doing,
-                Some(step_text.to_owned()),
-                ts,
-            ));
-        } else {
-            drop(
-                engine.add_step(
-                    FocusStep::new(step_id, frame_id.clone(), step_text, ts)
-                        .with_status(StepStatus::Doing),
-                ),
-            );
-        }
     }
 }
 
@@ -1874,7 +1887,7 @@ fn parse_task_id_from_frame(frame_id: &FrameId) -> Option<i64> {
         .filter(|&id| id >= 1)
 }
 
-fn next_generated_frame_id(engine: &FocusEngine, title: &str) -> FrameId {
+fn generated_frame_id(engine: &FocusEngine, title: &str) -> FrameId {
     let mut slug = String::new();
     for ch in title.chars() {
         if ch.is_ascii_alphanumeric() {
@@ -1912,7 +1925,9 @@ fn next_generated_step_id(engine: &FocusEngine, frame_id: &FrameId) -> StepId {
 fn build_room_state_view(
     room_id: i64,
     engine: &FocusEngine,
+    meta: &HashMap<String, CandidateMeta>,
     recent_signals: Vec<FocusSignalView>,
+    extraction: FocusExtractionStatusView,
     now: FocusTimestamp,
 ) -> Result<FocusRoomStateResponse, FocusOpError> {
     let progress = engine.progress_rollup()?;
@@ -1920,7 +1935,7 @@ fn build_room_state_view(
     let frames = build_frame_views(engine, &progress, now);
     let steps = build_step_views(engine);
     let edges = build_edge_views(engine);
-    let candidates = build_candidate_views(engine);
+    let candidates = build_candidate_views(engine, meta);
     let stack = engine
         .focus_stack()
         .iter()
@@ -1940,8 +1955,22 @@ fn build_room_state_view(
         edges,
         candidates,
         recent_signals,
+        extraction,
         updated_at: snap.last_active_at.map_or(0, FocusTimestamp::as_secs),
     })
+}
+
+fn frame_origin(id: &FrameId) -> &'static str {
+    let raw = id.as_str();
+    if parse_task_id_from_frame(id).is_some() {
+        "task"
+    } else if raw.starts_with(SEMANTIC_FRAME_PREFIX) {
+        "semantic"
+    } else if raw.starts_with("frame-cand-") {
+        "legacy"
+    } else {
+        "manual"
+    }
 }
 
 fn build_return_stack(
@@ -1997,6 +2026,8 @@ fn build_frame_views(
                 activation: act,
                 recent_turn_count: f.recent_turns.len(),
                 updated_at: f.updated_at.as_secs(),
+                task_id: parse_task_id_from_frame(&f.id),
+                origin: frame_origin(&f.id).to_owned(),
             }
         })
         .collect();
@@ -2078,186 +2109,36 @@ fn build_edge_views(engine: &FocusEngine) -> Vec<FocusEdgeView> {
         .collect()
 }
 
-fn build_candidate_views(engine: &FocusEngine) -> Vec<FocusCandidateView> {
-    engine
+fn build_candidate_views(
+    engine: &FocusEngine,
+    meta: &HashMap<String, CandidateMeta>,
+) -> Vec<FocusCandidateView> {
+    let mut views: Vec<FocusCandidateView> = engine
         .candidates()
-        .map(|c| FocusCandidateView {
-            id: c.id.as_str().to_owned(),
-            provisional_title: c.provisional_title.clone(),
-            keywords: c.keywords.iter().cloned().collect(),
-            reinforcements: c.reinforcements,
-            created_at: c.created_at.as_secs(),
-            last_seen_at: c.last_seen_at.as_secs(),
+        .map(|c| {
+            let m = meta.get(c.id.as_str());
+            FocusCandidateView {
+                id: c.id.as_str().to_owned(),
+                provisional_title: c.provisional_title.clone(),
+                keywords: c.keywords.iter().cloned().collect(),
+                reinforcements: c.reinforcements,
+                created_at: c.created_at.as_secs(),
+                last_seen_at: c.last_seen_at.as_secs(),
+                confidence: m.map(|m| m.confidence),
+                goal_summary: m.map(|m| m.goal_summary.clone()).filter(|g| !g.is_empty()),
+                steps: m.map_or_default(|m| m.steps.clone()),
+            }
         })
-        .collect()
+        .collect();
+    views.sort_by(|a, b| {
+        b.confidence
+            .unwrap_or(0.0)
+            .total_cmp(&a.confidence.unwrap_or(0.0))
+            .then_with(|| b.last_seen_at.cmp(&a.last_seen_at))
+    });
+    views
 }
 
 #[cfg(test)]
-mod tests {
-    use bunyan_focus::{FocusEngine, FocusFrame, FrameId, ScopeId, Timestamp, TurnRecord};
-
-    use super::*;
-
-    fn test_scope() -> ScopeId {
-        ScopeId::new("room:test")
-    }
-
-    #[test]
-    fn trivial_acknowledgements_and_fillers_never_create_focus_or_candidates()
-    -> Result<(), FocusError> {
-        let scope = test_scope();
-        let mut engine = FocusEngine::new(scope.clone());
-
-        let trivial_inputs = [
-            "yes please",
-            "yes",
-            "yes perfect",
-            "ok",
-            "okay",
-            "sure",
-            "thanks",
-            "sounds good",
-            "okay also you designed a nice",
-        ];
-
-        for (idx, text) in trivial_inputs.iter().enumerate() {
-            let turn = TurnRecord::new(
-                format!("msg-trivial-{idx}"),
-                scope.clone(),
-                (*text).to_owned(),
-                Timestamp::new(1_700_000_000 + i64::try_from(idx).unwrap_or(0) * 10),
-            );
-            let receipt = route_turn_with_hygiene(&mut engine, turn)?;
-            assert!(
-                receipt.is_none(),
-                "expected trivial turn '{text}' to be ignored"
-            );
-        }
-
-        // Repeating conversational filler still must not create or promote a noisy frame/candidate.
-        let repeat_turn = TurnRecord::new(
-            "msg-repeat-filler",
-            scope,
-            "okay also you designed a nice".to_owned(),
-            Timestamp::new(1_700_000_500),
-        );
-        let repeat_receipt = route_turn_with_hygiene(&mut engine, repeat_turn)?;
-        assert!(repeat_receipt.is_none());
-        assert_eq!(engine.frames().count(), 0);
-        assert_eq!(engine.candidates().count(), 0);
-        assert!(engine.active_frame().is_none());
-        Ok(())
-    }
-
-    #[test]
-    fn substantive_coherent_turns_promote_without_mid_sentence_chopping() -> Result<(), FocusError>
-    {
-        let scope = test_scope();
-        let mut engine = FocusEngine::new(scope.clone());
-
-        let first = TurnRecord::new(
-            "msg-1",
-            scope.clone(),
-            "Okay, let's deploy the API gateway canary rate limiter config across staging"
-                .to_owned(),
-            Timestamp::new(1_700_001_000),
-        );
-        let first_receipt = route_turn_with_hygiene(&mut engine, first)?;
-        assert!(matches!(
-            first_receipt.as_ref().map(|r| &r.decision),
-            Some(RouteDecision::CreateCandidate {
-                promoted_frame_id: None,
-                ..
-            })
-        ));
-        let candidate = engine.candidates().next();
-        assert!(candidate.is_some());
-        if let Some(c) = candidate {
-            assert!(!c.provisional_title.to_ascii_lowercase().starts_with("okay"));
-            assert!(!c.provisional_title.ends_with(" a"));
-        }
-
-        let second = TurnRecord::new(
-            "msg-2",
-            scope,
-            "Verify the API gateway canary rate limiter config metrics in staging".to_owned(),
-            Timestamp::new(1_700_001_030),
-        );
-        let second_receipt = route_turn_with_hygiene(&mut engine, second)?;
-        assert!(matches!(
-            second_receipt.as_ref().map(|r| &r.decision),
-            Some(RouteDecision::CreateCandidate {
-                promoted_frame_id: Some(_),
-                ..
-            })
-        ));
-        assert!(engine.active_frame().is_some());
-        Ok(())
-    }
-
-    #[test]
-    fn incoherent_unrelated_turns_stay_unpromoted_until_coherent() -> Result<(), FocusError> {
-        let scope = test_scope();
-        let mut engine = FocusEngine::new(scope.clone());
-
-        let first = TurnRecord::new(
-            "msg-a",
-            scope.clone(),
-            "Audit database backup retention policy before archival migration".to_owned(),
-            Timestamp::new(1_700_001_500),
-        );
-        let first_receipt = route_turn_with_hygiene(&mut engine, first)?;
-        assert!(first_receipt.is_some());
-        assert_eq!(engine.candidates().count(), 1);
-        assert!(engine.active_frame().is_none());
-
-        let unrelated = TurnRecord::new(
-            "msg-b",
-            scope,
-            "Schedule quarterly dental appointment next Thursday afternoon".to_owned(),
-            Timestamp::new(1_700_001_520),
-        );
-        let _second_receipt = route_turn_with_hygiene(&mut engine, unrelated)?;
-        assert!(engine.active_frame().is_none());
-        Ok(())
-    }
-
-    #[test]
-    fn competing_frames_preserve_abstain_even_on_short_queries() -> Result<(), FocusError> {
-        let scope = test_scope();
-        let mut engine = FocusEngine::new(scope.clone());
-        let now = Timestamp::new(1_700_002_000);
-
-        let mut alpha = FocusFrame::new(
-            FrameId::new("alpha"),
-            scope.clone(),
-            "Alpha gateway cache",
-            now,
-        );
-        alpha.keywords = ["alpha", "gateway", "cache"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-        engine.create_frame(alpha, true)?;
-
-        let mut beta = FocusFrame::new(
-            FrameId::new("beta"),
-            scope.clone(),
-            "Beta gateway cache",
-            now,
-        );
-        beta.keywords = ["beta", "gateway", "cache"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-        engine.create_frame(beta, true)?;
-
-        let turn = TurnRecord::new("msg-ambig", scope, "gateway cache".to_owned(), now);
-        let receipt = route_turn_with_hygiene(&mut engine, turn)?;
-        assert!(matches!(
-            receipt.as_ref().map(|r| &r.decision),
-            Some(RouteDecision::Abstain { .. })
-        ));
-        Ok(())
-    }
-}
+#[path = "service_tests.rs"]
+mod tests;

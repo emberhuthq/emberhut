@@ -1,7 +1,7 @@
 //! Typed `OpenApiRouter` HTTP endpoints mounted under `/api/plugins/focus/*`.
 
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use emberhut_api::error::ErrorBody;
 use emberhut_core::RoomId;
@@ -10,7 +10,7 @@ use utoipa_axum::routes;
 
 use crate::dto::{
     FocusEdgeCreateRequest, FocusFrameActionRequest, FocusRoomStateResponse, FocusStateQuery,
-    FocusStepMutationRequest, FocusSummaryResponse,
+    FocusStepMutationRequest, FocusSummaryResponse, FocusSweepResponse,
 };
 use crate::service::{FocusOpError, FocusService};
 
@@ -23,6 +23,7 @@ pub(crate) fn router(service: FocusService) -> OpenApiRouter<()> {
         .routes(routes!(post_frames))
         .routes(routes!(post_steps))
         .routes(routes!(post_edges))
+        .routes(routes!(post_sweep))
         .with_state(service)
 }
 
@@ -162,4 +163,36 @@ async fn post_edges(
 ) -> RouteResult<FocusRoomStateResponse> {
     validate_dto(&body)?;
     service.add_edge(body).await.map(Json).map_err(map_op_err)
+}
+
+/// Clears legacy heuristic noise from a room's Focus state (word-sliced candidates, frames
+/// promoted from them, empty task placeholders) and caps candidates to the five most
+/// confident fresh semantic suggestions. Idempotent; the same sweep runs on every load.
+#[utoipa::path(
+    post,
+    path = "/rooms/{id}/sweep",
+    tag = "focus",
+    security(("bearer" = [])),
+    params(("id" = i64, Path, description = "Room id")),
+    responses(
+        (status = 200, description = "What was removed and the room's state after it", body = FocusSweepResponse),
+        (status = 400, description = "Invalid room id", body = ErrorBody),
+        (status = 401, description = "Sign-in is enforced and there is no session", body = ErrorBody),
+    )
+)]
+async fn post_sweep(
+    State(service): State<FocusService>,
+    Path(id): Path<i64>,
+) -> RouteResult<FocusSweepResponse> {
+    if id < 1 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorBody::new("room id must be >= 1")),
+        ));
+    }
+    service
+        .sweep_room(RoomId::new(id))
+        .await
+        .map(Json)
+        .map_err(map_op_err)
 }

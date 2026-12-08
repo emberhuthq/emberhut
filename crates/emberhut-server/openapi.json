@@ -12069,6 +12069,64 @@
         ]
       }
     },
+    "/api/plugins/focus/rooms/{id}/sweep": {
+      "post": {
+        "tags": [
+          "focus"
+        ],
+        "summary": "Clears legacy heuristic noise from a room's Focus state (word-sliced candidates, frames\npromoted from them, empty task placeholders) and caps candidates to the five most\nconfident fresh semantic suggestions. Idempotent; the same sweep runs on every load.",
+        "operationId": "post_sweep",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What was removed and the room's state after it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusSweepResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/plugins/briefings/summary": {
       "get": {
         "tags": [
@@ -20885,6 +20943,15 @@
           }
         }
       },
+      "ExtractionMode": {
+        "type": "string",
+        "description": "How Focus currently reads turns, as the status API reports it.",
+        "enum": [
+          "perceive_local",
+          "llm_structured",
+          "manual_and_tasks_only"
+        ]
+      },
       "Facet": {
         "type": "string",
         "description": "One of: state, project, area, owner, deadline, hard, decide, goal, hut, fresh, plan, size, priority, link. A newer server may send another word; clients keep it as it is.",
@@ -21365,7 +21432,8 @@
           "keywords",
           "reinforcements",
           "createdAt",
-          "lastSeenAt"
+          "lastSeenAt",
+          "steps"
         ],
         "properties": {
           "id": {
@@ -21397,6 +21465,28 @@
             "type": "integer",
             "format": "int64",
             "description": "Most recent reinforcement Unix timestamp in seconds."
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "Semantic extractor confidence in `[0, 1]`."
+          },
+          "goalSummary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One-sentence goal the extractor synthesized."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Steps the extractor proposed."
           }
         }
       },
@@ -21510,6 +21600,48 @@
           }
         }
       },
+      "FocusExtractionStatusView": {
+        "type": "object",
+        "description": "How Focus reads turns: the active semantic extraction mode, reported honestly.",
+        "required": [
+          "mode",
+          "label",
+          "perceiveReady",
+          "structuredConfigured",
+          "abstainedTurns"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/ExtractionMode",
+            "description": "`perceive_local`, `llm_structured` or `manual_and_tasks_only`."
+          },
+          "label": {
+            "type": "string",
+            "description": "Short label for the mode (`Perceive`, `Semantic model`, `Tasks & Manual`)."
+          },
+          "perceiveReady": {
+            "type": "boolean",
+            "description": "Perceive observes turns with a live, calibrated backend."
+          },
+          "structuredConfigured": {
+            "type": "boolean",
+            "description": "A structured model endpoint is configured."
+          },
+          "abstainedTurns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Turns read since start that left Focus unchanged.",
+            "minimum": 0
+          },
+          "lastAbstainReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the latest turn was left alone."
+          }
+        }
+      },
       "FocusFrameActionRequest": {
         "type": "object",
         "description": "Request body for `POST /api/plugins/focus/frames`.",
@@ -21620,7 +21752,8 @@
           "descendantCount",
           "activation",
           "recentTurnCount",
-          "updatedAt"
+          "updatedAt",
+          "origin"
         ],
         "properties": {
           "id": {
@@ -21706,6 +21839,18 @@
             "type": "integer",
             "format": "int64",
             "description": "Last modification Unix timestamp in seconds."
+          },
+          "taskId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Linked task number when the frame mirrors a task's plan (`task-<n>` frames)."
+          },
+          "origin": {
+            "type": "string",
+            "description": "Where the frame came from: `task`, `semantic`, `manual` or `legacy`."
           }
         }
       },
@@ -21836,6 +21981,7 @@
           "edges",
           "candidates",
           "recentSignals",
+          "extraction",
           "updatedAt"
         ],
         "properties": {
@@ -21903,6 +22049,10 @@
               "$ref": "#/components/schemas/FocusSignalView"
             },
             "description": "Recent scored inbound signals for this room."
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/FocusExtractionStatusView",
+            "description": "How Focus reads turns right now."
           },
           "updatedAt": {
             "type": "integer",
@@ -22193,7 +22343,8 @@
           "totalCandidates",
           "routedTurns",
           "signalsScored",
-          "taskSyncs"
+          "taskSyncs",
+          "extraction"
         ],
         "properties": {
           "initialized": {
@@ -22253,6 +22404,72 @@
               "null"
             ],
             "description": "Most recent Sticky-CRP routing outcome label, if any."
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/FocusExtractionStatusView",
+            "description": "How Focus reads turns right now."
+          }
+        }
+      },
+      "FocusSweepReport": {
+        "type": "object",
+        "description": "What one hygiene sweep removed.",
+        "required": [
+          "legacyCandidates",
+          "expiredCandidates",
+          "cappedCandidates",
+          "legacyFrames",
+          "placeholderTaskFrames",
+          "legacyTaskSteps"
+        ],
+        "properties": {
+          "legacyCandidates": {
+            "type": "integer",
+            "description": "Candidates the old word-slicing extractor made.",
+            "minimum": 0
+          },
+          "expiredCandidates": {
+            "type": "integer",
+            "description": "Semantic candidates past their time to live.",
+            "minimum": 0
+          },
+          "cappedCandidates": {
+            "type": "integer",
+            "description": "Semantic candidates beyond the visible cap.",
+            "minimum": 0
+          },
+          "legacyFrames": {
+            "type": "integer",
+            "description": "Step-less frames promoted from legacy candidates or titled as acknowledgements.",
+            "minimum": 0
+          },
+          "placeholderTaskFrames": {
+            "type": "integer",
+            "description": "Step-less task frames (placeholders until the task has a plan).",
+            "minimum": 0
+          },
+          "legacyTaskSteps": {
+            "type": "integer",
+            "description": "Old single \"current plan line\" pseudo-steps, replaced by real plan steps.",
+            "minimum": 0
+          }
+        }
+      },
+      "FocusSweepResponse": {
+        "type": "object",
+        "description": "Result of `POST /api/plugins/focus/rooms/{id}/sweep`.",
+        "required": [
+          "report",
+          "state"
+        ],
+        "properties": {
+          "report": {
+            "$ref": "#/components/schemas/FocusSweepReport",
+            "description": "What was removed."
+          },
+          "state": {
+            "$ref": "#/components/schemas/FocusRoomStateResponse",
+            "description": "The room's state after the sweep."
           }
         }
       },

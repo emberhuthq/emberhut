@@ -14,8 +14,8 @@ use emberhut_db::{MessageStore, PluginStore, ProjectStore, RoomStore, SqlValue, 
 use emberhut_plugin_sdk::{
     CalendarEventSummary, CalendarReader, DarkStatusReader, DarkStatusSnapshot, HealthReader,
     HealthSyncSnapshot, MemoryReader, MemorySnapshot, PluginError, PluginStorageBackend,
-    RecallIndexStats, RoomReader, RoomSummary, SqlParam, SqlRow, TaskReader, TaskSummary,
-    TurnMessageSummary, TurnReader,
+    RecallIndexStats, RoomReader, RoomSummary, SqlParam, SqlRow, TaskPlanStepSummary, TaskReader,
+    TaskSummary, TurnMessageSummary, TurnReader,
 };
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
@@ -82,6 +82,30 @@ impl TaskReader for KernelTaskReader {
                     updated_at: t.updated,
                     parent: t.parent,
                     project: t.pid,
+                })
+                .collect())
+        })
+    }
+
+    fn task_plan(
+        &self,
+        id: TaskId,
+    ) -> BoxFuture<'_, Result<Vec<TaskPlanStepSummary>, PluginError>> {
+        Box::pin(async move {
+            let plan = self
+                .tasks
+                .plan(id)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))?;
+            Ok(plan
+                .map_or_default(|p| p.steps)
+                .into_iter()
+                .map(|s| TaskPlanStepSummary {
+                    id: s.id,
+                    parent: s.parent,
+                    title: s.title,
+                    state: s.state,
+                    note: s.note,
                 })
                 .collect())
         })

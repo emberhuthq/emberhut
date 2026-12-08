@@ -29,6 +29,7 @@ pub mod environments;
 pub mod export;
 pub mod facts;
 pub mod family;
+pub mod focus_extraction;
 pub mod guard;
 pub mod hands;
 pub mod health;

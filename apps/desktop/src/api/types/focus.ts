@@ -3,6 +3,21 @@
 export type FocusFrameStatus = "active" | "suspended" | "completed" | "archived";
 export type FocusStepStatus = "todo" | "doing" | "done" | "blocked" | "skipped";
 
+/** How Focus reads owner turns: Perceive's calibrated lift, a structured model endpoint, or
+ * neither (Focus then changes only by hand, through agent tools and from task plans). */
+export type FocusExtractionMode = "perceive_local" | "llm_structured" | "manual_and_tasks_only";
+
+export interface FocusExtractionStatusView {
+  mode: FocusExtractionMode;
+  label: string;
+  perceiveReady: boolean;
+  structuredConfigured: boolean;
+  abstainedTurns: number;
+  lastAbstainReason?: string | null;
+}
+
+export type FocusFrameOrigin = "task" | "semantic" | "manual" | "legacy";
+
 export interface FocusStackEntryView {
   frameId: string;
   title: string;
@@ -30,6 +45,9 @@ export interface FocusFrameView {
   activation: number;
   recentTurnCount: number;
   updatedAt: number;
+  /** Linked task number when the frame mirrors a task's plan. */
+  taskId?: number | null;
+  origin?: FocusFrameOrigin;
 }
 
 export interface FocusStepView {
@@ -60,6 +78,10 @@ export interface FocusCandidateView {
   reinforcements: number;
   createdAt: number;
   lastSeenAt: number;
+  /** Semantic extractor confidence in [0, 1]. */
+  confidence?: number | null;
+  goalSummary?: string | null;
+  steps?: string[];
 }
 
 export interface FocusSignalView {
@@ -84,7 +106,22 @@ export interface FocusRoomStateResponse {
   edges: FocusEdgeView[];
   candidates: FocusCandidateView[];
   recentSignals: FocusSignalView[];
+  extraction?: FocusExtractionStatusView;
   updatedAt: number;
+}
+
+export interface FocusSweepReport {
+  legacyCandidates: number;
+  expiredCandidates: number;
+  cappedCandidates: number;
+  legacyFrames: number;
+  placeholderTaskFrames: number;
+  legacyTaskSteps: number;
+}
+
+export interface FocusSweepResponse {
+  report: FocusSweepReport;
+  state: FocusRoomStateResponse;
 }
 
 export interface FocusScopeSummary {
@@ -120,6 +157,7 @@ export interface FocusSummaryResponse {
   signalsScored: number;
   taskSyncs: number;
   lastRouteDecision?: string | null;
+  extraction?: FocusExtractionStatusView;
 }
 
 export interface FocusFrameActionRequest {

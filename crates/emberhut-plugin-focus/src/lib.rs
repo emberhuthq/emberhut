@@ -5,7 +5,9 @@
 
 pub mod dto;
 mod hooks;
+mod hygiene;
 mod routes;
+pub mod semantic;
 mod service;
 mod store;
 mod tools;
@@ -21,6 +23,7 @@ use emberhut_plugin_sdk::{
 use futures_util::future::BoxFuture;
 
 use crate::hooks::FocusHooks;
+use crate::semantic::FocusExtraction;
 use crate::service::FocusService;
 
 /// Canonical plugin identifier for Focus (`plugin_focus_*` tables, `/api/plugins/focus/*` routes).
@@ -46,10 +49,16 @@ const FOCUS_HOOKS: &[HookKind] = &[
     HookKind::OnSignalEvent,
 ];
 
-const FOCUS_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
-    version: 1,
-    name: Cow::Borrowed("focus_tables"),
-}];
+const FOCUS_MIGRATIONS: &[MigrationMeta] = &[
+    MigrationMeta {
+        version: 1,
+        name: Cow::Borrowed("focus_tables"),
+    },
+    MigrationMeta {
+        version: 2,
+        name: Cow::Borrowed("focus_candidate_meta"),
+    },
+];
 
 const FOCUS_UI_SLOTS: &[UiSlotDecl] = &[
     UiSlotDecl {
@@ -58,7 +67,7 @@ const FOCUS_UI_SLOTS: &[UiSlotDecl] = &[
         title: Cow::Borrowed("Focus Stack & Plan DAG"),
         description: Some(Cow::Borrowed(
             "Active discourse focus frame, weighted DAG progress, ready/blocked steps, \
-             candidates, and suspended return stack.",
+             semantic candidates, suspended return stack, and the active extraction mode.",
         )),
         route: Some(Cow::Borrowed("/api/plugins/focus/state")),
         priority: 80,
@@ -115,6 +124,7 @@ pub const FOCUS_MANIFEST: PluginManifest = PluginManifest {
 };
 
 const MIGRATION_0001: &str = include_str!("../migrations/0001_focus_tables.sql");
+const MIGRATION_0002: &str = include_str!("../migrations/0002_focus_candidate_meta.sql");
 
 /// Built-in Emberhut microkernel plugin wrapping [`bunyan_focus`].
 #[derive(Clone, Debug, Default)]
@@ -123,11 +133,19 @@ pub struct FocusPlugin {
 }
 
 impl FocusPlugin {
-    /// Creates a new uninitialized [`FocusPlugin`] instance ready for [`EmberhutPlugin`] boot.
+    /// Creates a new uninitialized [`FocusPlugin`] with no semantic extractor: Focus changes
+    /// only by hand, through agent tools and from task plans, and abstains on every turn.
     #[must_use]
     pub fn new() -> Self {
+        Self::with_extraction(FocusExtraction::default())
+    }
+
+    /// Creates a [`FocusPlugin`] reading turns through `extraction` (Perceive and/or a
+    /// structured model endpoint, wired by the host).
+    #[must_use]
+    pub fn with_extraction(extraction: FocusExtraction) -> Self {
         Self {
-            service: FocusService::new(),
+            service: FocusService::new(extraction),
         }
     }
 }
@@ -138,7 +156,10 @@ impl EmberhutPlugin for FocusPlugin {
     }
 
     fn migrations(&self) -> Vec<PluginMigration> {
-        vec![PluginMigration::named(1, "focus_tables", MIGRATION_0001)]
+        vec![
+            PluginMigration::named(1, "focus_tables", MIGRATION_0001),
+            PluginMigration::named(2, "focus_candidate_meta", MIGRATION_0002),
+        ]
     }
 
     fn init<'a>(&'a self, ctx: &'a PluginContext) -> BoxFuture<'a, Result<(), PluginError>> {
@@ -183,7 +204,7 @@ mod tests {
         assert_eq!(manifest.capabilities.len(), 10);
         assert_eq!(manifest.hooks.len(), 4);
         assert_eq!(manifest.ui_slots.len(), 4);
-        assert_eq!(plugin.migrations().len(), 1);
+        assert_eq!(plugin.migrations().len(), 2);
     }
 
     #[test]
@@ -201,5 +222,6 @@ mod tests {
         assert!(sql.contains("plugin_focus_events"));
         assert!(sql.contains("plugin_focus_signals"));
         assert!(!sql.contains("ON CONFLICT"));
+        assert!(MIGRATION_0002.contains("plugin_focus_candidate_meta"));
     }
 }

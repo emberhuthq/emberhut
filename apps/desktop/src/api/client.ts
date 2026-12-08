@@ -76,6 +76,7 @@ import type {
   FocusRoomStateResponse,
   FocusStepMutationRequest,
   FocusSummaryResponse,
+  FocusSweepResponse,
   FolderListing,
   FolderRoots,
   ForgetPreview,
@@ -510,6 +511,11 @@ export class EmberhutApiClient {
 
   createFocusEdge(request: FocusEdgeCreateRequest): Promise<FocusRoomStateResponse> {
     return this.post<FocusRoomStateResponse>("/api/plugins/focus/edges", request);
+  }
+
+  /** Clears legacy word-sliced noise and stale candidates from a room's Focus state. */
+  sweepFocusRoom(room: number): Promise<FocusSweepResponse> {
+    return this.post<FocusSweepResponse>(`/api/plugins/focus/rooms/${room}/sweep`, {});
   }
 
   getBriefingsSummary(signal?: AbortSignal): Promise<BriefingsSummaryResponse> {

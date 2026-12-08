@@ -48,16 +48,31 @@ pub use readers::{
 };
 pub use tool_registry::ToolRegistry;
 
-/// Built-in microkernel plugins registered at server startup (`ADR 0042`).
+/// Built-in microkernel plugins registered at server startup (`ADR 0042`), Focus reading
+/// turns through Perceive alone.
 #[must_use]
 pub fn builtin_plugins() -> Vec<Arc<dyn EmberhutPlugin>> {
+    builtin_plugins_with(None)
+}
+
+/// Built-in microkernel plugins, Focus reading turns through Perceive's per-turn lift and
+/// `structured` (a model endpoint answering strict JSON readings) when given.
+#[must_use]
+pub fn builtin_plugins_with(
+    structured: Option<Arc<dyn emberhut_plugin_focus::semantic::StructuredTurnExtractor>>,
+) -> Vec<Arc<dyn EmberhutPlugin>> {
+    let perceive = emberhut_plugin_perceive::PerceivePlugin::new();
+    let extraction =
+        crate::services::focus_extraction::focus_extraction(perceive.focus_feed(), structured);
     vec![
-        Arc::new(emberhut_plugin_focus::FocusPlugin::new()),
+        Arc::new(emberhut_plugin_focus::FocusPlugin::with_extraction(
+            extraction,
+        )),
         Arc::new(emberhut_plugin_briefings::BriefingsPlugin::new()),
         Arc::new(emberhut_plugin_memory::MemoryPlugin::new()),
         Arc::new(emberhut_plugin_health::HealthPlugin::new()),
         Arc::new(emberhut_plugin_dark::DarkPlugin::new()),
-        Arc::new(emberhut_plugin_perceive::PerceivePlugin::new()),
+        Arc::new(perceive),
         Arc::new(emberhut_plugin_jisr::JisrPlugin::new()),
     ]
 }

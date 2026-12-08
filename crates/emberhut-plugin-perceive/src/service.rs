@@ -36,6 +36,7 @@ use crate::dto::{
     PerceiveDecisionsResponse, PerceiveFeedbackRequest, PerceiveFeedbackResponse,
     PerceiveGrammarResponse, PerceiveSummaryResponse, PerceiveTelemetryView,
 };
+use crate::focus_feed::{FocusFeedState, PerceiveFocusSignal};
 use crate::manifest::{
     ArtifactVerification, CalibrationArtifact, RECOMMENDED_MODEL_ID, RECOMMENDED_MODEL_VERSION,
     RECOMMENDED_QUANTIZATIONS, load_and_verify_artifacts, normalize_sha256_hex,
@@ -157,6 +158,7 @@ struct PerceiveServiceInner {
     runtime: RwLock<PerceiveRuntimeState>,
     scope_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     telemetry: PerceiveTelemetry,
+    focus_feed: FocusFeedState,
 }
 
 /// Shared, cheaply cloneable Perceive service used by hooks, MCP tools, and HTTP routes.
@@ -184,8 +186,36 @@ impl PerceiveService {
                 runtime: RwLock::new(PerceiveRuntimeState::new(custom_backend)),
                 scope_locks: Mutex::new(HashMap::new()),
                 telemetry: PerceiveTelemetry::default(),
+                focus_feed: FocusFeedState::default(),
             }),
         }
+    }
+
+    /// `(observe_turns, backend kind, calibration loaded)` for [`crate::PerceiveFocusFeed`].
+    pub(crate) fn focus_readiness(&self) -> (bool, BackendKind, bool) {
+        let rt = self
+            .inner
+            .runtime
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (
+            rt.config.observe_turns,
+            rt.active_backend().kind(),
+            rt.calibration.is_some(),
+        )
+    }
+
+    pub(crate) fn inference_timeout(&self) -> Duration {
+        let rt = self
+            .inner
+            .runtime
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Duration::from_millis(rt.config.inference_timeout_ms)
+    }
+
+    pub(crate) fn focus_feed_state(&self) -> &FocusFeedState {
+        &self.inner.focus_feed
     }
 
     pub(crate) fn set_backend_override(&self, backend: Option<Arc<dyn PerceiveBackend>>) {
@@ -444,28 +474,46 @@ impl PerceiveService {
         let ctx = self.context()?;
         let persistence = self.persistence()?;
         let recent = ctx.turn_reader()?.recent_messages(event.room, 8).await?;
+        let unavailable = || {
+            self.inner.focus_feed.push(PerceiveFocusSignal::unavailable(
+                event.room,
+                event.prompt_message_id,
+            ));
+        };
         let Some(envelope) = build_turn_envelope(&recent, event) else {
+            unavailable();
             return Ok(());
         };
         let scope = envelope.scope.clone();
         let ts_secs = event.completed_at.as_second();
 
-        let lift_req = self
+        let lift_req = match self
             .prepare_envelope(persistence, &scope, &envelope, calibration.as_ref())
             .await
-            .map_err(PluginError::HookFailed)?;
+        {
+            Ok(req) => req,
+            Err(err) => {
+                unavailable();
+                return Err(PluginError::HookFailed(err));
+            }
+        };
 
         let raw_output =
             match tokio::time::timeout(Duration::from_millis(timeout_ms), backend.lift(&lift_req))
                 .await
             {
                 Ok(Ok(output)) => output,
-                Ok(Err(BackendError::Disabled)) => return Ok(()),
+                Ok(Err(BackendError::Disabled)) => {
+                    unavailable();
+                    return Ok(());
+                }
                 Ok(Err(err)) => {
+                    unavailable();
                     self.record_backend_failure_fail_open(event.room, &err.to_string());
                     return Ok(());
                 }
                 Err(_) => {
+                    unavailable();
                     self.record_backend_failure_fail_open(
                         event.room,
                         &format!("after_turn inference timed out after {timeout_ms} ms"),
@@ -487,8 +535,16 @@ impl PerceiveService {
                 true,
             )
             .await
+            .inspect_err(|_| unavailable())
             .map_err(PluginError::HookFailed)?;
 
+        self.inner
+            .focus_feed
+            .push(PerceiveFocusSignal::from_decision(
+                event.room,
+                event.prompt_message_id,
+                &decision,
+            ));
         self.inner.telemetry.record_decision(&decision);
         self.clear_last_backend_error();
         self.publish_decision_event(Some(event.room), &decision);

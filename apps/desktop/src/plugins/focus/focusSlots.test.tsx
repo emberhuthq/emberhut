@@ -266,7 +266,7 @@ describe("Focus Desktop plugin UI slots", () => {
     expect(screen.getByText("50%")).toBeInTheDocument();
     expect(screen.getByText("Patch pool timeout")).toBeInTheDocument();
     expect(screen.getByText("Verify p99 drop")).toBeInTheDocument();
-    expect(screen.getByText("Blocked by step:s-patch")).toBeInTheDocument();
+    expect(screen.getByText("After Patch pool timeout")).toBeInTheDocument();
     expect(screen.getByText("Weekly Budget Review")).toBeInTheDocument();
     expect(screen.getByText("Release v2")).toBeInTheDocument();
 
@@ -293,6 +293,155 @@ describe("Focus Desktop plugin UI slots", () => {
     await waitFor(() => {
       expect(screen.getByText("100%")).toBeInTheDocument();
     });
+  });
+
+  it("shows the extraction mode, a linked task chip, read-only task steps, and at most five semantic candidates", async () => {
+    const base = populatedRoomState(1);
+    const taskState: FocusRoomStateResponse = {
+      ...base,
+      activeFrameId: "task-42",
+      stack: ["task-42"],
+      returnStack: [],
+      frames: [
+        {
+          ...base.frames[0]!,
+          id: "task-42",
+          title: "Quarterly invoice export",
+          summary: "Export quarterly invoices as CSV for the accountants.",
+          taskId: 42,
+          origin: "task",
+          progress: 0.5,
+          readyStepCount: 1,
+          blockedStepCount: 0,
+        },
+      ],
+      steps: [
+        { ...base.steps[0]!, id: "task-42-step-1", frameId: "task-42", title: "Write the CSV exporter", status: "done" },
+        {
+          ...base.steps[1]!,
+          id: "task-42-step-2",
+          frameId: "task-42",
+          title: "Add exporter tests",
+          status: "todo",
+          ready: true,
+          blockedBy: [],
+        },
+      ],
+      edges: [],
+      candidates: Array.from({ length: 7 }, (_, i) => ({
+        id: `cand-${i}`,
+        provisionalTitle: `Semantic suggestion ${i}`,
+        keywords: [],
+        reinforcements: 1,
+        createdAt: 1700000000,
+        lastSeenAt: 1700000000,
+        confidence: 0.9 - i * 0.05,
+        goalSummary: i === 0 ? "Review the onboarding email sequence." : null,
+        steps: i === 0 ? ["Audit current emails"] : [],
+      })),
+      extraction: {
+        mode: "llm_structured",
+        label: "Semantic model",
+        perceiveReady: false,
+        structuredConfigured: true,
+        abstainedTurns: 3,
+        lastAbstainReason: "chitchat_ack does not change focus",
+      },
+    };
+    const getFocusState = vi.fn().mockResolvedValue(taskState);
+    const mutateFocusStep = vi.fn();
+    const store = createConnectedStore({ getFocusState, mutateFocusStep });
+
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="chat.rightRail" context={{ roomId: 1 }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Quarterly invoice export")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("focus-extraction-mode")).toHaveAttribute("data-mode", "llm_structured");
+    expect(screen.getByText("Semantic model")).toBeInTheDocument();
+    expect(screen.getByText("Export quarterly invoices as CSV for the accountants.")).toBeInTheDocument();
+    expect(screen.getByText("1/2 steps")).toBeInTheDocument();
+    expect(screen.getByText("Steps from T-42 plan")).toBeInTheDocument();
+
+    const step = screen.getByRole("checkbox", { name: "Write the CSV exporter" });
+    expect(step).toHaveAttribute("aria-checked", "true");
+    expect(step).toBeDisabled();
+    expect(screen.queryByRole("textbox", { name: "New step title" })).not.toBeInTheDocument();
+
+    expect(screen.getByText("Candidates (5)")).toBeInTheDocument();
+    expect(screen.getByText("Semantic suggestion 4")).toBeInTheDocument();
+    expect(screen.queryByText("Semantic suggestion 5")).not.toBeInTheDocument();
+    expect(screen.getByText("90%")).toBeInTheDocument();
+    expect(screen.getByText("Review the onboarding email sequence.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("T-42"));
+    expect(store.getState().route).toEqual({ kind: "task", taskId: 42 });
+  });
+
+  it("hides empty candidates, offers to turn extraction on, and clears stale items with Sweep", async () => {
+    const base = populatedRoomState(1);
+    const junk: FocusRoomStateResponse = {
+      ...base,
+      candidates: Array.from({ length: 3 }, (_, i) => ({
+        id: `legacy-${i}`,
+        provisionalTitle: i === 0 ? "yes please" : `okay also you designed a nice ${i}`,
+        keywords: [],
+        reinforcements: 1,
+        createdAt: 1700000000,
+        lastSeenAt: 1700000000,
+      })),
+      extraction: {
+        mode: "manual_and_tasks_only",
+        label: "Tasks & Manual",
+        perceiveReady: false,
+        structuredConfigured: false,
+        abstainedTurns: 0,
+        lastAbstainReason: null,
+      },
+    };
+    const clean: FocusRoomStateResponse = { ...junk, candidates: [] };
+    const getFocusState = vi.fn().mockResolvedValue(junk);
+    const sweepFocusRoom = vi.fn().mockResolvedValue({
+      report: {
+        legacyCandidates: 3,
+        expiredCandidates: 0,
+        cappedCandidates: 0,
+        legacyFrames: 0,
+        placeholderTaskFrames: 0,
+        legacyTaskSteps: 0,
+      },
+      state: clean,
+    });
+    const store = createConnectedStore({ getFocusState, sweepFocusRoom });
+
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="chat.rightRail" context={{ roomId: 1 }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("yes please")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Tasks & Manual")).toBeInTheDocument();
+    expect(screen.getByTestId("focus-extraction-off")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear stale focus items" }));
+    await waitFor(() => {
+      expect(sweepFocusRoom).toHaveBeenCalledWith(1);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("yes please")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Candidates/)).not.toBeInTheDocument();
+    expect(screen.getByText("Cleared 3 stale items")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "connections", pluginId: "perceive" });
   });
 
   it("renders task.badge, command.palette, and settings.panel slots using summary telemetry", async () => {

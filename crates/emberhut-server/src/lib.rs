@@ -589,7 +589,11 @@ async fn dependencies(
                 .map(std::path::PathBuf::from),
         )),
         agent_bridge: bridge,
-        plugins: plugins::builtin_plugins(),
+        plugins: plugins::builtin_plugins_with(services::focus_extraction::structured_extractor(
+            &config.focus_extractor,
+            &config.secrets_dir,
+            &http,
+        )),
         ..Dependencies::default()
     })
 }

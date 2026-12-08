@@ -5,7 +5,10 @@ use emberhut_core::RoomId;
 use emberhut_plugin_sdk::{PluginError, PluginStoreHandle, SignalEvent, SqlParam, SqlRow};
 use serde_json::Value;
 
+use std::collections::HashMap;
+
 use crate::dto::FocusSignalView;
+use crate::hygiene::CandidateMeta;
 
 /// Builds the canonical `bunyan_focus::ScopeId` for an Emberhut room.
 #[must_use]
@@ -104,6 +107,90 @@ impl FocusPersistence {
                 ],
             )
             .await?;
+        Ok(())
+    }
+
+    /// Semantic metadata of every candidate in `scope`, by candidate id.
+    pub(crate) async fn candidate_meta(
+        &self,
+        scope: &ScopeId,
+    ) -> Result<HashMap<String, CandidateMeta>, PluginError> {
+        let rows = self
+            .store
+            .query(
+                "SELECT candidate_id, confidence, goal_summary, steps_json \
+                 FROM plugin_focus_candidate_meta WHERE scope_id = ?",
+                vec![SqlParam::Text(scope.as_str().to_owned())],
+            )
+            .await?;
+        let mut out = HashMap::with_capacity(rows.len());
+        for row in rows {
+            let candidate_id = row_str(&row, "candidate_id")?;
+            let steps: Vec<String> =
+                serde_json::from_str(&row_str(&row, "steps_json")?).unwrap_or_default();
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "stored from an f32 confidence"
+            )]
+            let confidence = row_f64(&row, "confidence") as f32;
+            out.insert(
+                candidate_id.clone(),
+                CandidateMeta {
+                    candidate_id,
+                    confidence,
+                    goal_summary: row_opt_str(&row, "goal_summary").unwrap_or_default(),
+                    steps,
+                },
+            );
+        }
+        Ok(out)
+    }
+
+    /// Stores (or replaces) one candidate's semantic metadata.
+    pub(crate) async fn put_candidate_meta(
+        &self,
+        scope: &ScopeId,
+        meta: &CandidateMeta,
+        updated_at_secs: i64,
+    ) -> Result<(), PluginError> {
+        let steps_json = serde_json::to_string(&meta.steps)
+            .map_err(|err| PluginError::Storage(format!("failed serializing steps: {err}")))?;
+        self.store
+            .execute(
+                "INSERT OR REPLACE INTO plugin_focus_candidate_meta \
+                 (scope_id, candidate_id, confidence, goal_summary, steps_json, updated_at_secs) \
+                 VALUES (?, ?, ?, ?, ?, ?)",
+                vec![
+                    SqlParam::Text(scope.as_str().to_owned()),
+                    SqlParam::Text(meta.candidate_id.clone()),
+                    SqlParam::Real(f64::from(meta.confidence)),
+                    SqlParam::Text(meta.goal_summary.clone()),
+                    SqlParam::Text(steps_json),
+                    SqlParam::Integer(updated_at_secs),
+                ],
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Drops metadata of candidates in `scope` that are no longer in `keep`.
+    pub(crate) async fn prune_candidate_meta(
+        &self,
+        scope: &ScopeId,
+        stored: &HashMap<String, CandidateMeta>,
+        keep: &std::collections::BTreeSet<String>,
+    ) -> Result<(), PluginError> {
+        for id in stored.keys().filter(|id| !keep.contains(*id)) {
+            self.store
+                .execute(
+                    "DELETE FROM plugin_focus_candidate_meta WHERE scope_id = ? AND candidate_id = ?",
+                    vec![
+                        SqlParam::Text(scope.as_str().to_owned()),
+                        SqlParam::Text(id.clone()),
+                    ],
+                )
+                .await?;
+        }
         Ok(())
     }
 

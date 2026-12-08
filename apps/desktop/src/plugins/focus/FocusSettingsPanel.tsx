@@ -26,7 +26,20 @@ export function FocusSettingsPanel({ plugin, events }: PluginSlotComponentProps)
         { label: "Task Syncs / Signals", value: summary ? `${summary.taskSyncs} / ${summary.signalsScored}` : "—" },
       ]}
       toggles={[]}
-      badges={summary?.lastRouteDecision ? [{ key: "last", label: `Last route: ${summary.lastRouteDecision}`, tone: "accent" }] : []}
+      badges={[
+        ...(summary?.extraction
+          ? [
+              {
+                key: "mode",
+                label: `Reads turns: ${summary.extraction.label}`,
+                tone: summary.extraction.mode === "manual_and_tasks_only" ? ("neutral" as const) : ("accent" as const),
+              },
+            ]
+          : []),
+        ...(summary?.lastRouteDecision
+          ? [{ key: "last", label: `Last route: ${summary.lastRouteDecision}`, tone: "accent" as const }]
+          : []),
+      ]}
     />
   );
 }

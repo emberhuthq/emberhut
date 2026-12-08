@@ -4,6 +4,8 @@ use garde::Validate;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+use crate::semantic::ExtractionMode;
+
 /// Query parameters for `GET /api/plugins/focus/state`.
 #[derive(Clone, Debug, Default, Deserialize, IntoParams, ToSchema, Validate)]
 #[serde(rename_all = "camelCase")]
@@ -69,6 +71,10 @@ pub struct FocusFrameView {
     pub recent_turn_count: usize,
     /// Last modification Unix timestamp in seconds.
     pub updated_at: i64,
+    /// Linked task number when the frame mirrors a task's plan (`task-<n>` frames).
+    pub task_id: Option<i64>,
+    /// Where the frame came from: `task`, `semantic`, `manual` or `legacy`.
+    pub origin: String,
 }
 
 /// Serialized representation of one `FocusStep` including DAG readiness and blocker IDs.
@@ -114,7 +120,7 @@ pub struct FocusEdgeView {
 }
 
 /// Provisional off-topic candidate awaiting reinforcement or manual promotion.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FocusCandidateView {
     /// Candidate identifier.
@@ -129,6 +135,12 @@ pub struct FocusCandidateView {
     pub created_at: i64,
     /// Most recent reinforcement Unix timestamp in seconds.
     pub last_seen_at: i64,
+    /// Semantic extractor confidence in `[0, 1]`.
+    pub confidence: Option<f32>,
+    /// One-sentence goal the extractor synthesized.
+    pub goal_summary: Option<String>,
+    /// Steps the extractor proposed.
+    pub steps: Vec<String>,
 }
 
 /// Recent inbound signal scored against a room's active Focus stack.
@@ -177,8 +189,70 @@ pub struct FocusRoomStateResponse {
     pub candidates: Vec<FocusCandidateView>,
     /// Recent scored inbound signals for this room.
     pub recent_signals: Vec<FocusSignalView>,
+    /// How Focus reads turns right now.
+    pub extraction: FocusExtractionStatusView,
     /// Last updated Unix timestamp in seconds.
     pub updated_at: i64,
+}
+
+/// How Focus reads turns: the active semantic extraction mode, reported honestly.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusExtractionStatusView {
+    /// `perceive_local`, `llm_structured` or `manual_and_tasks_only`.
+    pub mode: ExtractionMode,
+    /// Short label for the mode (`Perceive`, `Semantic model`, `Tasks & Manual`).
+    pub label: String,
+    /// Perceive observes turns with a live, calibrated backend.
+    pub perceive_ready: bool,
+    /// A structured model endpoint is configured.
+    pub structured_configured: bool,
+    /// Turns read since start that left Focus unchanged.
+    pub abstained_turns: u64,
+    /// Why the latest turn was left alone.
+    pub last_abstain_reason: Option<String>,
+}
+
+/// What one hygiene sweep removed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusSweepReport {
+    /// Candidates the old word-slicing extractor made.
+    pub legacy_candidates: usize,
+    /// Semantic candidates past their time to live.
+    pub expired_candidates: usize,
+    /// Semantic candidates beyond the visible cap.
+    pub capped_candidates: usize,
+    /// Step-less frames promoted from legacy candidates or titled as acknowledgements.
+    pub legacy_frames: usize,
+    /// Step-less task frames (placeholders until the task has a plan).
+    pub placeholder_task_frames: usize,
+    /// Old single "current plan line" pseudo-steps, replaced by real plan steps.
+    pub legacy_task_steps: usize,
+}
+
+impl FocusSweepReport {
+    /// Whether anything was removed.
+    #[must_use]
+    pub const fn changed(&self) -> bool {
+        self.legacy_candidates
+            + self.expired_candidates
+            + self.capped_candidates
+            + self.legacy_frames
+            + self.placeholder_task_frames
+            + self.legacy_task_steps
+            > 0
+    }
+}
+
+/// Result of `POST /api/plugins/focus/rooms/{id}/sweep`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusSweepResponse {
+    /// What was removed.
+    pub report: FocusSweepReport,
+    /// The room's state after the sweep.
+    pub state: FocusRoomStateResponse,
 }
 
 /// Per-scope summary entry inside [`FocusSummaryResponse`].
@@ -249,6 +323,8 @@ pub struct FocusSummaryResponse {
     pub task_syncs: u64,
     /// Most recent Sticky-CRP routing outcome label, if any.
     pub last_route_decision: Option<String>,
+    /// How Focus reads turns right now.
+    pub extraction: FocusExtractionStatusView,
 }
 
 /// Request body for `POST /api/plugins/focus/frames`.

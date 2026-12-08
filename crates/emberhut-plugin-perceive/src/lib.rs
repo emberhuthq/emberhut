@@ -5,6 +5,7 @@
 
 pub mod backend;
 pub mod dto;
+mod focus_feed;
 mod hooks;
 pub mod manifest;
 mod routes;
@@ -24,6 +25,7 @@ use emberhut_plugin_sdk::{
 use futures_util::future::BoxFuture;
 
 use crate::backend::PerceiveBackend;
+pub use crate::focus_feed::{PerceiveFocusFeed, PerceiveFocusSignal, PerceiveFocusVerdict};
 use crate::hooks::PerceiveHooks;
 use crate::service::PerceiveService;
 
@@ -102,6 +104,13 @@ impl PerceivePlugin {
         Self {
             service: PerceiveService::with_custom_backend(Some(backend)),
         }
+    }
+
+    /// Read handle on the calibrated Focus cues Perceive lifts from every observed turn, for
+    /// the host to hand to the Focus plugin.
+    #[must_use]
+    pub fn focus_feed(&self) -> PerceiveFocusFeed {
+        PerceiveFocusFeed::new(self.service.clone())
     }
 
     /// Replaces or clears the runtime [`PerceiveBackend`] override.

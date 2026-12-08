@@ -40,7 +40,7 @@ pub use plugin::EmberhutPlugin;
 pub use readers::{
     CalendarEventSummary, CalendarReader, DarkStatusReader, DarkStatusSnapshot, HealthReader,
     HealthSyncSnapshot, MemoryReader, MemorySnapshot, RecallIndexStats, RoomReader, RoomSummary,
-    TaskReader, TaskSummary, TurnMessageSummary, TurnReader,
+    TaskPlanStepSummary, TaskReader, TaskSummary, TurnMessageSummary, TurnReader,
 };
 pub use router::PluginRouter;
 pub use storage::{PluginStorageBackend, PluginStoreHandle, SqlParam, SqlRow};

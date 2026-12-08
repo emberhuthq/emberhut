@@ -33,6 +33,21 @@ pub struct TaskSummary {
     pub project: Option<ProjectId>,
 }
 
+/// One step of a task's plan, exposed to plugins holding `Capability::ReadTasks`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskPlanStepSummary {
+    /// Step id, unique within its task.
+    pub id: u32,
+    /// The top-level step it is a sub-step of; none for a top-level step.
+    pub parent: Option<u32>,
+    /// One short line.
+    pub title: String,
+    /// Where it is.
+    pub state: emberhut_core::task::plan::StepState,
+    /// What it came to, or what blocks it.
+    pub note: Option<String>,
+}
+
 /// Read-only room summary exposed to plugins holding `Capability::ReadRooms`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoomSummary {
@@ -69,6 +84,15 @@ pub trait TaskReader: Send + Sync + fmt::Debug {
     /// Lists open tasks (newest updated first), bounded by `limit`.
     fn list_open_tasks(&self, limit: usize)
     -> BoxFuture<'_, Result<Vec<TaskSummary>, PluginError>>;
+
+    /// The steps of a task's plan, in order (each top-level step, then its sub-steps); empty
+    /// when the task has no plan or the kernel exposes none.
+    fn task_plan(
+        &self,
+        _id: TaskId,
+    ) -> BoxFuture<'_, Result<Vec<TaskPlanStepSummary>, PluginError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// Read-only access to rooms, injected on `PluginContext` for `Capability::ReadRooms`.

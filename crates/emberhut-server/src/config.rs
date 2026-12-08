@@ -300,6 +300,9 @@ pub struct ServeConfig {
     /// The model config for the off-the-record room.
     #[command(flatten)]
     pub side_models: SideModelsConfig,
+    /// The structured model Focus may read turns with.
+    #[command(flatten)]
+    pub focus_extractor: FocusExtractorConfig,
     /// The machine's key.
     #[command(flatten)]
     pub machine_key: MachineKeyConfig,
@@ -748,6 +751,52 @@ pub struct SideModelsConfig {
     )]
     pub dark_local_label: String,
 }
+
+/// The structured model the Focus plugin reads owner turns with (tier 2 of its semantic
+/// extraction, after Perceive): a chat completions endpoint that answers one strict JSON
+/// object per turn. A key, when the endpoint needs one, is the file [`FOCUS_EXTRACTOR_KEY`] in
+/// the secrets directory, read at every call. Without an endpoint Focus reads turns with
+/// Perceive alone when it is calibrated, and otherwise changes only by hand, through agent
+/// tools and from task plans.
+#[derive(Clone, Debug, Args)]
+pub struct FocusExtractorConfig {
+    /// The endpoint (`https://gateway.example/v1`; `/chat/completions` is added).
+    #[arg(
+        long = "focus-extractor-url",
+        env = "EMBERHUT_FOCUS_EXTRACTOR_URL",
+        value_name = "URL"
+    )]
+    pub focus_extractor_url: Option<String>,
+    /// The model id asked for there.
+    #[arg(
+        long = "focus-extractor-model",
+        env = "EMBERHUT_FOCUS_EXTRACTOR_MODEL",
+        value_name = "ID"
+    )]
+    pub focus_extractor_model: Option<String>,
+    /// How long one reading may take, in seconds, before Focus abstains on the turn.
+    #[arg(
+        long = "focus-extractor-timeout",
+        env = "EMBERHUT_FOCUS_EXTRACTOR_TIMEOUT",
+        value_name = "SECONDS",
+        default_value = "10",
+        value_parser = seconds
+    )]
+    pub focus_extractor_timeout: Duration,
+}
+
+impl Default for FocusExtractorConfig {
+    fn default() -> Self {
+        Self {
+            focus_extractor_url: None,
+            focus_extractor_model: None,
+            focus_extractor_timeout: Duration::from_secs(10),
+        }
+    }
+}
+
+/// The Focus extractor's key, in the secrets directory.
+pub const FOCUS_EXTRACTOR_KEY: &str = "focus-extractor-key";
 
 /// The off-the-record room's model key, in the secrets directory.
 pub const DARK_MODEL_KEY: &str = "dark-model-key";

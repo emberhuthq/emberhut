@@ -20,11 +20,14 @@ use emberhut_core::task::Who;
 use emberhut_core::task::plan::{NewStep, StepState};
 use emberhut_core::{DeviceDetails, ManualClock, OsRandom, RoomId};
 use emberhut_db::{Database, DatabaseUrl, NewTask};
-use emberhut_plugin_focus::dto::{FocusRoomStateResponse, FocusSummaryResponse};
+use emberhut_plugin_focus::dto::{
+    FocusRoomStateResponse, FocusSummaryResponse, FocusSweepResponse,
+};
+use emberhut_plugin_focus::semantic::{ExtractionError, ExtractionInput, StructuredTurnExtractor};
 use emberhut_plugin_sdk::{SignalEvent, SignalUrgency};
 use emberhut_server::app::{AppState, Dependencies};
 use emberhut_server::config::AuthMode;
-use emberhut_server::plugins::builtin_plugins;
+use emberhut_server::plugins::{builtin_plugins, builtin_plugins_with};
 use emberhut_server::services::talk::{Assistant, AssistantError, LiveSink, Turn};
 use futures_util::future::BoxFuture;
 use http_body_util::BodyExt as _;
@@ -61,10 +64,40 @@ impl Assistant for RecordingAssistant {
     }
 }
 
+/// A stand-in structured model: a fixed JSON answer per owner message.
+#[derive(Debug, Default)]
+struct ScriptedExtractor {
+    answers: Vec<(&'static str, Value)>,
+}
+
+impl StructuredTurnExtractor for ScriptedExtractor {
+    fn extract<'a>(
+        &'a self,
+        input: &'a ExtractionInput,
+    ) -> BoxFuture<'a, Result<String, ExtractionError>> {
+        let answer = self
+            .answers
+            .iter()
+            .find(|(turn, _)| *turn == input.turn_text)
+            .map(|(_, json)| json.to_string())
+            .ok_or_else(|| ExtractionError::Unavailable("no scripted answer".to_owned()));
+        Box::pin(async move { answer })
+    }
+}
+
 async fn setup_app_in(
     dir: &TempDir,
     clock: Arc<ManualClock>,
     assistant: Arc<RecordingAssistant>,
+) -> AppState {
+    setup_app_with(dir, clock, assistant, builtin_plugins()).await
+}
+
+async fn setup_app_with(
+    dir: &TempDir,
+    clock: Arc<ManualClock>,
+    assistant: Arc<RecordingAssistant>,
+    plugins: Vec<Arc<dyn emberhut_plugin_sdk::EmberhutPlugin>>,
 ) -> AppState {
     let url = DatabaseUrl::from_path(&dir.path().join("emberhut.db")).unwrap();
     let db = Database::connect(&url).await.unwrap();
@@ -74,7 +107,7 @@ async fn setup_app_in(
         assistant,
         secrets_dir: dir.path().join("secrets"),
         home: Some(dir.path().join("home")),
-        plugins: builtin_plugins(),
+        plugins,
         ..Dependencies::default()
     };
     let state = AppState::new(&db, deps, AuthMode::Enforce);
@@ -428,7 +461,52 @@ async fn before_turn_context_injects_mckp_focus_and_skips_empty_rooms() {
 
 #[tokio::test]
 async fn after_turn_routes_sticky_crp_and_streams_sse_plugin_events() {
-    let (dir, _clock, assistant, state) = setup_app().await;
+    let extractor = ScriptedExtractor {
+        answers: vec![
+            (
+                "Deploy API gateway canary rate limiter config now",
+                json!({
+                    "speech_act": "continue_active",
+                    "confidence": 0.9,
+                    "frame_scores": { "gateway": 0.92 },
+                }),
+            ),
+            (
+                "By the way, review Q4 travel budget spreadsheet receipt totals",
+                json!({
+                    "speech_act": "new_workstream",
+                    "confidence": 0.7,
+                    "frame_scores": { "gateway": 0.05 },
+                    "synthesized_title": "Q4 travel budget review",
+                    "goal_summary": "Check the Q4 travel budget receipt totals.",
+                    "steps": ["Collect receipts", "Reconcile totals"],
+                }),
+            ),
+            (
+                "yes please",
+                json!({ "speech_act": "chitchat_ack", "confidence": 0.97 }),
+            ),
+            (
+                "gateway cache",
+                json!({
+                    "speech_act": "resume_frame",
+                    "confidence": 0.62,
+                    "target_frame_id": "alpha-cache",
+                    "frame_scores": { "alpha-cache": 0.6, "beta-cache": 0.6 },
+                }),
+            ),
+        ],
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(ManualClock::new(Timestamp::now()));
+    let assistant = Arc::new(RecordingAssistant::default());
+    let state = setup_app_with(
+        &dir,
+        clock,
+        Arc::clone(&assistant),
+        builtin_plugins_with(Some(Arc::new(extractor))),
+    )
+    .await;
     let bearer = sign_in_bearer(&state).await;
     let router = emberhut_server::app::router(state.clone(), Duration::from_secs(10));
 
@@ -500,6 +578,41 @@ async fn after_turn_routes_sticky_crp_and_streams_sse_plugin_events() {
     let cand_evt = wait_for_sse_plugin_event(&mut sse_body, "candidate_created").await;
     assert_eq!(cand_evt.payload["decision"], "create_candidate");
     assert_eq!(cand_evt.payload["activeFrameId"], "gateway");
+    assert_eq!(cand_evt.payload["mode"], "llm_structured");
+
+    let (_, body) = get_json(&router, "/api/plugins/focus/state?room=1", &bearer).await;
+    let view: FocusRoomStateResponse = serde_json::from_str(&body).unwrap();
+    assert_eq!(view.candidates.len(), 1);
+    assert_eq!(
+        view.candidates[0].provisional_title,
+        "Q4 travel budget review"
+    );
+    assert_eq!(view.candidates[0].steps.len(), 2);
+    assert_eq!(view.extraction.label, "Semantic model");
+
+    // An acknowledgement abstains: nothing on the stack or the candidate list changes.
+    state
+        .talk()
+        .talk(RoomId::MAIN, "yes please".to_owned(), None)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), assistant.notify.notified())
+        .await
+        .unwrap();
+    state.plugins().hooks().drain(Duration::from_secs(2)).await;
+    let ack_evt = wait_for_sse_plugin_event(&mut sse_body, "abstained").await;
+    assert_eq!(ack_evt.payload["roomId"], 1);
+    assert!(
+        ack_evt.payload["reason"]
+            .as_str()
+            .unwrap()
+            .contains("chitchat_ack")
+    );
+    let (_, after_body) = get_json(&router, "/api/plugins/focus/state?room=1", &bearer).await;
+    let after: FocusRoomStateResponse = serde_json::from_str(&after_body).unwrap();
+    assert_eq!(after.frames.len(), view.frames.len());
+    assert_eq!(after.candidates.len(), 1);
+    assert_eq!(after.active_frame_id.as_deref(), Some("gateway"));
 
     // 3) Ambiguous tie between two competing frames -> emits `abstained` (on room 2).
     let (st, _) = post_json(
@@ -563,7 +676,7 @@ async fn after_turn_routes_sticky_crp_and_streams_sse_plugin_events() {
 
 #[tokio::test]
 async fn on_task_event_syncs_frames_and_dominance_dag_rollup() {
-    let (_dir, _clock, _assistant, state) = setup_app().await;
+    let (dir, _clock, _assistant, state) = setup_app().await;
     let bearer = sign_in_bearer(&state).await;
     let router = emberhut_server::app::router(state.clone(), Duration::from_secs(10));
 
@@ -591,6 +704,26 @@ async fn on_task_event_syncs_frames_and_dominance_dag_rollup() {
         .await
         .unwrap();
 
+    // The child's thread room is where its plan becomes a frame.
+    let db = Database::connect(&DatabaseUrl::from_path(&dir.path().join("emberhut.db")).unwrap())
+        .await
+        .unwrap();
+    let thread = db
+        .rooms()
+        .create_thread(
+            emberhut_db::NewThreadRoom {
+                parent: RoomId::MAIN,
+                task: child.id,
+                anchor: None,
+                name: "Implement Focus Hooks".to_owned(),
+                project: None,
+            },
+            Timestamp::now(),
+        )
+        .await
+        .unwrap();
+    db.close().await.unwrap();
+
     state
         .tasks()
         .set_plan(
@@ -615,7 +748,18 @@ async fn on_task_event_syncs_frames_and_dominance_dag_rollup() {
 
     state.plugins().hooks().drain(Duration::from_secs(2)).await;
 
-    let (st, state_body) = get_json(&router, "/api/plugins/focus/state?room=1", &bearer).await;
+    // The main room gains no placeholder task frames.
+    let (st, main_body) = get_json(&router, "/api/plugins/focus/state?room=1", &bearer).await;
+    assert_eq!(st, 200);
+    let main_state: FocusRoomStateResponse = serde_json::from_str(&main_body).unwrap();
+    assert!(main_state.frames.iter().all(|f| f.task_id.is_none()));
+
+    let (st, state_body) = get_json(
+        &router,
+        &format!("/api/plugins/focus/state?room={}", thread.id.get()),
+        &bearer,
+    )
+    .await;
     assert_eq!(st, 200);
     let room_state: FocusRoomStateResponse = serde_json::from_str(&state_body).unwrap();
 
@@ -633,6 +777,15 @@ async fn on_task_event_syncs_frames_and_dominance_dag_rollup() {
         .expect("child task frame synced");
 
     assert_eq!(child_frame.status, "completed");
+    assert_eq!(child_frame.task_id, Some(child.id.get()));
+    assert_eq!(child_frame.origin, "task");
+    let plan_steps: Vec<_> = room_state
+        .steps
+        .iter()
+        .filter(|s| s.frame_id == child_fid)
+        .collect();
+    assert_eq!(plan_steps.len(), 1);
+    assert_eq!(plan_steps[0].title, "Wire hook bus");
     assert!((child_frame.progress - 1.0).abs() < 1e-6);
     assert!((parent_frame.progress - 1.0).abs() < 1e-6);
     assert_eq!(parent_frame.descendant_count, 1);
@@ -1011,6 +1164,64 @@ async fn focus_http_routes_cover_all_documented_openapi_statuses_and_schemas() {
         assert_eq!(st, 401);
         check(method, path, st, &body);
     }
+    let sweep_doc_path = "/api/plugins/focus/rooms/{id}/sweep";
+    let (st, body) = send_req(
+        &router,
+        Request::post("/api/plugins/focus/rooms/1/sweep")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, 401);
+    check("POST", sweep_doc_path, st, &body);
+
+    // POST /rooms/{id}/sweep 200 (clears a legacy word-sliced frame) & 400
+    let (st, body) = post_json(
+        &router,
+        "/api/plugins/focus/frames",
+        &bearer,
+        json!({
+            "roomId": 1,
+            "action": "create",
+            "frameId": "frame-cand-room:1-3",
+            "title": "Yes please",
+            "push": true
+        }),
+    )
+    .await;
+    assert_eq!(st, 200, "{body}");
+    let (st, body) = post_json(
+        &router,
+        "/api/plugins/focus/rooms/1/sweep",
+        &bearer,
+        json!({}),
+    )
+    .await;
+    assert_eq!(st, 200, "{body}");
+    check("POST", sweep_doc_path, st, &body);
+    let swept: FocusSweepResponse = serde_json::from_str(&body).unwrap();
+    assert_eq!(swept.report.legacy_frames, 1);
+    assert_eq!(swept.state.frames.len(), 0);
+    assert!(swept.state.active_frame_id.is_none());
+    let (st, body) = post_json(
+        &router,
+        "/api/plugins/focus/rooms/1/sweep",
+        &bearer,
+        json!({}),
+    )
+    .await;
+    assert_eq!(st, 200);
+    let again: FocusSweepResponse = serde_json::from_str(&body).unwrap();
+    assert!(!again.report.changed());
+    let (st, body) = post_json(
+        &router,
+        "/api/plugins/focus/rooms/0/sweep",
+        &bearer,
+        json!({}),
+    )
+    .await;
+    assert_eq!(st, 400);
+    check("POST", sweep_doc_path, st, &body);
 
     // GET /state 200 & 400
     let (st, body) = get_json(&router, "/api/plugins/focus/state?room=1", &bearer).await;
