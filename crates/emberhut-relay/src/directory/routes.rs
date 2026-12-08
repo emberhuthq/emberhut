@@ -19,14 +19,14 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use emberhut_api::connect::{LinkError, SignedLink};
-use emberhut_api::directory::{self as api, MachineList, UnlinkError, UnlinkRequest};
+use emberhut_api::directory::{self as api, MachineList, MachineRole, UnlinkError, UnlinkRequest};
 use emberhut_identity::{AccountId, MachineId, UnixMillis};
 use serde::de::DeserializeOwned;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use super::account::AccountVerifier;
 use super::refusal::Refusal;
-use super::store::{NewLink, Statement};
+use super::store::{NewLink, Role, Statement};
 use super::{FRESH_FOR, Shared, id_prefix, json};
 
 /// The largest body taken. A link is well under a kilobyte.
@@ -101,11 +101,13 @@ async fn link<V: AccountVerifier>(
             LinkError::Signature(_) => Refusal::bad_signature(),
             _ => Refusal::bad_request("The statement can't be accepted."),
         })?;
+    let role = role_of(link.role.as_ref(), link.home_machine_id)?;
     let now = shared.fresh(link.time)?;
     let new = NewLink {
         public_key: link.public_key,
         name: link.name,
         account,
+        role,
         statement: Statement {
             machine: id,
             signature: link.signature,
@@ -118,6 +120,18 @@ async fn link<V: AccountVerifier>(
         .await?;
     tracing::info!(machine = %id_prefix(&id), "linked a machine");
     Ok(json(&shared.listed(stored, now)))
+}
+
+/// The role a link asks for: a Home when it names none, and a Home never names a Home.
+fn role_of(role: Option<&MachineRole>, home: Option<MachineId>) -> Result<Role, Refusal> {
+    match (role.unwrap_or(&MachineRole::Home), home) {
+        (MachineRole::Home, None) => Ok(Role::Home),
+        (MachineRole::Home, Some(_)) => Err(Refusal::bad_request(
+            "Only a Device names a Home: link it as a Device, or without a Home.",
+        )),
+        (MachineRole::Device, home) => Ok(Role::Device(home)),
+        _ => Err(Refusal::bad_request("The role must be home or device.")),
+    }
 }
 
 async fn unlink<V: AccountVerifier>(

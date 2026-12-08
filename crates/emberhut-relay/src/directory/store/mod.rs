@@ -2,7 +2,8 @@
 //! migrations, writes in `BEGIN IMMEDIATE` transactions, instants as milliseconds).
 //!
 //! It holds accounts (the Clerk user id only) and machines (id, public key, name, account, when
-//! linked, last seen, and the box holding it), and, for the replay rules of ADR 0007's
+//! linked, last seen, the box holding it, and its role: a Home, or a Device and the Home it
+//! joined), and, for the replay rules of ADR 0007's
 //! section 5, the signatures of accepted statements until their 5 minutes have passed and each
 //! machine's latest link or unlink time. Both are pruned in every statement's transaction: a
 //! statement older than the 5 minutes is stale anyway.
@@ -78,6 +79,13 @@ pub(crate) enum WriteError {
     /// The machine isn't linked.
     #[error("the machine isn't linked")]
     NotLinked,
+    /// The Home a Device names isn't a Home of the Device's account (or isn't linked at all,
+    /// which looks the same, so no other account's machines can be told apart).
+    #[error("the Home named isn't one of the account's Homes")]
+    NoSuchHome,
+    /// A machine that Devices joined can't stop being a Home while they are joined.
+    #[error("Devices joined this Home")]
+    HomeInUse,
     /// The database failed.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -116,7 +124,41 @@ pub(crate) struct StoredMachine {
     pub(crate) last_seen: Option<UnixMillis>,
     /// Whether a gateway holds its uplink now.
     pub(crate) connected: bool,
+    /// Its role in the account.
+    pub(crate) role: Role,
 }
+
+/// A machine's role, as stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    /// A Home.
+    Home,
+    /// A Device, and the Home it joined, if it names one.
+    Device(Option<MachineId>),
+}
+
+impl Role {
+    /// The word stored for it.
+    fn word(self) -> &'static str {
+        match self {
+            Self::Home => HOME,
+            Self::Device(_) => DEVICE,
+        }
+    }
+
+    /// The Home it joined.
+    pub(crate) fn home(self) -> Option<MachineId> {
+        match self {
+            Self::Home => None,
+            Self::Device(home) => home,
+        }
+    }
+}
+
+/// The stored word for a Home, and what every machine linked before roles is.
+const HOME: &str = "home";
+/// The stored word for a Device.
+const DEVICE: &str = "device";
 
 /// A machine to link: the statement's machine, key and name.
 #[derive(Clone, Debug)]
@@ -127,6 +169,8 @@ pub(crate) struct NewLink {
     pub(crate) name: MachineName,
     /// The account it is linked to.
     pub(crate) account: AccountId,
+    /// The role it is linked with.
+    pub(crate) role: Role,
     /// The statement that links it.
     pub(crate) statement: Statement,
 }
@@ -195,7 +239,8 @@ impl Store {
     }
 
     /// Links a machine to `link.account`, at most `cap` machines to an account, at `now`. A
-    /// machine already in that account only takes the new name.
+    /// machine already in that account takes the new name and role. A Device's Home must be a
+    /// Home of the same account, and a Home that Devices joined stays a Home.
     pub(crate) async fn link(
         &self,
         link: NewLink,
@@ -206,47 +251,59 @@ impl Store {
         prune(&txn, now).await?;
         check_statement(&txn, &link.statement).await?;
         let id = link.statement.machine.to_string();
-        match machine::Entity::find_by_id(id.clone()).one(&txn).await? {
-            Some(row) if row.account != link.account.as_str() => {
-                return Err(WriteError::LinkedElsewhere);
-            }
-            Some(_) => {
-                machine::Entity::update_many()
-                    .col_expr(machine::Column::Name, Expr::value(link.name.as_str()))
-                    .filter(machine::Column::Id.eq(id.as_str()))
-                    .exec(&txn)
-                    .await?;
-            }
-            None => {
-                let held = machine::Entity::find()
-                    .filter(machine::Column::Account.eq(link.account.as_str()))
-                    .count(&txn)
-                    .await?;
-                if held >= u64::from(cap) {
-                    return Err(WriteError::AccountFull);
-                }
-                account::Entity::insert(account::ActiveModel {
-                    user_id: Set(link.account.as_str().to_owned()),
-                })
-                .on_conflict(
-                    OnConflict::column(account::Column::UserId)
-                        .do_nothing()
-                        .to_owned(),
-                )
-                .exec_without_returning(&txn)
+        let existing = machine::Entity::find_by_id(id.clone()).one(&txn).await?;
+        if existing
+            .as_ref()
+            .is_some_and(|row| row.account != link.account.as_str())
+        {
+            return Err(WriteError::LinkedElsewhere);
+        }
+        if let Some(home) = link.role.home() {
+            check_home(&txn, &link.account, &home, &link.statement.machine).await?;
+        }
+        if existing.is_some() && link.role != Role::Home && joined(&txn, &id).await? > 0 {
+            return Err(WriteError::HomeInUse);
+        }
+        let home = link.role.home().map(|home| home.to_string());
+        if existing.is_some() {
+            machine::Entity::update_many()
+                .col_expr(machine::Column::Name, Expr::value(link.name.as_str()))
+                .col_expr(machine::Column::Role, Expr::value(link.role.word()))
+                .col_expr(machine::Column::HomeMachineId, Expr::value(home))
+                .filter(machine::Column::Id.eq(id.as_str()))
+                .exec(&txn)
                 .await?;
-                machine::Entity::insert(machine::ActiveModel {
-                    id: Set(id.clone()),
-                    public_key: Set(link.public_key.to_bytes().to_vec()),
-                    name: Set(link.name.as_str().to_owned()),
-                    account: Set(link.account.as_str().to_owned()),
-                    linked_at: Set(millis(now)),
-                    last_seen: Set(None),
-                    held_by: Set(None),
-                })
-                .exec_without_returning(&txn)
+        } else {
+            let held = machine::Entity::find()
+                .filter(machine::Column::Account.eq(link.account.as_str()))
+                .count(&txn)
                 .await?;
+            if held >= u64::from(cap) {
+                return Err(WriteError::AccountFull);
             }
+            account::Entity::insert(account::ActiveModel {
+                user_id: Set(link.account.as_str().to_owned()),
+            })
+            .on_conflict(
+                OnConflict::column(account::Column::UserId)
+                    .do_nothing()
+                    .to_owned(),
+            )
+            .exec_without_returning(&txn)
+            .await?;
+            machine::Entity::insert(machine::ActiveModel {
+                id: Set(id.clone()),
+                public_key: Set(link.public_key.to_bytes().to_vec()),
+                name: Set(link.name.as_str().to_owned()),
+                account: Set(link.account.as_str().to_owned()),
+                linked_at: Set(millis(now)),
+                last_seen: Set(None),
+                held_by: Set(None),
+                role: Set(link.role.word().to_owned()),
+                home_machine_id: Set(home),
+            })
+            .exec_without_returning(&txn)
+            .await?;
         }
         record_statement(&txn, &link.statement).await?;
         let row = machine::Entity::find_by_id(id)
@@ -271,6 +328,7 @@ impl Store {
             .await?
             .rows_affected;
         if removed > 0 {
+            release_devices(&txn, &id.to_string()).await?;
             forget_if_empty(&txn, account.as_str()).await?;
         }
         txn.commit().await?;
@@ -306,6 +364,7 @@ impl Store {
         machine::Entity::delete_by_id(row.id.clone())
             .exec(&txn)
             .await?;
+        release_devices(&txn, &row.id).await?;
         forget_if_empty(&txn, &row.account).await?;
         record_statement(&txn, statement).await?;
         txn.commit().await?;
@@ -424,6 +483,47 @@ async fn record_statement(txn: &DatabaseTransaction, statement: &Statement) -> R
     Ok(())
 }
 
+/// Refuses a Device's Home unless it is a Home of `account` other than the Device itself.
+async fn check_home(
+    txn: &DatabaseTransaction,
+    account: &AccountId,
+    home: &MachineId,
+    device: &MachineId,
+) -> Result<(), WriteError> {
+    if home == device {
+        return Err(WriteError::NoSuchHome);
+    }
+    let row = machine::Entity::find_by_id(home.to_string())
+        .filter(machine::Column::Account.eq(account.as_str()))
+        .one(txn)
+        .await?;
+    match row {
+        Some(row) if row.role == HOME => Ok(()),
+        _ => Err(WriteError::NoSuchHome),
+    }
+}
+
+/// How many Devices joined the Home `id`.
+async fn joined(txn: &DatabaseTransaction, id: &str) -> Result<u64, DbErr> {
+    machine::Entity::find()
+        .filter(machine::Column::HomeMachineId.eq(id))
+        .count(txn)
+        .await
+}
+
+/// The Devices that joined the Home `id`, which was unlinked, name no Home any more.
+async fn release_devices(txn: &DatabaseTransaction, id: &str) -> Result<(), DbErr> {
+    machine::Entity::update_many()
+        .col_expr(
+            machine::Column::HomeMachineId,
+            Expr::value(Option::<String>::None),
+        )
+        .filter(machine::Column::HomeMachineId.eq(id))
+        .exec(txn)
+        .await?;
+    Ok(())
+}
+
 /// Forgets an account that has no machine left: the directory keeps nothing else about it.
 async fn forget_if_empty(txn: &DatabaseTransaction, account: &str) -> Result<(), DbErr> {
     let left = machine::Entity::find()
@@ -475,7 +575,22 @@ fn from_row(row: &machine::Model) -> Result<StoredMachine, StoreError> {
         linked_at: instant(row.linked_at)?,
         last_seen: row.last_seen.map(instant).transpose()?,
         connected: row.held_by.is_some(),
+        role: role_of(row)?,
     })
+}
+
+fn role_of(row: &machine::Model) -> Result<Role, StoreError> {
+    match row.role.as_str() {
+        HOME => Ok(Role::Home),
+        DEVICE => Ok(Role::Device(
+            row.home_machine_id
+                .as_deref()
+                .map(str::parse)
+                .transpose()
+                .map_err(|_| StoreError::Corrupt("home machine id"))?,
+        )),
+        _ => Err(StoreError::Corrupt("role")),
+    }
 }
 
 #[cfg(test)]
@@ -505,6 +620,7 @@ mod tests {
             public_key: key.public_key(),
             name: "Main computer".parse().unwrap(),
             account: AccountId::new(account).unwrap(),
+            role: Role::Home,
             statement: statement(seed, signature, time),
         }
     }
@@ -530,6 +646,37 @@ mod tests {
         migration::Migrator::up(&txn, None).await.unwrap();
         txn.commit().await.unwrap();
         assert!(manager.has_table("machines").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn machines_linked_before_roles_are_homes() {
+        let (store, _dir) = store().await;
+        store
+            .link(new_link(1, 1, "user_a", NOW), 5, at(NOW))
+            .await
+            .unwrap();
+        let home = SecretKey::from_bytes(&[1; 32]).machine_id();
+        let mut device = new_link(2, 2, "user_a", NOW);
+        device.role = Role::Device(Some(home));
+        assert_eq!(
+            store.link(device, 5, at(NOW)).await.unwrap().role,
+            Role::Device(Some(home))
+        );
+        // The roles' migration taken back, as a directory before it was, and applied again.
+        let txn = store.begin_write().await.unwrap();
+        migration::Migrator::down(&txn, Some(1)).await.unwrap();
+        txn.commit().await.unwrap();
+        let manager = SchemaManager::new(&store.conn);
+        assert!(!manager.has_column("machines", "role").await.unwrap());
+        let txn = store.begin_write().await.unwrap();
+        migration::Migrator::up(&txn, None).await.unwrap();
+        txn.commit().await.unwrap();
+        let machines = store
+            .machines(&AccountId::new("user_a").unwrap())
+            .await
+            .unwrap();
+        assert_eq!(machines.len(), 2);
+        assert!(machines.iter().all(|machine| machine.role == Role::Home));
     }
 
     #[tokio::test]

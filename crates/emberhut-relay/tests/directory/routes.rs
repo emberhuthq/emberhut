@@ -8,8 +8,8 @@ use futures_util::future::join_all;
 use serde_json::{Value, json};
 
 use crate::support::{
-    ACCOUNT, Harness, Setup, VECTOR_MACHINE, VECTOR_TIME, link, link_at, machine_id, unlink,
-    unlink_at, vector_link, vectors,
+    ACCOUNT, Harness, Setup, VECTOR_MACHINE, VECTOR_TIME, joining, link, link_at, machine_id,
+    unlink, unlink_at, vector_link, vectors,
 };
 
 #[tokio::test]
@@ -501,4 +501,156 @@ async fn links_racing_the_cap_link_no_more_than_it() {
             .len(),
         3
     );
+}
+
+#[tokio::test]
+async fn a_machine_links_as_a_home_unless_it_joins_one_as_a_device() {
+    let harness = Harness::start().await;
+    let token = harness.session(ACCOUNT, &json!({}));
+    let home = harness.link(&token, &link(1, ACCOUNT, VECTOR_TIME)).await;
+    assert_eq!(home.status, 200, "{home:?}");
+    assert_eq!(home.body["role"], "home");
+    assert!(home.body.get("homeMachineId").is_none());
+
+    let device = harness
+        .link(&token, &joining(2, ACCOUNT, VECTOR_TIME, 1))
+        .await;
+    assert_eq!(device.status, 200, "{device:?}");
+    assert_eq!(device.body["role"], "device");
+    assert_eq!(device.body["homeMachineId"], machine_id(1));
+    serde_json::from_value::<LinkedMachine>(device.body.clone()).unwrap();
+
+    let listed = harness.list(&token).await.body;
+    let roles: Vec<_> = listed["machines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|machine| {
+            (
+                machine["role"].clone(),
+                machine.get("homeMachineId").cloned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        roles,
+        [
+            (json!("home"), None),
+            (json!("device"), Some(json!(machine_id(1))))
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_device_joins_only_a_home_of_its_own_account() {
+    let harness = Harness::start().await;
+    let token = harness.session(ACCOUNT, &json!({}));
+    let other = harness.session("user_other", &json!({}));
+    assert_eq!(
+        harness
+            .link(&other, &link(1, "user_other", VECTOR_TIME))
+            .await
+            .status,
+        200
+    );
+    // Another account's Home reads as no Home at all.
+    harness
+        .link(&token, &joining(2, ACCOUNT, VECTOR_TIME, 1))
+        .await
+        .refused(400, "bad-request");
+    // Nor a machine that isn't linked, nor itself.
+    harness
+        .link(&token, &joining(2, ACCOUNT, VECTOR_TIME + 1, 9))
+        .await
+        .refused(400, "bad-request");
+    harness
+        .link(&token, &joining(2, ACCOUNT, VECTOR_TIME + 2, 2))
+        .await
+        .refused(400, "bad-request");
+    // Nor another Device.
+    assert_eq!(
+        harness
+            .link(&token, &link(3, ACCOUNT, VECTOR_TIME))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        harness
+            .link(&token, &joining(4, ACCOUNT, VECTOR_TIME, 3))
+            .await
+            .status,
+        200
+    );
+    harness
+        .link(&token, &joining(5, ACCOUNT, VECTOR_TIME, 4))
+        .await
+        .refused(400, "bad-request");
+    // A Home never names a Home, and a role is one of the two.
+    let mut home_with_home = link(6, ACCOUNT, VECTOR_TIME);
+    home_with_home["homeMachineId"] = json!(machine_id(3));
+    harness
+        .link(&token, &home_with_home)
+        .await
+        .refused(400, "bad-request");
+    let mut unknown = joining(6, ACCOUNT, VECTOR_TIME, 3);
+    unknown["role"] = json!("server");
+    harness
+        .link(&token, &unknown)
+        .await
+        .refused(400, "bad-request");
+    // None of the refused machines was linked.
+    assert_eq!(
+        harness.list(&token).await.body["machines"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn a_home_with_devices_stays_a_home_and_its_devices_are_released_when_it_goes() {
+    let harness = Harness::start().await;
+    let token = harness.session(ACCOUNT, &json!({}));
+    for (body, at) in [
+        (link(1, ACCOUNT, VECTOR_TIME), VECTOR_TIME),
+        (link(3, ACCOUNT, VECTOR_TIME), VECTOR_TIME),
+        (joining(2, ACCOUNT, VECTOR_TIME, 1), VECTOR_TIME),
+    ] {
+        harness.clock.set(at);
+        assert_eq!(harness.link(&token, &body).await.status, 200);
+    }
+    // The Home can't join another Home while a Device joined it.
+    harness
+        .link(&token, &joining(1, ACCOUNT, VECTOR_TIME + 1, 3))
+        .await
+        .refused(400, "bad-request");
+    // A Device may move to another Home, and back to being a Home.
+    let moved = harness
+        .link(&token, &joining(2, ACCOUNT, VECTOR_TIME + 2, 3))
+        .await;
+    assert_eq!(moved.body["homeMachineId"], machine_id(3));
+    let back = harness
+        .link(&token, &joining(2, ACCOUNT, VECTOR_TIME + 3, 1))
+        .await;
+    assert_eq!(back.body["homeMachineId"], machine_id(1));
+
+    // The Home is unlinked: its Device stays, naming no Home.
+    assert_eq!(harness.delete(&token, &machine_id(1)).await.status, 204);
+    let listed = harness.list(&token).await.body;
+    let device = listed["machines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|machine| machine["id"] == machine_id(2))
+        .unwrap()
+        .clone();
+    assert_eq!(device["role"], "device");
+    assert!(device.get("homeMachineId").is_none(), "{device}");
+    // And it can link as a Home of its own.
+    let home = harness
+        .link(&token, &link(2, ACCOUNT, VECTOR_TIME + 4))
+        .await;
+    assert_eq!(home.body["role"], "home");
 }

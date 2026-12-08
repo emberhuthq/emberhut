@@ -9,6 +9,7 @@ use sea_orm_migration::async_trait::async_trait;
 use sea_orm_migration::{MigrationTrait, MigratorTrait};
 
 mod m20261126_000001_directory;
+mod m20261209_000001_machine_roles;
 
 /// Every migration of the directory's database.
 #[derive(Debug)]
@@ -17,6 +18,9 @@ pub(super) struct Migrator;
 #[async_trait]
 impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(m20261126_000001_directory::Migration)]
+        vec![
+            Box::new(m20261126_000001_directory::Migration),
+            Box::new(m20261209_000001_machine_roles::Migration),
+        ]
     }
 }

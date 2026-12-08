@@ -516,6 +516,15 @@ pub(crate) fn link(seed: u8, account: &str, time: u64) -> Value {
     link_at(seed, &format!("Machine {seed}"), account, RELAY, time)
 }
 
+/// Machine `seed`'s link statement for `account` at the test relay, made at `time`, as a
+/// Device joining machine `home`'s Home.
+pub(crate) fn joining(seed: u8, account: &str, time: u64, home: u8) -> Value {
+    let mut link = link(seed, account, time);
+    link["role"] = Value::from("device");
+    link["homeMachineId"] = Value::from(machine_id(home));
+    link
+}
+
 /// Machine `seed`'s own unlink at `relay`, made at `time`.
 pub(crate) fn unlink_at(seed: u8, relay: &str, time: u64) -> Value {
     let request = UnlinkRequest::sign(

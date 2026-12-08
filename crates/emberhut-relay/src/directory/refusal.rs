@@ -171,6 +171,12 @@ impl From<WriteError> for Refusal {
             WriteError::LinkedElsewhere => Self::linked_elsewhere(),
             WriteError::AccountFull => Self::account_full(),
             WriteError::NotLinked => Self::not_found("This machine isn't linked to an account."),
+            WriteError::NoSuchHome => {
+                Self::bad_request("The Home named isn't one of this account's Homes.")
+            }
+            WriteError::HomeInUse => Self::bad_request(
+                "Devices joined this computer as their Home: unlink them before it joins another.",
+            ),
             WriteError::Store(error) => Self::store(&error),
         }
     }

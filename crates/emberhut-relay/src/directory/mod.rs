@@ -19,7 +19,7 @@ use std::time::Duration;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use emberhut_api::connect::MachineIdentity;
-use emberhut_api::directory::LinkedMachine;
+use emberhut_api::directory::{LinkedMachine, MachineRole};
 use emberhut_identity::{MachineId, RelayDomain, UnixMillis};
 use tokio::sync::broadcast;
 
@@ -41,7 +41,7 @@ pub use limit::{Rate, RequestLimits};
 pub use store::StoreError;
 
 use limit::Limiter;
-use store::{Store, StoredMachine};
+use store::{Role, Store, StoredMachine};
 
 /// How far a statement's time may be from the directory's clock, either way.
 const FRESH_FOR: Duration = Duration::from_mins(5);
@@ -154,6 +154,11 @@ impl<V> Shared<V> {
                 machine.last_seen
             },
             linked_at: machine.linked_at,
+            role: match machine.role {
+                Role::Home => MachineRole::Home,
+                Role::Device(_) => MachineRole::Device,
+            },
+            home_machine_id: machine.role.home(),
         }
     }
 

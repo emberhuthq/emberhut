@@ -10,7 +10,8 @@
           "relayUrl": "wss://relay.example/v1/sealed/3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
           "connected": true,
           "lastSeen": 1795561073000,
-          "linkedAt": 1795000000000
+          "linkedAt": 1795000000000,
+          "role": "home"
         },
         {
           "id": "qoasjogo65qh2cy62xmytganhyz74fla",
@@ -19,7 +20,9 @@
           "relayUrl": "wss://relay.example/v1/sealed/qoasjogo65qh2cy62xmytganhyz74fla",
           "connected": false,
           "lastSeen": null,
-          "linkedAt": 1795000000000
+          "linkedAt": 1795000000000,
+          "role": "device",
+          "homeMachineId": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c"
         }
       ]
     },
@@ -46,6 +49,7 @@
           "connected": true,
           "lastSeen": 1795561073000,
           "linkedAt": 1795000000000,
+          "role": "home",
           "fromALaterVersion": {
             "anything": [
               1,
@@ -62,6 +66,8 @@
           "connected": false,
           "lastSeen": null,
           "linkedAt": 1795000000000,
+          "role": "device",
+          "homeMachineId": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
           "fromALaterVersion": {
             "anything": [
               1,

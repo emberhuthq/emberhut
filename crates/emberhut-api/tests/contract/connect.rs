@@ -11,7 +11,7 @@ use emberhut_api::connect::{
     LinkStatementRequest, MachineIdentity, ProbeAnswer, ProbeError, ProbeQuery, Route, RouteKind,
     RouteList, SignedLink, SshForward,
 };
-use emberhut_api::directory::{DirectoryError, MachineList, UnlinkRequest};
+use emberhut_api::directory::{DirectoryError, MachineList, MachineRole, UnlinkRequest};
 use emberhut_api::relay::{
     Auth, CloseCode, CloseReason, CloseReasonError, Control, DeviceCloseCode, DeviceControl,
     MarkKind, RelayError,
@@ -847,6 +847,23 @@ fn directory_messages_read_as_sent_and_unlinks_check_their_context() {
     let machines: MachineList = reads(&plain["machines"], &extended["machines"]);
     assert_eq!(machines.machines[1].last_seen, None);
     assert_eq!(machines.machines[0].machine.id(), &machine());
+    assert_eq!(machines.machines[0].role, MachineRole::Home);
+    assert_eq!(machines.machines[1].role, MachineRole::Device);
+    assert_eq!(machines.machines[1].home_machine_id, Some(machine()));
+    // A directory without roles lists Homes.
+    let mut older = plain["machines"].clone();
+    for listed in older["machines"].as_array_mut().unwrap() {
+        let listed = listed.as_object_mut().unwrap();
+        listed.remove("role");
+        listed.remove("homeMachineId");
+    }
+    let older: MachineList = serde_json::from_value::<MachineList>(older).unwrap();
+    assert!(
+        older
+            .machines
+            .iter()
+            .all(|listed| listed.role == MachineRole::Home && listed.home_machine_id.is_none())
+    );
     let unlink: UnlinkRequest = reads(&plain["unlink"], &extended["unlink"]);
     let _error: DirectoryError = reads(&plain["error"], &extended["error"]);
     let wrong = &directory["unreadable"]["machinesWrongKey"];

@@ -42,6 +42,20 @@ pub struct MachineList {
     pub machines: Vec<LinkedMachine>,
 }
 
+open_enum! {
+    /// A linked machine's role in its account: a **Home** keeps the account's chats and tasks,
+    /// and a **Device** is another computer of the same account that joined one Home. A
+    /// machine linked before roles existed is a Home.
+    #[derive(Default)]
+    pub enum MachineRole {
+        /// A Home: a hut of its own.
+        #[default]
+        Home = "home",
+        /// A Device: works for the Home it joined.
+        Device = "device",
+    }
+}
+
 /// A machine linked to the account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "LinkedMachineWire", into = "LinkedMachineWire")]
@@ -58,6 +72,10 @@ pub struct LinkedMachine {
     pub last_seen: Option<UnixMillis>,
     /// When it was linked.
     pub linked_at: UnixMillis,
+    /// Its role in the account.
+    pub role: MachineRole,
+    /// For a Device, the Home it joined: a Home of the same account.
+    pub home_machine_id: Option<MachineId>,
 }
 
 /// A machine linked to the account.
@@ -84,6 +102,13 @@ struct LinkedMachineWire {
     /// When it was linked.
     #[cfg_attr(feature = "openapi", schema(value_type = u64))]
     linked_at: UnixMillis,
+    /// Its role in the account: `home` (what a directory without roles meant) or `device`.
+    #[serde(default)]
+    role: MachineRole,
+    /// For a Device, the id of the Home it joined; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+    home_machine_id: Option<MachineId>,
 }
 
 #[cfg(feature = "openapi")]
@@ -100,6 +125,8 @@ impl TryFrom<LinkedMachineWire> for LinkedMachine {
             connected: wire.connected,
             last_seen: wire.last_seen,
             linked_at: wire.linked_at,
+            role: wire.role,
+            home_machine_id: wire.home_machine_id,
         })
     }
 }
@@ -114,6 +141,8 @@ impl From<LinkedMachine> for LinkedMachineWire {
             connected: machine.connected,
             last_seen: machine.last_seen,
             linked_at: machine.linked_at,
+            role: machine.role,
+            home_machine_id: machine.home_machine_id,
         }
     }
 }

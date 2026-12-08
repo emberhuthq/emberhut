@@ -26,6 +26,10 @@ pub(crate) struct Model {
     pub(crate) last_seen: Option<i64>,
     /// The gateway box holding its uplink now, if it is connected.
     pub(crate) held_by: Option<String>,
+    /// Its role in the account: `home` or `device`.
+    pub(crate) role: String,
+    /// For a Device, the id of the Home it joined, a machine of the same account.
+    pub(crate) home_machine_id: Option<String>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}
