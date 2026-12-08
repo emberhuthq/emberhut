@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Pressable, View, type ScrollViewInstance } from "react-native";
+import { Pressable, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { type Issue, type Plan, type TaskArtifact } from "@/api";
 import { allSessions } from "@/features/sessions/sessionList";
 import { mainRoom } from "@/config";
@@ -9,22 +9,9 @@ import type { RootScreenProps } from "@/navigation/types";
 import { actionsStore, prefsStore } from "@/services";
 import { useEmberhutState, useTask } from "@/state/queries";
 import { useTheme } from "@/theme";
-import {
-  ActionSheet,
-  Button,
-  Card,
-  Collapsible,
-  EmptyState,
-  Icon,
-  ListRow,
-  Loading,
-  Screen,
-  Section,
-  SectionHeading,
-  Text,
-  usePullRefresh,
-} from "@/ui";
+import { ActionSheet, Button, Card, Collapsible, EmptyState, Icon, Loading, Screen, SectionHeading, Text, usePullRefresh } from "@/ui";
 import { Activity } from "./Activity";
+import { taskCrumbs } from "./breadcrumb";
 import { copyDraftFor } from "./copyDraft";
 import { agentDisplayName } from "./locus";
 import { isTaskLiveRunning, pagePlan, pageStamp, stepLink } from "./plan";
@@ -35,7 +22,7 @@ import { stepResults } from "./planView";
 import { DecisionBlock, DecisionContext } from "./Decision";
 import { standing, timeline } from "./taskPage";
 import { leaveSoon, TaskActionsBar } from "./TaskActionsBar";
-import { LiveCard, Results, RunList } from "./TaskProgress";
+import { LiveCard, Results } from "./TaskProgress";
 import { TaskRuns } from "./TaskRuns";
 import { TaskReply } from "./TaskReply";
 import { useTaskPlans } from "./useTaskPlans";
@@ -50,6 +37,9 @@ import { Brief, Details, Finding, Findings, Folded, History, SinceAsked, StopWor
  * a checklist its agent ticks, then what needs you, your reply, the files and results (each step's first), then one
  * activity feed (turns, history, files, with the sessions one tap away) and every run under Sessions (each opening its
  * transcript or its sheet) instead of where it stands, the runs, the sessions and the history.
+ *
+ * Above the title, where it sits (Room › Parent › Task), and Run on device, which starts a run attached to it (ADR 0038).
+ * Its runs live in the Task Thread feed, never on a Sessions page of their own.
  *
  * The header's menu has Rename, which opens the title in a field of its own (RenameTaskScreen).
  */
@@ -123,6 +113,13 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
   const summary = plans ? (plan?.summary ?? task.plan ?? null) : null;
   const shown: Plan | null = summary ? (plan ?? { steps: [], summary }) : null;
   const sessions = full?.sessions ?? [];
+  // Room › Parent › Task: where it sits in the conversation tree.
+  const crumbs = taskCrumbs({ ...task, thread: full?.thread }, state.data?.issues ?? [], state.data?.rooms ?? []);
+  const openCrumb = (i: number) => {
+    const crumb = crumbs[i];
+    if (crumb?.task != null) navigation.push("Task", { id: crumb.task });
+    else if (crumb?.room != null) openRoom(navigation, prefsStore.getState().setRoom, crumb.room);
+  };
   const toAsk = decision ? () => scroll.current?.scrollTo({ y: Math.max(askAt.current - spacing.md, 0), animated: true }) : undefined;
   // Each step's result first, then what the task produced.
   const fromSteps = stepResults(shown).flatMap(({ step, link }): TaskArtifact[] => {
@@ -143,17 +140,40 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
     <View style={{ flex: 1 }}>
       <Screen scroll {...pull} scrollRef={scroll}>
         <View style={{ gap: spacing.sm, paddingHorizontal: spacing.xs }}>
+          <View accessibilityRole="header" accessibilityLabel={crumbs.map((c) => c.label).join(", ")} style={styles.crumbs}>
+            {crumbs.map((crumb, i) => (
+              <Text
+                key={`${crumb.label}-${i}`}
+                variant="footnote"
+                tone={i === crumbs.length - 1 ? "secondary" : "accent"}
+                weight={i === crumbs.length - 1 ? "600" : undefined}
+                onPress={crumb.task != null || crumb.room != null ? () => openCrumb(i) : undefined}
+              >
+                {i > 0 ? `› ${crumb.label}` : crumb.label}
+              </Text>
+            ))}
+          </View>
           <Text variant="title" selectable>
             {task.title}
           </Text>
-          {threadRoom != null ? (
-            <Button
-              label="Open thread"
-              icon="chatbubbles-outline"
-              variant="secondary"
-              onPress={() => openRoom(navigation, prefsStore.getState().setRoom, threadRoom)}
-            />
-          ) : null}
+          <View style={[styles.crumbs, { gap: spacing.sm }]}>
+            {threadRoom != null ? (
+              <Button
+                label="Open thread"
+                icon="chatbubbles-outline"
+                variant="secondary"
+                onPress={() => openRoom(navigation, prefsStore.getState().setRoom, threadRoom)}
+              />
+            ) : null}
+            {task.status !== "done" && task.status !== "canceled" ? (
+              <Button
+                label="Run on device"
+                icon="laptop-outline"
+                variant="secondary"
+                onPress={() => navigation.navigate("RunOnDevice", { task: task.id, title: task.title })}
+              />
+            ) : null}
+          </View>
           {shown ? (
             <PlanHeader
               task={task}
@@ -217,29 +237,17 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
         <Subtasks task={task} full={full} navigate={openRelatedTask} />
         <Finding task={full ?? task} navigate={openRelatedTask} />
         <Findings full={full} navigate={openRelatedTask} />
-        {plans ? (
-          <>
-            <Activity runs={runs} sessions={sessions} history={history} artifacts={[...fromSteps, ...results]} />
-            <View onLayout={(e) => (sessionsAt.current = e.nativeEvent.layout.y)}>
-              <TaskRuns task={task} runs={runs} sessions={sessions} />
-            </View>
-          </>
-        ) : (
-          <>
-            {runs.length > 0 ? <RunList runs={runs} /> : null}
-            <Section title="Sessions">
-              {(full?.sessions ?? []).map((s) => (
-                <ListRow
-                  key={s.id}
-                  icon="terminal-outline"
-                  title={s.title}
-                  subtitle={[s.status, s.place, s.doing].filter(Boolean).join(" · ")}
-                  onPress={() => navigation.navigate("Session", { id: s.id, title: s.title })}
-                />
-              ))}
-            </Section>
-          </>
-        )}
+        {/* One Task Thread: turns, runs, history, files and subtasks together; then every run on a device. */}
+        <Activity
+          runs={runs}
+          sessions={sessions}
+          history={history}
+          artifacts={[...fromSteps, ...results]}
+          subtasks={full?.subtasks ?? []}
+        />
+        <View onLayout={(e) => (sessionsAt.current = e.nativeEvent.layout.y)}>
+          <TaskRuns task={task} runs={runs} sessions={sessions} />
+        </View>
         {decision ? <SinceAsked history={history} asked={decision.asked} question={decision.question} /> : null}
         <Details task={task} full={full} state={state.data} navigate={navigation} />
         <Brief task={task} />
@@ -264,3 +272,7 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  crumbs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6 },
+});

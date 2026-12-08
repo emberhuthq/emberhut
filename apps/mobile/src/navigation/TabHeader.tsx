@@ -80,6 +80,5 @@ export function withHeader<Name extends keyof TabParamList>(
 const tabTitles: Partial<Record<keyof TabParamList, string>> = {
   NeedsYou: "Needs you",
   Tasks: "Tasks",
-  Sessions: "Sessions",
   More: "More",
 };

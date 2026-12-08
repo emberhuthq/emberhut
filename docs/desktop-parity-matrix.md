@@ -82,7 +82,7 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `Cmd+.` | `Ctrl+.` | Toggle Runtime Capsule popover (or Stop Turn in Sessions) | Phase 2 / Phase 3 |
 | `Esc` | `Esc` | Layered dismiss: popover/modal -> expanded report -> report panel -> side column | Phase 1–2 |
 | `Cmd+D` / `Cmd+L` / `Ctrl+Cmd+A` | `Ctrl+D` / `Ctrl+L` / `Ctrl+Alt+A` | Task primary action / Not now / Archive | Phase 3 |
-| `Shift+Cmd+N` / `Shift+Cmd+T` | `Ctrl+Shift+N` / `Ctrl+Shift+T` | New Session / Open Sessions view | Phase 3 |
+| `Shift+Cmd+N` / `Shift+Cmd+T` | `Ctrl+Shift+N` / `Ctrl+Shift+T` | Quick Note / Open Tasks | Phase 3 |
 | `Cmd+Shift+Y` | `Ctrl+Shift+Y` | Open Calendar | Phase 4 |
 | `Cmd+T` / `Cmd+Left` / `Cmd+Right` | `Ctrl+T` / `Ctrl+Left` / `Ctrl+Right` | Calendar Today / Previous / Next | Phase 4 |
 | `Cmd+S` / `Cmd+=` / `Cmd+-` / `Cmd+0` | `Ctrl+S` / `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | File viewer Save / Zoom In / Zoom Out / Fit | Phase 4 |
@@ -95,7 +95,7 @@ Native macOS menu bar items (`apps/desktop/electron/main.ts`):
 - **Edit**: Undo, Redo, Cut, Copy, Paste, Delete, Select All.
 - **View**: Hide/Show Sidebar (`Ctrl+Cmd+S`), active Ember room (`Cmd+0`), Needs you, Tasks, Huts, Back, Search… (`Cmd+K`), Full Screen.
 - **Task**: Main Action, Not Now, Archive, Back.
-- **Window**: Minimize, Zoom, Bring All to Front, Your Sessions.
+- **Window**: Minimize, Zoom, Bring All to Front, Your Tasks.
 - **Help**: Emberhut Help (`https://emberhut.com`), Use your ember from the terminal (`docs/cli.md`).
 
 ## 5. Deep Links (`emberhut://`) & Native Capabilities

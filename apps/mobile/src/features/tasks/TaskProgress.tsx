@@ -1,13 +1,12 @@
 import { useNavigation } from "@react-navigation/native";
-import { useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { TASK_KEY_PREFIX, type Issue, type RunInfo, type TaskArtifact, type TaskLink } from "@/api";
 import { ServerImage } from "@/features/files/ServerImage";
 import { parseInstant, relative, span, weekdayClock } from "@/format/time";
 import { useTheme, type Palette } from "@/theme";
-import { Chip, Collapsible, Icon, ListRow, Section, Text, type ChipTone, type IconName } from "@/ui";
+import { Chip, Icon, ListRow, Section, Text, type ChipTone, type IconName } from "@/ui";
 import { liveLine, stateTone, statusName, taskState, type StateTone } from "./model";
-import { runStatus, type RunStatusKind } from "./taskPage";
+import type { RunStatusKind } from "./taskPage";
 import { TaskStateMark } from "./StateMark";
 
 /** The task key a check-in's reason starts with, and the marks around it. */
@@ -78,76 +77,6 @@ export const runTones: Record<RunStatusKind, ChipTone & keyof Palette> = {
   blocked: "danger",
   needs: "needsYou",
 };
-
-/** Every run, newest first: when and how long, what it was asked, its answer, its STATUS. */
-export function RunList({ runs }: { runs: RunInfo[] }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? runs : runs.slice(0, 5);
-  return (
-    <Section title="Runs" count={runs.length}>
-      {shown.map((run) => (
-        <RunRow key={run.id} run={run} />
-      ))}
-      {runs.length > shown.length ? (
-        <ListRow key="all" title={`Show all ${runs.length} runs`} onPress={() => setAll(true)} opens={false} />
-      ) : null}
-    </Section>
-  );
-}
-
-function RunRow({ run }: { run: RunInfo }) {
-  const { colors, spacing } = useTheme();
-  const status = runStatus(run.status);
-  const going = run.ended == null;
-  return (
-    <View style={{ flexDirection: "row", gap: spacing.md, padding: spacing.lg, backgroundColor: colors.surface }}>
-      <View
-        style={{
-          width: 10,
-          height: 10,
-          marginTop: 5,
-          borderRadius: 5,
-          borderWidth: 2,
-          borderColor: going ? colors.warning : status ? colors[runTones[status.kind]] : colors.textTertiary,
-          backgroundColor: going ? colors.warning : "transparent",
-        }}
-      />
-      <View style={{ flex: 1, gap: spacing.xs }}>
-        <Text variant="caption" tone="secondary">
-          {runWhen(run)}
-        </Text>
-        {run.asked ? (
-          <Text variant="footnote" tone="secondary" numberOfLines={1}>
-            Asked: {run.asked}
-          </Text>
-        ) : null}
-        {run.answer?.trim() ? (
-          <Collapsible text={run.answer} lines={2} variant="callout" />
-        ) : going ? (
-          <Text variant="callout" tone="tertiary">
-            {run.started ? "Working on it…" : "Not started yet"}
-          </Text>
-        ) : null}
-        {status ? (
-          <Chip label={status.text} tone={runTones[status.kind]} />
-        ) : run.outcome && run.outcome !== "completed" ? (
-          <Chip label={`Turn ${run.outcome}`} tone="danger" />
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
-/** When a run was: "Mon 14:05 → Mon 14:40 · 35 min", "Started Mon 14:05 · 3 min so far", "Sent Mon 14:05 · queued". */
-export function runWhen(run: RunInfo): string {
-  const start = parseInstant(run.started);
-  const end = parseInstant(run.ended);
-  if (start && end) return `${weekdayClock(start)} → ${weekdayClock(end)} · ${span(start, end)}`;
-  if (start) return `Started ${weekdayClock(start)} · ${span(start, new Date())} so far`;
-  if (end) return weekdayClock(end);
-  const sent = parseInstant(run.requested);
-  return sent ? `Sent ${weekdayClock(sent)} · queued` : "Queued";
-}
 
 /** What it produced: pictures and videos as tiles, then documents and links; each opens full screen or in its app. */
 export function Results({ items, title = "Results" }: { items: TaskArtifact[]; title?: string }) {

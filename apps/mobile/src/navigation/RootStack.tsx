@@ -22,10 +22,9 @@ import { FileScreen } from "@/features/files/FileScreen";
 import { MachinesScreen } from "@/features/machines/MachinesScreen";
 import { NotificationsSettingsScreen } from "@/features/notifications/NotificationsSettingsScreen";
 import { RoomNotificationsScreen } from "@/features/notifications/RoomNotificationsScreen";
-import { NewSessionScreen } from "@/features/sessions/NewSessionScreen";
+import { RunOnDeviceScreen } from "@/features/tasks/RunOnDeviceScreen";
 import { MoveToTaskScreen } from "@/features/sessions/MoveToTaskScreen";
 import { SessionScreen } from "@/features/sessions/SessionScreen";
-import { SessionsScreen } from "@/features/sessions/SessionsScreen";
 import { groupName } from "@/features/settings/entries";
 import { SettingsGroupScreen } from "@/features/settings/SettingsGroupScreen";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
@@ -131,8 +130,7 @@ export function RootStack() {
           <Stack.Screen name="Area" component={AreaScreen} options={{ title: "Area" }} />
           <Stack.Screen name="Today" component={TodayScreen} options={{ title: "Today" }} />
           <Stack.Screen name="Session" component={SessionScreen} options={({ route }) => ({ title: route.params.title ?? "Session" })} />
-          <Stack.Screen name="SessionList" component={SessionsScreen} options={{ title: "Sessions" }} />
-          <Stack.Screen name="NewSession" component={NewSessionScreen} options={{ title: "New session", presentation: "modal" }} />
+          <Stack.Screen name="RunOnDevice" component={RunOnDeviceScreen} options={{ title: "Run on device", presentation: "modal" }} />
           <Stack.Screen name="MoveToTask" component={MoveToTaskScreen} options={{ title: "Move to task", presentation: "modal" }} />
           <Stack.Screen name="RenameTask" component={RenameTaskScreen} options={{ title: "Rename task", presentation: "modal" }} />
           <Stack.Screen name="TaskRun" component={TaskRunScreen} options={{ title: "Run", presentation: "modal" }} />

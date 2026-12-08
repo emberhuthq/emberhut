@@ -5,6 +5,7 @@ import type { ThemePage } from "@/design-system/theme/types.ts";
 import { FileViewerHost } from "@/features/fileViewer/FileViewerModal.tsx";
 import { QuickNoteModal } from "@/features/quickNote/QuickNoteModal.tsx";
 import { SpotlightDialog } from "@/features/shell/SpotlightDialog.tsx";
+import { TaskLauncherHost } from "@/features/tasks/TaskLauncherHost.tsx";
 import { WorkspaceHeader } from "@/features/shell/WorkspaceHeader.tsx";
 import { UpdateBanner } from "@/features/shell/UpdateBanner.tsx";
 import { WorkspaceRail } from "@/features/shell/WorkspaceRail.tsx";
@@ -143,6 +144,7 @@ export function WorkspaceShell({
 
       <SpotlightDialog isMac={isMac} devToolsEnabled={devToolsEnabled} />
       <QuickNoteModal />
+      <TaskLauncherHost />
     </div>
   );
 }

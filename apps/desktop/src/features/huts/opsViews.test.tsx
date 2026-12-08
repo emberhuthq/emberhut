@@ -62,7 +62,7 @@ describe("Devices, Activity, Scheduled & Connection Diagnostics views", () => {
     expect(screen.getAllByText(/PAIR-9241/i).length).toBeGreaterThan(0);
   });
 
-  it("renders Activity page tabs (Running, Sessions, Services, Scheduled) and cross-links", () => {
+  it("renders Activity page tabs (Running, Device runs, Services, Scheduled) and cross-links", () => {
     const { container, store } = renderWithWorkspace(<WorkingPage />);
     expect(screen.getByTestId("working-page")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Activity" })).toBeInTheDocument();
@@ -76,8 +76,8 @@ describe("Devices, Activity, Scheduled & Connection Diagnostics views", () => {
     fireEvent.click(screen.getByTestId("job-task-link-unit:vite-dev"));
     expect(store.getState().route).toEqual({ kind: "task", taskId: 204 });
 
-    // Sessions tab
-    fireEvent.click(screen.getByRole("tab", { name: /Sessions/i }));
+    // Device runs tab
+    fireEvent.click(screen.getByRole("tab", { name: /Device runs/i }));
     expect(screen.getByTestId("activity-session-row-r-demo01")).toBeInTheDocument();
 
     // Services tab

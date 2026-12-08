@@ -65,7 +65,7 @@ export function MoveToTaskDialog({ open, onOpenChange, sessionId, sessionTitle, 
         createdTaskId = res.task;
         await store.getState().refreshRoomState();
       }
-      pushToast({ tone: "success", title: "Tracked session as new task", description: clean });
+      pushToast({ tone: "success", title: "Attached to a new task", description: clean });
       onOpenChange(false);
       onLinked(createdTaskId, "tracked");
     } catch (err: unknown) {
@@ -83,24 +83,24 @@ export function MoveToTaskDialog({ open, onOpenChange, sessionId, sessionTitle, 
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Track or Move Session"
-      description={`Link "${sessionTitle}" to an existing task or promote it to a new tracked task.`}
+      title="Attach to Task"
+      description={`Attach "${sessionTitle}" to an existing task, or make a new task for it.`}
       size="md"
     >
       <DialogBody>
         <SegmentedControl
           size="sm"
           fullWidth
-          aria-label="Link session mode"
+          aria-label="Attach to"
           value={mode}
           onChange={setMode}
           options={[
             {
               value: "existing",
-              label: "Move to existing task",
+              label: "Existing task",
               icon: <Icon name="check-square" className="h-3 w-3" aria-hidden="true" />,
             },
-            { value: "new", label: "Track as new task", icon: <Icon name="plus-circle" className="h-3 w-3" aria-hidden="true" /> },
+            { value: "new", label: "New task", icon: <Icon name="plus-circle" className="h-3 w-3" aria-hidden="true" /> },
           ]}
         />
 
@@ -158,7 +158,7 @@ export function MoveToTaskDialog({ open, onOpenChange, sessionId, sessionTitle, 
                 disabled={submitting || !newTitle.trim()}
                 onClick={() => fireAndForget(handleTrackNew())}
               >
-                Promote to task
+                Create task
               </Button>
             </div>
           </div>

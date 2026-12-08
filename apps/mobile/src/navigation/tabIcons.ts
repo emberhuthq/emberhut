@@ -11,7 +11,6 @@ import { materialTabIcons, type IconTab } from "./tabIconNames";
 const images: Record<string, ImageSourcePropType> = {
   "back-hand": require("../../assets/tabs/back-hand.png"),
   checklist: require("../../assets/tabs/checklist.png"),
-  terminal: require("../../assets/tabs/terminal.png"),
   "more-horiz": require("../../assets/tabs/more-horiz.png"),
 };
 

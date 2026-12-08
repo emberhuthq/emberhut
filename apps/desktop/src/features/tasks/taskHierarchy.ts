@@ -1,4 +1,16 @@
-import type { AreaTree, Issue, PlanStep, Project, TaskFilter, TaskIdleCode, TaskLive, TaskLiveEvent, TaskState } from "@/api/types.ts";
+import type {
+  AreaTree,
+  Issue,
+  RoomRow,
+  ThreadMeta,
+  PlanStep,
+  Project,
+  TaskFilter,
+  TaskIdleCode,
+  TaskLive,
+  TaskLiveEvent,
+  TaskState,
+} from "@/api/types.ts";
 
 export interface RollupCounts {
   done: number;
@@ -499,4 +511,39 @@ export function computePlanBreakdown(steps: readonly PlanStep[]): PlanBreakdown 
     skipped,
     todo,
   };
+}
+
+export interface TaskCrumb {
+  label: string;
+  room?: number;
+  task?: number;
+}
+
+/**
+ * Where a task sits in the conversation tree (ADR 0038): its room, then its parent tasks, then the task itself. The room is
+ * the one its thread branched from, else its project's room, else Main.
+ */
+export function taskBreadcrumb(
+  task: Pick<Issue, "id" | "key" | "parent" | "pid"> & { thread?: ThreadMeta | null },
+  issues: readonly Issue[],
+  rooms: readonly RoomRow[],
+  mainName: string,
+): TaskCrumb[] {
+  const byId = new Map(issues.map((i) => [i.id, i]));
+  const parents: Issue[] = [];
+  for (let id = task.parent ?? null; id != null && parents.length < 6 && id !== task.id;) {
+    const parent = byId.get(id);
+    if (!parent || parents.includes(parent)) break;
+    parents.unshift(parent);
+    id = parent.parent ?? null;
+  }
+  const top = parents[0] ?? task;
+  const projectRoom = top.pid != null ? rooms.find((r) => !r.task && r.project === top.pid) : undefined;
+  const room: TaskCrumb =
+    parents.length === 0 && task.thread
+      ? { label: task.thread.parentName, room: task.thread.parent }
+      : projectRoom
+        ? { label: projectRoom.name, room: projectRoom.id }
+        : { label: rooms.find((r) => r.id === 1)?.name ?? mainName, room: 1 };
+  return [room, ...parents.map((p) => ({ label: p.key, task: p.id })), { label: task.key }];
 }

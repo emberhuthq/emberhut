@@ -1,7 +1,7 @@
 import { useNavigation } from "@react-navigation/native";
 import { useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
-import { OWNER, type RunInfo, type RunnerSession, type TaskArtifact, type TaskMoment } from "@/api";
+import { OWNER, type Issue, type RunInfo, type RunnerSession, type TaskArtifact, type TaskMoment } from "@/api";
 import { useMoveToTask, useSessionMenu, type MoveTo } from "@/features/sessions/SessionMenu";
 import { shortTitle } from "@/features/sessions/sessionList";
 import { daysFromToday, weekday } from "@/format/time";
@@ -21,36 +21,38 @@ const filters: { value: FeedFilter; label: string }[] = [
 ];
 
 /**
- * What happened on a task, under its plan and its ask: each turn of work in a line or two (what it was asked, the first
- * line of its answer, its STATUS) with its session one tap away, the history (ticks, skips, blocks, plan changes) and
- * what it produced, in one feed, newest first, with a filter. Every run is listed under Sessions (TaskRuns). Transcripts
- * stay on the session's screen.
+ * The Task Thread (ADR 0038): what happened on a task, under its plan and its ask, in one feed, newest first, with a
+ * filter: each turn of work in a line or two (what it was asked, the first line of its answer, its STATUS) with its run
+ * one tap away, the history (ticks, skips, blocks, plan changes), what it produced, and its subtasks where they last
+ * moved. Every run is listed under Runs on devices (TaskRuns).
  */
 export function Activity({
   runs,
   sessions,
   history,
   artifacts,
+  subtasks = [],
 }: {
   runs: RunInfo[];
   sessions: RunnerSession[];
   history: TaskMoment[];
   artifacts: TaskArtifact[];
+  subtasks?: Issue[];
 }) {
   const { spacing } = useTheme();
   const move = useMoveToTask();
   const [filter, setFilter] = useState<FeedFilter>("all");
   const [all, setAll] = useState(false);
-  const items = activityFeed(runs, sessions, history, artifacts, filter);
+  const items = activityFeed(runs, sessions, history, artifacts, filter, subtasks);
   const shown = all ? items : items.slice(0, 8);
   const turns = runs.length;
   // Nothing has happened yet: no feed to filter.
-  if (activityFeed(runs, sessions, history, artifacts).length === 0) return null;
+  if (activityFeed(runs, sessions, history, artifacts, "all", subtasks).length === 0) return null;
   return (
     <>
       <View style={{ gap: spacing.sm }}>
         <Section
-          title="Activity"
+          title="Task Thread"
           action={turns > 0 ? <Text variant="footnote" tone="secondary">{`${turns} ${turns === 1 ? "turn" : "turns"}`}</Text> : undefined}
         >
           <View key="filter" style={{ padding: spacing.sm }}>
@@ -97,6 +99,8 @@ function FeedRow({ item, move }: { item: FeedItem; move: MoveTo | undefined }) {
           <Turn item={item.item} time={[day, time].filter(Boolean).join(" ")} move={move} />
         ) : item.kind === "moment" ? (
           <Moment moment={item.moment} time={[day, time].filter(Boolean).join(" ")} />
+        ) : item.kind === "subtask" ? (
+          <Subtask task={item.task} />
         ) : (
           <File artifact={item.artifact} />
         )}
@@ -159,7 +163,7 @@ function TurnViewer({ id, name }: { id: string; name: string }) {
   const navigation = useNavigation();
   return (
     <Pressable
-      onPress={() => navigation.navigate("Session", { id, title: name })}
+      onPress={() => navigation.navigate("Session", { id, title: name, transcript: true })}
       hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel={`Open session ${name}`}
@@ -185,7 +189,7 @@ function TurnSession({ session, move }: { session: RunnerSession; move: MoveTo |
     <>
       <Pressable
         {...menu.press}
-        onPress={() => navigation.navigate("Session", { id: session.id, title: shortTitle(session.title) })}
+        onPress={() => navigation.navigate("Session", { id: session.id, title: shortTitle(session.title), transcript: true })}
         hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel={`Open session ${shortTitle(session.title)}`}
@@ -229,6 +233,29 @@ function Moment({ moment, time }: { moment: TaskMoment; time: string }) {
         {moment.text}
       </Text>
     </View>
+  );
+}
+
+/** A subtask's roll-up in its parent's thread: its key, title and where its plan stands; opens it. */
+function Subtask({ task }: { task: Issue }) {
+  const { colors, spacing } = useTheme();
+  const navigation = useNavigation();
+  const where = task.plan ? `${task.plan.done}/${task.plan.total}` : task.status;
+  return (
+    <Pressable
+      onPress={() => navigation.navigate("Task", { id: task.id })}
+      accessibilityRole="button"
+      accessibilityLabel={`Open subtask ${task.key} ${task.title}, ${where}`}
+      style={[styles.line, { gap: spacing.sm }]}
+    >
+      <Icon name="git-branch-outline" size={14} color={colors.textTertiary} />
+      <Text variant="footnote" tone="secondary" numberOfLines={1} style={styles.shrink}>
+        {`${task.key} ${task.title}`}
+      </Text>
+      <Text variant="footnote" tone="accent" weight="600">
+        {` · ${where} ›`}
+      </Text>
+    </Pressable>
   );
 }
 

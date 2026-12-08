@@ -24,7 +24,7 @@ export interface SessionHeaderProps {
   problem: string | null;
   /** Move to task…, where it's offered (a server that keeps plans). */
   onMove?: () => void;
-  /** Track as task…, for untracked direct sessions. */
+  /** Attach to Task, for a run that belongs to no task yet. */
   onTrack?: () => void;
 }
 
@@ -116,13 +116,13 @@ export function SessionHeader({
         <Pressable
           onPress={onTrack}
           accessibilityRole="button"
-          accessibilityLabel="Track as task…"
-          accessibilityHint="Promotes this session into an anchored task thread"
+          accessibilityLabel="Attach to Task"
+          accessibilityHint="Makes a task for this run, so its activity shows in the task's thread"
           style={[styles.row, { gap: spacing.sm, minHeight: 32 }]}
         >
           <Icon name="git-branch-outline" size={16} color={colors.accent} />
           <Text variant="callout" tone="accent" style={styles.fill}>
-            Track as task…
+            Attach to Task
           </Text>
         </Pressable>
       )}

@@ -25,7 +25,6 @@ import { chatTitle, composerPrompt, customEmberName, emberCalled, emberName } fr
 import { mainRoom } from "@/config";
 import { inBackground } from "@/log";
 import { useOpenLink } from "@/navigation/links";
-import { useTaskPlans } from "@/features/tasks/useTaskPlans";
 import type { TabScreenProps } from "@/navigation/types";
 import { api, chatStore, liteStore, prefsStore, talkStore } from "@/services";
 import { offlineReason } from "@/state/connection";
@@ -595,18 +594,17 @@ function useChatHeader(
   const { colors, radius, spacing } = useTheme();
   const running = runningNow(data);
   const waiting = agent ? agentWaitingOnYou(data, agent.id) : 0;
-  // While the server keeps task plans the Sessions list isn't a tab: the button opens it as a page.
-  const plans = useTaskPlans();
+  // The work running now opens Tasks: a run on a device is always part of its task (ADR 0038).
   useLayoutEffect(() => {
     const sessions = (
       <Pressable
-        onPress={() => (plans ? navigation.navigate("SessionList") : navigation.navigate("Sessions"))}
+        onPress={() => navigation.navigate("Tasks")}
         accessibilityRole="button"
-        accessibilityLabel={`Sessions, ${running} running`}
+        accessibilityLabel={`Tasks, ${running} running`}
         hitSlop={ios ? 8 : undefined}
         style={ios ? { marginRight: spacing.lg } : styles.action}
       >
-        <Icon name="terminal-outline" size={ios ? undefined : 24} color={colors.text} weight={running > 0 ? "duotone" : "regular"} />
+        <Icon name="checkbox-outline" size={ios ? undefined : 24} color={colors.text} weight={running > 0 ? "duotone" : "regular"} />
         {running > 0 && (
           <View style={[ios ? styles.badge : styles.actionBadge, { backgroundColor: colors.done, borderColor: colors.surface }]}>
             <Text variant="caption" weight="600" style={[!ios && styles.badgeText, { color: colors.background }]}>
@@ -770,10 +768,10 @@ function useChatHeader(
                     badge: { color: colors.onAccent, background: colors.accent },
                   },
                   {
-                    id: "sessions",
-                    symbol: "terminal" as const,
-                    label: `Sessions, ${running} running`,
-                    onPress: () => (plans ? navigation.navigate("SessionList") : navigation.navigate("Sessions")),
+                    id: "running",
+                    symbol: "checklist" as const,
+                    label: `Tasks, ${running} running`,
+                    onPress: () => navigation.navigate("Tasks"),
                     count: running,
                     badge: { color: colors.background, background: colors.done },
                   },
@@ -802,7 +800,6 @@ function useChatHeader(
     spacing,
     agent,
     waiting,
-    plans,
     onNodeDetails,
     linksCount,
     onRoomNotifications,

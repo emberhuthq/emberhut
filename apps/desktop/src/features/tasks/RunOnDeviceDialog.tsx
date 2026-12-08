@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Branches, Effort, FolderEntry } from "@/api/types.ts";
 import {
   Badge,
@@ -14,26 +14,43 @@ import {
   Icon,
 } from "@/design-system/index.ts";
 import { PREVIEW_BRANCHES, PREVIEW_FOLDERS, PREVIEW_FOLDER_LISTING, fireAndForget, usePhase3Client } from "@/features/phase3Data.ts";
-import { useWorkspace } from "@/state/WorkspaceContext.tsx";
+import { SESSION_MODEL_OPTIONS } from "@/features/sessions/SessionTranscriptView.tsx";
+import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 const EMPTY_BRANCHES: Branches = { repo: "", current: "", branches: [] };
 
-export interface NewSessionDialogProps {
+export interface RunOnDeviceDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  machines: readonly { id: string; label: string }[];
-  models: readonly { value: string; label: string }[];
-  onStarted: (
-    sessionId: string,
-    meta: { title: string; machine: string; cwd: string; branch: string | null; model: string; effort: Effort },
-  ) => void;
+  /** The task the run belongs to; absent: a new task is made for it in the room picked here. */
+  taskId?: number;
+  taskTitle?: string;
 }
 
-/** Modal launching a new coding session on a chosen runner machine, directory, and git branch/worktree. */
-export function NewSessionDialog({ open, onOpenChange, machines, models, onStarted }: NewSessionDialogProps) {
+/**
+ * Runs a task on one of your devices (ADR 0038): a machine, a folder and optionally a worktree of its own. The run is
+ * attached to its task, so its activity shows in the task's thread. Started without a task, it makes one in the room
+ * picked (the project's room by default), then opens it.
+ */
+export function RunOnDeviceDialog({ open, onOpenChange, taskId, taskTitle }: RunOnDeviceDialogProps) {
+  const store = useWorkspaceStoreApi();
   const client = usePhase3Client();
   const isPreview = useWorkspace((s) => s.connectionMode) === "preview";
+  const stateSessions = useWorkspace((s) => s.state?.sessions);
+  const stateRooms = useWorkspace((s) => s.state?.rooms);
+  const activeRoom = useWorkspace((s) => s.activeRoom);
   const { pushToast } = useToast();
+  const models = SESSION_MODEL_OPTIONS;
+
+  const [runners, setRunners] = useState<{ id: string; label: string }[]>([]);
+  const machines = useMemo(() => {
+    const map = new Map<string, string>(runners.map((r) => [r.id, r.label]));
+    for (const s of stateSessions ?? []) if (!map.has(s.machine)) map.set(s.machine, s.place || s.machine);
+    return Array.from(map, ([id, label]) => ({ id, label }));
+  }, [runners, stateSessions]);
+  // Top-level rooms only: a task thread is never the home of a new task.
+  const rooms = useMemo(() => (stateRooms ?? []).filter((r) => !r.task), [stateRooms]);
+  const [roomId, setRoomId] = useState<string>("");
 
   const [machine, setMachine] = useState<string>(machines[0]?.id ?? "workstation-1");
   const [cwd, setCwd] = useState<string>(isPreview ? "~/workspace/emberhut" : "");
@@ -47,6 +64,23 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
   const [title, setTitle] = useState<string>("");
   const [prompt, setPrompt] = useState<string>("");
   const [starting, setStarting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setRoomId((prev) => prev || String(rooms.some((r) => r.id === activeRoom) ? activeRoom : (rooms[0]?.id ?? 1)));
+    if (!client) return;
+    let cancelled = false;
+    client
+      .listRunners()
+      .then((page) => {
+        if (cancelled) return;
+        setRunners(page.runners.filter((r) => r.connected !== false).map((r) => ({ id: r.name, label: r.place || r.name })));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRoom, client, open, rooms]);
 
   // Sync machine fallback if options change
   useEffect(() => {
@@ -124,9 +158,10 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
   const handleStart = async () => {
     const cleanPrompt = prompt.trim();
     if (!cleanPrompt || !cwd.trim()) return;
+    const cleanTitle = (taskId ? taskTitle : title.trim()) || cleanPrompt.slice(0, 60);
     setStarting(true);
     try {
-      let nextId: string;
+      let openTask: number | null = taskId ?? null;
       if (client) {
         const res = await client.startSession({
           machine,
@@ -135,30 +170,27 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
           model,
           effort,
           files: [],
-          ...(title.trim() ? { title: title.trim() } : {}),
+          title: cleanTitle,
           ...(useWorktree && selectedBranch ? { worktree: { branch: selectedBranch } } : {}),
         });
-        nextId = res.id;
-      } else {
-        nextId = `r-preview-${Date.now()}`;
+        if (taskId) {
+          await client.moveSessionToTask(res.id, taskId);
+        } else {
+          const tracked = await client.trackSession(res.id, { room: Number.parseInt(roomId, 10) || 1, title: cleanTitle });
+          openTask = tracked.task;
+        }
+        await store.getState().refreshRoomState();
       }
-      pushToast({ tone: "success", title: "Session started", description: title.trim() || cleanPrompt.slice(0, 60) });
+      pushToast({ tone: "success", title: "Running on device", description: cleanTitle });
       onOpenChange(false);
-      onStarted(nextId, {
-        title: title.trim() || cleanPrompt.slice(0, 60),
-        machine,
-        cwd: cwd.trim(),
-        branch: isGitRepo ? selectedBranch : null,
-        model,
-        effort,
-      });
+      store.getState().navigate(openTask ? { kind: "task", taskId: openTask } : { kind: "tasks" });
       setPrompt("");
       setTitle("");
     } catch (err: unknown) {
       pushToast({
         tone: "danger",
-        title: "Could not start session",
-        description: err instanceof Error ? err.message : "Runner rejected request.",
+        title: "Could not start the run",
+        description: err instanceof Error ? err.message : "The device refused the request.",
       });
     } finally {
       setStarting(false);
@@ -171,8 +203,12 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="New Runner Session"
-      description="Launch a supervised coding session on any online hut or workstation."
+      title={taskId ? "Run on device" : "Run task on device"}
+      description={
+        taskId
+          ? `Runs ${taskTitle ?? "this task"} on one of your devices; its activity shows in the task thread.`
+          : "Starts a new task and runs it on one of your devices, in a folder or a worktree of its own."
+      }
       size="lg"
       footer={
         <>
@@ -186,7 +222,7 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
             iconLeft={<Icon name="play" className="h-3.5 w-3.5" aria-hidden="true" />}
             onClick={() => fireAndForget(handleStart())}
           >
-            Start session
+            Run
           </Button>
         </>
       }
@@ -291,7 +327,7 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
           <SegmentedControl
             size="sm"
             fullWidth
-            aria-label="Session reasoning effort"
+            aria-label="Reasoning effort"
             value={effort}
             onChange={setEffort}
             options={[
@@ -304,11 +340,21 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
           />
         </div>
 
-        <Input label="Title (optional)" placeholder="Short session summary…" value={title} onChange={(e) => setTitle(e.target.value)} />
+        {!taskId && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input label="Task title" placeholder="What this run is for…" value={title} onChange={(e) => setTitle(e.target.value)} />
+            <Select
+              label="Room"
+              value={roomId}
+              onChange={setRoomId}
+              options={rooms.length > 0 ? rooms.map((r) => ({ value: String(r.id), label: r.name })) : [{ value: "1", label: "Main" }]}
+            />
+          </div>
+        )}
 
         <Textarea
           label="Initial instruction"
-          placeholder="Describe what you want this runner session to investigate or build…"
+          placeholder="Describe what the agent should investigate or build…"
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           rows={3}

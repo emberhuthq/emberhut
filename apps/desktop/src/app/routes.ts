@@ -21,8 +21,8 @@ export type DesktopRoute =
   | { kind: "needs" }
   | { kind: "tasks"; viewId?: string; owner?: "owner" | "assistant" }
   | { kind: "task"; taskId: number }
-  | { kind: "sessions" }
-  | { kind: "session"; sessionId: string; agentId?: string }
+  /** A run on a device. Opens its task when it has one, unless `transcript` asks for the raw transcript. */
+  | { kind: "session"; sessionId: string; agentId?: string; transcript?: boolean }
   | { kind: "approvals" }
   | { kind: "approval"; approvalId: number }
   | { kind: "projects" }
@@ -79,17 +79,11 @@ export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
     phase: 3,
     summary: "Full task brief, interactive plan checklist, runs, artifacts, and messages.",
   },
-  sessions: {
-    kind: "sessions",
-    label: "Sessions",
-    phase: 3,
-    summary: "Device coding sessions, external threads, and new session launcher.",
-  },
   session: {
     kind: "session",
-    label: "Session Viewer",
+    label: "Device Run",
     phase: 3,
-    summary: "Live session transcript, subagent traces, model/effort controls, and steer.",
+    summary: "Opens the task a device run belongs to, or offers to attach it to one.",
   },
   approvals: { kind: "approvals", label: "Approvals", phase: 3, summary: "Pending and past action approval requests across agents." },
   approval: {
@@ -166,7 +160,7 @@ export function routeKey(route: DesktopRoute): string {
     case "task":
       return `task:${route.taskId}`;
     case "session":
-      return route.agentId ? `session:${route.sessionId}:${route.agentId}` : `session:${route.sessionId}`;
+      return `session:${route.sessionId}${route.agentId ? `:${route.agentId}` : ""}${route.transcript ? ":transcript" : ""}`;
     case "approval":
       return `approval:${route.approvalId}`;
     case "project":
@@ -357,10 +351,10 @@ export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
     case "calendar":
       return { route: { kind: "calendar" } };
     case "sessions":
-      return { route: { kind: "sessions" } };
+      return { route: { kind: "tasks" } };
     case "session": {
       const id = segments[0];
-      return id ? { route: { kind: "session", sessionId: decodeURIComponent(id) } } : { route: { kind: "sessions" } };
+      return id ? { route: { kind: "session", sessionId: decodeURIComponent(id) } } : { route: { kind: "tasks" } };
     }
     case "dark":
       return { route: { kind: "dark" } };

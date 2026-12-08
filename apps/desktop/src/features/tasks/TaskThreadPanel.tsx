@@ -1,21 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ChatFile, ChatMsg, Live, MessageTrace, NodeCard, NodeLink, RunnerSession, SessionStep } from "@/api/types.ts";
-import {
-  ActivityLoader,
-  Badge,
-  Button,
-  Card,
-  CardBody,
-  Icon,
-  LivingEmberMark,
-  Markdown,
-  SegmentedControl,
-  cn,
-  useToast,
-} from "@/design-system/index.ts";
+import type { ReactNode } from "react";
+import type { ChatMsg, Issue, Live, MessageTrace, NodeCard, NodeLink, RunnerSession, TaskArtifact, TaskMoment } from "@/api/types.ts";
+import { ActivityLoader, Badge, Button, Card, CardBody, Icon, LivingEmberMark, Markdown, cn, useToast } from "@/design-system/index.ts";
 import { LiveTurnView } from "@/features/chat/LiveTurnView.tsx";
 import { TraceStepsList, formatTraceSummary } from "@/features/chat/TraceStepsList.tsx";
-import { PREVIEW_SESSION_TRANSCRIPTS, fireAndForget, usePhase3Client } from "@/features/phase3Data.ts";
+import { PREVIEW_SESSION_TRANSCRIPTS, fireAndForget, formatRelativeTime, usePhase3Client } from "@/features/phase3Data.ts";
 import { SessionTranscriptView, sessionTone } from "@/features/sessions/SessionTranscriptView.tsx";
 import {
   createInitialSessionState,
@@ -30,13 +19,18 @@ import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx
 export interface TaskThreadPanelProps {
   taskKey: string;
   threadRoomId: number | null;
+  /** The task's runs on devices, each shown as an activity block where it started. */
   linkedSessions: RunnerSession[];
-  selectedSessionId: string | null;
-  onSelectSession: (sessionId: string) => void;
-  mode: "thread" | "session";
-  onModeChange: (mode: "thread" | "session") => void;
+  /** The run the composer answers, when one was picked with its Reply. */
+  replyTo: string | null;
+  onReplyTo: (sessionId: string | null) => void;
   localThreadMessages: ChatMsg[];
-  localSessionSteps: SessionStep[];
+  history: readonly TaskMoment[];
+  artifacts: readonly TaskArtifact[];
+  subtasks: readonly Issue[];
+  /** The brief, first in the thread. */
+  brief: ReactNode;
+  renderArtifact: (artifact: TaskArtifact) => ReactNode;
   onTaskRefresh: () => void;
   onContextLoaded?: (card: NodeCard | null, links: NodeLink[]) => void;
   onOpenExternal: (url: string) => void;
@@ -126,27 +120,208 @@ function InlineTurnTrace({
   );
 }
 
-/** Unified Slack-style task thread conversation + embedded live runner session panel. */
+function isRunning(status?: string | null): boolean {
+  return status?.toLowerCase() === "running";
+}
+
+function stamp(at?: string | null): number {
+  const ms = at ? Date.parse(at) : Number.NaN;
+  return Number.isFinite(ms) ? ms : Number.NaN;
+}
+
+/** A run on a device inside the thread: a line that opens into its live transcript and tool trace. */
+function RunBlock({
+  session,
+  defaultOpen,
+  replying,
+  onReply,
+  onOpenExternal,
+}: {
+  session: RunnerSession;
+  defaultOpen: boolean;
+  replying: boolean;
+  onReply: () => void;
+  onOpenExternal: (url: string) => void;
+}) {
+  const store = useWorkspaceStoreApi();
+  const client = usePhase3Client();
+  const { pushToast } = useToast();
+  const activeUrl = useWorkspace((s) => s.activeUrl);
+  const accessToken = useWorkspace((s) => s.session?.accessToken ?? null);
+  const isPreview = useWorkspace((s) => s.connectionMode) === "preview";
+  const [open, setOpen] = useState(defaultOpen);
+  const [state, setState] = useState<LiveSessionState>(() => createInitialSessionState(null, []));
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const headRef = useRef(session);
+  headRef.current = session;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const seed = PREVIEW_SESSION_TRANSCRIPTS[session.id];
+    if (!client || isPreview || !activeUrl) {
+      setState(createInitialSessionState(headRef.current ?? seed?.session ?? null, seed?.events ?? []));
+      return undefined;
+    }
+    const ctrl = new AbortController();
+    client
+      .sessionTranscript(session.id, { after: 0 })
+      .then((tr) => {
+        if (ctrl.signal.aborted || !tr || !Array.isArray(tr.events)) return;
+        setState(createInitialSessionState(tr.session ?? null, tr.events));
+        fireAndForget(
+          followSessionLive({
+            baseUrl: activeUrl,
+            accessToken,
+            sessionId: session.id,
+            after: tr.events.reduce((m, e) => Math.max(m, e.seq), 0),
+            signal: ctrl.signal,
+            onEvent: (evt) => setState((prev) => reduceSessionStream(prev, evt)),
+          }),
+        );
+      })
+      .catch(() => undefined);
+    return () => ctrl.abort();
+  }, [accessToken, activeUrl, client, isPreview, open, session.id]);
+
+  const head = state.head ?? session;
+  const running = Boolean(("running" in head && head.running) || isRunning(head.status));
+  useEffect(() => {
+    if (!open || (!running && !state.thinkSince)) return undefined;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [open, running, state.thinkSince]);
+
+  const interrupt = async () => {
+    setState((prev) => ({
+      ...prev,
+      head: prev.head ? { ...prev.head, running: false, status: "interrupted", doing: null } : prev.head,
+      streamingText: "",
+      thinkingText: "",
+    }));
+    if (client) await client.interruptSession(session.id).catch(() => undefined);
+    pushToast({ tone: "info", title: "Run interrupted" });
+  };
+
+  return (
+    <div
+      data-testid={`task-linked-session-${session.id}`}
+      className={cn(
+        "rounded-[10px] border bg-[var(--eh-surface-raised)]/40",
+        replying ? "border-[var(--eh-accent)]" : "border-[var(--eh-border-subtle)]",
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-left text-caption"
+        >
+          <Icon name={open ? "chevron-down" : "chevron-right"} className="h-3 w-3 shrink-0 text-[var(--eh-text-muted)]" />
+          <Icon name="terminal" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" />
+          <span className="truncate font-medium text-[var(--eh-text)]">{session.title}</span>
+          <span className="shrink-0 text-[var(--eh-text-muted)]">on {session.place || session.machine}</span>
+          <Badge tone={sessionTone(head.status)} dot={running}>
+            {head.status}
+          </Badge>
+          {session.branch && <span className="truncate font-mono text-micro text-[var(--eh-text-faint)]">{session.branch}</span>}
+        </button>
+        <div className="flex items-center gap-1">
+          {running && (
+            <Button size="sm" variant="ghost" onClick={() => fireAndForget(interrupt())}>
+              Interrupt
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" data-testid={`task-run-reply-${session.id}`} onClick={onReply}>
+            Reply
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`Open the full transcript of ${session.title}`}
+            iconLeft={<Icon name="external-link" className="h-3 w-3" />}
+            onClick={() => store.getState().navigate({ kind: "session", sessionId: session.id, transcript: true })}
+          />
+        </div>
+      </div>
+      {open && (
+        <div className="border-t border-[var(--eh-border-subtle)] px-3 py-2.5">
+          <SessionTranscriptView
+            steps={state.steps}
+            thinkingText={state.thinkingText}
+            thinkSince={state.thinkSince}
+            streamingText={state.streamingText}
+            isRunning={running}
+            activeLabel={head.doing ?? "Working…"}
+            headSince={head.since}
+            nowMs={nowMs}
+            collapseToolGroups
+            emptyText="Nothing from this run yet."
+            onOpenFile={(file) => store.getState().openFileViewer(file, "modal")}
+            onOpenExternal={onOpenExternal}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+type TimelineItem =
+  | { kind: "msg"; at: number; msg: ChatMsg }
+  | { kind: "run"; at: number; session: RunnerSession }
+  | { kind: "moment"; at: number; moment: TaskMoment }
+  | { kind: "artifact"; at: number; artifact: TaskArtifact }
+  | { kind: "subtask"; at: number; sub: Issue };
+
+/** Orders everything that happened on a task by time; a message with no time keeps its place after the one before it. */
+export function buildTaskTimeline(
+  messages: readonly ChatMsg[],
+  sessions: readonly RunnerSession[],
+  history: readonly TaskMoment[],
+  artifacts: readonly TaskArtifact[],
+  subtasks: readonly Issue[],
+): TimelineItem[] {
+  const items: TimelineItem[] = [];
+  let last = 0;
+  for (const msg of messages) {
+    const at = stamp(msg.at);
+    last = Number.isNaN(at) ? last : at;
+    items.push({ kind: "msg", at: last, msg });
+  }
+  for (const session of sessions) items.push({ kind: "run", at: stamp(session.since ?? session.updatedAt) || 0, session });
+  for (const moment of history) items.push({ kind: "moment", at: stamp(moment.at) || 0, moment });
+  for (const artifact of artifacts) items.push({ kind: "artifact", at: stamp(artifact.at) || 0, artifact });
+  for (const sub of subtasks) items.push({ kind: "subtask", at: stamp(sub.updated) || 0, sub });
+  return items
+    .map((item, i) => ({ item, i }))
+    .sort((a, b) => a.item.at - b.item.at || a.i - b.i)
+    .map(({ item }) => item);
+}
+
+/**
+ * The Task Thread (ADR 0038): the brief, then everything that happened on the task in one timeline — the thread's
+ * conversation with its traces, each run on a device as an activity block, plan moments, files and pull requests, and
+ * subtasks' roll-ups. There is no separate session view: a run opens in place.
+ */
 export function TaskThreadPanel({
   taskKey,
   threadRoomId,
   linkedSessions,
-  selectedSessionId,
-  onSelectSession,
-  mode,
-  onModeChange,
+  replyTo,
+  onReplyTo,
   localThreadMessages,
-  localSessionSteps,
+  history,
+  artifacts,
+  subtasks,
+  brief,
+  renderArtifact,
   onTaskRefresh,
   onContextLoaded,
   onOpenExternal,
 }: TaskThreadPanelProps) {
   const store = useWorkspaceStoreApi();
   const client = usePhase3Client();
-  const { pushToast } = useToast();
   const connectionMode = useWorkspace((s) => s.connectionMode);
-  const activeUrl = useWorkspace((s) => s.activeUrl);
-  const accessToken = useWorkspace((s) => s.session?.accessToken ?? null);
   const emberName = useWorkspace((s) => s.state?.emberName?.name?.trim() || "Ember");
   const isPreview = connectionMode === "preview";
 
@@ -157,17 +332,10 @@ export function TaskThreadPanel({
   const [threadSse, setThreadSse] = useState(false);
   const [liveTurn, setLiveTurn] = useState<Live | null>(null);
 
-  const [sessionState, setSessionState] = useState<LiveSessionState>(() => createInitialSessionState(null, []));
-  const [sessionSse, setSessionSse] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
   const onTaskRefreshRef = useRef(onTaskRefresh);
   onTaskRefreshRef.current = onTaskRefresh;
   const onContextLoadedRef = useRef(onContextLoaded);
   onContextLoadedRef.current = onContextLoaded;
-  const linkedSessionsRef = useRef(linkedSessions);
-  linkedSessionsRef.current = linkedSessions;
-
   useEffect(() => {
     setMessages([]);
     setEarlier(false);
@@ -247,53 +415,6 @@ export function TaskThreadPanel({
     };
   }, [client, isPreview, threadRoomId]);
 
-  useEffect(() => {
-    setSessionSse(false);
-    if (!selectedSessionId) {
-      setSessionState(createInitialSessionState(null, []));
-      return undefined;
-    }
-    const seed = PREVIEW_SESSION_TRANSCRIPTS[selectedSessionId];
-    if (!client || isPreview || !activeUrl) {
-      const fallbackHead = linkedSessionsRef.current.find((s) => s.id === selectedSessionId) ?? seed?.session ?? null;
-      setSessionState(createInitialSessionState(fallbackHead, seed?.events ?? []));
-      return undefined;
-    }
-    const ctrl = new AbortController();
-    client
-      .sessionTranscript(selectedSessionId, { after: 0 })
-      .then((tr) => {
-        if (ctrl.signal.aborted || !tr || !Array.isArray(tr.events)) return;
-        setSessionState(createInitialSessionState(tr.session ?? null, tr.events));
-        const maxSeq = tr.events.reduce((m, e) => Math.max(m, e.seq), 0);
-        fireAndForget(
-          followSessionLive({
-            baseUrl: activeUrl,
-            accessToken,
-            sessionId: selectedSessionId,
-            after: maxSeq,
-            signal: ctrl.signal,
-            onConnection: setSessionSse,
-            onEvent: (evt) => setSessionState((prev) => reduceSessionStream(prev, evt)),
-          }),
-        );
-      })
-      .catch(() => undefined);
-    return () => ctrl.abort();
-  }, [accessToken, activeUrl, client, isPreview, selectedSessionId]);
-
-  const activeSessionHead = sessionState.head ?? linkedSessions.find((s) => s.id === selectedSessionId) ?? null;
-  const sessionRunning = Boolean(
-    (activeSessionHead && "running" in activeSessionHead && activeSessionHead.running) ||
-    activeSessionHead?.status?.toLowerCase() === "running",
-  );
-
-  useEffect(() => {
-    if (!sessionRunning && !sessionState.thinkSince) return undefined;
-    const id = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [sessionRunning, sessionState.thinkSince]);
-
   const handleLoadEarlier = async () => {
     if (!client || threadRoomId === null || messages.length === 0) return;
     setLoadingEarlier(true);
@@ -307,192 +428,119 @@ export function TaskThreadPanel({
     }
   };
 
-  const handleInterruptSession = async () => {
-    if (!selectedSessionId) return;
-    setSessionState((prev) => ({
-      ...prev,
-      head: prev.head ? { ...prev.head, running: false, status: "interrupted", doing: null } : prev.head,
-      streamingText: "",
-      thinkingText: "",
-    }));
-    if (client) await client.interruptSession(selectedSessionId).catch(() => undefined);
-    pushToast({ tone: "info", title: "Session interrupted" });
-  };
-
   const mergedMessages = useMemo(() => mergeById(messages, localThreadMessages), [messages, localThreadMessages]);
-  const mergedSteps = useMemo(() => {
-    const seen = new Set(sessionState.steps.map((s) => s.seq));
-    return [...sessionState.steps, ...localSessionSteps.filter((s) => !seen.has(s.seq))];
-  }, [localSessionSteps, sessionState.steps]);
-
-  const openFile = (file: ChatFile) => store.getState().openFileViewer(file, "modal");
+  const timeline = useMemo(
+    () => buildTaskTimeline(mergedMessages, linkedSessions, history, artifacts, subtasks),
+    [artifacts, history, linkedSessions, mergedMessages, subtasks],
+  );
+  // The run to open first: the one running, else the newest when the task has no conversation of its own.
+  const openRun = linkedSessions.find((s) => isRunning(s.status))?.id ?? (threadRoomId === null ? linkedSessions[0]?.id : undefined);
+  const openSession = (sessionId: string) => store.getState().navigate({ kind: "session", sessionId, transcript: true });
 
   return (
     <Card data-testid="task-unified-thread">
       <CardBody className="flex flex-col gap-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-border-subtle)] pb-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Icon name="message" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
-            <span className="text-list font-semibold text-[var(--eh-text)]">Task Thread · {taskKey}</span>
-            {mode === "thread" && threadSse && <Badge tone="success">Live</Badge>}
-            {mode === "session" && sessionSse && <Badge tone="success">SSE Live</Badge>}
-          </div>
-
-          {threadRoomId !== null && linkedSessions.length > 0 && (
-            <SegmentedControl
-              size="sm"
-              aria-label="Task thread view mode"
-              value={mode}
-              onChange={onModeChange}
-              options={[
-                { value: "thread", label: "Thread" },
-                { value: "session", label: `Session (${linkedSessions.length})` },
-              ]}
-            />
-          )}
+        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--eh-border-subtle)] pb-2.5">
+          <Icon name="message" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
+          <span className="text-list font-semibold text-[var(--eh-text)]">Task Thread · {taskKey}</span>
+          {threadSse && <Badge tone="success">Live</Badge>}
         </div>
 
-        {linkedSessions.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {linkedSessions.map((sess) => {
-              const selected = mode === "session" && selectedSessionId === sess.id;
-              const running = sess.status?.toLowerCase() === "running";
-              return (
+        {brief}
+
+        {earlier && (
+          <div className="flex justify-center">
+            <Button size="sm" variant="ghost" loading={loadingEarlier} onClick={() => fireAndForget(handleLoadEarlier())}>
+              Load earlier messages
+            </Button>
+          </div>
+        )}
+
+        {loadingThread && timeline.length === 0 && <ActivityLoader size="sm" label="Loading task thread…" />}
+        {!loadingThread && timeline.length === 0 && !liveTurn && (
+          <p className="text-caption text-[var(--eh-text-muted)]">Nothing here yet. Send a message below to start or steer {taskKey}.</p>
+        )}
+
+        {timeline.map((item) => {
+          switch (item.kind) {
+            case "msg": {
+              const msg = item.msg;
+              return msg.mine ? (
                 <div
-                  key={sess.id}
-                  data-testid={`task-linked-session-${sess.id}`}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-caption",
-                    selected
-                      ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/50"
-                      : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60",
-                  )}
+                  key={`m-${msg.id}`}
+                  data-testid={`task-thread-msg-${msg.id}`}
+                  className="ml-auto flex max-w-[82%] flex-col gap-1 rounded-[var(--eh-radius-card)] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2.5 text-list text-[var(--eh-on-bubble-mine)]"
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectSession(sess.id);
-                      onModeChange("session");
-                    }}
-                    className="inline-flex min-w-0 items-center gap-1.5 text-left"
-                  >
-                    <Icon name="terminal" className="h-3 w-3 shrink-0 text-[var(--eh-accent)]" />
-                    <span className="max-w-[180px] truncate font-medium text-[var(--eh-text)]">{sess.title}</span>
-                    <Badge tone={sessionTone(sess.status)} dot={running}>
-                      {sess.status}
-                    </Badge>
-                    {sess.branch && <span className="font-mono text-micro text-[var(--eh-text-faint)]">{sess.branch}</span>}
-                  </button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Open full session ${sess.title}`}
-                    iconLeft={<Icon name="external-link" className="h-3 w-3" />}
-                    onClick={() => store.getState().navigate({ kind: "session", sessionId: sess.id })}
-                  />
+                  <Markdown source={msg.text} onOpenLink={onOpenExternal} />
+                  <span className="text-right text-micro opacity-70">{msg.time}</span>
+                </div>
+              ) : (
+                <div
+                  key={`m-${msg.id}`}
+                  data-testid={`task-thread-msg-${msg.id}`}
+                  className="rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/40 px-3.5 py-2.5"
+                >
+                  <div className="mb-1 flex items-center justify-between gap-2 text-micro text-[var(--eh-text-faint)]">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--eh-text)]">
+                      <LivingEmberMark size={13} state="idle" />
+                      {emberName}
+                    </span>
+                    <span>{msg.time}</span>
+                  </div>
+                  <Markdown source={msg.text} onOpenLink={onOpenExternal} />
+                  <InlineTurnTrace msg={msg} isPreview={isPreview} onOpenSession={openSession} />
                 </div>
               );
-            })}
-          </div>
-        )}
-
-        {mode === "session" && selectedSessionId ? (
-          <div className="flex flex-col gap-3">
-            {activeSessionHead && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-[var(--eh-text-muted)]">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={sessionTone(activeSessionHead.status)} dot={sessionRunning}>
-                    {activeSessionHead.status}
-                  </Badge>
-                  {activeSessionHead.place && <span>{activeSessionHead.place}</span>}
-                  {activeSessionHead.cwd && <span className="font-mono text-micro">{activeSessionHead.cwd}</span>}
+            }
+            case "run":
+              return (
+                <RunBlock
+                  key={`r-${item.session.id}`}
+                  session={item.session}
+                  defaultOpen={item.session.id === openRun}
+                  replying={replyTo === item.session.id}
+                  onReply={() => onReplyTo(replyTo === item.session.id ? null : item.session.id)}
+                  onOpenExternal={onOpenExternal}
+                />
+              );
+            case "moment":
+              return (
+                <div
+                  key={`h-${item.at}-${item.moment.text}`}
+                  className="flex items-baseline gap-2 px-1 text-caption text-[var(--eh-text-muted)]"
+                >
+                  <Icon name="activity" className="h-3 w-3 shrink-0 translate-y-0.5 text-[var(--eh-text-faint)]" aria-hidden="true" />
+                  <span className="min-w-0 flex-1">{item.moment.text}</span>
+                  <span className="shrink-0 text-micro text-[var(--eh-text-faint)]">{formatRelativeTime(item.moment.at)}</span>
                 </div>
-                {sessionRunning && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    iconLeft={<Icon name="pause-octagon" className="h-3.5 w-3.5" />}
-                    onClick={() => fireAndForget(handleInterruptSession())}
-                  >
-                    Interrupt
-                  </Button>
-                )}
-              </div>
-            )}
+              );
+            case "artifact":
+              return <div key={`a-${item.artifact.id}`}>{renderArtifact(item.artifact)}</div>;
+            case "subtask":
+              return (
+                <button
+                  key={`s-${item.sub.id}`}
+                  type="button"
+                  data-testid={`task-thread-subtask-${item.sub.id}`}
+                  onClick={() => store.getState().navigate({ kind: "task", taskId: item.sub.id })}
+                  className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border-subtle)] px-3 py-2 text-left text-caption transition-colors hover:bg-[var(--eh-hover)]"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Icon name="git-branch" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
+                    <span className="font-mono text-[var(--eh-text-faint)]">{item.sub.key}</span>
+                    <span className={cn("truncate font-medium text-[var(--eh-text)]", item.sub.status === "done" && "line-through")}>
+                      {item.sub.title}
+                    </span>
+                  </span>
+                  <Badge tone={item.sub.status === "done" ? "success" : item.sub.status === "working" ? "info" : "neutral"}>
+                    {item.sub.plan ? `${item.sub.plan.done}/${item.sub.plan.total}` : item.sub.status}
+                  </Badge>
+                </button>
+              );
+          }
+        })}
 
-            <SessionTranscriptView
-              steps={mergedSteps}
-              thinkingText={sessionState.thinkingText}
-              thinkSince={sessionState.thinkSince}
-              streamingText={sessionState.streamingText}
-              isRunning={sessionRunning}
-              activeLabel={activeSessionHead?.doing ?? "Running session…"}
-              headSince={activeSessionHead?.since}
-              nowMs={nowMs}
-              collapseToolGroups
-              emptyText="No runner transcript events yet. Send an instruction below."
-              onOpenFile={openFile}
-              onOpenExternal={onOpenExternal}
-            />
-          </div>
-        ) : threadRoomId !== null ? (
-          <div className="flex flex-col gap-3">
-            {earlier && (
-              <div className="flex justify-center">
-                <Button size="sm" variant="ghost" loading={loadingEarlier} onClick={() => fireAndForget(handleLoadEarlier())}>
-                  Load earlier messages
-                </Button>
-              </div>
-            )}
-
-            {loadingThread && mergedMessages.length === 0 ? (
-              <ActivityLoader size="sm" label="Loading task thread…" />
-            ) : mergedMessages.length === 0 && !liveTurn ? (
-              <p className="text-caption text-[var(--eh-text-muted)]">
-                No messages in this task thread yet. Send an instruction below to start or steer {taskKey}.
-              </p>
-            ) : (
-              mergedMessages.map((msg) =>
-                msg.mine ? (
-                  <div
-                    key={msg.id}
-                    data-testid={`task-thread-msg-${msg.id}`}
-                    className="ml-auto flex max-w-[82%] flex-col gap-1 rounded-[var(--eh-radius-card)] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2.5 text-list text-[var(--eh-on-bubble-mine)]"
-                  >
-                    <Markdown source={msg.text} onOpenLink={onOpenExternal} />
-                    <span className="text-right text-micro opacity-70">{msg.time}</span>
-                  </div>
-                ) : (
-                  <div
-                    key={msg.id}
-                    data-testid={`task-thread-msg-${msg.id}`}
-                    className="rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/40 px-3.5 py-2.5"
-                  >
-                    <div className="mb-1 flex items-center justify-between gap-2 text-micro text-[var(--eh-text-faint)]">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--eh-text)]">
-                        <LivingEmberMark size={13} state="idle" />
-                        {emberName}
-                      </span>
-                      <span>{msg.time}</span>
-                    </div>
-                    <Markdown source={msg.text} onOpenLink={onOpenExternal} />
-                    <InlineTurnTrace
-                      msg={msg}
-                      isPreview={isPreview}
-                      onOpenSession={(sessionId) => store.getState().navigate({ kind: "session", sessionId })}
-                    />
-                  </div>
-                ),
-              )
-            )}
-
-            {liveTurn && typeof liveTurn.text === "string" && <LiveTurnView live={liveTurn} onOpenLink={onOpenExternal} />}
-          </div>
-        ) : (
-          <p className="text-caption text-[var(--eh-text-muted)]">
-            No thread room or runner session attached yet. Send a message below to kick off {taskKey}.
-          </p>
-        )}
+        {liveTurn && typeof liveTurn.text === "string" && <LiveTurnView live={liveTurn} onOpenLink={onOpenExternal} />}
       </CardBody>
     </Card>
   );

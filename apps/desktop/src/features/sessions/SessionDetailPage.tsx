@@ -15,12 +15,18 @@ const EMPTY_ISSUES: readonly Issue[] = [];
 export interface SessionDetailPageProps {
   sessionId: string;
   agentId?: string;
+  /** Show the transcript even when the run belongs to a task (opened from inside the task). */
+  transcript?: boolean;
   isMac: boolean;
   onOpenExternal: (url: string) => void;
 }
 
-/** Live runner session viewer with SSE v3 deltas/thinking, expandable tool diffs, subagent filter, account/model controls, and interrupt/send. */
-export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }: SessionDetailPageProps) {
+/**
+ * A run on a device, reached by an old link or from inside its task. A run that belongs to a task opens that task (ADR
+ * 0038: the task thread is where its activity shows); one that doesn't shows its live transcript under a banner offering
+ * to attach it to a task.
+ */
+export function SessionDetailPage({ sessionId, agentId, transcript, isMac, onOpenExternal }: SessionDetailPageProps) {
   const store = useWorkspaceStoreApi();
   const client = usePhase3Client();
   const { pushToast } = useToast();
@@ -31,6 +37,9 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
   const storeAccounts = useWorkspace((s) => s.state?.accounts ?? EMPTY_ACCOUNTS);
   const storeUsage = useWorkspace((s) => s.state?.usage ?? EMPTY_USAGE);
   const storeIssues = useWorkspace((s) => s.state?.issues ?? EMPTY_ISSUES);
+  const knownTask = useWorkspace(
+    (s) => [...(s.state?.sessions ?? []), ...(s.state?.mySessions ?? [])].find((x) => x.id === sessionId)?.tasks?.[0] ?? null,
+  );
 
   const isPreview = connectionMode === "preview";
 
@@ -83,6 +92,13 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
   }, [accessToken, activeUrl, agentId, client, initialSeed, sessionId]);
 
   const head = liveState.head;
+  const linkedTask = head?.tasks?.[0] ?? knownTask;
+  const redirect = !transcript && !agentId && linkedTask != null;
+
+  // A legacy link to a run that belongs to a task: open the task, with no history entry for the old page.
+  useEffect(() => {
+    if (redirect && linkedTask != null) store.getState().replaceRoute({ kind: "task", taskId: linkedTask });
+  }, [linkedTask, redirect, store]);
   const isRunning = Boolean(head?.running || head?.status?.toLowerCase() === "running");
 
   useEffect(() => {
@@ -240,6 +256,14 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
     return liveState.steps.filter((s) => s.parent === agentId || s.by === agentId || s.id === agentId);
   }, [agentId, liveState.steps]);
 
+  if (redirect) {
+    return (
+      <div data-testid="session-redirecting" className="flex flex-1 items-center justify-center text-caption text-[var(--eh-text-muted)]">
+        Opening task…
+      </div>
+    );
+  }
+
   return (
     <div data-testid={`session-detail-${sessionId}`} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-surface)]">
       {/* Live Session Header */}
@@ -251,9 +275,9 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
               size="sm"
               variant="ghost"
               iconLeft={<Icon name="arrow-left" className="h-3.5 w-3.5" aria-hidden="true" />}
-              onClick={() => store.getState().navigate({ kind: "sessions" })}
+              onClick={() => store.getState().navigate(linkedTask != null ? { kind: "task", taskId: linkedTask } : { kind: "tasks" })}
             >
-              Sessions
+              {linkedTask != null ? "Task" : "Tasks"}
             </Button>
 
             <h1 className="truncate text-chat font-semibold tracking-[-0.015em] text-[var(--eh-text)]">{head?.title ?? sessionId}</h1>
@@ -282,14 +306,16 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                 {tasksList.find((t) => t.id === head.tasks![0])?.key ?? `Task #${head.tasks[0]}`} thread
               </Button>
             ) : null}
-            <Button
-              size="sm"
-              variant="secondary"
-              iconLeft={<Icon name="link-simple" className="h-3.5 w-3.5" />}
-              onClick={() => setMoveOpen(true)}
-            >
-              {head?.tasks?.length ? "Move task" : "Track task"}
-            </Button>
+            {head?.tasks?.length ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                iconLeft={<Icon name="link-simple" className="h-3.5 w-3.5" />}
+                onClick={() => setMoveOpen(true)}
+              >
+                Move to another task
+              </Button>
+            ) : null}
 
             {isRunning && (
               <>
@@ -426,6 +452,26 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
         )}
       </div>
 
+      {linkedTask == null && (
+        <div
+          data-testid="session-legacy-banner"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-6 py-2.5"
+        >
+          <span className="text-caption text-[var(--eh-text-muted)]">
+            This run on {head?.place ?? "a device"} isn't part of a task yet. Attach it to keep its activity in a task thread.
+          </span>
+          <Button
+            size="sm"
+            variant="primary"
+            data-testid="session-attach-to-task"
+            iconLeft={<Icon name="link-simple" className="h-3.5 w-3.5" aria-hidden="true" />}
+            onClick={() => setMoveOpen(true)}
+          >
+            Attach to Task
+          </Button>
+        </div>
+      )}
+
       {/* Live Transcript Body */}
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="mx-auto max-w-[920px]">
@@ -447,7 +493,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
       <CompactComposerBar
         ariaLabel="Send message to session"
         attachAriaLabel="Attach file to session"
-        placeholder={isRunning ? "Queue follow-up instruction for this session…" : "Send next turn to session…"}
+        placeholder={isRunning ? "Queue a follow-up for this run…" : "Send the next turn to this run…"}
         text={composerText}
         onTextChange={setComposerText}
         files={composerFiles}

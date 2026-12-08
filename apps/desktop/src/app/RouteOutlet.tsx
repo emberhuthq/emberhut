@@ -89,7 +89,6 @@ export function RouteOutlet({
     case "needs":
     case "tasks":
     case "task":
-    case "sessions":
     case "session":
     case "approvals":
     case "approval":

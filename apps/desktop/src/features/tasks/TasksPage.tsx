@@ -777,6 +777,16 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
 
           <Button
             size="sm"
+            variant="secondary"
+            data-testid="tasks-run-on-device"
+            iconLeft={<Icon name="laptop" className="h-3.5 w-3.5" aria-hidden="true" />}
+            onClick={() => store.getState().openTaskLauncher({ mode: "run" })}
+          >
+            Run on device
+          </Button>
+
+          <Button
+            size="sm"
             variant="primary"
             iconLeft={<Icon name="plus" className="h-3.5 w-3.5" aria-hidden="true" />}
             onClick={() => setCreateOpen(true)}

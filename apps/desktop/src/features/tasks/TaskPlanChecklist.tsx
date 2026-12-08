@@ -125,8 +125,9 @@ function StepRow({
   );
 }
 
-/** Interactive Plan checklist showing segmented progress, nested substeps, blocked callouts, and ETA. */
+/** Live Plan checklist, folding to its `n/m` line: segmented progress, nested substeps, blocked callouts, and ETA. */
 export function TaskPlanChecklist({ plan, summary, isRunning, onOpenExternal }: TaskPlanChecklistProps) {
+  const [open, setOpen] = useState(true);
   const [showEarlier, setShowEarlier] = useState(false);
   const [showLater, setShowLater] = useState(false);
 
@@ -185,7 +186,19 @@ export function TaskPlanChecklist({ plan, summary, isRunning, onOpenExternal }: 
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-list font-semibold tracking-[-0.01em] text-[var(--eh-text)]">Plan</h3>
+          <button
+            type="button"
+            data-testid="task-plan-toggle"
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-list font-semibold tracking-[-0.01em] text-[var(--eh-text)]"
+          >
+            <Icon name={open ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />
+            Plan
+            <span className="tabular-nums text-[var(--eh-text-muted)]">
+              {doneCount}/{totalCount}
+            </span>
+          </button>
           <span className="text-caption tabular-nums text-[var(--eh-text-muted)]">
             {doneCount} of {totalCount} done
             {isRunning && breakdown.doing > 0 ? ` · ${breakdown.doing} active` : ""}
@@ -236,7 +249,7 @@ export function TaskPlanChecklist({ plan, summary, isRunning, onOpenExternal }: 
       )}
 
       {/* Checklist rows */}
-      {breakdown.topLevel.length > 0 && (
+      {open && breakdown.topLevel.length > 0 && (
         <div className="flex flex-col gap-1">
           {earlierHidden.length > 0 && (
             <Button

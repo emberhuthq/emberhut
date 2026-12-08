@@ -343,7 +343,8 @@ export type FeedFilter = "all" | "turns" | "plan" | "files";
 export type FeedItem =
   | { kind: "turn"; at: number; item: ActivityItem }
   | { kind: "moment"; at: number; moment: TaskMoment; plan: boolean }
-  | { kind: "file"; at: number; artifact: TaskArtifact };
+  | { kind: "file"; at: number; artifact: TaskArtifact }
+  | { kind: "subtask"; at: number; task: Issue };
 
 /**
  * A history line about the plan: a step ticked, started, skipped or blocked, the plan written or changed. Read by how the
@@ -361,6 +362,7 @@ export function activityFeed(
   history: readonly TaskMoment[],
   artifacts: readonly TaskArtifact[],
   filter: FeedFilter = "all",
+  subtasks: readonly Issue[] = [],
 ): FeedItem[] {
   const time = (...at: (string | null | undefined)[]) => {
     for (const a of at) {
@@ -380,7 +382,9 @@ export function activityFeed(
     .filter((m) => !(runs.length > 0 && turnLines > 0 && m.text.includes(" · STATUS:")))
     .map((moment) => ({ kind: "moment", at: time(moment.at), moment, plan: isPlanMoment(moment.text) }));
   const files: FeedItem[] = artifacts.map((artifact) => ({ kind: "file", at: time(artifact.at), artifact }));
-  const all = [...turns, ...moments, ...files].sort((a, b) => b.at - a.at);
+  // Each subtask rolls up into its parent's thread where it last moved (ADR 0038).
+  const subs: FeedItem[] = subtasks.map((task) => ({ kind: "subtask", at: time(task.updated), task }));
+  const all = [...turns, ...moments, ...files, ...subs].sort((a, b) => b.at - a.at);
   switch (filter) {
     case "turns":
       return all.filter((f) => f.kind === "turn");

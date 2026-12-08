@@ -37,7 +37,7 @@ export function TaskRuns({ task, runs, sessions }: { task: Issue; runs: RunInfo[
   const line = sessionsLine(rows, now);
   return (
     <Section
-      title="Sessions"
+      title="Runs on devices"
       action={
         line ? (
           <Text variant="footnote" tone="secondary">
@@ -67,7 +67,7 @@ function TaskRunRow({ row, task, sessions, move }: { row: RunRow; task: Issue; s
   const menu = useSessionMenu(listed ?? { id, title: row.who, tasks: [task.id] }, row.movable ? move : undefined);
   const open = () =>
     row.opens.kind === "session"
-      ? navigation.navigate("Session", { id: row.opens.id, title: row.who })
+      ? navigation.navigate("Session", { id: row.opens.id, title: row.who, transcript: true })
       : navigation.navigate("TaskRun", { task: task.id, run: row.run.id });
   return (
     <>
@@ -118,7 +118,7 @@ function TaskSessionRow({ session: s, move }: { session: RunnerSession; move: Mo
     <>
       <Pressable
         {...menu.press}
-        onPress={() => navigation.navigate("Session", { id: s.id, title: shortTitle(s.title) })}
+        onPress={() => navigation.navigate("Session", { id: s.id, title: shortTitle(s.title), transcript: true })}
         accessibilityRole="button"
         accessibilityLabel={`Open session ${shortTitle(s.title)}, ${sessionStatusText(s.status)}`}
         style={({ pressed }) => [

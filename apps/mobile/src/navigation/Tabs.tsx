@@ -6,9 +6,7 @@ import { useEmberTint } from "@/features/ember/useEmberTint";
 import { MoreScreen } from "@/features/more/MoreScreen";
 import { NeedsYouScreen } from "@/features/needsYou/NeedsYouScreen";
 import { useNeedsCount } from "@/features/needsYou/useNeedsCount";
-import { SessionsScreen } from "@/features/sessions/SessionsScreen";
 import { TasksScreen } from "@/features/tasks/TasksScreen";
-import { useTaskPlans } from "@/features/tasks/useTaskPlans";
 import { useEmberhutState } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { TranslucentBars } from "@/ui";
@@ -29,7 +27,6 @@ const Tab = createNativeBottomTabNavigator<TabParamList>();
 const symbols: Record<IconTab, [string, string]> = {
   NeedsYou: ["hand.raised", "hand.raised.fill"],
   Tasks: ["checklist", "checklist"],
-  Sessions: ["terminal", "terminal.fill"],
   More: ["ellipsis.circle", "ellipsis.circle.fill"],
 };
 
@@ -43,7 +40,6 @@ const NeedsYou = withHeader(NeedsYouScreen, {
   screen: { headerShown: false, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } },
 });
 const Tasks = withHeader(TasksScreen, { largeTitle: true });
-const Sessions = withHeader(SessionsScreen, { largeTitle: true });
 const More = withHeader(MoreScreen, { largeTitle: true });
 
 export function Tabs() {
@@ -52,9 +48,7 @@ export function Tabs() {
   const state = useEmberhutState().data;
   const onDuty = state?.on;
   const ember = emberName(state);
-  // A server that keeps task plans: each task shows its own progress, so Tasks is the work running and the Sessions list
-  // moves under More (SessionList), with the sessions that have no task in Tasks too.
-  const plans = useTaskPlans();
+  // ADR 0038: no Sessions tab. Runs on your devices live inside their tasks; one with no task yet shows in Tasks.
   const tint = useEmberTint();
   const icon =
     (tab: IconTab) =>
@@ -81,7 +75,6 @@ export function Tabs() {
           options={{ title: "Needs you", tabBarIcon: icon("NeedsYou"), tabBarBadge: needs > 0 ? String(needs) : undefined }}
         />
         <Tab.Screen name="Tasks" component={Tasks} options={{ title: "Tasks", tabBarIcon: icon("Tasks") }} />
-        {plans ? null : <Tab.Screen name="Sessions" component={Sessions} options={{ title: "Sessions", tabBarIcon: icon("Sessions") }} />}
         <Tab.Screen name="More" component={More} options={{ title: "More", tabBarIcon: icon("More") }} />
       </Tab.Navigator>
     </TranslucentBars.Provider>

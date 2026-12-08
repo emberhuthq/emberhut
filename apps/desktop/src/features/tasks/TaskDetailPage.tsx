@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/api/client.ts";
-import type { ChatFile, ChatMsg, Issue, NodeCard, NodeLink, Project, RunnerSession, SessionStep, TaskPage } from "@/api/types.ts";
+import type { ChatFile, ChatMsg, Issue, NodeCard, NodeLink, Project, RoomRow, RunnerSession, TaskArtifact, TaskPage } from "@/api/types.ts";
 import type { Author } from "@/api/wire.ts";
 import {
   Badge,
@@ -16,7 +16,6 @@ import {
   Select,
   Switch,
   Textarea,
-  cn,
   useToast,
   Icon,
 } from "@/design-system/index.ts";
@@ -30,7 +29,6 @@ import {
   fireAndForget,
   formatDayLabel,
   formatRelativeTime,
-  goalDotVar,
   resolvePreviewTaskPage,
   usePhase3Client,
 } from "@/features/phase3Data.ts";
@@ -41,6 +39,7 @@ import { TaskThreadPanel } from "./TaskThreadPanel.tsx";
 import {
   applyTaskLiveOverlay,
   deriveTaskIdleDiagnostic,
+  taskBreadcrumb,
   getTaskLiveActivityLine,
   isTaskLiveRunning,
   isTaskStarting,
@@ -50,6 +49,7 @@ import {
 const EMPTY_ISSUES: readonly Issue[] = [];
 const EMPTY_PROJECTS: readonly Project[] = [];
 const EMPTY_SESSIONS: readonly RunnerSession[] = [];
+const EMPTY_ROOMS: readonly RoomRow[] = [];
 
 export interface TaskDetailPageProps {
   taskId: number;
@@ -85,7 +85,11 @@ function formatTaskStatusLabel(task: TaskPage, isLiveRunning: boolean, starting:
   return "To do";
 }
 
-/** Case-file detail view for a single task: header controls, Decision card, Plan checklist, findings, runs, history & reply composer. */
+/**
+ * One task, as one Task Thread (ADR 0038): a header with where it sits (Room › Parent › Task), its live plan, then a single
+ * timeline of its conversation, its runs on devices, its files and pull requests and its subtasks, and one composer. There
+ * is no thread/session switch: a run opens in place, and its Reply points the composer at it.
+ */
 export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPageProps) {
   const store = useWorkspaceStoreApi();
   const client = usePhase3Client();
@@ -98,15 +102,14 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   const storeProjects = useWorkspace((s) => s.state?.projects ?? EMPTY_PROJECTS);
   const storeSessions = useWorkspace((s) => s.state?.sessions ?? EMPTY_SESSIONS);
   const storeMySessions = useWorkspace((s) => s.state?.mySessions ?? EMPTY_SESSIONS);
+  const storeRooms = useWorkspace((s) => s.state?.rooms ?? EMPTY_ROOMS);
 
   const isPreview = connectionMode === "preview";
 
   const [fetchedPage, setFetchedPage] = useState<TaskPage | null>(null);
   const [fetchedSessions, setFetchedSessions] = useState<RunnerSession[]>([]);
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
-  const [threadMode, setThreadMode] = useState<"thread" | "session">("thread");
+  const [replyTo, setReplyTo] = useState<string | null>(null);
   const [localThreadMsgs, setLocalThreadMsgs] = useState<ChatMsg[]>([]);
-  const [localSessionSteps, setLocalSessionSteps] = useState<SessionStep[]>([]);
   const [nodeContextSeed, setNodeContextSeed] = useState<{ card?: NodeCard | null; links?: NodeLink[] }>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -145,10 +148,8 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     setReplyFiles([]);
     setLoadError(null);
     setFetchedSessions([]);
-    setSelectedSessionId(null);
-    setThreadMode("thread");
+    setReplyTo(null);
     setLocalThreadMsgs([]);
-    setLocalSessionSteps([]);
     setNodeContextSeed({});
     if (!client) {
       setFetchedPage(null);
@@ -261,10 +262,11 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   }, [fetchedSessions, isPreview, storeMySessions, storeSessions, task, taskId]);
 
   const threadRoomId = task ? (task.threadRoom ?? task.thread?.room ?? null) : null;
-  const effectiveSessionId =
-    selectedSessionId && linkedSessions.some((s) => s.id === selectedSessionId) ? selectedSessionId : (linkedSessions[0]?.id ?? null);
-  const effectiveMode: "thread" | "session" =
-    threadRoomId === null && effectiveSessionId !== null ? "session" : linkedSessions.length === 0 ? "thread" : threadMode;
+  // Where the one composer sends: the run picked with its Reply; else the task's thread; else its running (or newest) run.
+  const replyRun = replyTo ? (linkedSessions.find((s) => s.id === replyTo) ?? null) : null;
+  const sendRun =
+    replyRun ??
+    (threadRoomId === null ? (linkedSessions.find((s) => s.status?.toLowerCase() === "running") ?? linkedSessions[0] ?? null) : null);
 
   const patchLocalTask = (patch: Partial<TaskPage>) => {
     setFetchedPage((prev) => {
@@ -545,23 +547,16 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     if (!text && replyFiles.length === 0) return;
     setSendingReply(true);
     try {
-      if (effectiveMode === "session" && effectiveSessionId) {
+      if (sendRun) {
         if (client) {
-          await client.sendToSession(effectiveSessionId, text, replyFiles);
+          await client.sendToSession(sendRun.id, text, replyFiles);
         } else {
-          setLocalSessionSteps((prev) => [
+          setLocalThreadMsgs((prev) => [
             ...prev,
-            {
-              seq: Math.max(9000, prev.length + 9000),
-              turn: `local-${Date.now()}`,
-              at: new Date().toISOString(),
-              kind: "user",
-              text,
-              files: replyFiles,
-            },
+            { id: -Date.now(), mine: true, text, time: "Just now", at: new Date().toISOString(), files: replyFiles },
           ]);
         }
-        pushToast({ tone: "success", title: "Sent to session" });
+        pushToast({ tone: "success", title: `Sent to the run on ${sendRun.place || sendRun.machine}` });
       } else if (threadRoomId !== null) {
         let msgId = -Date.now();
         if (client) {
@@ -607,31 +602,119 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     }
   };
 
+  const briefBlock = (
+    <div
+      ref={briefSectionRef}
+      data-testid="task-thread-brief"
+      className="rounded-[10px] border border-[var(--eh-border-subtle)] px-3.5 py-2.5"
+    >
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <span className="text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Brief</span>
+        {!editingBody && (
+          <Button
+            size="sm"
+            variant="ghost"
+            iconLeft={<Icon name="edit" className="h-3 w-3" aria-hidden="true" />}
+            onClick={() => {
+              setBodyDraft(task.body ?? "");
+              setEditingBody(true);
+            }}
+          >
+            Edit
+          </Button>
+        )}
+      </div>
+      {editingBody ? (
+        <div className="flex flex-col gap-2.5">
+          <Textarea
+            aria-label="Task brief"
+            value={bodyDraft}
+            onChange={(e) => setBodyDraft(e.target.value)}
+            rows={5}
+            maxRows={12}
+            autoFocus
+          />
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setEditingBody(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="primary" onClick={() => fireAndForget(handleSaveBody())}>
+              Save brief
+            </Button>
+          </div>
+        </div>
+      ) : task.body ? (
+        <Markdown source={task.body} onOpenLink={onOpenExternal} />
+      ) : (
+        <p className="text-caption text-[var(--eh-text-faint)]">No brief written yet.</p>
+      )}
+    </div>
+  );
+
+  // A file, link or pull request in the thread; an X reply set keeps its own card unless the decision above shows it.
+  const renderArtifact = (art: TaskArtifact) => {
+    if (art.x && !(task.decision && task.status === "waiting")) {
+      return <XReplyCard artifact={art} compact={false} onOpenExternal={onOpenExternal} onMarkPosted={handleMarkXPosted} />;
+    }
+    const isWeb = /^https?:\/\//i.test(art.url) && !art.url.includes("/uploads/");
+    const isPr = isWeb && /\/pull\/\d+/.test(art.url);
+    return (
+      <button
+        type="button"
+        data-testid={`task-thread-artifact-${art.id}`}
+        disabled={!art.url}
+        onClick={() =>
+          isWeb
+            ? onOpenExternal(art.url)
+            : store.getState().openFileViewer({ name: art.name, url: art.url, kind: "file", path: art.url }, "modal")
+        }
+        className="flex w-full items-start gap-2.5 rounded-[10px] border border-[var(--eh-border-subtle)] px-3 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]"
+      >
+        <Icon name={isPr ? "git-branch" : "file-code"} className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-list font-medium text-[var(--eh-text)]">{art.name}</span>
+          {art.caption && <span className="block text-caption text-[var(--eh-text-muted)]">{art.caption}</span>}
+        </span>
+        <span className="shrink-0 text-micro text-[var(--eh-text-faint)]">{formatRelativeTime(art.at)}</span>
+      </button>
+    );
+  };
+
+  const crumbs = taskBreadcrumb(task, storeIssues, storeRooms, emberName);
+  const openCrumb = (idx: number) => {
+    const crumb = crumbs[idx];
+    if (!crumb) return;
+    if (crumb.task != null) store.getState().navigate({ kind: "task", taskId: crumb.task });
+    else if (crumb.room != null && idx === 0 && task.thread?.anchor && task.thread.parent === crumb.room)
+      fireAndForget(store.getState().jumpToMessage(crumb.room, task.thread.anchor));
+    else if (crumb.room != null) store.getState().selectRoom(crumb.room);
+  };
+
   return (
     <div data-testid={`task-detail-${task.id}`} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-surface)]">
       {/* Pinned Task Header */}
       <div className="shrink-0 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-6 py-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <Button
-              size="sm"
-              variant="ghost"
-              iconLeft={<Icon name="arrow-left" className="h-3.5 w-3.5" aria-hidden="true" />}
-              onClick={() => store.getState().navigate({ kind: "tasks" })}
-            >
-              Tasks
-            </Button>
-
-            <Badge tone="neutral" className="font-mono">
-              {task.key}
-            </Badge>
-
-            {task.project && (
-              <span className="inline-flex items-center gap-1.5 text-caption font-medium text-[var(--eh-text-muted)]">
-                <span aria-hidden="true" style={{ backgroundColor: goalDotVar(task.goal) }} className="h-2 w-2 rounded-full" />
-                {task.project}
-              </span>
-            )}
+            <nav aria-label="Task location" data-testid="task-breadcrumb" className="flex min-w-0 items-center gap-1 text-caption">
+              {crumbs.map((crumb, idx) => (
+                <span key={`${crumb.label}-${idx}`} className="inline-flex min-w-0 items-center gap-1">
+                  {idx > 0 && <Icon name="chevron-right" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />}
+                  {crumb.room != null || crumb.task != null ? (
+                    <button
+                      type="button"
+                      data-testid={idx === 0 ? "task-breadcrumb-room" : `task-breadcrumb-task-${crumb.task}`}
+                      onClick={() => openCrumb(idx)}
+                      className="truncate rounded-[var(--eh-radius-sm)] px-1 py-0.5 font-medium text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+                    >
+                      {crumb.label}
+                    </button>
+                  ) : (
+                    <span className="px-1 font-mono font-semibold text-[var(--eh-text)]">{crumb.label}</span>
+                  )}
+                </span>
+              ))}
+            </nav>
 
             <Badge
               tone={
@@ -656,20 +739,15 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {task.thread?.parent && (
-              <Button
-                size="sm"
-                variant="secondary"
-                data-testid="task-parent-room-pill"
-                iconLeft={<Icon name="git-branch" className="h-3.5 w-3.5" aria-hidden="true" />}
-                onClick={() => {
-                  if (task.thread?.anchor) fireAndForget(store.getState().jumpToMessage(task.thread.parent, task.thread.anchor));
-                  else store.getState().selectRoom(task.thread!.parent);
-                }}
-              >
-                ↳ {task.thread.parentName}
-              </Button>
-            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="task-run-on-device"
+              iconLeft={<Icon name="laptop" className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => store.getState().openTaskLauncher({ mode: "run", taskId: task.id, title: task.title })}
+            >
+              Run on device
+            </Button>
 
             {isRunning &&
               (confirmStop ? (
@@ -799,16 +877,6 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                     )}
                   </div>
                 </div>
-                {task.live?.run?.session && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    iconLeft={<Icon name="terminal" className="h-3.5 w-3.5" aria-hidden="true" />}
-                    onClick={() => store.getState().navigate({ kind: "session", sessionId: task.live!.run!.session! })}
-                  >
-                    Open session
-                  </Button>
-                )}
               </CardBody>
             </Card>
           )}
@@ -880,95 +948,6 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             onOpenExternal={onOpenExternal}
           />
 
-          {/* Metadata Controls Grid */}
-          <Card>
-            <CardBody className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2 lg:grid-cols-5">
-              <div className="flex flex-col gap-1.5">
-                <span className="text-caption font-medium text-[var(--eh-text)]">Assigned to</span>
-                <SegmentedControl
-                  size="sm"
-                  fullWidth
-                  aria-label="Assigned to"
-                  value={task.owner === "owner" ? "owner" : "assistant"}
-                  onChange={(v) => fireAndForget(handleTaskSet({ owner: v }))}
-                  options={[
-                    { value: "assistant", label: emberName },
-                    { value: "owner", label: "Me" },
-                  ]}
-                />
-              </div>
-
-              <Select
-                label="Project"
-                value={task.pid ? String(task.pid) : "none"}
-                onChange={(v) => fireAndForget(handleTaskSet({ project: v === "none" ? undefined : Number.parseInt(v, 10) }))}
-                options={[{ value: "none", label: "No project" }, ...storeProjects.map((p) => ({ value: String(p.id), label: p.name }))]}
-              />
-
-              <div className="flex flex-col gap-1.5">
-                <span className="text-caption font-medium text-[var(--eh-text)]">Size</span>
-                <SegmentedControl
-                  size="sm"
-                  fullWidth
-                  aria-label="Task size"
-                  value={task.size ?? "none"}
-                  onChange={(v) => fireAndForget(handleTaskSet({ size: v === "none" ? null : v }))}
-                  options={[
-                    { value: "none", label: "—" },
-                    { value: "S", label: "S" },
-                    { value: "M", label: "M" },
-                    { value: "L", label: "L" },
-                  ]}
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="task-deadline-input" className="text-caption font-medium text-[var(--eh-text)]">
-                  Deadline {task.deadline ? `(${formatDayLabel(task.deadline)})` : ""}
-                </label>
-                <input
-                  id="task-deadline-input"
-                  type="date"
-                  value={task.deadline ?? ""}
-                  onChange={(e) => fireAndForget(handleTaskSet({ deadline: e.target.value || null }))}
-                  className="h-9 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-list text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
-                />
-              </div>
-
-              <div className="flex items-end pb-1">
-                <Switch
-                  checked={Boolean(task.ultra)}
-                  onCheckedChange={(checked) => fireAndForget(handleTaskSet({ ultra: checked }))}
-                  label="Ultra swarm"
-                  description={task.model ?? undefined}
-                />
-              </div>
-            </CardBody>
-          </Card>
-
-          {/* Unified Slack-style Task Thread & Embedded Runner Session */}
-          <TaskThreadPanel
-            taskKey={task.key}
-            threadRoomId={threadRoomId}
-            linkedSessions={linkedSessions}
-            selectedSessionId={effectiveSessionId}
-            onSelectSession={(sid) => setSelectedSessionId(sid)}
-            mode={effectiveMode}
-            onModeChange={setThreadMode}
-            localThreadMessages={localThreadMsgs}
-            localSessionSteps={localSessionSteps}
-            onTaskRefresh={refreshTaskAndSessions}
-            onContextLoaded={(card, links) => setNodeContextSeed({ card, links })}
-            onOpenExternal={onOpenExternal}
-          />
-
-          {/* ADR 0038 Node Summary Card & Sideways Links */}
-          {threadRoomId !== null && (
-            <Section title="Node summary & links" count={nodeContextSeed.links?.length ?? 0} collapsible defaultExpanded>
-              <NodeContextPanel roomId={threadRoomId} compact initialCard={nodeContextSeed.card} initialLinks={nodeContextSeed.links} />
-            </Section>
-          )}
-
           {/* Active Ultra Swarm Banner */}
           {task.ultraRun?.on && (
             <Card elevated>
@@ -997,7 +976,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                         key={ag.id}
                         type="button"
                         onClick={() => {
-                          if (ag.viewer) store.getState().navigate({ kind: "session", sessionId: ag.viewer });
+                          if (ag.viewer) store.getState().navigate({ kind: "session", sessionId: ag.viewer, transcript: true });
                         }}
                         className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]"
                       >
@@ -1014,87 +993,100 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             </Card>
           )}
 
-          {/* Brief & Notes */}
-          <div ref={briefSectionRef}>
-            <Section
-              title="Brief"
-              action={
-                !editingBody && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    iconLeft={<Icon name="edit" className="h-3 w-3" aria-hidden="true" />}
-                    onClick={() => {
-                      setBodyDraft(task.body ?? "");
-                      setEditingBody(true);
-                    }}
-                  >
-                    Edit
-                  </Button>
-                )
-              }
-            >
+          {/* The Task Thread: brief, conversation, runs on devices, files, subtasks — one timeline */}
+          <TaskThreadPanel
+            taskKey={task.key}
+            threadRoomId={threadRoomId}
+            linkedSessions={linkedSessions}
+            replyTo={replyRun?.id ?? null}
+            onReplyTo={setReplyTo}
+            localThreadMessages={localThreadMsgs}
+            history={task.history ?? []}
+            artifacts={task.artifacts ?? []}
+            subtasks={task.subtasks ?? []}
+            brief={briefBlock}
+            renderArtifact={renderArtifact}
+            onTaskRefresh={refreshTaskAndSessions}
+            onContextLoaded={(card, links) => setNodeContextSeed({ card, links })}
+            onOpenExternal={onOpenExternal}
+          />
+
+          {/* Details: settings, the node's card and links, findings, other runs */}
+          <Section title="Details" collapsible defaultExpanded={false}>
+            <div className="flex flex-col gap-4">
               <Card>
-                <CardBody className="p-4">
-                  {editingBody ? (
-                    <div className="flex flex-col gap-2.5">
-                      <Textarea
-                        aria-label="Task brief"
-                        value={bodyDraft}
-                        onChange={(e) => setBodyDraft(e.target.value)}
-                        rows={5}
-                        maxRows={12}
-                        autoFocus
-                      />
-                      <div className="flex justify-end gap-2">
-                        <Button size="sm" variant="ghost" onClick={() => setEditingBody(false)}>
-                          Cancel
-                        </Button>
-                        <Button size="sm" variant="primary" onClick={() => fireAndForget(handleSaveBody())}>
-                          Save brief
-                        </Button>
-                      </div>
-                    </div>
-                  ) : task.body ? (
-                    <Markdown source={task.body} onOpenLink={onOpenExternal} />
-                  ) : (
-                    <p className="text-caption text-[var(--eh-text-faint)]">No brief written yet.</p>
-                  )}
+                <CardBody className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2 lg:grid-cols-5">
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-caption font-medium text-[var(--eh-text)]">Assigned to</span>
+                    <SegmentedControl
+                      size="sm"
+                      fullWidth
+                      aria-label="Assigned to"
+                      value={task.owner === "owner" ? "owner" : "assistant"}
+                      onChange={(v) => fireAndForget(handleTaskSet({ owner: v }))}
+                      options={[
+                        { value: "assistant", label: emberName },
+                        { value: "owner", label: "Me" },
+                      ]}
+                    />
+                  </div>
+
+                  <Select
+                    label="Project"
+                    value={task.pid ? String(task.pid) : "none"}
+                    onChange={(v) => fireAndForget(handleTaskSet({ project: v === "none" ? undefined : Number.parseInt(v, 10) }))}
+                    options={[
+                      { value: "none", label: "No project" },
+                      ...storeProjects.map((p) => ({ value: String(p.id), label: p.name })),
+                    ]}
+                  />
+
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-caption font-medium text-[var(--eh-text)]">Size</span>
+                    <SegmentedControl
+                      size="sm"
+                      fullWidth
+                      aria-label="Task size"
+                      value={task.size ?? "none"}
+                      onChange={(v) => fireAndForget(handleTaskSet({ size: v === "none" ? null : v }))}
+                      options={[
+                        { value: "none", label: "—" },
+                        { value: "S", label: "S" },
+                        { value: "M", label: "M" },
+                        { value: "L", label: "L" },
+                      ]}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="task-deadline-input" className="text-caption font-medium text-[var(--eh-text)]">
+                      Deadline {task.deadline ? `(${formatDayLabel(task.deadline)})` : ""}
+                    </label>
+                    <input
+                      id="task-deadline-input"
+                      type="date"
+                      value={task.deadline ?? ""}
+                      onChange={(e) => fireAndForget(handleTaskSet({ deadline: e.target.value || null }))}
+                      className="h-9 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-list text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
+                    />
+                  </div>
+
+                  <div className="flex items-end pb-1">
+                    <Switch
+                      checked={Boolean(task.ultra)}
+                      onCheckedChange={(checked) => fireAndForget(handleTaskSet({ ultra: checked }))}
+                      label="Ultra swarm"
+                      description={task.model ?? undefined}
+                    />
+                  </div>
                 </CardBody>
               </Card>
-            </Section>
-          </div>
 
-          {/* Subtasks */}
-          {task.subtasks && task.subtasks.length > 0 && (
-            <Section title="Subtasks" count={task.subtasks.length} collapsible defaultExpanded>
-              <Card>
-                <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
-                  {task.subtasks.map((sub) => (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={() => store.getState().navigate({ kind: "task", taskId: sub.id })}
-                      className="flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="font-mono text-caption text-[var(--eh-text-faint)]">{sub.key}</span>
-                        <span
-                          className={cn(
-                            "truncate text-list font-medium",
-                            sub.status === "done" && "line-through text-[var(--eh-text-muted)]",
-                          )}
-                        >
-                          {sub.title}
-                        </span>
-                      </div>
-                      <Badge tone={sub.status === "done" ? "success" : sub.status === "working" ? "info" : "neutral"}>{sub.status}</Badge>
-                    </button>
-                  ))}
-                </div>
-              </Card>
-            </Section>
-          )}
+              {threadRoomId !== null && (
+                <NodeContextPanel roomId={threadRoomId} compact initialCard={nodeContextSeed.card} initialLinks={nodeContextSeed.links} />
+              )}
+            </div>
+          </Section>
 
           {/* Findings Table */}
           {task.findings && task.findings.length > 0 && (
@@ -1140,53 +1132,6 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             </Section>
           )}
 
-          {/* Artifacts */}
-          {task.artifacts && task.artifacts.length > 0 && (
-            <Section title="Artifacts" count={task.artifacts.length} collapsible defaultExpanded>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {task.artifacts.map((art) => (
-                  <Card key={art.id} interactive>
-                    <CardBody className="flex items-start justify-between gap-3 p-3.5">
-                      <div className="flex min-w-0 items-start gap-2.5">
-                        <Icon name="file-code" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
-                        <div className="min-w-0">
-                          <div className="truncate text-list font-semibold text-[var(--eh-text)]">{art.name}</div>
-                          {art.caption && <p className="mt-0.5 text-caption text-[var(--eh-text-muted)]">{art.caption}</p>}
-                          <span className="text-micro text-[var(--eh-text-faint)]">{formatRelativeTime(art.at)}</span>
-                        </div>
-                      </div>
-                      {art.url && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            const isWeb = /^https?:\/\//i.test(art.url) && !art.url.includes("/uploads/");
-                            if (isWeb) {
-                              onOpenExternal(art.url);
-                            } else {
-                              store.getState().openFileViewer({ name: art.name, url: art.url, kind: "file", path: art.url }, "modal");
-                            }
-                          }}
-                          iconRight={<Icon name="external-link" className="h-3 w-3" aria-hidden="true" />}
-                        >
-                          Open
-                        </Button>
-                      )}
-                    </CardBody>
-                  </Card>
-                ))}
-              </div>
-              {!(task.decision && task.status === "waiting") &&
-                task.artifacts
-                  .filter((art) => Boolean(art.x))
-                  .map((art) => (
-                    <div key={`task-x-${art.id}`} className="mt-3">
-                      <XReplyCard artifact={art} compact={false} onOpenExternal={onOpenExternal} onMarkPosted={handleMarkXPosted} />
-                    </div>
-                  ))}
-            </Section>
-          )}
-
           {/* External Non-Session Runs */}
           {task.runs && task.runs.some((r) => !r.session) && (
             <Section title="Runs" count={task.runs.filter((r) => !r.session).length} collapsible defaultExpanded>
@@ -1210,25 +1155,6 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               </div>
             </Section>
           )}
-
-          {/* History Timeline */}
-          {task.history && task.history.length > 0 && (
-            <Section title="History" count={task.history.length} collapsible defaultExpanded>
-              <Card>
-                <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
-                  {task.history.map((moment, idx) => (
-                    <div key={`${moment.at}-${idx}`} className="flex items-start justify-between gap-3 px-4 py-2.5 text-caption">
-                      <div className="flex min-w-0 items-baseline gap-2">
-                        <Badge tone={moment.who === "owner" ? "accent" : "neutral"}>{moment.who}</Badge>
-                        <span className="text-[var(--eh-text)]">{moment.text}</span>
-                      </div>
-                      <span className="shrink-0 text-micro text-[var(--eh-text-faint)]">{formatRelativeTime(moment.at)}</span>
-                    </div>
-                  ))}
-                </div>
-              </Card>
-            </Section>
-          )}
         </div>
       </div>
 
@@ -1236,9 +1162,9 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
         ariaLabel="Message or steer task"
         attachAriaLabel="Attach file"
         placeholder={
-          effectiveMode === "session" && effectiveSessionId
-            ? "Steer or queue follow-up for selected session…"
-            : `Reply or steer ${task.key} (Enter to send, Shift+Enter for newline)…`
+          sendRun
+            ? `Message the run on ${sendRun.place || sendRun.machine} (Enter to send)…`
+            : `Message ${task.key} (Enter to send, Shift+Enter for newline)…`
         }
         text={replyText}
         onTextChange={setReplyText}
@@ -1248,11 +1174,11 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
         sending={sendingReply}
         onSend={handleSendReply}
         hint={
-          effectiveMode === "session" && effectiveSessionId
-            ? "Steers selected session"
-            : threadRoomId !== null
-              ? "Steers task thread"
-              : null
+          replyRun
+            ? `Replying to the run on ${replyRun.place || replyRun.machine}`
+            : sendRun
+              ? "Sends to its run"
+              : "Sends to the task thread"
         }
       />
     </div>

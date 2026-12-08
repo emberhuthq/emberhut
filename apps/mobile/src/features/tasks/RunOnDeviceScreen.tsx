@@ -28,17 +28,23 @@ import {
   Toggle,
 } from "@/ui";
 import { withTasksModels } from "@/features/ember/tasksModel";
-import { FolderBrowser } from "./FolderBrowser";
-import { accountLine, accountsFor, quickFolders, sessionFolder, sessionMachine, wantsBranches } from "./newSession";
-import { effortName, efforts, modelName, sessionModels, shortPath, shortTitle } from "./sessionList";
+import { FolderBrowser } from "@/features/sessions/FolderBrowser";
+import { accountLine, accountsFor, quickFolders, sessionFolder, sessionMachine, wantsBranches } from "@/features/sessions/newSession";
+import { effortName, efforts, modelName, sessionModels, shortPath } from "@/features/sessions/sessionList";
 
 type Picking = "machine" | "account" | "model" | "effort" | "branch" | null;
 
 /** Up to this many machines show as a segmented control; more go in a sheet. */
 const segmentedMachines = 3;
 
-/** One of your own sessions: the machine, the folder (optionally a worktree), the account, model and effort, then your first message. */
-export function NewSessionScreen({ navigation }: RootScreenProps<"NewSession">) {
+/**
+ * Runs a task on one of your devices (ADR 0038): the machine, the folder (optionally a worktree), the account, model and
+ * effort, then your first message. The run is attached to its task, so the task's page shows it; started with no task,
+ * a new task is made for it in the room open now. Then the task opens.
+ */
+export function RunOnDeviceScreen({ navigation, route }: RootScreenProps<"RunOnDevice">) {
+  const task = route.params?.task;
+  const taskTitle = route.params?.title;
   const { spacing } = useTheme();
   const room = usePrefs((s) => s.room);
   const state = useEmberhutState(room);
@@ -94,6 +100,7 @@ export function NewSessionScreen({ navigation }: RootScreenProps<"NewSession">) 
     setOpening(true);
     setProblem(null);
     try {
+      const title = taskTitle ?? (first.trim().split("\n")[0] ?? "").slice(0, 60);
       const opened = await api.sessions.start({
         machine,
         cwd: folder,
@@ -101,10 +108,13 @@ export function NewSessionScreen({ navigation }: RootScreenProps<"NewSession">) 
         model,
         effort,
         files,
+        title,
         ...(account ? { account } : {}),
         ...(worktree ? { worktree: branch.trim() ? { branch: branch.trim() } : {} } : {}),
       });
-      navigation.replace("Session", { id: opened.id, title: shortTitle(opened.session.title) });
+      const id = task ?? (await api.sessions.trackSession(opened.id, { room, title })).task;
+      if (task != null) await api.sessions.moveToTask(opened.id, task);
+      navigation.replace("Task", { id });
       return true;
     } catch (cause) {
       setProblem(`Not opened: ${cause instanceof Error ? cause.message : "unknown"}`);
@@ -120,7 +130,7 @@ export function NewSessionScreen({ navigation }: RootScreenProps<"NewSession">) 
     return (
       <ErrorState
         message={machines.error?.message ?? "Can't read your devices"}
-        onRetry={() => inBackground(machines.refetch(), "NewSessionScreen: refetch")}
+        onRetry={() => inBackground(machines.refetch(), "RunOnDeviceScreen: refetch")}
       />
     );
   }
@@ -265,5 +275,5 @@ export function NewSessionScreen({ navigation }: RootScreenProps<"NewSession">) 
 /** Why there's nothing to pick: the server lists no machine it places work on, or doesn't list machines at all yet. */
 const noMachineText = (listed: boolean): string =>
   listed
-    ? "None of your devices takes new sessions now. The Devices page says why."
-    : "Emberhut's server is on older code: it doesn't list its devices, so a session can't be started here yet.";
+    ? "None of your devices takes new runs now. The Devices page says why."
+    : "Emberhut's server is on older code: it doesn't list its devices, so a run can't be started here yet.";

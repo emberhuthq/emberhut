@@ -415,3 +415,12 @@ describe("a row's key", () => {
     expect(taskRowKey({ ...task, status: "waiting", action: "Pick one" })).not.toBe(key);
   });
 });
+
+describe("the Task Thread feed (ADR 0038)", () => {
+  it("rolls each subtask up into its parent's feed where it last moved, only under All", () => {
+    const sub = issue(7, { updated: "2026-11-28T11:00:00Z" });
+    const history = [{ at: "2026-11-28T10:00:00Z", who: "assistant", text: "Plan written" }];
+    expect(activityFeed([], [], history, [], "all", [sub]).map((f) => f.kind)).toEqual(["subtask", "moment"]);
+    expect(activityFeed([], [], history, [], "turns", [sub])).toEqual([]);
+  });
+});

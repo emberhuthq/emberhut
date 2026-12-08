@@ -133,7 +133,7 @@ export function PlanHeader({
         <Fact label="ETA" value={[summary.eta, updated ? `updated ${relative(updated)}` : null].filter(Boolean).join(" · ")} />
       ) : null}
       {session ? <SessionLine session={session} task={task.id} /> : worker ? <WorkerLine {...worker} agentName={agentName} /> : null}
-      {listed ? <Fact label="Sessions" value={listed} tone="secondary" onPress={onSessions} /> : null}
+      {listed ? <Fact label="Runs" value={listed} tone="secondary" onPress={onSessions} /> : null}
       {!empty && fraction !== null ? (
         <View style={{ gap: spacing.xs, paddingTop: spacing.xs }}>
           <View style={styles.line}>
@@ -172,7 +172,7 @@ function SessionLine({ session, task }: { session: RunnerSession; task: number }
     <View style={[styles.line, { gap: spacing.sm }]}>
       <Pressable
         {...menu.press}
-        onPress={() => navigation.navigate("Session", { id: session.id, title: name })}
+        onPress={() => navigation.navigate("Session", { id: session.id, title: name, transcript: true })}
         accessibilityRole="button"
         accessibilityLabel={`Open session ${name}`}
         hitSlop={6}
@@ -204,7 +204,7 @@ function WorkerLine({ session, line, agentName }: { session: string; line: strin
   const navigation = useNavigation();
   return (
     <Pressable
-      onPress={() => navigation.navigate("Session", { id: session, title: `${agentName}'s worker` })}
+      onPress={() => navigation.navigate("Session", { id: session, title: `${agentName}'s worker`, transcript: true })}
       accessibilityRole="button"
       accessibilityLabel={`Open session: ${line}`}
       hitSlop={6}

@@ -77,6 +77,9 @@ export type ConnectionMode = "preview" | "live" | "fallback" | "reconnecting" | 
 
 export type { ReplyTarget };
 
+/** What the task launcher opens: a new task, or a run on a device for a task (a new one when `taskId` is absent). */
+export type TaskLauncherState = { mode: "create"; owner?: "owner" | "assistant" } | { mode: "run"; taskId?: number; title?: string };
+
 export interface ComposerAttachment {
   id: string;
   name: string;
@@ -223,6 +226,8 @@ export interface WorkspaceState {
   traceDrawer: TraceDrawerState | null;
   fileViewer: OpenFileViewerState | null;
   quickNoteOpen: boolean;
+  /** The New Task / Run on device launcher (ADR 0038): a run on a device always belongs to a task. */
+  taskLauncher: TaskLauncherState | null;
   runtime: WorkspaceRuntimeData;
 
   liveState: LiveState;
@@ -240,6 +245,7 @@ export interface WorkspaceState {
   closeFileViewer: () => void;
   setFileViewerMode: (mode: "modal" | "split") => void;
   setQuickNoteOpen: (open: boolean) => void;
+  openTaskLauncher: (launcher: TaskLauncherState | null) => void;
   setHutStatus: (status: HutStatusSnapshot | null) => void;
   setSidebarOpen: (open: boolean) => void;
   toggleSidebar: () => void;
@@ -251,6 +257,8 @@ export interface WorkspaceState {
   setRuntimePopoverOpen: (open: boolean) => void;
 
   navigate: (route: DesktopRoute) => void;
+  /** Swaps the current page for another without a history entry (a legacy link that redirects). */
+  replaceRoute: (route: DesktopRoute) => void;
   goBack: () => void;
   handleDeepLink: (rawUrl: string) => boolean;
   selectRoom: (roomId: number) => void;
@@ -859,6 +867,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       traceDrawer: null,
       fileViewer: options.demoMode === "fileviewer" ? { file: PREVIEW_SAMPLE_FILES[0]!, mode: "modal" } : null,
       quickNoteOpen: options.demoMode === "quicknote",
+      taskLauncher: null,
       runtime: {
         models: PREVIEW_MODELS,
         target: PREVIEW_ROOM_TARGET,
@@ -881,6 +890,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       closeFileViewer: () => set({ fileViewer: null }),
       setFileViewerMode: (mode) => set((s) => (s.fileViewer ? { fileViewer: { ...s.fileViewer, mode } } : s)),
       setQuickNoteOpen: (quickNoteOpen) => set({ quickNoteOpen }),
+      openTaskLauncher: (taskLauncher) => set({ taskLauncher }),
 
       setHutStatus: (hutStatus) => set({ hutStatus }),
       setSidebarOpen: (sidebarOpen) => {
@@ -910,6 +920,11 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         } else {
           set({ route: nextRoute, history: nextHistory });
         }
+      },
+
+      replaceRoute: (nextRoute) => {
+        if (nextRoute.kind === "room") get().navigate(nextRoute);
+        else set({ route: nextRoute });
       },
 
       goBack: () => {

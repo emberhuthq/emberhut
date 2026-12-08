@@ -31,6 +31,7 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultO
   const [size, setSize] = useState<TaskSizeChoice>("none");
   const [deadline, setDeadline] = useState("");
   const [ultra, setUltra] = useState(false);
+  const [runOnDevice, setRunOnDevice] = useState(false);
   const [body, setBody] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -48,6 +49,7 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultO
     setSize("none");
     setDeadline("");
     setUltra(false);
+    setRunOnDevice(false);
     setBody("");
   };
 
@@ -121,9 +123,11 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultO
       } else {
         pushToast({ tone: "success", title: "Task created", description: cleanTitle });
       }
+      const thenRun = runOnDevice;
       resetForm();
       onOpenChange(false);
       onCreated(createdIssue);
+      if (thenRun && createdIssue) store.getState().openTaskLauncher({ mode: "run", taskId: createdIssue.id, title: cleanTitle });
     } catch (err: unknown) {
       pushToast({
         tone: "danger",
@@ -271,6 +275,13 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultO
           onCheckedChange={setUltra}
           label="Ultra execution"
           description="Allow lead orchestration with parallel verification subagents."
+        />
+
+        <Switch
+          checked={runOnDevice}
+          onCheckedChange={setRunOnDevice}
+          label="Run on a device"
+          description="Next, pick a device, a folder and a worktree; the run stays inside this task."
         />
 
         <div className="flex flex-col gap-1.5">

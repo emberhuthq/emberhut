@@ -7,6 +7,5 @@ export type IconTab = Exclude<keyof TabParamList, "Chat">;
 export const materialTabIcons: Record<IconTab, readonly [string, string]> = {
   NeedsYou: ["back-hand", "back-hand"],
   Tasks: ["checklist", "checklist"],
-  Sessions: ["terminal", "terminal"],
   More: ["more-horiz", "more-horiz"],
 };

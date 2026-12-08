@@ -201,16 +201,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
       onClick={() => navigateTo({ kind: "tasks", owner: "assistant" })}
     />
   );
-  const sessionsRow = (
-    <NavRow
-      data-testid="sidebar-nav-sessions"
-      title="Sessions"
-      selected={route.kind === "sessions" || route.kind === "session"}
-      leading={<Icon name="terminal" className={ICON} />}
-      trailing={<Count value={state?.sessions?.length ?? 0} />}
-      onClick={() => navigateTo({ kind: "sessions" })}
-    />
-  );
   const approvalsRow = (
     <NavRow
       data-testid="sidebar-nav-approvals"
@@ -324,17 +314,16 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           <NavRow
             data-testid="sidebar-nav-tasks"
             title={showAllSidebarSections ? "My Tasks" : "Tasks"}
-            selected={(route.kind === "tasks" && (showAllSidebarSections ? route.owner !== "assistant" : true)) || route.kind === "task"}
+            selected={
+              (route.kind === "tasks" && (showAllSidebarSections ? route.owner !== "assistant" : true)) ||
+              route.kind === "task" ||
+              route.kind === "session"
+            }
             leading={<Icon name="check-square" className={ICON} />}
             trailing={<Count value={showAllSidebarSections ? myTasksCount : openTaskCount} />}
             onClick={() => navigateTo(showAllSidebarSections ? { kind: "tasks", owner: "owner" } : { kind: "tasks" })}
           />
-          {showAllSidebarSections && (
-            <>
-              {sessionsRow}
-              {approvalsRow}
-            </>
-          )}
+          {showAllSidebarSections && approvalsRow}
         </div>
 
         {(showAllSidebarSections || regularRooms.length > 0) && (
@@ -496,7 +485,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           {!showAllSidebarSections && (
             <>
               {withEmberRow}
-              {sessionsRow}
               {approvalsRow}
             </>
           )}

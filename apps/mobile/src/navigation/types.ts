@@ -11,8 +11,6 @@ export type TabParamList = {
   NeedsYou: undefined;
   /** Today, the projects and their tasks. */
   Tasks: undefined;
-  /** Your own sessions and the runner's. Not a tab while the server keeps task plans: SessionList, from More, instead. */
-  Sessions: undefined;
   /** What your ember knows about you, settings, the browser. */
   More: undefined;
 };
@@ -31,8 +29,16 @@ export type RootStackParamList = {
   Area: { id: number };
   Today: undefined;
   /** A session's transcript ("r-…" runner, "w-<task>" worker); `agent` is a sub-agent's call id: only its own steps. */
-  Session: { id: string; agent?: string; title?: string };
-  NewSession: undefined;
+  /**
+   * A run on a device, by an old link: one that belongs to a task opens the task (ADR 0038); `transcript` (from inside
+   * the task) shows the run itself.
+   */
+  Session: { id: string; agent?: string; title?: string; transcript?: boolean };
+  /**
+   * Run a task on one of your devices (ADR 0038): a machine, a folder or a worktree, then the first message. With `task`
+   * the run is attached to it; without, a new task is made for it in the room open now.
+   */
+  RunOnDevice: { task?: number; title?: string } | undefined;
   /**
    * Move to task…: the open task a session's next turns work on (a server that keeps plans). `tasks`: the ones it works
    * on now, left out of the list; `title` shows while the state hasn't the session.
@@ -42,8 +48,6 @@ export type RootStackParamList = {
   TaskRun: { task: number; run: number };
   /** Rename, from a task page's menu: `title` shows while the state hasn't the task. */
   RenameTask: { id: number; title: string };
-  /** The Sessions list on a page of its own, from More, while the server keeps task plans and Tasks are the main surface. */
-  SessionList: undefined;
   /** Emberhut's browser, live, and taking it over. */
   Browser: undefined;
   /** A server file full screen: a picture, a video, a PDF, an HTML report. */

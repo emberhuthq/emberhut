@@ -1,11 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { SessionDetailPage } from "./SessionDetailPage.tsx";
-import { SessionsPage } from "./SessionsPage.tsx";
 import { createInitialSessionState, decodeSessionLiveEvent, reduceSessionStream } from "./sessionStream.ts";
 
 afterEach(() => {
@@ -57,32 +56,30 @@ describe("Session SSE event decoder & stream reducer", () => {
   });
 });
 
-describe("SessionsPage & SessionDetailPage UI", () => {
-  it("filters direct vs task sessions and opens New Session dialog", async () => {
+describe("SessionDetailPage: a run on a device, reached by an old link", () => {
+  it("opens the task a linked run belongs to, with no history entry for the old page", async () => {
     const store = createWorkspaceStore({ demoMode: null });
-    renderWithProviders(<SessionsPage isMac={false} />, store);
-
-    expect(screen.getByTestId("session-card-r-demo01")).toBeInTheDocument();
-    expect(screen.getByTestId("session-card-r-demo02")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("radio", { name: "Direct" }));
-    expect(screen.queryByTestId("session-card-r-demo01")).not.toBeInTheDocument();
-    expect(screen.getByTestId("session-card-r-demo02")).toBeInTheDocument();
-
-    // Launch New Session dialog
-    fireEvent.click(screen.getByRole("button", { name: /New session/i }));
-    const promptBox = await screen.findByLabelText("Initial instruction");
-    fireEvent.change(promptBox, { target: { value: "Verify electron sidecar probe" } });
-    fireEvent.click(screen.getByRole("button", { name: /Start session/i }));
+    const before = store.getState().history.length;
+    renderWithProviders(<SessionDetailPage sessionId="r-demo01" isMac={false} onOpenExternal={() => undefined} />, store);
 
     await waitFor(() => {
-      expect(store.getState().route.kind).toBe("session");
+      expect(store.getState().route).toEqual({ kind: "task", taskId: 204 });
     });
+    expect(store.getState().history.length).toBe(before);
+  });
+
+  it("offers a 1-click Attach to Task for a run that has no task", async () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    renderWithProviders(<SessionDetailPage sessionId="r-demo02" isMac={false} onOpenExternal={() => undefined} />, store);
+
+    expect(screen.getByTestId("session-legacy-banner")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("session-attach-to-task"));
+    expect(await screen.findByRole("radio", { name: /Existing task/i })).toBeInTheDocument();
   });
 
   it("renders tool diffs, todo steps, subagent filters, interrupt, and sends messages in SessionDetailPage", async () => {
     const store = createWorkspaceStore({ demoMode: null });
-    renderWithProviders(<SessionDetailPage sessionId="r-demo01" isMac={false} onOpenExternal={() => undefined} />, store);
+    renderWithProviders(<SessionDetailPage sessionId="r-demo01" transcript isMac={false} onOpenExternal={() => undefined} />, store);
 
     expect(screen.getByTestId("session-detail-r-demo01")).toBeInTheDocument();
     expect(screen.getByTestId("session-tool-2")).toBeInTheDocument();
@@ -111,18 +108,6 @@ describe("SessionsPage & SessionDetailPage UI", () => {
 
     // 1-click navigation to parent Task Thread from SessionDetailPage
     fireEvent.click(screen.getByTestId("session-open-task-thread"));
-    expect(store.getState().route).toEqual({ kind: "task", taskId: 204 });
-  });
-
-  it("navigates from SessionsPage task badges and Task thread button to the parent Task Thread", () => {
-    const store = createWorkspaceStore({ demoMode: null });
-    renderWithProviders(<SessionsPage isMac={false} />, store);
-
-    fireEvent.click(screen.getByTestId("session-parent-task-r-demo01-204"));
-    expect(store.getState().route).toEqual({ kind: "task", taskId: 204 });
-
-    store.getState().navigate({ kind: "sessions" });
-    fireEvent.click(within(screen.getByTestId("session-card-r-demo01")).getByRole("button", { name: /^Task thread$/i }));
     expect(store.getState().route).toEqual({ kind: "task", taskId: 204 });
   });
 });

@@ -380,7 +380,7 @@ function installAppMenu(): void {
         { type: "separator" },
         { role: "front" },
         { type: "separator" },
-        { label: "Your Sessions", accelerator: "CommandOrControl+Shift+T", click: () => sendMenuAction({ kind: "sessions" }) },
+        { label: "Your Tasks", accelerator: "CommandOrControl+Shift+T", click: () => sendMenuAction({ kind: "tasks" }) },
       ],
     },
     {

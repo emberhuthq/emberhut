@@ -56,7 +56,7 @@ const nearEnd = 48;
  * (Settings, or the ··· menu) brings back every step with its timers and tokens.
  */
 export function SessionScreen({ route, navigation }: RootScreenProps<"Session">) {
-  const { id, agent, title } = route.params;
+  const { id, agent, title, transcript } = route.params;
   const { colors, spacing } = useTheme();
   const room = usePrefs((s) => s.room);
   const details = usePrefs((s) => s.sessionDetails);
@@ -100,7 +100,12 @@ export function SessionScreen({ route, navigation }: RootScreenProps<"Session">)
   const moveTo = useMoveToTask();
   const onMove = moveTo && !agent && isMovable(id) ? () => moveTo({ id, title: name, tasks: sessionTasks }) : undefined;
   const [tracking, setTracking] = useState(false);
-  const onTrack = direct && !agent && sessionTasks.length === 0 ? () => setTracking(true) : undefined;
+  const onTrack = !agent && sessionTasks.length === 0 ? () => setTracking(true) : undefined;
+  // An old link to a run that belongs to a task opens the task in its place: the task's page is where its runs show.
+  const linkedTask = !agent && !transcript ? sessionTasks[0] : undefined;
+  useEffect(() => {
+    if (linkedTask != null) navigation.replace("Task", { id: linkedTask });
+  }, [linkedTask, navigation]);
 
   // ---- Scrolling: follow only at the end; anything you do up the page stays where you put it. ----
   const scroll = useRef<ScrollViewInstance>(null);

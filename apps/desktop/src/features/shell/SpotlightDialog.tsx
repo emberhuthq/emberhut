@@ -6,7 +6,7 @@ import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 
 interface SpotlightEntry {
   id: string;
-  section: "Rooms" | "Commands" | "Tasks" | "Projects & Goals" | "Sessions" | "Views";
+  section: "Rooms" | "Commands" | "Tasks" | "Projects & Goals" | "Views";
   label: string;
   subtitle?: string;
   badge?: string;
@@ -14,7 +14,7 @@ interface SpotlightEntry {
   run: () => void;
 }
 
-const SECTION_ORDER: SpotlightEntry["section"][] = ["Rooms", "Commands", "Tasks", "Projects & Goals", "Sessions", "Views"];
+const SECTION_ORDER: SpotlightEntry["section"][] = ["Rooms", "Commands", "Tasks", "Projects & Goals", "Views"];
 
 function fuzzyMatch(query: string, haystacks: readonly (string | undefined | null)[]): boolean {
   if (!query) return true;
@@ -28,7 +28,7 @@ export interface SpotlightDialogProps {
   devToolsEnabled?: boolean;
 }
 
-/** `Cmd/Ctrl+K` quick-jump spotlight palette across rooms, commands, tasks, projects, sessions, and views. */
+/** `Cmd/Ctrl+K` quick-jump spotlight palette across rooms, commands, tasks, projects, and views. */
 export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDialogProps) {
   const store = useWorkspaceStoreApi();
   const open = useWorkspace((s) => s.spotlightOpen);
@@ -70,6 +70,28 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
     }
 
     items.push(
+      {
+        id: "cmd-new-task",
+        section: "Commands",
+        label: "New Task",
+        subtitle: "Create a task in a room, optionally run it on a device",
+        icon: <Icon name="plus" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />,
+        run: () => {
+          close();
+          store.getState().openTaskLauncher({ mode: "create" });
+        },
+      },
+      {
+        id: "cmd-run-task-on-device",
+        section: "Commands",
+        label: "Run Task on Device",
+        subtitle: "Start a new task on one of your devices, in a folder or worktree",
+        icon: <Icon name="laptop" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />,
+        run: () => {
+          close();
+          store.getState().openTaskLauncher({ mode: "run" });
+        },
+      },
       {
         id: "cmd-sidebar",
         section: "Commands",
@@ -202,21 +224,6 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
       });
     }
 
-    for (const sess of state?.sessions ?? []) {
-      items.push({
-        id: `session-${sess.id}`,
-        section: "Sessions",
-        label: sess.title,
-        subtitle: `${sess.place} · ${sess.status}`,
-        badge: sess.id,
-        icon: <Icon name="terminal" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
-        run: () => {
-          store.getState().navigate({ kind: "session", sessionId: sess.id });
-          close();
-        },
-      });
-    }
-
     const emberName = state?.emberName?.name?.trim() || "Ember";
     items.push(
       {
@@ -257,7 +264,6 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
     const simpleViews: Array<{ kind: RouteKind; route: DesktopRoute }> = [
       { kind: "needs", route: { kind: "needs" } },
       { kind: "tasks", route: { kind: "tasks" } },
-      { kind: "sessions", route: { kind: "sessions" } },
       { kind: "approvals", route: { kind: "approvals" } },
       { kind: "projects", route: { kind: "projects" } },
       { kind: "goals", route: { kind: "goals" } },
@@ -302,8 +308,8 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
     const trimmed = query.trim();
     if (!trimmed) {
       const preferredIds = devToolsEnabled
-        ? ["room-1", "view-needs", "view-tasks", "view-machines", "view-note", "view-dark", "view-settings", "cmd-gallery"]
-        : ["room-1", "view-needs", "view-tasks", "view-machines", "view-note", "view-dark", "view-settings", "cmd-sidebar"];
+        ? ["room-1", "cmd-new-task", "cmd-run-task-on-device", "view-needs", "view-tasks", "view-machines", "view-settings", "cmd-gallery"]
+        : ["room-1", "cmd-new-task", "cmd-run-task-on-device", "view-needs", "view-tasks", "view-machines", "view-note", "view-settings"];
       const byId = new Map(allItems.map((item) => [item.id, item]));
       const curated: SpotlightEntry[] = [];
       for (const id of preferredIds) {

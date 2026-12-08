@@ -375,7 +375,7 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
               Running
             </Tab>
             <Tab value="sessions" badge={sessionTabCount > 0 ? <Badge tone="neutral">{sessionTabCount}</Badge> : undefined}>
-              Sessions
+              Device runs
             </Tab>
             <Tab value="services" badge={allServiceCount > 0 ? <Badge tone="neutral">{allServiceCount}</Badge> : undefined}>
               Services
@@ -467,7 +467,7 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onClear={() => setQuery("")}
-                  placeholder="Filter sessions, projects, machines…"
+                  placeholder="Filter runs, projects, machines…"
                   inputSize="sm"
                   leading={<Icon name="search" className="h-3.5 w-3.5" />}
                 />
@@ -475,21 +475,21 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
               <Button
                 size="sm"
                 variant="secondary"
-                iconLeft={<Icon name="terminal" className="h-3.5 w-3.5" />}
-                onClick={() => store.getState().navigate({ kind: "sessions" })}
+                iconLeft={<Icon name="laptop" className="h-3.5 w-3.5" />}
+                onClick={() => store.getState().openTaskLauncher({ mode: "run" })}
               >
-                Open Sessions View
+                Run Task on Device
               </Button>
             </div>
 
             {filteredSessions.length === 0 && extraSessionJobs.length === 0 ? (
               <EmptyState
                 icon={<Icon name="terminal" className="h-5 w-5 text-[var(--eh-accent)]" />}
-                title="No runner sessions"
-                description="Start a coding session in Sessions or from a task."
+                title="No runs on your devices"
+                description="Runs on your devices start from a task."
                 action={
-                  <Button size="sm" variant="primary" onClick={() => store.getState().navigate({ kind: "sessions" })}>
-                    Go to Sessions
+                  <Button size="sm" variant="primary" onClick={() => store.getState().navigate({ kind: "tasks" })}>
+                    Go to Tasks
                   </Button>
                 }
               />

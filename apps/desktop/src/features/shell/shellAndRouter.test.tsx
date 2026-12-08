@@ -43,7 +43,8 @@ describe("Desktop router & emberhut:// deep links", () => {
     });
     expect(parseDeepLink("emberhut://task/42")).toEqual({ route: { kind: "task", taskId: 42 } });
     expect(parseDeepLink("emberhut://approval/9")).toEqual({ route: { kind: "approval", approvalId: 9 } });
-    expect(parseDeepLink("emberhut://sessions")).toEqual({ route: { kind: "sessions" } });
+    expect(parseDeepLink("emberhut://sessions")).toEqual({ route: { kind: "tasks" } });
+    expect(parseDeepLink("emberhut://session/r-1")).toEqual({ route: { kind: "session", sessionId: "r-1" } });
     expect(parseDeepLink("emberhut://dark")).toEqual({ route: { kind: "dark" } });
     expect(parseDeepLink("emberhut://with-agent")).toEqual({ route: { kind: "tasks", owner: "assistant" } });
     expect(parseDeepLink("emberhut://my-tasks")).toEqual({ route: { kind: "tasks", owner: "owner" } });
@@ -130,6 +131,10 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
     );
     expect(screen.queryByText("Open Design System Gallery")).not.toBeInTheDocument();
     expect(screen.getByText("8 shown")).toBeInTheDocument();
+    expect(screen.getByText("New Task")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Run Task on Device"));
+    expect(storeHidden.getState().taskLauncher).toEqual({ mode: "run" });
+    expect(screen.queryByText(/New Session/i)).not.toBeInTheDocument();
     cleanup();
 
     const storeShown = createWorkspaceStore({ demoMode: "spotlight" });
@@ -339,7 +344,7 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(screen.queryByRole("menu", { name: "Workspace actions" })).not.toBeInTheDocument();
   });
 
-  it("renders quiet Work, Vault and Tools groups instead of a More toggle and preserves backwards-compatible deep links", () => {
+  it("renders quiet Work, Vault and Tools groups instead of a More toggle and preserves backwards-compatible deep links", async () => {
     expect(routeTitle({ kind: "machines" }, null)).toBe("Devices");
     expect(routeTitle({ kind: "jobs" }, null)).toBe("Activity");
     expect(routeTitle({ kind: "environment" }, null)).toBe("Connection Diagnostics");
@@ -386,6 +391,12 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(within(sidebar).queryByText("Working Jobs")).not.toBeInTheDocument();
     expect(within(sidebar).queryByText("Scheduled")).not.toBeInTheDocument();
     expect(within(sidebar).queryByText("Environments")).not.toBeInTheDocument();
+    // ADR 0038: no standalone Sessions anywhere in the sidebar, folded or open, nor with every section shown.
+    expect(within(sidebar).queryByText("Sessions")).not.toBeInTheDocument();
+    store.getState().setShowAllSidebarSections(true);
+    expect(await screen.findByTestId("sidebar-nav-tasks")).toHaveTextContent("My Tasks");
+    expect(within(sidebar).queryByText("Sessions")).not.toBeInTheDocument();
+    store.getState().setShowAllSidebarSections(false);
 
     fireEvent.click(screen.getByTestId("sidebar-nav-machines"));
     expect(store.getState().route).toEqual({ kind: "machines" });

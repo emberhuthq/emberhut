@@ -20,7 +20,7 @@ type Entry = { kind: "task"; task: Issue } | { kind: "session"; session: RunnerS
 
 const titles: Record<PlanGroup["key"], string> = {
   ...sectionTitles,
-  sessions: "Sessions with no task",
+  sessions: "Runs with no task",
 };
 
 const tones: Partial<Record<PlanGroup["key"], ChipTone>> = { needs_you: "needsYou", blocked: "danger", running: "running" };
@@ -109,7 +109,7 @@ export function PlanTaskList({
         title: titles[g.key],
         tone: tones[g.key] ?? "muted",
         note: g.key === "needs_you" && !narrowed ? (subtasksNote(needs) ?? undefined) : undefined,
-        footer: g.key === "sessions" ? "Every session, with filters: More › Sessions." : undefined,
+        footer: g.key === "sessions" ? "Open one to attach it to a task." : undefined,
         data: [
           ...g.tasks.map((task): Entry => ({ kind: "task", task })),
           ...g.sessions.map((session): Entry => ({ kind: "session", session })),

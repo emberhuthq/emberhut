@@ -7,11 +7,10 @@ const ApprovalDetailPage = lazy(() =>
 );
 const ApprovalsPage = lazy(() => import("@/features/approvals/ApprovalsPage.tsx").then((m) => ({ default: m.ApprovalsPage })));
 const SessionDetailPage = lazy(() => import("@/features/sessions/SessionDetailPage.tsx").then((m) => ({ default: m.SessionDetailPage })));
-const SessionsPage = lazy(() => import("@/features/sessions/SessionsPage.tsx").then((m) => ({ default: m.SessionsPage })));
 const TaskDetailPage = lazy(() => import("@/features/tasks/TaskDetailPage.tsx").then((m) => ({ default: m.TaskDetailPage })));
 const TasksPage = lazy(() => import("@/features/tasks/TasksPage.tsx").then((m) => ({ default: m.TasksPage })));
 
-export type Phase3Route = Extract<DesktopRoute, { kind: "needs" | "tasks" | "task" | "sessions" | "session" | "approvals" | "approval" }>;
+export type Phase3Route = Extract<DesktopRoute, { kind: "needs" | "tasks" | "task" | "session" | "approvals" | "approval" }>;
 
 export interface Phase3RouteRenderProps {
   isMac: boolean;
@@ -27,10 +26,16 @@ export function renderPhase3Route(route: Phase3Route, { isMac, onOpenExternal }:
       return <TasksPage initialViewId={route.viewId} initialOwner={route.owner} />;
     case "task":
       return <TaskDetailPage taskId={route.taskId} isMac={isMac} onOpenExternal={onOpenExternal} />;
-    case "sessions":
-      return <SessionsPage isMac={isMac} />;
     case "session":
-      return <SessionDetailPage sessionId={route.sessionId} agentId={route.agentId} isMac={isMac} onOpenExternal={onOpenExternal} />;
+      return (
+        <SessionDetailPage
+          sessionId={route.sessionId}
+          agentId={route.agentId}
+          transcript={route.transcript}
+          isMac={isMac}
+          onOpenExternal={onOpenExternal}
+        />
+      );
     case "approvals":
       return <ApprovalsPage />;
     case "approval":

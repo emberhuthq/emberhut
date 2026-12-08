@@ -259,7 +259,6 @@ export type MenuAction =
   | { kind: "needs" }
   | { kind: "tasks" }
   | { kind: "machines" }
-  | { kind: "sessions" }
   | { kind: "back" }
   | { kind: "spotlight" }
   | { kind: "taskMainAction" }

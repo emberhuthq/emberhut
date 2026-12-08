@@ -11,7 +11,14 @@ import { TaskDetailPage } from "./TaskDetailPage.tsx";
 import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
 import { TasksPage } from "./TasksPage.tsx";
 import { CreateTaskDialog } from "./CreateTaskDialog.tsx";
-import { buildProjectAreaHierarchy, computePlanBreakdown, filterWantsClosedTasks, isTaskLiveRunning } from "./taskHierarchy.ts";
+import {
+  buildProjectAreaHierarchy,
+  computePlanBreakdown,
+  filterWantsClosedTasks,
+  isTaskLiveRunning,
+  taskBreadcrumb,
+} from "./taskHierarchy.ts";
+import { buildTaskTimeline } from "./TaskThreadPanel.tsx";
 
 afterEach(() => {
   cleanup();
@@ -798,7 +805,7 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
     });
   });
 
-  it("TaskDetailPage unifies thread messages, lazy inline traces, fetched sessions, node card/links, and composer steering", async () => {
+  it("TaskDetailPage shows one Task Thread: messages, lazy traces, runs in place, node card/links, one composer", async () => {
     const base = PREVIEW_ISSUES.find((i) => i.id === 204)!;
     const taskPage: TaskPage = {
       ...base,
@@ -979,9 +986,12 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
 
     renderWithProviders(<TaskDetailPage taskId={980} isMac={false} onOpenExternal={() => undefined} />, store);
 
-    expect(await screen.findByTestId("task-parent-room-pill")).toHaveTextContent("General");
+    expect(await screen.findByTestId("task-breadcrumb-room")).toHaveTextContent("General");
+    expect(screen.getByTestId("task-breadcrumb")).toHaveTextContent("E-980");
+    expect(screen.queryByRole("radiogroup", { name: /view mode/i })).not.toBeInTheDocument();
     expect(await screen.findByText("Thread reply from assistant")).toBeInTheDocument();
     expect(await screen.findByTestId("task-linked-session-r-980")).toHaveTextContent("Implement thread panel");
+    fireEvent.click(screen.getByRole("button", { name: /Details/i }));
     expect(await screen.findByTestId("node-link-88")).toHaveTextContent("General");
     expect(screen.getByTestId("task-node-context")).toHaveTextContent("Unified thread goal summary");
 
@@ -999,9 +1009,9 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
     });
     expect(steerCalls[0]).toMatchObject({ text: "Continue verifying traces" });
 
-    // Switch to embedded session view and send directly to session
-    fireEvent.click(screen.getByTestId("task-linked-session-r-980").querySelector("button")!);
+    // The running run is open in place in the thread; its Reply points the one composer at it
     expect(await screen.findByText("Session step ready")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("task-run-reply-r-980"));
     fireEvent.change(screen.getByLabelText("Message or steer task"), { target: { value: "Check build logs" } });
     fireEvent.click(screen.getByRole("button", { name: /^Send$/i }));
     await waitFor(() => {
@@ -1050,5 +1060,35 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
     const orphanBox = screen.getByTestId("tasks-orphan-sessions");
     expect(orphanBox).toHaveTextContent("Loose scratch run");
     expect(orphanBox).toHaveTextContent("Track as task");
+  });
+});
+
+describe("Task Thread hierarchy (ADR 0038)", () => {
+  it("places a subtask under its room and parent: Room › Parent › Task", () => {
+    const parent = { ...PREVIEW_ISSUES[0]!, id: 10, key: "E-10", parent: null, pid: 7 };
+    const sub = { ...PREVIEW_ISSUES[0]!, id: 11, key: "E-11", parent: 10, pid: 7 };
+    const rooms = [
+      { id: 1, name: "Main" },
+      { id: 4, name: "Desktop app", project: 7 },
+      { id: 90, name: "E-10 thread", project: 7, task: 10 },
+    ] as unknown as import("@/api/types.ts").RoomRow[];
+    expect(taskBreadcrumb(sub, [parent, sub], rooms, "Ember").map((c) => c.label)).toEqual(["Desktop app", "E-10", "E-11"]);
+    const loose = { ...sub, id: 12, key: "E-12", parent: null, pid: null };
+    expect(taskBreadcrumb(loose, [loose], rooms, "Ember")).toEqual([{ label: "Main", room: 1 }, { label: "E-12" }]);
+  });
+
+  it("merges turns, runs, moments, files and subtasks into one timeline by time", () => {
+    const at = (m: number) => `2026-12-08T10:${String(m).padStart(2, "0")}:00Z`;
+    const items = buildTaskTimeline(
+      [
+        { id: 1, mine: true, text: "go", time: "", at: at(1) },
+        { id: 2, mine: false, text: "ok", time: "" },
+      ],
+      [{ ...buildPreviewState(1).sessions![0]!, id: "r-1", since: at(3) }],
+      [{ at: at(2), who: "assistant", text: "Plan written" }],
+      [{ id: 5, kind: "link", name: "PR", url: "https://example.com/pull/5", at: at(4) }],
+      [{ ...PREVIEW_ISSUES[0]!, id: 20, updated: at(0) }],
+    );
+    expect(items.map((i) => i.kind)).toEqual(["subtask", "msg", "msg", "moment", "run", "artifact"]);
   });
 });

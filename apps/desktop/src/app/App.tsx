@@ -257,9 +257,6 @@ function AppInner({ startup }: { startup: StartupParams }) {
         case "machines":
           st.navigate({ kind: "machines" });
           break;
-        case "sessions":
-          st.navigate({ kind: "sessions" });
-          break;
         case "back":
           st.goBack();
           break;
@@ -380,7 +377,7 @@ function AppInner({ startup }: { startup: StartupParams }) {
         }
         if (lower === "t") {
           e.preventDefault();
-          store.getState().navigate({ kind: "sessions" });
+          store.getState().navigate({ kind: "tasks" });
           return;
         }
       }
