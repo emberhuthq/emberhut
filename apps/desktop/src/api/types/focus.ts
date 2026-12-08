@@ -120,20 +120,6 @@ export interface FocusRoomStateResponse {
   updatedAt: number;
 }
 
-export interface FocusSweepReport {
-  legacyCandidates: number;
-  expiredCandidates: number;
-  cappedCandidates: number;
-  legacyFrames: number;
-  placeholderTaskFrames: number;
-  legacyTaskSteps: number;
-}
-
-export interface FocusSweepResponse {
-  report: FocusSweepReport;
-  state: FocusRoomStateResponse;
-}
-
 export interface FocusScopeSummary {
   scopeId: string;
   roomId?: number | null;

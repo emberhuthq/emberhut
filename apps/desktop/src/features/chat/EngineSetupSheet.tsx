@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { EngineSetupJob, EngineSetupStep, SetupEngine, UnavailableModel } from "@/api/types.ts";
 import { Button, Dialog, Icon, type IconName, cn } from "@/design-system/index.ts";
@@ -10,12 +10,12 @@ const PREVIEW_STEP_MS = 4000;
 const MAX_POLL_FAILURES = 5;
 const ENGINE_NAME: Record<SetupEngine, string> = { acp: "Gemini", claude: "Claude" };
 
-const STEP_LOOK: Record<EngineSetupStep["state"], { icon: IconName; className: string }> = {
-  done: { icon: "check-circle", className: "text-[var(--eh-success)]" },
-  doing: { icon: "loader", className: "animate-spin text-[var(--eh-accent)]" },
-  todo: { icon: "circle", className: "text-[var(--eh-text-faint)]" },
-  failed: { icon: "x-circle", className: "text-[var(--eh-danger)]" },
-  skipped: { icon: "minus-circle", className: "text-[var(--eh-text-faint)]" },
+const STEP_LOOK: Record<EngineSetupStep["state"], [IconName, string]> = {
+  done: ["check-circle", "text-[var(--eh-success)]"],
+  doing: ["loader", "animate-spin text-[var(--eh-accent)]"],
+  todo: ["circle", "text-[var(--eh-text-faint)]"],
+  failed: ["x-circle", "text-[var(--eh-danger)]"],
+  skipped: ["minus-circle", "text-[var(--eh-text-faint)]"],
 };
 
 export function setupEngineFor(item: UnavailableModel): SetupEngine {
@@ -44,7 +44,7 @@ function previewJob(device: string, engine: SetupEngine, startedMs: number): Eng
     engine,
     state: ready ? "ready" : "running",
     steps: titles.map((title, i) => ({
-      id: ["check", "install", "configure", "verify", "finish"][i]!,
+      id: String(i),
       title,
       state: ready || i < at ? "done" : i === at ? "doing" : "todo",
     })),
@@ -68,20 +68,12 @@ export function EngineSetupSheet({ roomId, item, onClose }: EngineSetupSheetProp
   const device = item.deviceLabel ?? "this device";
   const [job, setJob] = useState<EngineSetupJob | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [starting, setStarting] = useState(false);
-  const [switching, setSwitching] = useState(false);
+  const [pending, setPending] = useState<"start" | "switch" | null>(null);
   const [tick, setTick] = useState(0);
   const failures = useRef(0);
   const previewStart = useRef(0);
 
   const polling = job?.state === "running" || job?.state === "sign_in";
-  const onOpenChange = useCallback(
-    (open: boolean) => {
-      if (!open) onClose();
-    },
-    [onClose],
-  );
-
   useEffect(() => {
     if (!job || !polling) return undefined;
     let live = true;
@@ -120,11 +112,18 @@ export function EngineSetupSheet({ roomId, item, onClose }: EngineSetupSheetProp
         .catch(() => undefined);
   }, [ready, roomId, store]);
 
-  const start = async () => {
-    setStarting(true);
+  /** Runs one owner action, showing its error in the sheet. */
+  const run = (what: "start" | "switch", action: () => Promise<void>) => {
+    setPending(what);
     setError(null);
-    failures.current = 0;
-    try {
+    action()
+      .catch((err: unknown) => setError(errText(err)))
+      .finally(() => setPending(null));
+  };
+
+  const start = () =>
+    run("start", async () => {
+      failures.current = 0;
       if (preview) {
         previewStart.current = Date.now();
         setJob(previewJob(device, engine, previewStart.current));
@@ -133,44 +132,24 @@ export function EngineSetupSheet({ roomId, item, onClose }: EngineSetupSheetProp
       } else {
         throw new Error("Connect to Emberhut to set this up.");
       }
-    } catch (err: unknown) {
-      setError(errText(err));
-    } finally {
-      setStarting(false);
-    }
-  };
+    });
 
-  const switchToFallback = async () => {
-    if (!item.fallbackMachine) return;
-    setSwitching(true);
-    setError(null);
-    const target = store.getState().runtime.target?.target;
-    try {
-      await store
-        .getState()
-        .setRoomTarget(roomId, { target: { machine: item.fallbackMachine, cwd: typeof target === "object" ? target.cwd : "." } });
+  const switchToFallback = (machine: string) =>
+    run("switch", async () => {
+      const target = store.getState().runtime.target?.target;
+      await store.getState().setRoomTarget(roomId, { target: { machine, cwd: typeof target === "object" ? target.cwd : "." } });
       onClose();
-    } catch (err: unknown) {
-      setError(errText(err));
-      setSwitching(false);
-    }
-  };
+    });
 
   const fallback = item.fallbackMachine && !ready && (
-    <Button
-      variant="secondary"
-      loading={switching}
-      onClick={() => {
-        switchToFallback().catch(() => undefined);
-      }}
-    >
+    <Button variant="secondary" loading={pending === "switch"} onClick={() => switchToFallback(item.fallbackMachine!)}>
       Use {item.fallbackLabel ?? item.fallbackMachine} instead
     </Button>
   );
 
   const signInUrl = job?.state === "sign_in" ? job.signInUrl : null;
   const retry = job?.state === "failed" || Boolean(error && job);
-  const busy = !ready && !signInUrl && (starting || (polling && !retry));
+  const busy = !ready && !signInUrl && (pending === "start" || (polling && !retry));
   const primary = (
     <Button
       variant="primary"
@@ -182,38 +161,28 @@ export function EngineSetupSheet({ roomId, item, onClose }: EngineSetupSheetProp
           getDesktopBridge()
             .shell.openExternal(signInUrl)
             .catch(() => undefined);
-        else start().catch(() => undefined);
+        else start();
       }}
     >
       {ready ? "Done" : signInUrl ? "Sign in" : retry ? "Try again" : polling ? "Setting up…" : "Set up automatically"}
     </Button>
   );
 
-  const note = ready
-    ? {
-        tone: "text-[var(--eh-success)]",
-        icon: "check-circle" as const,
-        text: job?.message || `${name} is ready on ${device}. You can pick it now.`,
-      }
+  const note: [IconName, string, string] | null = ready
+    ? ["check-circle", "text-[var(--eh-success)]", job?.message || `${name} is ready on ${device}. You can pick it now.`]
     : job?.state === "sign_in"
-      ? {
-          tone: "text-[var(--eh-text-muted)]",
-          icon: "info" as const,
-          text: job.message || `Sign in to ${name} in your browser to finish. This updates by itself.`,
-        }
+      ? ["info", "text-[var(--eh-text-muted)]", job.message || `Sign in to ${name} in your browser to finish. This updates by itself.`]
       : job?.state === "failed" || error
-        ? {
-            tone: "text-[var(--eh-danger-text)]",
-            icon: "alert-circle" as const,
-            text: (job?.state === "failed" && job.message) || error || "Setup stopped.",
-          }
+        ? ["alert-circle", "text-[var(--eh-danger-text)]", (job?.state === "failed" && job.message) || error || "Setup stopped."]
         : null;
 
   return createPortal(
     <Dialog
       open
       size="sm"
-      onOpenChange={onOpenChange}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
       title={item.why || `${name} isn't set up on ${device} yet`}
       description={`Ember can install and configure it automatically — you won't need a terminal.`}
       footer={
@@ -226,35 +195,28 @@ export function EngineSetupSheet({ roomId, item, onClose }: EngineSetupSheetProp
       <div data-testid="engine-setup-sheet" data-state={job?.state ?? "idle"} className="flex flex-col gap-3">
         {job && (
           <ol aria-label="Setup steps" className="flex flex-col gap-1">
-            {job.steps.map((step) => {
-              const look = STEP_LOOK[step.state];
-              return (
-                <li
-                  key={step.id}
-                  data-state={step.state}
-                  className={cn("flex items-start gap-2 px-1.5 py-1", step.state === "todo" && "opacity-70")}
-                >
-                  <Icon name={look.icon} className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", look.className)} />
-                  <div className="min-w-0 flex-1">
-                    <div
-                      className={cn(
-                        "text-caption leading-snug",
-                        step.state === "todo" ? "text-[var(--eh-text-muted)]" : "text-[var(--eh-text)]",
-                      )}
-                    >
-                      {step.title}
-                    </div>
-                    {step.detail && <div className="text-micro text-[var(--eh-text-faint)]">{step.detail}</div>}
-                  </div>
-                </li>
-              );
-            })}
+            {job.steps.map(({ id, state, title, detail }) => (
+              <li
+                key={id}
+                data-state={state}
+                className={cn(
+                  "flex gap-2 px-1.5 py-1 text-caption leading-snug",
+                  state === "todo" && "text-[var(--eh-text-muted)] opacity-70",
+                )}
+              >
+                <Icon name={STEP_LOOK[state][0]} className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", STEP_LOOK[state][1])} />
+                <div>
+                  {title}
+                  {detail && <div className="text-micro text-[var(--eh-text-faint)]">{detail}</div>}
+                </div>
+              </li>
+            ))}
           </ol>
         )}
         {note && (
-          <p role="status" className={cn("flex items-start gap-1.5 text-caption leading-snug", note.tone)}>
-            <Icon name={note.icon} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{note.text}</span>
+          <p role="status" className={cn("flex gap-1.5 text-caption leading-snug", note[1])}>
+            <Icon name={note[0]} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{note[2]}</span>
           </p>
         )}
       </div>

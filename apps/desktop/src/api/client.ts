@@ -78,12 +78,10 @@ import type {
   EngineSetupJob,
   FocusConfigUpdate,
   FocusConfigView,
-  FocusEdgeCreateRequest,
   FocusFrameActionRequest,
   FocusRoomStateResponse,
   FocusStepMutationRequest,
   FocusSummaryResponse,
-  FocusSweepResponse,
   FolderListing,
   FolderRoots,
   ForgetPreview,
@@ -516,15 +514,7 @@ export class EmberhutApiClient {
     return this.post<FocusRoomStateResponse>("/api/plugins/focus/steps", request);
   }
 
-  createFocusEdge(request: FocusEdgeCreateRequest): Promise<FocusRoomStateResponse> {
-    return this.post<FocusRoomStateResponse>("/api/plugins/focus/edges", request);
-  }
-
-  /** Whether Focus is on, with its reading status. */
-  getFocusConfig(signal?: AbortSignal): Promise<FocusConfigView> {
-    return this.get<FocusConfigView>("/api/plugins/focus/config", undefined, signal ? { signal } : undefined);
-  }
-
+  /** Turns Focus on or off; answers with its reading status. */
   setFocusConfig(update: FocusConfigUpdate): Promise<FocusConfigView> {
     return this.put<FocusConfigView>("/api/plugins/focus/config", update);
   }
@@ -558,11 +548,6 @@ export class EmberhutApiClient {
       undefined,
       signal ? { signal } : undefined,
     );
-  }
-
-  /** Clears legacy word-sliced noise and stale candidates from a room's Focus state. */
-  sweepFocusRoom(room: number): Promise<FocusSweepResponse> {
-    return this.post<FocusSweepResponse>(`/api/plugins/focus/rooms/${room}/sweep`, {});
   }
 
   getBriefingsSummary(signal?: AbortSignal): Promise<BriefingsSummaryResponse> {

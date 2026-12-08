@@ -1,7 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmberhutApiClient } from "@/api/client.ts";
-import type { FocusConfigView, FocusRoomStateResponse, FocusSummaryResponse, PluginDescriptor, PluginLiveEvent } from "@/api/types.ts";
+import type {
+  FocusConfigView,
+  FocusFrameView,
+  FocusRoomStateResponse,
+  FocusSummaryResponse,
+  PluginDescriptor,
+  PluginLiveEvent,
+} from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { ChatRoomView } from "@/features/chat/ChatRoomView.tsx";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
@@ -259,7 +266,7 @@ describe("Focus Desktop plugin UI slots", () => {
     expect(screen.getByRole("textbox", { name: "New focus title" })).toBeInTheDocument();
   });
 
-  it("renders active frame, weighted progress, ready vs blocked steps, return stack, and updates live on SSE plugin_event", async () => {
+  it("renders the active frame, progress, steps and paused frames, and updates live on SSE plugin_event", async () => {
     const initial = populatedRoomState(1);
     const updated: FocusRoomStateResponse = {
       ...initial,
@@ -287,19 +294,15 @@ describe("Focus Desktop plugin UI slots", () => {
     expect(screen.getByText("50%")).toBeInTheDocument();
     expect(screen.getByText("Patch pool timeout")).toBeInTheDocument();
     expect(screen.getByText("Verify p99 drop")).toBeInTheDocument();
-    expect(screen.getByText("After Patch pool timeout")).toBeInTheDocument();
-    expect(screen.getByText("Weekly Budget Review")).toBeInTheDocument();
-    expect(screen.getByText("Release v2")).toBeInTheDocument();
+    // Semantic candidates stay out of the rail.
+    expect(screen.queryByText("Weekly Budget Review")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Candidates/)).not.toBeInTheDocument();
+    expect(screen.getByText("Paused")).toBeInTheDocument();
 
-    // Promote candidate calls /api/plugins/focus/frames.
-    fireEvent.click(screen.getByRole("button", { name: "Promote" }));
+    // Resuming a paused frame activates it.
+    fireEvent.click(screen.getByRole("button", { name: "Resume Release v2" }));
     await waitFor(() => {
-      expect(mutateFocusFrame).toHaveBeenCalledWith({
-        roomId: 1,
-        action: "promote_candidate",
-        candidateId: "cand-1",
-        push: true,
-      });
+      expect(mutateFocusFrame).toHaveBeenCalledWith({ roomId: 1, action: "activate", frameId: "rel-v2" });
     });
 
     // Simulate incoming SSE plugin_event -> triggers live re-fetch and updates progress to 100%.
@@ -316,7 +319,7 @@ describe("Focus Desktop plugin UI slots", () => {
     });
   });
 
-  it("stays calm (no reading-mode clutter) with a linked task chip, read-only task steps, and at most five semantic candidates", async () => {
+  it("stays calm (no reading-mode clutter or candidates) with a linked task chip and read-only task steps", async () => {
     const base = populatedRoomState(1);
     const taskState: FocusRoomStateResponse = {
       ...base,
@@ -397,54 +400,32 @@ describe("Focus Desktop plugin UI slots", () => {
     expect(step).toBeDisabled();
     expect(screen.queryByRole("textbox", { name: "New step title" })).not.toBeInTheDocument();
 
-    expect(screen.getByText("Candidates (5)")).toBeInTheDocument();
-    expect(screen.getByText("Semantic suggestion 4")).toBeInTheDocument();
-    expect(screen.queryByText("Semantic suggestion 5")).not.toBeInTheDocument();
-    expect(screen.getByText("90%")).toBeInTheDocument();
-    expect(screen.getByText("Review the onboarding email sequence.")).toBeInTheDocument();
+    expect(screen.queryByText(/Semantic suggestion/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Review the onboarding email sequence.")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText("T-42"));
     expect(store.getState().route).toEqual({ kind: "task", taskId: 42 });
   });
 
-  it("hides empty candidates and clears stale items with Sweep", async () => {
+  it("lists return-stack frames first, then other open frames, in one Paused list with no sweep", async () => {
     const base = populatedRoomState(1);
-    const junk: FocusRoomStateResponse = {
-      ...base,
-      candidates: Array.from({ length: 3 }, (_, i) => ({
-        id: `legacy-${i}`,
-        provisionalTitle: i === 0 ? "yes please" : `okay also you designed a nice ${i}`,
-        keywords: [],
-        reinforcements: 1,
-        createdAt: 1700000000,
-        lastSeenAt: 1700000000,
-      })),
-      extraction: {
-        enabled: true,
-        mode: "manual_and_tasks_only",
-        configuredMode: "auto_lite",
-        label: "Manual only",
-        hint: "Sign in to use Ember Lite",
-        perceiveReady: false,
-        structuredConfigured: false,
-        abstainedTurns: 0,
-        lastAbstainReason: null,
-      },
-    };
-    const clean: FocusRoomStateResponse = { ...junk, candidates: [] };
-    const getFocusState = vi.fn().mockResolvedValue(junk);
-    const sweepFocusRoom = vi.fn().mockResolvedValue({
-      report: {
-        legacyCandidates: 3,
-        expiredCandidates: 0,
-        cappedCandidates: 0,
-        legacyFrames: 0,
-        placeholderTaskFrames: 0,
-        legacyTaskSteps: 0,
-      },
-      state: clean,
+    const frame = (id: string, title: string, status: FocusFrameView["status"]): FocusFrameView => ({
+      ...base.frames[1]!,
+      id,
+      title,
+      status,
     });
-    const store = createConnectedStore({ getFocusState, sweepFocusRoom });
+    const state: FocusRoomStateResponse = {
+      ...base,
+      frames: [
+        base.frames[0]!,
+        frame("docs", "Docs refresh", "suspended"),
+        frame("old", "Old launch", "completed"),
+        frame("gone", "Archived idea", "archived"),
+        base.frames[1]!,
+      ],
+    };
+    const store = createConnectedStore({ getFocusState: vi.fn().mockResolvedValue(state) });
 
     render(
       <WorkspaceStoreProvider value={store}>
@@ -452,21 +433,29 @@ describe("Focus Desktop plugin UI slots", () => {
       </WorkspaceStoreProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText("yes please")).toBeInTheDocument();
-    });
-    expect(screen.queryByText("Manual only")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Turn on Focus" })).not.toBeInTheDocument();
+    await screen.findByText("Hotfix Latency Bug");
+    const resume = screen.getAllByRole("button", { name: /^Resume / }).map((b) => b.getAttribute("aria-label"));
+    expect(resume).toEqual(["Resume Release v2", "Resume Docs refresh"]);
+    expect(screen.queryByText("Old launch")).not.toBeInTheDocument();
+    expect(screen.queryByText("Archived idea")).not.toBeInTheDocument();
+    expect(screen.queryByText("Return Stack (1)")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear stale focus items" })).not.toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Clear stale focus items" }));
-    await waitFor(() => {
-      expect(sweepFocusRoom).toHaveBeenCalledWith(1);
-    });
-    await waitFor(() => {
-      expect(screen.queryByText("yes please")).not.toBeInTheDocument();
-    });
-    expect(screen.queryByText(/Candidates/)).not.toBeInTheDocument();
-    expect(screen.getByText("Cleared 3 stale items")).toBeInTheDocument();
+  it("shows a demo frame with its steps in Preview Mode", async () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    store.setState({ connectionMode: "preview", plugins: [makeFocusDescriptor(true)], pluginsLoaded: true });
+
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="chat.rightRail" context={{ roomId: 1 }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    expect(await screen.findByText("Alpha 14 release notes")).toBeInTheDocument();
+    expect(screen.getByText("Pinned")).toBeInTheDocument();
+    expect(screen.getByText("2/4 steps")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Group by area" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("shows only Turn on Focus when Focus is off, and turns it on", async () => {
@@ -485,7 +474,6 @@ describe("Focus Desktop plugin UI slots", () => {
 
     const turnOn = await screen.findByRole("button", { name: "Turn on Focus" });
     expect(screen.queryByText("Hotfix Latency Bug")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Clear stale focus items" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New focus frame" })).not.toBeInTheDocument();
 
     fireEvent.click(turnOn);
@@ -561,6 +549,8 @@ describe("Focus Desktop plugin UI slots", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Uses Built-in AI & Privacy settings →" }));
     expect(store.getState().route).toEqual({ kind: "settings", pane: "privacy" });
+    expect(sessionStorage.getItem("emberhut:reveal")).toBe("builtin-ai");
+    sessionStorage.clear();
   });
 
   it("isolates a throwing Focus slot inside PluginErrorBoundary without crashing the host shell", async () => {

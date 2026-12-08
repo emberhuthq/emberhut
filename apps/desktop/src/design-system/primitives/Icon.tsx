@@ -85,7 +85,6 @@ import { LinkSimpleIcon } from "@phosphor-icons/react/dist/csr/LinkSimple";
 import { ListBulletsIcon } from "@phosphor-icons/react/dist/csr/ListBullets";
 import { ListChecksIcon } from "@phosphor-icons/react/dist/csr/ListChecks";
 import { LockIcon } from "@phosphor-icons/react/dist/csr/Lock";
-import { MagicWandIcon } from "@phosphor-icons/react/dist/csr/MagicWand";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
 import { MagnifyingGlassMinusIcon } from "@phosphor-icons/react/dist/csr/MagnifyingGlassMinus";
 import { MagnifyingGlassPlusIcon } from "@phosphor-icons/react/dist/csr/MagnifyingGlassPlus";
@@ -139,7 +138,6 @@ import { TerminalIcon } from "@phosphor-icons/react/dist/csr/Terminal";
 import { TerminalWindowIcon } from "@phosphor-icons/react/dist/csr/TerminalWindow";
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash";
 import { TrayIcon } from "@phosphor-icons/react/dist/csr/Tray";
-import { TreeStructureIcon } from "@phosphor-icons/react/dist/csr/TreeStructure";
 import { UploadSimpleIcon } from "@phosphor-icons/react/dist/csr/UploadSimple";
 import { UserIcon } from "@phosphor-icons/react/dist/csr/User";
 import { UserCheckIcon } from "@phosphor-icons/react/dist/csr/UserCheck";
@@ -183,7 +181,6 @@ export const ICON_MAP = {
   "bell-off": { component: BellSlashIcon },
   "bell-ring": { component: BellRingingIcon },
   bookmark: { component: BookmarkSimpleIcon },
-  "bookmark-plus": { component: BookmarkSimpleIcon },
   bot: { component: RobotIcon },
   calendar: { component: CalendarBlankIcon },
   "calendar-clock": { component: CalendarCheckIcon },
@@ -227,7 +224,6 @@ export const ICON_MAP = {
   "folder-kanban": { component: KanbanIcon },
   "folder-open": { component: FolderOpenIcon },
   "folder-plus": { component: FolderPlusIcon },
-  "folder-tree": { component: TreeStructureIcon },
   frame: { component: FrameCornersIcon },
   "git-branch": { component: GitBranchIcon },
   globe: { component: GlobeIcon },
@@ -315,7 +311,6 @@ export const ICON_MAP = {
   users: { component: UsersIcon },
   volume: { component: SpeakerHighIcon },
   "volume-x": { component: SpeakerSlashIcon },
-  wand: { component: MagicWandIcon },
   "wifi-off": { component: WifiSlashIcon },
   wrench: { component: WrenchIcon },
   x: { component: XIcon },

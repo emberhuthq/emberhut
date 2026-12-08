@@ -2,7 +2,6 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import type { BuiltinAiMode, BuiltinAiTestResult, BuiltinAiUpdate, BuiltinAiView } from "@/api/types.ts";
 import { Badge, Button, Card, CardBody, Icon, Input, cn } from "@/design-system/index.ts";
 import { useWorkspace } from "@/state/WorkspaceContext.tsx";
-import { BUILTIN_AI_CARD_ID, takeBuiltinAiReveal } from "./builtinAiReveal.ts";
 
 const CHOICES: readonly { mode: BuiltinAiMode; title: string; line: string }[] = [
   { mode: "ember_lite", title: "Ember Lite", line: "Included, stateless, zero retention — works out of the box." },
@@ -10,23 +9,6 @@ const CHOICES: readonly { mode: BuiltinAiMode; title: string; line: string }[] =
   { mode: "custom", title: "Your own model", line: "Any OpenAI-compatible address, with a model and an optional key." },
   { mode: "off", title: "Manual only (Off)", line: "No background AI calls. Focus follows task plans and pins only." },
 ];
-
-/** Preview Mode answers, used only when there is no server. */
-const PREVIEW_VIEW: BuiltinAiView = {
-  mode: "ember_lite",
-  inEffect: "ember_lite",
-  liteUrl: "https://lite.emberhut.com",
-  signedIn: true,
-  localReady: false,
-  customKeySaved: false,
-  setByServer: false,
-};
-const PREVIEW_TEST: BuiltinAiTestResult = {
-  ok: true,
-  mode: "ember_lite",
-  message: "Ember Lite read a sample message in 840 ms.",
-  latencyMs: 840,
-};
 
 export interface ChoiceRowProps {
   selected: boolean;
@@ -86,8 +68,15 @@ export function BuiltinAiCard() {
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<BuiltinAiTestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [glow, setGlow] = useState(takeBuiltinAiReveal);
+  // Focus settings link here with this one-time mark: scroll into view and glow once.
+  const [glow, setGlow] = useState(() => {
+    const revealed = sessionStorage.getItem("emberhut:reveal") === "builtin-ai";
+    if (revealed) sessionStorage.removeItem("emberhut:reveal");
+    return revealed;
+  });
   const cardRef = useRef<HTMLDivElement>(null);
+
+  const offline = preview || !client;
 
   const show = useCallback((next: BuiltinAiView) => {
     setView(next);
@@ -101,7 +90,8 @@ export function BuiltinAiCard() {
     if (!preview && !client) return undefined;
     let live = true;
     Promise.resolve()
-      .then(() => (preview || !client ? PREVIEW_VIEW : client.getBuiltinAi()))
+      // Preview Mode has no server: Ember Lite, as on a new install.
+      .then(() => (preview || !client ? ({ mode: "ember_lite" } as BuiltinAiView) : client.getBuiltinAi()))
       .then((next) => {
         if (live) show(next);
       })
@@ -133,7 +123,7 @@ export function BuiltinAiCard() {
     setError(null);
     setResult(null);
     try {
-      show(preview || !client ? { ...view, mode: update.mode, inEffect: update.mode, hint: null } : await client.setBuiltinAi(update));
+      show(offline ? { ...view, mode: update.mode, hint: null } : await client.setBuiltinAi(update));
     } catch (err: unknown) {
       setError(errText(err));
     } finally {
@@ -155,7 +145,11 @@ export function BuiltinAiCard() {
     setResult(null);
     try {
       // Your own model tests what is in the form, saved or not.
-      setResult(preview || !client ? PREVIEW_TEST : await client.testBuiltinAi(picked === "custom" ? customUpdate() : undefined));
+      setResult(
+        offline
+          ? ({ ok: true, message: "Ember Lite read a sample message in 840 ms." } as BuiltinAiTestResult)
+          : await client.testBuiltinAi(picked === "custom" ? customUpdate() : undefined),
+      );
     } catch (err: unknown) {
       setError(errText(err));
     } finally {
@@ -166,49 +160,33 @@ export function BuiltinAiCard() {
   const locked = view?.setByServer ?? false;
 
   return (
-    <Card
-      ref={cardRef}
-      id={BUILTIN_AI_CARD_ID}
-      data-testid="settings-builtin-ai-card"
-      className={cn(glow && "ring-2 ring-[var(--eh-accent)]")}
-    >
-      <CardBody className="flex flex-col gap-3 py-3.5">
-        <div className="flex flex-col gap-0.5">
-          <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
+    <Card ref={cardRef} data-testid="settings-builtin-ai-card" className={cn(glow && "ring-2 ring-[var(--eh-accent)]")}>
+      <CardBody className="flex flex-col gap-3 py-3.5 text-caption text-[var(--eh-text-muted)]">
+        <div>
+          <div className="mb-0.5 flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
             <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" />
-            <span>Built-in AI &amp; Privacy</span>
+            Built-in AI &amp; Privacy
           </div>
-          <p className="text-caption text-[var(--eh-text-muted)]">
-            Choose how Emberhut&apos;s built-in services (Focus, Memory, Guided Setup) run.
-          </p>
+          Choose how Emberhut&apos;s built-in services (Focus, Memory, Guided Setup) run.
         </div>
 
         {!view ? (
-          <p className="text-caption text-[var(--eh-text-muted)]">
-            {error ?? (client || preview ? "Loading…" : "Connect to change this.")}
-          </p>
+          <p>{error ?? (offline && !preview ? "Connect to change this." : "Loading…")}</p>
         ) : (
           <>
-            {locked && (
-              <p className="text-caption text-[var(--eh-text-muted)]">
-                This was set when the server started, so it can&apos;t be changed here.
-              </p>
-            )}
+            {locked && <p>This was set when the server started, so it can&apos;t be changed here.</p>}
             <div role="radiogroup" aria-label="Built-in AI" className="flex flex-col gap-2">
-              {CHOICES.map((choice) => {
-                const selected = choice.mode === picked;
-                return (
-                  <ChoiceRow key={choice.mode} selected={selected} disabled={busy || locked} onClick={() => pick(choice.mode)}>
-                    <span className="flex flex-wrap items-baseline gap-1.5">
-                      <span className="flex items-center gap-1.5 text-list font-semibold text-[var(--eh-text)]">
-                        {choice.title}
-                        {choice.mode === "ember_lite" && <Badge tone="neutral">Default</Badge>}
-                      </span>
-                      <span className="text-caption text-[var(--eh-text-muted)]">{choice.line}</span>
+              {CHOICES.map(({ mode, title, line }) => (
+                <ChoiceRow key={mode} selected={mode === picked} disabled={busy || locked} onClick={() => pick(mode)}>
+                  <span className="flex flex-wrap items-baseline gap-1.5">
+                    <span className="flex items-center gap-1.5 text-list font-semibold text-[var(--eh-text)]">
+                      {title}
+                      {mode === "ember_lite" && <Badge tone="neutral">Default</Badge>}
                     </span>
-                  </ChoiceRow>
-                );
-              })}
+                    {line}
+                  </span>
+                </ChoiceRow>
+              ))}
             </div>
 
             {picked === "custom" && (
@@ -247,7 +225,7 @@ export function BuiltinAiCard() {
             )}
 
             {view.hint && (
-              <p data-testid="builtin-ai-hint" className="text-caption text-[var(--eh-warn-text)]">
+              <p data-testid="builtin-ai-hint" className="text-[var(--eh-warn-text)]">
                 {view.hint}
               </p>
             )}
@@ -267,17 +245,14 @@ export function BuiltinAiCard() {
               {result && (
                 <span
                   role="status"
-                  className={cn(
-                    "flex min-w-0 items-center gap-1.5 text-caption",
-                    result.ok ? "text-[var(--eh-success)]" : "text-[var(--eh-danger-text)]",
-                  )}
+                  className={cn("flex items-center gap-1.5", result.ok ? "text-[var(--eh-success)]" : "text-[var(--eh-danger-text)]")}
                 >
                   <Icon name={result.ok ? "check-circle" : "alert-circle"} className="h-3.5 w-3.5 shrink-0" />
-                  <span>{result.message}</span>
+                  {result.message}
                 </span>
               )}
             </div>
-            {error && <p className="text-caption text-[var(--eh-danger-text)]">{error}</p>}
+            {error && <p className="text-[var(--eh-danger-text)]">{error}</p>}
           </>
         )}
       </CardBody>

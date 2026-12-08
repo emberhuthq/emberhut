@@ -1,10 +1,8 @@
 import { useState } from "react";
 import type { FocusExtractionStatusView } from "@/api/types.ts";
-import { requestBuiltinAiReveal } from "@/features/settings/builtinAiReveal.ts";
 import { PluginSettingsCard } from "@/plugins/PluginSettingsKit.tsx";
 import type { PluginSlotComponentProps } from "@/plugins/registry.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
-import { PREVIEW_FOCUS_STATUS } from "./focusPreview.ts";
 import { refreshFocusSummary, useFocusSummary } from "./focusSummaryCache.ts";
 
 /** Lazy `settings.panel` card inside Settings -> Connections: Focus on or off, what it reads with, plus plugin health and counts. */
@@ -15,7 +13,8 @@ export function FocusSettingsPanel({ plugin, events }: PluginSlotComponentProps)
   const { summary, loading } = useFocusSummary(events);
   const [saved, setSaved] = useState<FocusExtractionStatusView | null>(null);
 
-  const status = saved ?? summary?.extraction ?? (preview ? PREVIEW_FOCUS_STATUS : null);
+  // Preview Mode has no server: Focus shows on, reading with Ember Lite.
+  const status = saved ?? summary?.extraction ?? (preview ? ({ enabled: true, label: "Ember Lite" } as FocusExtractionStatusView) : null);
   const enabled = status?.enabled !== false;
 
   return (
@@ -61,7 +60,8 @@ export function FocusSettingsPanel({ plugin, events }: PluginSlotComponentProps)
       <button
         type="button"
         onClick={() => {
-          requestBuiltinAiReveal();
+          // The Built-in AI & Privacy card reads this mark once, then scrolls into view and glows.
+          sessionStorage.setItem("emberhut:reveal", "builtin-ai");
           store.getState().navigate({ kind: "settings", pane: "privacy" });
         }}
         className="self-start text-caption text-[var(--eh-text-muted)] underline-offset-2 hover:text-[var(--eh-text)] hover:underline"

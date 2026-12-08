@@ -443,7 +443,6 @@ export const PREVIEW_MODELS: EmberModel = {
     { provider: "claude", model: "claude-opus-4-5", label: "Claude Opus 4.5", accounts: ["primary"], available: true },
     { provider: "claude", model: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", accounts: ["primary"], available: true },
     { provider: "gemini", model: "gemini-2.5-pro", label: "Gemini 2.5 Pro", accounts: ["acp"], available: false },
-    { provider: "gemini", model: "gemini-2.5-flash", label: "Gemini 2.5 Flash", accounts: ["acp"], available: false },
   ],
   rooms: PREVIEW_ROOMS.map((r) => ({
     room: r.id,
@@ -464,16 +463,18 @@ export const PREVIEW_ROOM_TARGET: RoomTargetPage = {
     { machine: "home-pc", label: "Home PC", online: true, acp: true },
     { machine: "build-box", label: "Build Box", online: false },
   ],
-  unavailable: ["gemini-2.5-pro", "gemini-2.5-flash"].map((model) => ({
-    model,
-    why: "Gemini isn't set up on Workstation yet",
-    missingEngine: "acp" as const,
-    machine: "workstation-1",
-    deviceLabel: "Workstation",
-    canAutoSetup: true,
-    fallbackMachine: "home-pc",
-    fallbackLabel: "Home PC",
-  })),
+  unavailable: [
+    {
+      model: "gemini-2.5-pro",
+      why: "Gemini isn't set up on Workstation yet",
+      missingEngine: "acp",
+      machine: "workstation-1",
+      deviceLabel: "Workstation",
+      canAutoSetup: true,
+      fallbackMachine: "home-pc",
+      fallbackLabel: "Home PC",
+    },
+  ],
 };
 
 export const PREVIEW_ROOM_ACCOUNT: RoomAccountPage = {

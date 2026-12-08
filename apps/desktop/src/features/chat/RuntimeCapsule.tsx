@@ -1,9 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ModelBadge, RoomAccountBadge, TargetBadge, UnavailableModel } from "@/api/types.ts";
 import { Badge, Button, Popover, Tooltip, cn, useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
-
-const EngineSetupSheet = lazy(() => import("./EngineSetupSheet.tsx"));
+import { EngineSetupSheet } from "./EngineSetupSheet.tsx";
 
 export function supportsUsageMeters(badge: RoomAccountBadge | null | undefined): boolean {
   if (!badge) return false;
@@ -406,11 +405,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
           )}
         </div>
       </Popover>
-      {setupFor && (
-        <Suspense fallback={null}>
-          <EngineSetupSheet roomId={roomId} item={setupFor} onClose={closeSetup} />
-        </Suspense>
-      )}
+      {setupFor && <EngineSetupSheet roomId={roomId} item={setupFor} onClose={closeSetup} />}
     </>
   );
 }

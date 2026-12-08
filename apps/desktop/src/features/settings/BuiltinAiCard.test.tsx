@@ -5,7 +5,6 @@ import type { BuiltinAiMode, BuiltinAiView } from "@/api/types.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { BuiltinAiCard } from "./BuiltinAiCard.tsx";
-import { BUILTIN_AI_CARD_ID, requestBuiltinAiReveal } from "./builtinAiReveal.ts";
 
 function view(mode: BuiltinAiMode = "ember_lite", extra: Partial<BuiltinAiView> = {}): BuiltinAiView {
   return {
@@ -42,7 +41,6 @@ describe("BuiltinAiCard", () => {
 
     const off = await screen.findByRole("radio", { name: /Manual only \(Off\)/ });
     const card = screen.getByTestId("settings-builtin-ai-card");
-    expect(card).toHaveAttribute("id", BUILTIN_AI_CARD_ID);
     expect(card).toHaveTextContent("Built-in AI & Privacy");
     expect(card).toHaveTextContent("Choose how Emberhut's built-in services (Focus, Memory, Guided Setup) run.");
     expect(screen.getByRole("radio", { name: /Ember Lite.*Default/ })).toHaveAttribute("aria-checked", "true");
@@ -126,7 +124,7 @@ describe("BuiltinAiCard", () => {
   });
 
   it("answers from preview data without a server and glows when revealed", async () => {
-    requestBuiltinAiReveal();
+    sessionStorage.setItem("emberhut:reveal", "builtin-ai");
     renderWith(null, "preview");
     await screen.findByRole("radiogroup");
     expect(screen.getByTestId("settings-builtin-ai-card").className).toContain("ring-2");
