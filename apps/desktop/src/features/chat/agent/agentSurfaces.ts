@@ -50,14 +50,38 @@ export function recapLabel(durationMs: number | null, steps: number): string {
 
 const GENERIC_PHASES = new Set(["", "working", "working…", "working...", "thinking", "thinking…", "thinking..."]);
 
+function stripEllipsis(value: string | null | undefined): string {
+  return (value?.trim() ?? "").replace(/(?:…|\.\.\.)$/, "").trim();
+}
+
+function concrete(value: string | null | undefined): string | null {
+  const word = stripEllipsis(value);
+  return GENERIC_PHASES.has(word.toLowerCase()) ? null : word;
+}
+
+/** The newest concrete value in a list, scanning from the end. */
+function latestConcrete(values: readonly (string | null | undefined)[]): string | null {
+  for (let i = values.length - 1; i >= 0; i -= 1) {
+    const word = concrete(values[i]);
+    if (word) return word;
+  }
+  return null;
+}
+
 /**
  * The one phase word shown while a turn runs: the reasoning heading when there is one, else what
- * the agent says it is doing, else "Thinking". Trailing ellipses are dropped; the shimmer is the motion.
+ * the agent says it is doing. When both are generic, it holds the latest concrete step (or step
+ * group) rather than snapping back to "Thinking" between fast tool calls; with none, "Thinking".
+ * Trailing ellipses are dropped; the shimmer is the motion.
  */
-export function phaseWord(live: Pick<Live, "doing" | "thinkingHeading">): string {
-  const pick = [live.thinkingHeading, live.doing].map((v) => v?.trim() ?? "").find((v) => !GENERIC_PHASES.has(v.toLowerCase()));
-  const word = pick ?? "Thinking";
-  return word.replace(/(?:…|\.\.\.)$/, "").trim() || "Thinking";
+export function phaseWord(live: Pick<Live, "doing" | "thinkingHeading" | "steps" | "groups">): string {
+  return (
+    concrete(live.thinkingHeading) ??
+    concrete(live.doing) ??
+    latestConcrete((live.steps ?? []).filter((s) => s.kind !== "thinking").map((s) => s.label)) ??
+    latestConcrete((live.groups ?? []).map((g) => g.summary)) ??
+    "Thinking"
+  );
 }
 
 const HELPER_GLYPHS: readonly IconName[] = ["sparkles", "sun", "flame", "target", "compass", "zap"];

@@ -69,7 +69,7 @@ export function Working({
   const activityGroups = useMemo(() => resolveActivityGroups(groups, steps), [groups, steps]);
   const stepById = useMemo(() => new Map(cleanSteps.map((s) => [s.id, s])), [cleanSteps]);
 
-  const label = phaseWord(doing, thinkingHeading);
+  const label = phaseWord(doing, thinkingHeading, steps, groups);
   const hasThinkingBody = thinking !== null && thinking.trim() !== "";
   const canExpand = activityGroups.length > 0 || hasThinkingBody;
 

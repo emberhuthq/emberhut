@@ -84,6 +84,19 @@ describe("agent surface helpers", () => {
     expect(phaseWord({ doing: null, thinkingHeading: null })).toBe("Thinking");
   });
 
+  it("holds the latest concrete step instead of snapping back to Thinking between tool calls", () => {
+    const steps = [
+      { id: "s1", kind: "tool", label: "Reading files…", status: "done" },
+      { id: "s2", kind: "tool", label: "Creating release task", status: "done" },
+      { id: "s3", kind: "thinking", label: "Weighing options", status: "running" },
+    ];
+    expect(phaseWord({ doing: "Thinking…", thinkingHeading: null, steps })).toBe("Creating release task");
+    const groups = [{ id: "g1", kind: "tool", summary: "Created release task", status: "done", count: 1 }];
+    expect(phaseWord({ doing: "Thinking…", thinkingHeading: null, steps: [], groups })).toBe("Created release task");
+    expect(phaseWord({ doing: "Running checks…", thinkingHeading: null, steps })).toBe("Running checks");
+    expect(phaseWord({ doing: "Thinking…", thinkingHeading: null, steps: [], groups: [] })).toBe("Thinking");
+  });
+
   it("gives helpers a stable identity and a plain status word", () => {
     const a = helperIdentity("sub-1");
     expect(helperIdentity("sub-1")).toEqual(a);

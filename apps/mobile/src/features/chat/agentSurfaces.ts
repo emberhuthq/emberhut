@@ -1,5 +1,5 @@
 import type { ViewStyle } from "react-native";
-import type { AgentRow, Approval, ChatMsg, LiveSubagent } from "@/api";
+import type { AgentRow, Approval, ChatMsg, LiveActivityGroup, LiveStep, LiveSubagent } from "@/api";
 import { waitsOnYou } from "@/features/approvals/model";
 import type { Palette } from "@/theme/colors";
 import type { RadiusScale } from "@/theme/tokens";
@@ -71,10 +71,42 @@ export function workedDurationMs(chat: readonly ChatMsg[], index: number): numbe
 
 const GENERIC = new Set(["", "working", "working…", "working...", "thinking", "thinking…", "thinking..."]);
 
-/** The one word shown while a turn runs (no timer beside it): the reasoning heading, else what it is doing, else "Thinking". */
-export function phaseWord(doing: string | null | undefined, thinkingHeading: string | null | undefined): string {
-  const pick = [thinkingHeading, doing].map((v) => v?.trim() ?? "").find((v) => !GENERIC.has(v.toLowerCase()));
-  return (pick ?? "Thinking").replace(/(?:…|\.\.\.)$/, "").trim() || "Thinking";
+function stripEllipsis(value: string | null | undefined): string {
+  return (value?.trim() ?? "").replace(/(?:…|\.\.\.)$/, "").trim();
+}
+
+function concrete(value: string | null | undefined): string | null {
+  const word = stripEllipsis(value);
+  return GENERIC.has(word.toLowerCase()) ? null : word;
+}
+
+/** The newest concrete value in a list, scanning from the end. */
+function latestConcrete(values: readonly (string | null | undefined)[]): string | null {
+  for (let i = values.length - 1; i >= 0; i -= 1) {
+    const word = concrete(values[i]);
+    if (word) return word;
+  }
+  return null;
+}
+
+/**
+ * The one word shown while a turn runs (no timer beside it): the reasoning heading, else what it is
+ * doing. When both are generic it holds the latest concrete step (or step group) instead of snapping
+ * back to "Thinking" between fast tool calls; with none, "Thinking".
+ */
+export function phaseWord(
+  doing: string | null | undefined,
+  thinkingHeading: string | null | undefined,
+  steps: readonly Pick<LiveStep, "kind" | "label">[] = [],
+  groups: readonly Pick<LiveActivityGroup, "summary">[] = [],
+): string {
+  return (
+    concrete(thinkingHeading) ??
+    concrete(doing) ??
+    latestConcrete(steps.filter((s) => s.kind !== "thinking").map((s) => s.label)) ??
+    latestConcrete(groups.map((g) => g.summary)) ??
+    "Thinking"
+  );
 }
 
 export const HELPER_GLYPHS = [

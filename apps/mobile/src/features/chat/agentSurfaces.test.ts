@@ -75,6 +75,18 @@ describe("mobile agent surfaces", () => {
     expect(workedDurationMs(chat, 0)).toBeNull();
   });
 
+  it("holds the latest concrete step instead of snapping back to Thinking between tool calls", () => {
+    const steps = [
+      { kind: "tool", label: "Reading files…" },
+      { kind: "tool", label: "Creating release task" },
+      { kind: "thinking", label: "Weighing options" },
+    ];
+    expect(phaseWord("Thinking…", null, steps)).toBe("Creating release task");
+    expect(phaseWord("Thinking…", null, [], [{ summary: "Created release task" }])).toBe("Created release task");
+    expect(phaseWord("Running checks…", null, steps)).toBe("Running checks");
+    expect(phaseWord("Thinking…", null, [], [])).toBe("Thinking");
+  });
+
   it("shows one phase word, never a generic one, and stable helper identities", () => {
     expect(phaseWord("Working…", "Recalling team preferences")).toBe("Recalling team preferences");
     expect(phaseWord("Reading files…", null)).toBe("Reading files");
