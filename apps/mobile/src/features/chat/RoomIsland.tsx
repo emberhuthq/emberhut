@@ -28,7 +28,7 @@ function Hairline({ done, total, width }: { done: number; total: number; width?:
   const { colors } = useTheme();
   const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
   return (
-    <View style={[styles.track, { backgroundColor: colors.track, width: width ?? "100%" }]}>
+    <View style={[styles.track, { backgroundColor: colors.borderDefault, width: width ?? "100%" }]}>
       <View style={[styles.fill, { backgroundColor: colors.focal, width: `${pct}%` }]} />
     </View>
   );

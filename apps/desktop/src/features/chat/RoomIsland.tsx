@@ -25,7 +25,7 @@ function IslandDot({ tone }: { tone: Tone }) {
       aria-hidden="true"
       data-tone={tone}
       className={cn(
-        "h-2 w-2 shrink-0 rounded-full",
+        "block h-2 w-2 shrink-0 rounded-full",
         tone === "working" && "eh-ember-glow-working bg-[var(--eh-focal)]",
         tone === "waiting" && "eh-ember-glow-working bg-[var(--eh-status-warning)]",
         tone === "idle" && "bg-[var(--eh-text-faint)]",
@@ -40,8 +40,8 @@ function Hairline({ done, total, width }: { done: number; total: number; width?:
   return (
     <span
       aria-hidden="true"
-      className="block shrink-0 overflow-hidden rounded-full bg-[var(--eh-track)]"
-      style={{ height: 2, width: width ?? "100%" }}
+      className="block shrink-0 overflow-hidden rounded-full"
+      style={{ height: 2, width: width ?? "100%", backgroundColor: "var(--eh-border-default)" }}
     >
       <span className="block h-full rounded-full bg-[var(--eh-focal)]" style={{ width: `${pct}%` }} />
     </span>
