@@ -25,7 +25,7 @@ use axum::extract::Request;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use emberhut_api::relay::Ticket;
-use emberhut_api::sealed::{PAIR_FINISH, PAIR_START};
+use emberhut_api::sealed::{PAIR_ACCOUNT, PAIR_FINISH, PAIR_START};
 use emberhut_core::DeviceId;
 use emberhut_db::DeviceKeyStore;
 use emberhut_identity::{Host, RelayDomain, Role, SecretKey, TicketId, UnixMillis};
@@ -38,6 +38,7 @@ use registry::Registry;
 pub(crate) use session::{Timings, serve_stream};
 
 use crate::error::ApiError;
+use crate::services::account_directory::AccountDirectory;
 use crate::services::auth::SignOutHook;
 use crate::uplink::Retirer;
 
@@ -54,6 +55,7 @@ struct Inner {
     keys: DeviceKeyStore,
     retirer: Retirer,
     relay: OnceLock<Relay>,
+    directory: OnceLock<AccountDirectory>,
 }
 
 /// The relay the machine is reached through, and its signing key.
@@ -78,6 +80,7 @@ impl SealedState {
                 keys,
                 retirer: Retirer::default(),
                 relay: OnceLock::new(),
+                directory: OnceLock::new(),
             }),
         }
     }
@@ -102,6 +105,19 @@ impl SealedState {
             statics: Mutex::new(statics),
         };
         self.inner.relay.set(relay).unwrap_or(());
+    }
+
+    /// The account directory that vouches for computers joining this machine as Devices
+    /// (`POST /api/auth/pair/sealed/account`). Set once: serving through a relay over TLS sets
+    /// the relay domain's own when none was set before.
+    pub fn use_account_directory(&self, directory: AccountDirectory) {
+        self.inner.directory.set(directory).unwrap_or(());
+    }
+
+    /// The account directory, once the machine is reached through a relay that has one.
+    #[must_use]
+    pub fn account_directory(&self) -> Option<&AccountDirectory> {
+        self.inner.directory.get()
     }
 
     pub(crate) fn registry(&self) -> &Registry {
@@ -208,6 +224,19 @@ pub fn start(
     state
         .sealed()
         .relay_through(relay.domain().clone(), relay.host().clone(), key(), now);
+    // The directory is on the relay's domain (`docs/relay.md`, "Names"). A self-hosted relay
+    // with its own CA lets machines in by its allow list and has none.
+    if relay.is_tls()
+        && ca.is_none()
+        && let (Ok(base), Ok(http)) = (
+            url::Url::parse(&format!("https://{}", relay.domain().as_str())),
+            crate::http::shared_client(),
+        )
+    {
+        state
+            .sealed()
+            .use_account_directory(AccountDirectory::new(base, http));
+    }
     let tls = if relay.is_tls() {
         Some(crate::uplink::tls_config(ca)?)
     } else {
@@ -256,8 +285,8 @@ pub fn start(
 }
 
 /// The sealed router's guard: a request of a sealed session carries its [`SealedPeer`] as an
-/// extension (the session check reads it), and a pairing session reaches only the two sealed
-/// pairing routes; every other request in one gets 401 with `signIn`.
+/// extension (the session check reads it), and a pairing session reaches only the sealed
+/// pairing routes and the account join; every other request in one gets 401 with `signIn`.
 pub(crate) async fn guard(mut request: Request, next: Next) -> Response {
     let peer = request
         .extensions()
@@ -270,7 +299,7 @@ pub(crate) async fn guard(mut request: Request, next: Next) -> Response {
     if peer.row().is_none() {
         let path = request.uri().path();
         if request.method() != axum::http::Method::POST
-            || (path != PAIR_START && path != PAIR_FINISH)
+            || (path != PAIR_START && path != PAIR_FINISH && path != PAIR_ACCOUNT)
         {
             return ApiError::SignInRequired.into_response();
         }

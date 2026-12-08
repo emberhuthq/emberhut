@@ -104,8 +104,9 @@ impl Duct {
                 if let Some((error, kind)) = &state.failure {
                     return Err(DuctError::Failed(error.clone(), *kind));
                 }
-                if state.ended {
-                    // The machine answered and ended its side before taking the whole request.
+                if state.ended || state.abandoned {
+                    // The machine answered and ended its side before taking the whole request,
+                    // or the caller is done with the stream.
                     return Err(DuctError::Failed(
                         SealedError::Cut,
                         TransportErrorKind::Sent,
@@ -130,7 +131,8 @@ impl Duct {
         Ok(())
     }
 
-    /// Reads answer bytes into `buffer`, waiting until `deadline`: 0 at the answer's end.
+    /// Reads answer bytes into `buffer`, waiting until `deadline`: 0 at the answer's end, or
+    /// once the caller is done with the stream.
     pub(super) fn read(
         &self,
         buffer: &mut [u8],
@@ -153,7 +155,7 @@ impl Duct {
             if let Some((error, kind)) = &state.failure {
                 return Err(DuctError::Failed(error.clone(), *kind));
             }
-            if state.ended {
+            if state.ended || state.abandoned {
                 return Ok(0);
             }
             let (next, in_time) = self.wait(state, deadline);

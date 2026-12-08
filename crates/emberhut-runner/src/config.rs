@@ -14,6 +14,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Deserialize;
 
+use crate::relay::RelayRoute;
+
 /// The settings file's name in the runner's home.
 pub const CONFIG_FILE: &str = "config.json";
 /// The runner's API port when none is set.
@@ -85,6 +87,9 @@ pub struct Config {
     /// server reaches it (`crate::link`). By default, when `advertise` doesn't name an address
     /// another machine reaches: unset, or loopback.
     pub connect: bool,
+    /// The Home this runner reaches through the relay, as a Device of it (`join`): its
+    /// connections to the server then go through sealed sessions ([`crate::relay`]).
+    pub relay: Option<RelayRoute>,
     /// The accounts file.
     pub accounts_file: PathBuf,
     /// Where session worktrees are made: `<worktrees_dir>/<repo>/<branch>`.
@@ -308,6 +313,16 @@ struct Stored {
     job_labels: Option<String>,
     agent_command: Option<String>,
     acp: Option<AcpFile>,
+    relay: Option<RelayFile>,
+}
+
+/// The Home reached through the relay, as written by `join`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RelayFile {
+    url: String,
+    home_key: String,
+    machine_key: String,
 }
 
 /// The ACP agent as written: `false` for none, or its command, arguments and models.
@@ -456,9 +471,17 @@ impl Config {
         if let Some(a) = &advertise {
             check_url("advertise", a)?;
         }
-        let connect = f
-            .connect
-            .unwrap_or_else(|| !advertise.as_deref().is_some_and(reached_from_elsewhere));
+        let relay = f
+            .relay
+            .map(|r| {
+                RelayRoute::new(&r.url, &r.home_key, untilde(&r.machine_key, &user))
+                    .map_err(|e| invalid("relay", e.0))
+            })
+            .transpose()?;
+        // Through the relay the Home can't call the runner: it dials out.
+        let connect = relay.is_some()
+            || f.connect
+                .unwrap_or_else(|| !advertise.as_deref().is_some_and(reached_from_elsewhere));
         let mut groups = BTreeMap::new();
         for (k, g) in f.groups.unwrap_or_default() {
             let projects = g
@@ -495,6 +518,7 @@ impl Config {
             listen,
             advertise,
             connect,
+            relay,
             accounts_file: path(
                 env("EMBERHUT_RUNNER_ACCOUNTS").or(f.accounts_file),
                 "accounts.json",
@@ -711,6 +735,37 @@ mod tests {
             r#"{"advertise": "http://192.0.2.7:8806", "connect": true}"#
         ));
         assert!(!load(r#"{"connect": false}"#));
+    }
+
+    #[test]
+    fn a_runner_that_joined_a_home_reaches_it_through_the_relay_and_dials_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().to_str().unwrap();
+        let key = emberhut_identity::SecretKey::from_bytes(&[3; 32]);
+        let route = format!("wss://relay.example/v1/sealed/{}", key.machine_id());
+        let load = |settings: &str| {
+            std::fs::write(dir.path().join(CONFIG_FILE), settings).unwrap();
+            Config::load(
+                &env_of(&[("HOME", home), ("EMBERHUT_RUNNER_HOME", home)]),
+                "x",
+            )
+        };
+        let c = load(&format!(
+            r#"{{"connect": false, "relay": {{"url": "{route}", "homeKey": "{}", "machineKey": "~/machine.key"}}}}"#,
+            key.public_key()
+        ))
+        .unwrap();
+        let relay = c.relay.unwrap();
+        assert_eq!(relay.url, route);
+        assert_eq!(relay.home_key, key.public_key());
+        assert_eq!(relay.machine_key, dir.path().join("machine.key"));
+        assert!(c.connect, "the Home can't call it through the relay");
+        assert!(c.server.is_none());
+        // A route that isn't one, or a key that isn't one, is refused.
+        assert!(
+            load(r#"{"relay": {"url": "https://relay.example/x", "homeKey": "AAAA", "machineKey": "k"}}"#)
+                .is_err()
+        );
     }
 
     #[test]

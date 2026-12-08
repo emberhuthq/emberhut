@@ -313,6 +313,87 @@
         }
       }
     },
+    "/api/auth/pair/sealed/account": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "A computer of the machine's own account joins it as a Device, with no code: the account\ndirectory lists the token's machines, and the join is taken when the machine is a Home there\nand the session's device (its identity key's id) a Device that joined it. The device's row\nis made with the session's identity key on it, and its runner is paired in the same step\nwhen it asks; the session becomes the new row's device session. Only in a pairing session,\nonce, on a machine reached through a relay with a directory. The token goes no further.",
+        "operationId": "account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountJoin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Joined: the device's session and relay ticket, and its runner's token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountJoinAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a join this machine can read, or a second try in the session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not in a pairing session, or the directory refused the token: sign in to the account again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthReply"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This machine isn't a Home of the account, or the device isn't linked as one of its Devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthReply"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This machine isn't reached through a relay with an account directory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthReply"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The account directory can't be asked now, or the runner couldn't be paired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/connect/probe": {
       "get": {
         "tags": [
@@ -14111,6 +14192,73 @@
           }
         }
       },
+      "AccountJoin": {
+        "type": "object",
+        "description": "`POST /api/auth/pair/sealed/account`: the account token of the computer that joins, and the\ndevice's description, read as in [`crate::auth::PairRequest`].\n\nThe machine asks the account directory for the token's machines and takes the join only\nwhen both it and the session's device are there: itself as a Home, and the device (whose id\nis its identity key's) as a Device that joined it. The token goes no further, and the\nmachine keeps none of it.",
+        "required": [
+          "accountToken"
+        ],
+        "properties": {
+          "accountToken": {
+            "type": "string",
+            "description": "The account token (`Authorization: Bearer` for the directory): 1 to 8192 characters."
+          },
+          "install": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InstallId",
+                "description": "This installation, as in pairing."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "The device's name, as in pairing: at most 60 UTF-16 units."
+          },
+          "model": {
+            "type": "string",
+            "description": "The kind of device, as in pairing: at most 40 UTF-16 units."
+          },
+          "runner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JoiningRunner",
+                "description": "The device's runner, to pair in the same step: it dials out only, through the device's\nsealed sessions."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AccountJoinAnswer": {
+        "type": "object",
+        "description": "The 200 answer to [`AccountJoin`]: the device's session (pairing's answer, `machine` and\n`ticket` included), and the runner's name and token when one was asked for. The session\nbecomes the new row's device session.",
+        "required": [
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/AuthReply",
+            "description": "The device's session."
+          },
+          "runner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PairedRunner",
+                "description": "The runner, as `POST /api/runner/pair` answers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "AccountMode": {
         "type": "string",
         "description": "One of: auto, pinned, providerManaged. A newer server may send another word; clients keep it as it is.",
@@ -25201,6 +25349,36 @@
           }
         }
       },
+      "JoiningRunner": {
+        "type": "object",
+        "description": "The runner an [`AccountJoin`] pairs, as [`crate::runner::pairing::PairRunner`] describes\none, with no code and no address of its own.",
+        "required": [
+          "name",
+          "platform",
+          "version"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name it asks for ([`crate::runner::pairing::is_runner_name`])."
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its machine in words, on one line, at most 60 characters."
+          },
+          "platform": {
+            "type": "string",
+            "description": "Its system, on one line, 1 to 40 characters."
+          },
+          "version": {
+            "type": "string",
+            "description": "Its own version, on one line, 1 to 40 characters."
+          }
+        }
+      },
       "Landed": {
         "type": "string",
         "description": "One of: landed, partly, not_landed, superseded, unchecked. A newer server may send another word; clients keep it as it is.",
@@ -33990,7 +34168,7 @@
       },
       "SignedLink": {
         "type": "object",
-        "description": "A machine's signed request to be linked to an account: the answer of\n`POST /api/connect/link-statement`, and, as it is, the body of the directory's\n`POST /v1/machines`.\n\nThe signature covers `emberhut link v1` over `account`, `relayDomain`, `name` and `time`.",
+        "description": "A machine's signed request to be linked to an account: the answer of\n`POST /api/connect/link-statement`, and, as it is, the body of the directory's\n`POST /v1/machines`.\n\nThe signature covers `emberhut link v1` over `account`, `relayDomain`, `name` and `time`.\n`role` and `homeMachineId` are not signed: they are the account's choice, which its token\nstands for, and a client sets them on the machine's statement before posting it.",
         "required": [
           "publicKey",
           "name",
@@ -34025,6 +34203,20 @@
           "signature": {
             "type": "string",
             "description": "The machine's signature over the `emberhut link v1` statement, base64url without padding."
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The machine's role in the account: `home` when absent."
+          },
+          "homeMachineId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a Device, the id of the Home it joins: a Home of the same account."
           }
         }
       },

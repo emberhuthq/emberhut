@@ -358,7 +358,10 @@ async fn decide(
             row: Some(row),
         });
     }
-    let outstanding = app.pairing().has_outstanding().await.unwrap_or(false);
+    // A pairing session is for a code made for a new device, or for a computer of the
+    // machine's account joining it, which the account directory vouches for.
+    let outstanding = sealed.account_directory().is_some()
+        || app.pairing().has_outstanding().await.unwrap_or(false);
     if !outstanding {
         return Some(Admitted {
             decision: Decision::Refuse(CloseCode::NotPaired),

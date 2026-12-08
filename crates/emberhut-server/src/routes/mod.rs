@@ -168,6 +168,7 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::refresh))
         .routes(routes!(pair_sealed::start))
         .routes(routes!(pair_sealed::finish))
+        .routes(routes!(pair_sealed::account))
         .routes(routes!(connect::probe))
         .routes(routes!(link::link_statement))
         .routes(routes!(state::state))

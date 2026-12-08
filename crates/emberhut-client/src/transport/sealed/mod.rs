@@ -24,6 +24,7 @@ mod io;
 mod pairing;
 mod relay;
 mod tickets;
+mod tunnel;
 
 #[cfg(test)]
 mod tests;
@@ -42,6 +43,7 @@ pub use error::{Reconnect, RelayClose, SealedError};
 pub use pairing::{PairError, PairingDevice};
 pub use relay::{RelayDial, RelayStream, RelayUrlError};
 pub use tickets::{MemoryTickets, TicketStore};
+pub use tunnel::Tunnel;
 
 use super::{Answer, Request, Timeouts, Transport, TransportError, TransportErrorKind};
 use io::{Command, IoWake, Phase, Shared, WAKE};

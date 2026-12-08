@@ -1,6 +1,8 @@
 //! Pairing through the relay, in a pairing session: `POST /api/auth/pair/sealed/start` and
 //! `POST /api/auth/pair/sealed/finish` (`docs/sealed.md`, "Pairing in a sealed session"). The
-//! code is never sent: four CPace slots, bound to the session's handshake hash, prove it.
+//! code is never sent: four CPace slots, bound to the session's handshake hash, prove it. And
+//! `POST /api/auth/pair/sealed/account`, where a computer of the machine's own account joins it
+//! as a Device with no code, the account directory vouching for it.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -8,7 +10,10 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use emberhut_api::auth::AuthReply;
 use emberhut_api::ids::InstallId;
-use emberhut_api::sealed::{PairFinish, PairStart, PairStartAnswer, SLOTS};
+use emberhut_api::runner::pairing::PairedRunner;
+use emberhut_api::sealed::{
+    AccountJoin, AccountJoinAnswer, PairFinish, PairStart, PairStartAnswer, SLOTS,
+};
 use emberhut_core::DeviceDetails;
 use emberhut_core::pairing::PairingRefusal;
 use emberhut_identity::{Base64Bytes, CodeHash, UnixMillis};
@@ -20,6 +25,7 @@ use crate::error::{ApiError, refusal_message};
 use crate::extract::{Invalid, JsonBody, Valid};
 use crate::identity::Machine;
 use crate::sealed::{Pairing, SealedPeer};
+use crate::services::account_directory::JoinRefusal;
 use crate::services::pairing::PairingError;
 
 /// The sentence for a start or finish that broke the exchange's rules.
@@ -182,6 +188,133 @@ pub(super) async fn finish(
         machine: app.machine().map(Machine::identity),
         ticket,
         ..super::auth::accepted(&session)
+    })
+    .into_response()
+}
+
+/// A computer of the machine's own account joins it as a Device, with no code: the account
+/// directory lists the token's machines, and the join is taken when the machine is a Home there
+/// and the session's device (its identity key's id) a Device that joined it. The device's row
+/// is made with the session's identity key on it, and its runner is paired in the same step
+/// when it asks; the session becomes the new row's device session. Only in a pairing session,
+/// once, on a machine reached through a relay with a directory. The token goes no further.
+#[utoipa::path(
+    post,
+    path = "/api/auth/pair/sealed/account",
+    tag = "auth",
+    request_body = AccountJoin,
+    responses(
+        (status = 200, description = "Joined: the device's session and relay ticket, and its runner's token", body = AccountJoinAnswer),
+        (status = 400, description = "Not a join this machine can read, or a second try in the session", body = AuthReply),
+        (status = 401, description = "Not in a pairing session, or the directory refused the token: sign in to the account again", body = AuthReply),
+        (status = 403, description = "This machine isn't a Home of the account, or the device isn't linked as one of its Devices", body = AuthReply),
+        (status = 404, description = "This machine isn't reached through a relay with an account directory", body = AuthReply),
+        (status = 503, description = "The account directory can't be asked now, or the runner couldn't be paired", body = AuthReply),
+    )
+)]
+pub(super) async fn account(
+    State(app): State<AppState>,
+    peer: Option<Extension<SealedPeer>>,
+    body: Result<JsonBody, Invalid>,
+) -> Response {
+    let Some(Extension(peer)) = peer.filter(|Extension(peer)| peer.row().is_none()) else {
+        return ApiError::SignInRequired.into_response();
+    };
+    // One try per session, and none after a CPace start. A refusal leaves the session open
+    // for its answer to arrive; the device closes it, or its pairing deadline does.
+    if !matches!(
+        std::mem::replace(&mut *peer.pairing(), Pairing::Over),
+        Pairing::Waiting
+    ) {
+        return refused(StatusCode::BAD_REQUEST, FAILED);
+    }
+    let Ok(JsonBody(body)) = body else {
+        return refused(StatusCode::BAD_REQUEST, FAILED);
+    };
+    let Ok(Valid(join)) = Valid::<AccountJoin>::check(body) else {
+        return refused(StatusCode::BAD_REQUEST, FAILED);
+    };
+    let (Some(machine), Some(directory)) = (app.machine(), app.sealed().account_directory()) else {
+        return refused(
+            StatusCode::NOT_FOUND,
+            "This computer isn't linked to an account, so it can't be joined that way.",
+        );
+    };
+    let device_id = peer.key().machine_id();
+    if let Err(refusal) = directory
+        .check_join(&join.account_token, &machine.id(), &device_id)
+        .await
+    {
+        tracing::info!(%refusal, "refused a computer that asked to join as a Device");
+        let (status, sentence) = match refusal {
+            JoinRefusal::SignIn => (
+                StatusCode::UNAUTHORIZED,
+                "Your account sign-in has expired. Sign in again, then join.",
+            ),
+            JoinRefusal::NotThisAccount => (
+                StatusCode::FORBIDDEN,
+                "This Home belongs to another account.",
+            ),
+            JoinRefusal::NotJoined => (
+                StatusCode::FORBIDDEN,
+                "Link this computer to your account as a Device of this Home, then join.",
+            ),
+            _ => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Your account can't be checked right now. Try again in a minute.",
+            ),
+        };
+        return refused(status, sentence);
+    }
+    // The runner first: if its name can't be had, nothing is paired.
+    let runner = match &join.runner {
+        Some(runner) => match app.runner_pairing().pair_joined(runner).await {
+            Ok(paired) => Some(paired),
+            Err(error) => {
+                tracing::warn!(%error, "a joining computer's runner wasn't paired");
+                return refused(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "This computer couldn't be added for its work. Try again in a minute.",
+                );
+            }
+        },
+        None => None,
+    };
+    let device = DeviceDetails::new(
+        Some(&join.name),
+        Some(&join.model),
+        join.install.as_ref().map(InstallId::as_str),
+    );
+    let (session, change) = match app
+        .pairing()
+        .account_redeem(&device, peer.key().as_bytes())
+        .await
+    {
+        Ok(paired) => paired,
+        Err(error) => {
+            if let Some(runner) = &runner
+                && let Err(error) = app.runner_pairing().forget(&runner.pairing.name).await
+            {
+                tracing::error!(%error, "a joining computer's runner wasn't taken back");
+            }
+            return ApiError::from(error).into_response();
+        }
+    };
+    app.sealed().displaced(change);
+    let now = UnixMillis::try_from(std::time::SystemTime::now()).unwrap_or(UnixMillis::MAX);
+    let ticket = app.sealed().issue_ticket(session.device, now).await.ok();
+    peer.paired(session.device);
+    tracing::info!(device = %session.device, runner = runner.is_some(), "a computer of the account joined as a Device");
+    Json(AccountJoinAnswer {
+        device: AuthReply {
+            machine: app.machine().map(Machine::identity),
+            ticket,
+            ..super::auth::accepted(&session)
+        },
+        runner: runner.map(|paired| PairedRunner {
+            name: paired.pairing.name,
+            token: paired.pairing.token,
+        }),
     })
     .into_response()
 }

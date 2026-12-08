@@ -38,6 +38,11 @@ pub enum Command {
     Install(InstallArgs),
     /// Pair with a server, then install the service unless `--no-service`.
     Pair(PairArgs),
+    /// Join a Home of your account as this computer, through the relay, with no code (what the
+    /// app runs once this computer is linked to the account as a Device of that Home), then
+    /// install the service unless `--no-service`. The account token is read from standard
+    /// input, or from `EMBERHUT_ACCOUNT_TOKEN`.
+    Join(JoinArgs),
     /// The service alone.
     Service {
         /// install, uninstall, restart or status.
@@ -104,6 +109,32 @@ pub struct PairArgs {
     #[arg(long)]
     pub advertise: Option<String>,
     /// Only pair; leave the service as it is.
+    #[arg(long)]
+    pub no_service: bool,
+}
+
+/// `join`'s options.
+#[derive(Debug, Args)]
+pub struct JoinArgs {
+    /// The Home's relay route, `wss://<relay domain>/v1/sealed/<home id>`.
+    #[arg(long)]
+    pub relay_url: String,
+    /// The Home's public key (base64url), as the account directory lists it.
+    #[arg(long)]
+    pub home_key: String,
+    /// This computer's machine key file, the one linked to the account as a Device of the Home.
+    #[arg(long)]
+    pub machine_key: std::path::PathBuf,
+    /// The runner's name to ask for (this machine's name when not given).
+    #[arg(long)]
+    pub name: Option<String>,
+    /// This computer's name in the Home's device list.
+    #[arg(long)]
+    pub device_name: Option<String>,
+    /// Where the machine is, in words.
+    #[arg(long)]
+    pub place: Option<String>,
+    /// Only join; leave the service as it is.
     #[arg(long)]
     pub no_service: bool,
 }
@@ -519,8 +550,48 @@ async fn pair_and_install(
     Ok(())
 }
 
-/// Runs the daemon until it is asked to stop (a signal, or the service manager).
-async fn run(c: Config, stop: service::Stop) -> Result<(), CliError> {
+/// Joins the Home through the relay, keeps the runner's name, token and route, and installs
+/// the service unless asked not to.
+async fn join_and_install(c: &Config, a: JoinArgs, token: String) -> Result<(), CliError> {
+    let route = crate::relay::RelayRoute::new(&a.relay_url, &a.home_key, a.machine_key)
+        .map_err(CliError::of)?;
+    let ask = crate::relay::JoinAsk {
+        account_token: token,
+        device_name: a.device_name.unwrap_or_else(|| c.name.clone()),
+        runner_name: a.name.unwrap_or_else(|| c.name.clone()),
+        place: a.place,
+    };
+    let joined = {
+        let route = route.clone();
+        tokio::task::spawn_blocking(move || crate::relay::join(&route, &ask))
+            .await
+            .map_err(CliError::of)?
+            .map_err(CliError::of)?
+    };
+    pair::save_joined(c, &joined.name, &joined.token, &route).map_err(CliError::of)?;
+    out(&format!(
+        "Joined your Home as {}; this runner reaches it through the relay.",
+        joined.name
+    ));
+    if !a.no_service {
+        let c = config()?;
+        let command = ServiceCommand::current(&env).map_err(CliError::of)?;
+        out(&service::install(&c, &command, false).map_err(CliError::of)?);
+    }
+    Ok(())
+}
+
+/// Runs the daemon until it is asked to stop (a signal, or the service manager). A runner that
+/// joined a Home reaches it through the relay's tunnel, which is its server's address.
+async fn run(mut c: Config, stop: service::Stop) -> Result<(), CliError> {
+    let _tunnel = match c.relay.clone() {
+        Some(route) => {
+            let tunnel = crate::relay::Tunnel::start(route).map_err(CliError::of)?;
+            c.server = Some(tunnel.server());
+            Some(tunnel)
+        }
+        None => None,
+    };
     let r = Runner::start(c, Options::default())
         .await
         .map_err(CliError::of)?;
@@ -604,6 +675,27 @@ pub fn main(cli: Cli) -> Result<(), CliError> {
             };
             runtime()?.block_on(pair_and_install(&c, Some(ask), !a.no_service, false))
         }
+        Command::Join(a) => {
+            let c = config()?;
+            let token = match std::env::var("EMBERHUT_ACCOUNT_TOKEN") {
+                Ok(token) if !token.trim().is_empty() => token,
+                _ => {
+                    let mut line = String::new();
+                    std::io::stdin()
+                        .read_line(&mut line)
+                        .map_err(CliError::of)?;
+                    line
+                }
+            };
+            let token = token.trim().to_owned();
+            if token.is_empty() {
+                return Err(CliError(
+                    "join reads the account token from standard input (or EMBERHUT_ACCOUNT_TOKEN)"
+                        .to_owned(),
+                ));
+            }
+            runtime()?.block_on(join_and_install(&c, a, token))
+        }
         Command::Service { action, force } => {
             let c = config()?;
             let said = match action.as_str() {
@@ -625,12 +717,12 @@ pub fn main(cli: Cli) -> Result<(), CliError> {
         }
         Command::Paired => {
             let c = config()?;
-            if c.token().is_some() && c.server.is_some() {
-                out(&format!(
-                    "paired with {} as {}",
-                    c.server.as_deref().unwrap_or_default(),
-                    c.name
-                ));
+            if c.token().is_some() && (c.server.is_some() || c.relay.is_some()) {
+                let with = c
+                    .relay
+                    .as_ref()
+                    .map_or_else(|| c.server.clone().unwrap_or_default(), |r| r.url.clone());
+                out(&format!("paired with {with} as {}", c.name));
                 Ok(())
             } else {
                 out("not paired");

@@ -22,6 +22,9 @@ pub enum CodeMaker {
     Device(DeviceId),
     /// The server's command line, on the machine it runs on.
     CommandLine,
+    /// The account directory, for a computer of the machine's own account that joined it as
+    /// a Device: the code is used at once, and never leaves the server.
+    Account,
 }
 
 impl fmt::Display for CodeMaker {
@@ -29,6 +32,7 @@ impl fmt::Display for CodeMaker {
         match self {
             Self::Device(device) => write!(f, "device {device}"),
             Self::CommandLine => f.write_str("the command line"),
+            Self::Account => f.write_str("the account directory"),
         }
     }
 }
@@ -190,6 +194,40 @@ impl PairingService {
         };
         self.brake().forgive(attempt);
         tracing::info!(%device, "paired a device through a sealed session");
+        Ok((Session { device, tokens }, change))
+    }
+
+    /// Pairs the device of an account join, which the account directory vouched for: a code
+    /// is made and, in the same step, used up for the device's row, with the session's
+    /// identity key `key` on it. What the key displaced comes back too. No code is typed, so
+    /// the wrong-code brake is neither consulted nor counted.
+    ///
+    /// # Errors
+    ///
+    /// [`PairingError::Random`] or [`PairingError::Database`]; [`PairingError::Refused`] only
+    /// if the code made a moment ago was already used or gone.
+    pub async fn account_redeem(
+        &self,
+        device: &DeviceDetails,
+        key: &[u8; 32],
+    ) -> Result<(Session, KeyChange), PairingError> {
+        let now = self.clock.now();
+        let code = PairingCode::generate(self.random.as_ref())?;
+        let id = self
+            .codes
+            .insert(&code.hash(), now, now + CODE_LIFETIME)
+            .await?;
+        let tokens = IssuedTokens::issue(self.random.as_ref(), now)?;
+        let (redemption, change) = self
+            .codes
+            .redeem_with_key(id, device, &tokens, Some(key), now)
+            .await?;
+        let device = match redemption {
+            Redemption::Paired(device) => device,
+            Redemption::AlreadyUsed => return Err(PairingRefusal::Used.into()),
+            Redemption::Expired => return Err(PairingRefusal::Expired.into()),
+        };
+        tracing::info!(made_by = %CodeMaker::Account, %device, "paired a device of the machine's account");
         Ok((Session { device, tokens }, change))
     }
 

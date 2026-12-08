@@ -1,6 +1,6 @@
 //! Sealed-session `OpenAPI` status-coverage shard (`server_sealed`), verifying every documented
-//! status for the CPace sealed pairing endpoints while keeping `emberhut_sealed`/`tokio_tungstenite`
-//! test unwind tables isolated from `tests/server`.
+//! status for the sealed pairing endpoints (CPace, and the account join) while keeping
+//! `emberhut_sealed`/`tokio_tungstenite` test unwind tables isolated from `tests/server`.
 
 use crate::openapi_common::{Covered, OpenApiShard, assert_shard_covered};
 
@@ -53,6 +53,48 @@ const COVERED: &[Covered] = &[
         status: 429,
         name: "sealed_pairing_counts_on_the_wrong_code_brake",
         test: crate::sealed::sealed_pairing_counts_on_the_wrong_code_brake,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_ACCOUNT,
+        status: 200,
+        name: "a_device_of_this_home_joins_with_its_runner_and_no_code",
+        test: crate::join::a_device_of_this_home_joins_with_its_runner_and_no_code,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_ACCOUNT,
+        status: 400,
+        name: "a_join_needs_a_directory_a_pairing_session_and_one_try",
+        test: crate::join::a_join_needs_a_directory_a_pairing_session_and_one_try,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_ACCOUNT,
+        status: 401,
+        name: "a_join_is_refused_unless_the_directory_vouches_for_both",
+        test: crate::join::a_join_is_refused_unless_the_directory_vouches_for_both,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_ACCOUNT,
+        status: 403,
+        name: "a_join_is_refused_unless_the_directory_vouches_for_both",
+        test: crate::join::a_join_is_refused_unless_the_directory_vouches_for_both,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_ACCOUNT,
+        status: 404,
+        name: "a_join_needs_a_directory_a_pairing_session_and_one_try",
+        test: crate::join::a_join_needs_a_directory_a_pairing_session_and_one_try,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_ACCOUNT,
+        status: 503,
+        name: "a_join_is_refused_unless_the_directory_vouches_for_both",
+        test: crate::join::a_join_is_refused_unless_the_directory_vouches_for_both,
     },
 ];
 

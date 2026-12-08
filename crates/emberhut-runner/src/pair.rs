@@ -2,7 +2,9 @@
 //! is traded for the runner's name and token; the runner keeps the server's address in its
 //! settings and the token in its token file, and the server keeps the address it calls the
 //! runner at. A runner that dials out (`connect`) and was given no address of its own pairs
-//! without one (`url: "connect"`): the server reaches it only over its connection.
+//! without one (`url: "connect"`): the server reaches it only over its connection. A runner that
+//! joined a Home through the relay keeps the Home's route instead of an address
+//! ([`save_joined`]).
 
 use std::time::Duration;
 
@@ -137,4 +139,42 @@ pub async fn pair(c: &Config, ask: &PairAsk, http: &reqwest::Client) -> Result<P
         server,
         url,
     })
+}
+
+/// Keeps what a join through the relay gave: the token in its file, and the name and the Home's
+/// route in the settings, in place of a server's address.
+///
+/// # Errors
+/// The files can't be written.
+pub fn save_joined(
+    c: &Config,
+    name: &str,
+    token: &str,
+    route: &crate::relay::RelayRoute,
+) -> Result<(), PairError> {
+    let fail = |what: &str, e: std::io::Error| PairError(format!("cannot write {what}: {e}"));
+    if let Some(dir) = c.token_file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| fail("the token's folder", e))?;
+    }
+    write_private(&c.token_file, format!("{token}\n").as_bytes())
+        .map_err(|e| fail(&c.token_file.display().to_string(), e))?;
+    let file = c.home.join(CONFIG_FILE);
+    let mut settings: Map<String, Value> = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    settings.insert("name".to_owned(), json!(name));
+    settings.remove("server");
+    settings.insert(
+        "relay".to_owned(),
+        json!({
+            "url": route.url,
+            "homeKey": route.home_key.to_string(),
+            "machineKey": route.machine_key.display().to_string(),
+        }),
+    );
+    std::fs::create_dir_all(&c.home).map_err(|e| fail("the runner's home", e))?;
+    let mut text = serde_json::to_string_pretty(&Value::Object(settings)).unwrap_or_default();
+    text.push('\n');
+    write_private(&file, text.as_bytes()).map_err(|e| fail(&file.display().to_string(), e))
 }

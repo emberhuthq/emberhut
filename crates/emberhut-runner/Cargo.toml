@@ -39,6 +39,12 @@ url = { workspace = true }
 webpki-roots = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["ansi", "env-filter", "fmt"] }
 getrandom = { workspace = true }
+# A runner on a computer that joined a Home as a Device reaches it through the relay, in sealed
+# sessions as that computer (src/relay.rs): the join's and the sessions' types, and the client's
+# sealed transport.
+emberhut-api = { workspace = true }
+emberhut-client = { workspace = true }
+emberhut-identity = { workspace = true }
 
 # statfs for the free disk, uname for the host name, the launchd domain (`gui/<uid>`) and stopping
 # a run, without unsafe code.
@@ -55,7 +61,6 @@ windows-service = { workspace = true }
 # The stand-in server takes the runner's own connection, a WebSocket.
 axum = { workspace = true, features = ["ws"] }
 form_urlencoded = { workspace = true }
-emberhut-api = { workspace = true }
 # The end-to-end test: the real server, its database and a signed-in device, with this runner.
 emberhut-core = { workspace = true }
 emberhut-db = { workspace = true }

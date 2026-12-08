@@ -60,5 +60,6 @@ mod fake_workers;
 #[path = "../server/openapi_common.rs"]
 mod openapi_common;
 
+mod join;
 mod openapi;
 mod sealed;

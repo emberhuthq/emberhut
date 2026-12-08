@@ -1,6 +1,7 @@
 //! The server's services: each takes its stores, clock and randomness in `new`, applies
 //! `emberhut-core`'s rules, and is wired once into the app's state.
 
+pub mod account_directory;
 pub mod accounts;
 pub mod acp;
 pub mod activity;

@@ -196,7 +196,9 @@ pub(crate) enum OpenApiShard {
 pub(crate) fn shard_for_path(path: &str) -> OpenApiShard {
     if matches!(
         path,
-        emberhut_api::sealed::PAIR_START | emberhut_api::sealed::PAIR_FINISH
+        emberhut_api::sealed::PAIR_START
+            | emberhut_api::sealed::PAIR_FINISH
+            | emberhut_api::sealed::PAIR_ACCOUNT
     ) {
         OpenApiShard::Sealed
     } else if path.starts_with("/api/plugins/briefings/") {

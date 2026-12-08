@@ -98,6 +98,8 @@ jsonschema = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "test-util"] }
 tower = { workspace = true, features = ["util"] }
 emberhut-client = { workspace = true }
+# A runner joining through the relay, end to end (tests/server_sealed/join.rs).
+emberhut-runner = { path = "../emberhut-runner" }
 
 [lints]
 workspace = true

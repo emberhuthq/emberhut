@@ -46,7 +46,7 @@ enum Seen {
 }
 
 /// The fake relay: one uplink, and a way to open device connections on it.
-struct Relay {
+pub(crate) struct Relay {
     open: mpsc::Sender<oneshot::Sender<yamux::Stream>>,
     seen: mpsc::UnboundedReceiver<Seen>,
     port: u16,
@@ -55,7 +55,7 @@ struct Relay {
 impl Relay {
     /// Listens on loopback, and runs the relay: the uplink's handshake and yamux (the client),
     /// and device connections at `/v1/sealed/<id>`, each piped onto a stream of the uplink.
-    async fn start() -> Self {
+    pub(crate) async fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (open, opens) = mpsc::channel(8);
@@ -64,12 +64,12 @@ impl Relay {
         Self { open, seen, port }
     }
 
-    fn url(&self) -> RelayUplink {
+    pub(crate) fn url(&self) -> RelayUplink {
         RelayUplink::parse(&format!("ws://localhost:{}/v1/uplink", self.port)).unwrap()
     }
 
     /// A device's route to `machine` through this relay.
-    fn route(&self, machine: &SecretKey) -> String {
+    pub(crate) fn route(&self, machine: &SecretKey) -> String {
         format!(
             "ws://localhost:{}/v1/sealed/{}",
             self.port,

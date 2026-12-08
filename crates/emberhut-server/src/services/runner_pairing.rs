@@ -250,6 +250,32 @@ impl RunnerPairingService {
         Ok(paired)
     }
 
+    /// Pairs the runner of an account join, which the account directory vouched for, with a
+    /// code made for it and used at once: [`Self::pair`]'s rules for its name, with no address
+    /// of its own (it dials out through its device's sealed sessions).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::pair`].
+    pub async fn pair_joined(
+        &self,
+        runner: &emberhut_api::sealed::JoiningRunner,
+    ) -> Result<PairedRunner, RunnerPairingError> {
+        let code = self.new_code(CodeMaker::Account).await?;
+        self.pair(PairingAsk {
+            code: code.code.to_string(),
+            name: runner.name.clone(),
+            url: String::new(),
+            words: runner
+                .place
+                .clone()
+                .filter(|place| !place.trim().is_empty()),
+            platform: Some(runner.platform.clone()),
+            version: Some(runner.version.clone()),
+        })
+        .await
+    }
+
     /// The refusal for a request with no code (missing, not text, or blank): while the brake
     /// is on, that it is on, as for any code; otherwise "type the code", not counted.
     #[must_use]

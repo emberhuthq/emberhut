@@ -1,5 +1,6 @@
 //! Pairing through the relay (`docs/sealed.md`, "Pairing in a sealed session"): CPace in a
-//! pairing session, so the code itself is never sent.
+//! pairing session, so the code itself is never sent; or, for a computer of the machine's own
+//! account, the account join, with no code at all.
 
 use std::borrow::Cow;
 use std::io::Read;
@@ -8,7 +9,10 @@ use std::time::Duration;
 use emberhut_api::auth::{AuthRefusal, AuthReply};
 use emberhut_api::error::ErrorBody;
 use emberhut_api::ids::InstallId;
-use emberhut_api::sealed::{PAIR_FINISH, PAIR_START, PairFinish, PairStart, PairStartAnswer};
+use emberhut_api::sealed::{
+    AccountJoin, AccountJoinAnswer, PAIR_ACCOUNT, PAIR_FINISH, PAIR_START, PairFinish, PairStart,
+    PairStartAnswer,
+};
 use emberhut_identity::Base64Bytes;
 use emberhut_sealed::pairing::DevicePairing;
 use http::header::{ACCEPT, CONTENT_TYPE};
@@ -144,6 +148,62 @@ impl<D: Dial> Sealed<D> {
         }
         self.shared().command(Command::Paired);
         Ok(reply)
+    }
+
+    /// Joins the machine as a Device of its own account through this pairing session, with no
+    /// code: the machine asks the account directory whether `join`'s account token makes it a
+    /// Home and this device (the id of the session's identity key) a Device that joined it. On
+    /// a 200 the answer's machine must be the session's; the session becomes the new row's
+    /// device session and its ticket is kept, and the grant (with the runner's token when
+    /// `join` asked for one) is returned for the caller to keep.
+    ///
+    /// # Errors
+    ///
+    /// [`PairError::Refused`] when the machine refuses (its sentence says why: sign in again,
+    /// another account's Home, not linked as its Device yet, or the directory can't be asked);
+    /// [`PairError::WrongMachine`]; [`PairError::NotPairing`]; the transport's errors.
+    pub fn join_account(
+        &self,
+        join: &AccountJoin,
+        timeouts: Timeouts,
+    ) -> Result<AccountJoinAnswer, PairError> {
+        let opening = timeouts.connect().unwrap_or(Duration::from_secs(10));
+        if self.wait_open(opening)? != AcceptKind::Pairing {
+            return Err(PairError::NotPairing);
+        }
+        let Some(key) = self.shared().lock().machine_key else {
+            return Err(PairError::NotPairing);
+        };
+        let machine = self.route().machine;
+        let (status, bytes) = self.post(PAIR_ACCOUNT, join, timeouts)?;
+        if status != StatusCode::OK {
+            let refusal = serde_json::from_slice::<AuthReply>(&bytes)
+                .ok()
+                .and_then(|reply| reply.error)
+                .map_or_else(
+                    || refusal(status, &bytes),
+                    |error| AuthRefusal {
+                        status: status.as_u16(),
+                        error,
+                    },
+                );
+            return Err(PairError::Refused(refusal));
+        }
+        let answer: AccountJoinAnswer =
+            serde_json::from_slice(&bytes).map_err(PairError::Decode)?;
+        let same = answer
+            .device
+            .machine
+            .is_some_and(|identity| *identity.id() == machine && *identity.public_key() == key);
+        if !same {
+            self.close();
+            return Err(PairError::WrongMachine);
+        }
+        if let Some(ticket) = answer.device.ticket {
+            self.tickets().save(&machine, &self.route().host, ticket);
+        }
+        self.shared().command(Command::Paired);
+        Ok(answer)
     }
 
     /// `POST`s `body` as JSON to `path` in the session: the answer's status and body.
