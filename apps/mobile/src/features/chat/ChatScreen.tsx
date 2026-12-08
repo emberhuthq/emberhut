@@ -8,6 +8,7 @@ import {
   useState,
   type ComponentRef,
   type Dispatch,
+  type ReactElement,
   type SetStateAction,
 } from "react";
 import { Platform, Pressable, StyleSheet, View, type LayoutChangeEvent, type TextInput } from "react-native";
@@ -74,8 +75,9 @@ import { QueuedTray } from "./QueuedTray";
 import { QuoteSelectionSheet } from "./QuoteSelectionSheet";
 import { appendChatQuote, removeChatQuote } from "./quoteSelection";
 import { quoteExcerptOf, quoteOf } from "./rows";
-import { roomThreads, type RoomThread } from "./roomThreads";
-import { ROOM_ISLAND_CLEARANCE, RoomIsland } from "./RoomIsland";
+import { liveKeys, roomThreads, type RoomThread } from "./roomThreads";
+import { islandStore, islandVisible, useIslandHide } from "./islandStore";
+import { IslandRestoreRing, ROOM_ISLAND_CLEARANCE, RoomIsland } from "./RoomIsland";
 import { emberhutStatus } from "./status";
 import { TaskThreadBar } from "./TaskThreadBar";
 import { useSeen } from "./useSeen";
@@ -205,6 +207,34 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     [navigation, data],
   );
   const openRoomThread = useCallback((t: RoomThread) => navigation.navigate("Task", { id: t.task }), [navigation]);
+  // The island: live threads only, less the finished ones you cleared; hidden until something new goes live.
+  const islandHide = useIslandHide(room);
+  const islandThreads = useMemo(
+    () => threads.filter((t) => !(t.finished && islandHide.cleared.has(t.task))),
+    [threads, islandHide.cleared],
+  );
+  const islandKeys = useMemo(() => liveKeys(islandThreads), [islandThreads]);
+  const islandShown = islandThreads.length > 0 && islandVisible(islandKeys, islandHide.keys);
+  useEffect(() => {
+    // Back because something new went live: forget the hide, so it doesn't vanish again when that run ends.
+    if (islandHide.keys && islandShown) islandStore.show(room);
+  }, [islandHide.keys, islandShown, room]);
+  const hideIsland = useCallback(
+    () =>
+      islandStore.hide(
+        room,
+        islandKeys,
+        islandThreads.filter((t) => t.finished).map((t) => t.task),
+      ),
+    [room, islandKeys, islandThreads],
+  );
+  const islandRing = useMemo(
+    () =>
+      !thread && !islandShown && islandKeys.length > 0 ? (
+        <IslandRestoreRing threads={islandThreads} onPress={() => islandStore.show(room)} />
+      ) : null,
+    [thread, islandShown, islandKeys.length, islandThreads, room],
+  );
   useChatHeader(
     navigation,
     name,
@@ -223,6 +253,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     thread,
     thread ? () => openRoom(thread.parent) : undefined,
     thread ? () => navigation.navigate("Task", { id: thread.task, details: true }) : undefined,
+    islandRing,
   );
 
   // A draft per room: what's half typed in one room stays there when you switch, and isn't sent to the next.
@@ -274,6 +305,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     onSettled: () => client.invalidateQueries({ queryKey: queryKeys.state(room) }),
   });
   const applySettings = useApplySettings();
+  const stopThread = useCallback((t: RoomThread) => settings.mutate({ taskStop: t.task }), [settings]);
 
   const send = useCallback(
     (words: string, files: ChatFile[]) => {
@@ -362,9 +394,9 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     connectionPillHeight,
     hasRuntimeBar,
     runtimeBarHeight,
-    hasThreadBar: Boolean(thread) || threads.length > 0,
-    // The room's island floats; the list only keeps its compact pill's clearance free.
-    threadBarHeight: thread ? threadBarHeight : ROOM_ISLAND_CLEARANCE,
+    hasThreadBar: Boolean(thread) || islandShown,
+    // The room's island floats; the list only keeps its compact pill's clearance free, and none once it is hidden.
+    threadBarHeight: thread ? threadBarHeight : islandShown ? ROOM_ISLAND_CLEARANCE : 0,
     pinnedCount: pinned.length,
     pinnedBarHeight,
   });
@@ -492,9 +524,9 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         </View>
       ) : null}
       {/* Above the pinned bar, so the island's open card floats over it. */}
-      {!thread && threads.length > 0 ? (
+      {!thread && islandShown ? (
         <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: threadBarTop }}>
-          <RoomIsland key={room} threads={threads} roomName={name} onOpen={openRoomThread} />
+          <RoomIsland key={room} threads={islandThreads} roomName={name} onOpen={openRoomThread} onHide={hideIsland} onStop={stopThread} />
         </View>
       ) : null}
       {/* The message box floats over the list's end, in glass, so the conversation scrolls under it. Where nothing is
@@ -639,12 +671,21 @@ function useChatHeader(
   thread: ThreadMeta | null,
   onBackToParent?: () => void,
   onOpenThreadTask?: () => void,
+  islandRing?: ReactElement | null,
 ) {
   const { colors, radius, spacing } = useTheme();
   const waiting = agent ? agentWaitingOnYou(data, agent.id) : 0;
   // Your ember's running work sits in the live pill (gone at rest); a run on a device starts from the room it belongs to.
   useLayoutEffect(() => {
-    const livePill = <LiveWorkPill items={liveItems} onPress={onOpenLive} />;
+    // A hidden island waits here as a small ring, beside the live pill.
+    const livePill = islandRing ? (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        {islandRing}
+        <LiveWorkPill items={liveItems} onPress={onOpenLive} />
+      </View>
+    ) : (
+      <LiveWorkPill items={liveItems} onPress={onOpenLive} />
+    );
     const runDevice = (
       <Pressable
         onPress={onRunOnDevice}
@@ -818,7 +859,7 @@ function useChatHeader(
                   },
                 ],
                 colors.text,
-                liveItems.length > 0 ? livePill : undefined,
+                liveItems.length > 0 || islandRing ? livePill : undefined,
               ),
           }
         : {
@@ -854,6 +895,7 @@ function useChatHeader(
     thread,
     onBackToParent,
     onOpenThreadTask,
+    islandRing,
   ]);
 }
 

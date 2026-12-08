@@ -1,7 +1,9 @@
 import { ASSISTANT, type EmberhutState, type TaskStatus } from "@/api";
 import { parseInstant } from "@/format/time";
+import { planComplete, threadState } from "@/features/tasks/threadState";
 
-// A room's own agent threads: what your ember works on in this room, for the island floating at its top.
+// A room's live agent work, for the island floating at its top: what runs now, what waits on you, and what has just
+// finished. Never the backlog: a thread that is not started or paused stays off the island.
 
 export interface RoomThread {
   task: number;
@@ -12,6 +14,8 @@ export interface RoomThread {
   running: boolean;
   /** Waiting on you. */
   waiting: boolean;
+  /** Just finished: ready for your review, or done in the last half hour. */
+  finished: boolean;
   /** What it is on now: the plan's current step, else its run's title. */
   step: string | null;
   planDone: number | null;
@@ -21,14 +25,12 @@ export interface RoomThread {
   lastAt: Date | null;
 }
 
-/** How long a finished thread stays on the island. */
-export const RECENT_MS = 24 * 3_600_000;
-
-const isOpen = (status: TaskStatus): boolean => status === "todo" || status === "working" || status === "waiting";
+/** How long a thread marked done stays on the island. */
+export const FINISHED_MS = 30 * 60_000;
 
 /**
- * The agent threads of `room`: its anchored task threads and your ember's tasks whose thread lives under it, open ones and
- * those finished in the last day. Running first, then open, then the most recent. Empty: the island hides.
+ * The live agent threads of `room` (its anchored task threads and your ember's tasks whose thread lives under it): running
+ * ones first, then those waiting on you, then the just finished, newest first in each. Empty: the island hides.
  */
 export function roomThreads(state: EmberhutState | undefined, room: number, now: Date = new Date()): RoomThread[] {
   if (!state) return [];
@@ -44,14 +46,16 @@ export function roomThreads(state: EmberhutState | undefined, room: number, now:
     if (!inRoom(t.room)) continue;
     const issue = issues.get(t.task);
     if (issue && issue.owner !== ASSISTANT) continue;
-    const running = issue ? issue.live?.state === "running" || issue.section === "running" : t.status === "working" && Boolean(t.live);
+    const state = issue ? threadState(issue) : null;
+    const status = issue?.status ?? t.status;
     out.set(t.task, {
       task: t.task,
       key: t.key,
       title: issue?.title ?? t.title,
-      status: issue?.status ?? t.status,
-      running,
-      waiting: (issue?.status ?? t.status) === "waiting",
+      status,
+      running: state ? state === "running" : t.status === "working" && t.live === "running",
+      waiting: status === "waiting",
+      finished: issue ? state === "ready" && planComplete(issue) : Boolean(t.planTotal) && (t.planDone ?? 0) >= (t.planTotal ?? 0),
       step: issue?.plan?.current?.title?.trim() || issue?.live?.run?.title?.trim() || null,
       planDone: issue?.plan?.total ? issue.plan.done : (t.planDone ?? null),
       planTotal: issue?.plan?.total ? issue.plan.total : (t.planTotal ?? null),
@@ -66,8 +70,9 @@ export function roomThreads(state: EmberhutState | undefined, room: number, now:
       key: issue.key,
       title: issue.title,
       status: issue.status,
-      running: issue.live?.state === "running" || issue.section === "running",
+      running: threadState(issue) === "running",
       waiting: issue.status === "waiting",
+      finished: threadState(issue) === "ready" && planComplete(issue),
       step: issue.plan?.current?.title?.trim() || issue.live?.run?.title?.trim() || null,
       planDone: issue.plan?.total ? issue.plan.done : null,
       planTotal: issue.plan?.total ? issue.plan.total : null,
@@ -75,10 +80,11 @@ export function roomThreads(state: EmberhutState | undefined, room: number, now:
       lastAt: parseInstant(issue.updated),
     });
   }
-  const recent = (t: RoomThread) => isOpen(t.status) || (t.lastAt !== null && now.getTime() - t.lastAt.getTime() <= RECENT_MS);
-  const rank = (t: RoomThread) => (t.running ? 0 : isOpen(t.status) ? 1 : 2);
+  const doneLately = (t: RoomThread) => t.status === "done" && t.lastAt !== null && now.getTime() - t.lastAt.getTime() <= FINISHED_MS;
+  const rank = (t: RoomThread) => (t.running ? 0 : t.waiting ? 1 : 2);
   return [...out.values()]
-    .filter((t) => t.status !== "canceled" && recent(t))
+    .map((t) => (doneLately(t) ? { ...t, finished: true } : t.status === "done" ? { ...t, finished: false } : t))
+    .filter((t) => t.status !== "canceled" && (t.running || t.waiting || t.finished))
     .sort((a, b) => rank(a) - rank(b) || (b.lastAt?.getTime() ?? 0) - (a.lastAt?.getTime() ?? 0));
 }
 
@@ -92,7 +98,7 @@ export function roomThreadsLine(threads: readonly RoomThread[]): string {
 /** A thread's line on the island: "3/7 · Write component tests", "2/4 · Waiting on you". */
 export function roomThreadStep(t: RoomThread): string {
   const plan = t.planTotal ? `${t.planDone ?? 0}/${t.planTotal}` : null;
-  const words = t.waiting ? "Waiting on you" : t.running ? (t.step ?? "Working") : t.status === "done" ? "Done" : "Not started";
+  const words = t.waiting ? "Waiting on you" : t.running ? (t.step ?? "Working") : t.status === "done" ? "Done" : "Ready for review";
   return plan ? `${plan} · ${words}` : words;
 }
 
@@ -101,4 +107,14 @@ export function roomIslandTone(threads: readonly RoomThread[]): "waiting" | "wor
   if (threads.some((t) => t.waiting)) return "waiting";
   if (threads.some((t) => t.running)) return "working";
   return "idle";
+}
+
+/** A live thread's key on the island: `r:<id>` while it runs, `w:<id>` while it waits on you. Finished ones have none. */
+export function liveKey(t: RoomThread): string | null {
+  return t.running ? `r:${t.task}` : t.waiting ? `w:${t.task}` : null;
+}
+
+/** The live keys of a room's threads. */
+export function liveKeys(threads: readonly RoomThread[]): string[] {
+  return threads.map(liveKey).filter((k): k is string => k !== null);
 }

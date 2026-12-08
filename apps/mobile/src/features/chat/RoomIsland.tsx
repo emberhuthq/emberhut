@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LayoutAnimation, Pressable, StyleSheet, View } from "react-native";
+import { Alert, LayoutAnimation, Pressable, StyleSheet, View } from "react-native";
 import { LiveDot } from "@/features/sessions/StatusMark";
 import { CircularProgressRing, type RingState } from "@/features/tasks/CircularProgressRing";
 import { useTheme } from "@/theme";
@@ -15,6 +15,10 @@ export interface RoomIslandProps {
   threads: readonly RoomThread[];
   roomName: string;
   onOpen: (thread: RoomThread) => void;
+  /** Hide the island out of the chat (it comes back when something new goes live). */
+  onHide: () => void;
+  /** Stop a running thread (asked first). */
+  onStop: (thread: RoomThread) => void;
   /** Starts open (for previews and tests); a tap toggles it after that. */
   initiallyOpen?: boolean;
 }
@@ -27,15 +31,16 @@ function Dot({ tone }: { tone: "waiting" | "working" | "idle" }) {
 
 /** A thread's ring: its steps done, amber while it waits on you. */
 function ThreadRing({ thread, state, size = 18 }: { thread: RoomThread; state?: RingState; size?: number }) {
-  const own: RingState = thread.waiting ? "waiting" : thread.running ? "running" : thread.status === "done" ? "done" : "idle";
+  const own: RingState = thread.waiting ? "waiting" : thread.running ? "running" : thread.finished ? "done" : "idle";
   return <CircularProgressRing done={thread.planDone ?? 0} total={thread.planTotal ?? 0} state={state ?? own} size={size} />;
 }
 
 /**
- * A room's own agent work as a Dynamic Island: a small centered pill floating under the room's header (the lead thread,
- * its n/m and +N more) that opens into a floating card listing every thread. Nothing at all when the room has none.
+ * A room's live agent work as a Dynamic Island: a small centered pill floating under the room's header (the lead thread,
+ * its n/m and +N more) that opens into a floating card of what runs, waits on you or has just finished, each with its
+ * own quick control. It hides on request, and draws nothing when nothing is live.
  */
-export function RoomIsland({ threads, roomName, onOpen, initiallyOpen = false }: RoomIslandProps) {
+export function RoomIsland({ threads, roomName, onOpen, onHide, onStop, initiallyOpen = false }: RoomIslandProps) {
   const { colors, spacing, scheme } = useTheme();
   const [open, setOpen] = useState(initiallyOpen);
   if (threads.length === 0) return null;
@@ -46,6 +51,16 @@ export function RoomIsland({ threads, roomName, onOpen, initiallyOpen = false }:
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setOpen(next);
   };
+  const hide = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setOpen(false);
+    onHide();
+  };
+  const stop = (t: RoomThread) =>
+    Alert.alert(`Stop work on "${t.title}"?`, "It ends where it is; you can start it again later.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Stop", style: "destructive", onPress: () => onStop(t) },
+    ]);
   const lift = {
     backgroundColor: colors.surfaceL1,
     borderColor: colors.borderDefault,
@@ -81,6 +96,19 @@ export function RoomIsland({ threads, roomName, onOpen, initiallyOpen = false }:
                 {threads.length}
               </Text>
               <View style={styles.flex} />
+              <Pressable
+                testID="room-island-hide"
+                onPress={hide}
+                accessibilityRole="button"
+                accessibilityLabel="Hide"
+                hitSlop={8}
+                style={[styles.hide, { backgroundColor: colors.controlFill }]}
+              >
+                <Icon name="close" size={13} color={colors.textSecondary} />
+                <Text variant="caption" weight="600" tone="secondary">
+                  Hide
+                </Text>
+              </Pressable>
               <Icon name="chevron-up" size={16} color={colors.textTertiary} />
             </Pressable>
             <View style={[styles.list, { borderTopColor: colors.borderLight }]}>
@@ -108,7 +136,28 @@ export function RoomIsland({ threads, roomName, onOpen, initiallyOpen = false }:
                       {roomThreadStep(t)}
                     </Text>
                   </View>
-                  <Icon name="chevron-forward" size={14} color={colors.textTertiary} />
+                  {t.running || t.waiting ? (
+                    <Pressable
+                      testID={t.running ? `room-thread-stop-${t.task}` : `room-thread-review-${t.task}`}
+                      onPress={() => {
+                        if (t.running) stop(t);
+                        else {
+                          setOpen(false);
+                          onOpen(t);
+                        }
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={t.running ? `Stop ${t.title}` : `Review ${t.title}`}
+                      hitSlop={6}
+                      style={[styles.control, { borderColor: t.running ? colors.borderDefault : colors.statusWarning }]}
+                    >
+                      <Text variant="caption" weight="600" style={t.running ? undefined : { color: colors.statusWarningText }}>
+                        {t.running ? "Stop" : "Review"}
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Icon name="chevron-forward" size={14} color={colors.textTertiary} />
+                  )}
                 </Pressable>
               ))}
             </View>
@@ -141,6 +190,16 @@ export function RoomIsland({ threads, roomName, onOpen, initiallyOpen = false }:
               </View>
             ) : null}
             <Icon name="chevron-down" size={13} color={colors.textTertiary} />
+            <Pressable
+              testID="room-island-pill-hide"
+              onPress={hide}
+              accessibilityRole="button"
+              accessibilityLabel="Hide"
+              hitSlop={10}
+              style={styles.pillHide}
+            >
+              <Icon name="close" size={13} color={colors.textTertiary} />
+            </Pressable>
           </Pressable>
         )}
       </View>
@@ -180,7 +239,43 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, margin: 3, borderRadius: 4 },
   progress: { flexDirection: "row", alignItems: "center", gap: 6 },
   more: { borderRadius: 999, paddingHorizontal: 6 },
+  hide: { flexDirection: "row", alignItems: "center", gap: 3, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  pillHide: { marginLeft: 2, paddingLeft: 4 },
+  control: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 3 },
   flex: { flex: 1 },
   shrink: { flexShrink: 1 },
   count: { fontVariant: ["tabular-nums"] },
+});
+
+/**
+ * While the island is hidden and work is still live in the room: a small ring in the room's header (the lead thread's
+ * progress, amber when one waits on you). One tap brings the island back.
+ */
+export function IslandRestoreRing({ threads, onPress }: { threads: readonly RoomThread[]; onPress: () => void }) {
+  const { colors } = useTheme();
+  const live = threads.filter((t) => t.running || t.waiting);
+  const lead = live[0];
+  if (!lead) return null;
+  const waiting = live.some((t) => t.waiting);
+  return (
+    <Pressable
+      testID="room-island-restore"
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Show this room's live work, ${live.length} ${live.length === 1 ? "thread" : "threads"}`}
+      hitSlop={8}
+      style={[ringStyles.restore, { borderColor: colors.borderDefault, backgroundColor: colors.surfaceL1 }]}
+    >
+      <ThreadRing thread={lead} state={waiting ? "waiting" : undefined} size={16} />
+      {live.length > 1 ? (
+        <Text variant="caption" weight="600" tone="secondary" style={styles.count}>
+          {live.length}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
+const ringStyles = StyleSheet.create({
+  restore: { flexDirection: "row", alignItems: "center", gap: 4, height: 28, borderRadius: 14, borderWidth: 1, paddingHorizontal: 6 },
 });
