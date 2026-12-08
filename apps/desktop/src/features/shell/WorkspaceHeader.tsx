@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { PinnedMessage } from "@/api/types.ts";
 import { routeTitle } from "@/app/routes.ts";
-import { Badge, IconButton, cn, Icon } from "@/design-system/index.ts";
+import { Badge, DropdownMenu, IconButton, cn, Icon } from "@/design-system/index.ts";
 import { PinnedMessagesBar } from "@/features/chat/PinnedMessagesBar.tsx";
 import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
 import { RoomNotificationModal } from "@/features/notifications/RoomNotificationModal.tsx";
@@ -179,6 +179,44 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
               tooltip="Node card & links"
               icon={<Icon name="info" className="h-3.5 w-3.5" />}
               onClick={() => store.getState().navigate({ kind: "nodeDetails", roomId: activeRoom })}
+            />
+            {/* Coding and device runs start inside a room, so the room's menu is where they launch. */}
+            <DropdownMenu
+              align="end"
+              aria-label="Room actions"
+              items={[
+                {
+                  id: "run-on-device",
+                  label: "Run on device…",
+                  icon: <Icon name="laptop" className="h-3.5 w-3.5" />,
+                  onSelect: () => store.getState().openTaskLauncher({ mode: "run" }),
+                },
+                { kind: "separator", id: "sep" },
+                {
+                  id: "notifications",
+                  label: "Notifications…",
+                  icon: <Icon name="bell" className="h-3.5 w-3.5" />,
+                  onSelect: () => setNotifModalOpen(true),
+                },
+                {
+                  id: "node",
+                  label: "Node card & links",
+                  icon: <Icon name="info" className="h-3.5 w-3.5" />,
+                  onSelect: () => store.getState().navigate({ kind: "nodeDetails", roomId: activeRoom }),
+                },
+              ]}
+              trigger={({ toggle, ...aria }) => (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  data-testid="room-actions-trigger"
+                  aria-label="Room actions"
+                  tooltip="Room actions"
+                  icon={<Icon name="more-horizontal" className="h-3.5 w-3.5" />}
+                  onClick={toggle}
+                  {...aria}
+                />
+              )}
             />
           </>
         )}

@@ -93,8 +93,8 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
       {
         id: "cmd-run-task-on-device",
         section: "Commands",
-        label: "Run Task on Device",
-        subtitle: "Start a new task on one of your devices, in a folder or worktree",
+        label: "Run on Device",
+        subtitle: "Start agent work on one of your devices, in a room, folder or worktree",
         icon: <Icon name="laptop" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />,
         run: () => {
           close();
@@ -236,24 +236,35 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
     const emberName = state?.emberName?.name?.trim() || "Ember";
     items.push(
       {
-        id: "view-with-agent",
+        id: "view-agent-activity",
         section: "Views",
-        label: `With ${emberName}`,
-        subtitle: `Tasks delegated to ${emberName}`,
-        icon: <Icon name="flame" className="h-3.5 w-3.5 text-[var(--eh-warn)]" />,
+        label: `What ${emberName} is doing`,
+        subtitle: "Running and scheduled agent work, across rooms",
+        icon: <Icon name="activity" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
-          store.getState().navigate({ kind: "tasks", owner: "assistant" });
+          store.getState().navigate({ kind: "settings", pane: "activity" });
           close();
         },
       },
       {
         id: "view-my-tasks",
         section: "Views",
-        label: "My Tasks",
-        subtitle: "Personal tasks assigned to you",
-        icon: <Icon name="check-square" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        label: "Today",
+        subtitle: "Your tasks pinned, due today or late",
+        icon: <Icon name="sun" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
-          store.getState().navigate({ kind: "tasks", owner: "owner" });
+          store.getState().navigate({ kind: "tasks", viewId: "today" });
+          close();
+        },
+      },
+      {
+        id: "view-upcoming",
+        section: "Views",
+        label: "Upcoming",
+        subtitle: "Your tasks with a day ahead",
+        icon: <Icon name="calendar" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        run: () => {
+          store.getState().navigate({ kind: "tasks", viewId: "upcoming" });
           close();
         },
       },

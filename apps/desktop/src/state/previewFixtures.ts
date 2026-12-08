@@ -28,6 +28,7 @@ import {
   PREVIEW_TODOS,
   PREVIEW_USAGE,
 } from "@/features/phase4PreviewData.ts";
+import { previewAgentThreads, previewPersonalTasks } from "./previewWork.ts";
 
 export const PREVIEW_REPORT_HTML = `<!doctype html>
 <html lang="en">
@@ -500,6 +501,8 @@ export const PREVIEW_ROOM_ACCOUNT: RoomAccountPage = {
 
 export function buildPreviewState(roomId = 1, demoMode: string | null = null): EmberhutState {
   const showLiveDemo = demoMode === "live" || demoMode === "queue";
+  // `?demo=idle`: nothing of the assistant's is running, so the live pill stays away.
+  const idle = demoMode === "idle";
   const baseChat =
     demoMode === "ask"
       ? []
@@ -634,6 +637,8 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
         action: "Confirm BusySendMode pill placement",
         updated: "2026-12-03T06:30:00Z",
       },
+      ...previewPersonalTasks(),
+      ...previewAgentThreads(new Date(), idle),
     ],
     sessions: [
       {
@@ -642,7 +647,7 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
         place: "Workstation",
         title: "Port flagship chat & SSE v3",
         project: "Desktop Shell",
-        status: "running",
+        status: idle ? "idle" : "running",
         updatedAt: "2026-12-03T06:38:00Z",
         doing: "Testing quoting & message queue",
         account: "primary",
@@ -652,7 +657,7 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
         ask: null,
         last: "Passing 27/27 Phase 1 checks",
         statusLine: "Running Vitest",
-        since: "2026-12-03T06:35:00Z",
+        since: new Date(Date.now() - 37 * 60_000).toISOString(),
         direct: false,
         model: "claude-sonnet-4-5",
         effort: "high",

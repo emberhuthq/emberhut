@@ -9,6 +9,7 @@ import { RoomAsks } from "./agent/RoomAsks.tsx";
 import { Composer, classifyAttachmentKind } from "./Composer.tsx";
 import { BranchTaskDialog } from "./BranchTaskDialog.tsx";
 import { LivePlanDock } from "./LivePlanDock.tsx";
+import { RoomThreadsStrip } from "./RoomThreadsStrip.tsx";
 import { MessageList } from "./MessageList.tsx";
 import { QueuedMessagesTray } from "./QueuedMessagesTray.tsx";
 import { ReportSplitPane } from "./ReportSplitPane.tsx";
@@ -185,6 +186,8 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
               <span className="text-body font-semibold">Drop files to attach to {roomName}</span>
             </div>
           )}
+
+          <RoomThreadsStrip roomId={roomId} />
 
           {isEmptyRoom ? (
             <AskHome

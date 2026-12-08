@@ -72,7 +72,7 @@ export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
     phase: 3,
     summary: "Prioritized decisions, asks, and inline approval cards grouped by urgency.",
   },
-  tasks: { kind: "tasks", label: "Tasks", phase: 3, summary: "Open and done tasks with smart filters and saved views." },
+  tasks: { kind: "tasks", label: "Tasks", phase: 3, summary: "Your own tasks: Today, Upcoming, Anytime and Done." },
   task: {
     kind: "task",
     label: "Task Detail",
@@ -200,15 +200,8 @@ export function routeTitle(route: DesktopRoute, state?: EmberhutState | null): s
     const found = state?.projects?.find((p) => p.id === route.projectId);
     return found ? found.name : `Project #${route.projectId}`;
   }
-  if (route.kind === "tasks") {
-    if (route.owner === "assistant") {
-      return `With ${state?.emberName?.name?.trim() || "Ember"}`;
-    }
-    if (route.owner === "owner") {
-      return "My Tasks";
-    }
-    return PHASE_ROUTE_META.tasks.label;
-  }
+  // Tasks is only ever the person's own list (older owner links still land there).
+  if (route.kind === "tasks") return PHASE_ROUTE_META.tasks.label;
   if (route.kind === "goal") {
     const found = state?.goals?.find((g) => g.id === route.goalId);
     return found ? found.title : `Goal #${route.goalId}`;

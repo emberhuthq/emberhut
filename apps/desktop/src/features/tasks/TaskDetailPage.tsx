@@ -34,6 +34,8 @@ import {
 } from "@/features/phase3Data.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
+import { agentTaskRoomId } from "@/features/shell/liveAgentWork.ts";
+import { HandoffDialog } from "./HandoffDialog.tsx";
 import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
 import { TaskThreadPanel } from "./TaskThreadPanel.tsx";
 import {
@@ -103,6 +105,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   const storeSessions = useWorkspace((s) => s.state?.sessions ?? EMPTY_SESSIONS);
   const storeMySessions = useWorkspace((s) => s.state?.mySessions ?? EMPTY_SESSIONS);
   const storeRooms = useWorkspace((s) => s.state?.rooms ?? EMPTY_ROOMS);
+  const storeTaskThreads = useWorkspace((s) => s.state?.taskThreads);
 
   const isPreview = connectionMode === "preview";
 
@@ -119,6 +122,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   const [editingBody, setEditingBody] = useState(false);
   const [bodyDraft, setBodyDraft] = useState("");
   const [confirmStop, setConfirmStop] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
 
   const [replyText, setReplyText] = useState("");
   const [replyFiles, setReplyFiles] = useState<ChatFile[]>([]);
@@ -680,12 +684,26 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     );
   };
 
-  const crumbs = taskBreadcrumb(task, storeIssues, storeRooms, emberName);
+  // Personal tasks live in Tasks; the assistant's threads live in their Room, so Back goes where the work lives.
+  const isPersonal = task.owner === "owner";
+  const backRoomId = isPersonal ? null : (task.thread?.parent ?? agentTaskRoomId(task, storeRooms, storeTaskThreads));
+  const backLabel = isPersonal
+    ? "Tasks"
+    : ((task.thread?.parent === backRoomId ? task.thread?.parentName : null) ??
+      storeRooms.find((r) => r.id === backRoomId)?.name ??
+      emberName);
+  const goBackToHome = () => {
+    if (backRoomId == null) store.getState().navigate({ kind: "tasks" });
+    else store.getState().selectRoom(backRoomId);
+  };
+  const allCrumbs = taskBreadcrumb(task, storeIssues, storeRooms, emberName);
+  // The back link already names the home, so the trail starts at the parent task.
+  const crumbs = allCrumbs.slice(1);
   const openCrumb = (idx: number) => {
     const crumb = crumbs[idx];
     if (!crumb) return;
     if (crumb.task != null) store.getState().navigate({ kind: "task", taskId: crumb.task });
-    else if (crumb.room != null && idx === 0 && task.thread?.anchor && task.thread.parent === crumb.room)
+    else if (crumb.room != null && task.thread?.anchor && task.thread.parent === crumb.room)
       fireAndForget(store.getState().jumpToMessage(crumb.room, task.thread.anchor));
     else if (crumb.room != null) store.getState().selectRoom(crumb.room);
   };
@@ -697,13 +715,22 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <nav aria-label="Task location" data-testid="task-breadcrumb" className="flex min-w-0 items-center gap-1 text-caption">
+              <button
+                type="button"
+                data-testid="task-back-home"
+                onClick={goBackToHome}
+                className="inline-flex min-w-0 items-center gap-1 rounded-[var(--eh-radius-sm)] px-1 py-0.5 font-medium text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+              >
+                <Icon name="arrow-left" className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{backLabel}</span>
+              </button>
               {crumbs.map((crumb, idx) => (
                 <span key={`${crumb.label}-${idx}`} className="inline-flex min-w-0 items-center gap-1">
-                  {idx > 0 && <Icon name="chevron-right" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />}
+                  <Icon name="chevron-right" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
                   {crumb.room != null || crumb.task != null ? (
                     <button
                       type="button"
-                      data-testid={idx === 0 ? "task-breadcrumb-room" : `task-breadcrumb-task-${crumb.task}`}
+                      data-testid={crumb.room != null ? "task-breadcrumb-room" : `task-breadcrumb-task-${crumb.task}`}
                       onClick={() => openCrumb(idx)}
                       className="truncate rounded-[var(--eh-radius-sm)] px-1 py-0.5 font-medium text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
                     >
@@ -739,15 +766,29 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="secondary"
-              data-testid="task-run-on-device"
-              iconLeft={<Icon name="laptop" className="h-3.5 w-3.5" aria-hidden="true" />}
-              onClick={() => store.getState().openTaskLauncher({ mode: "run", taskId: task.id, title: task.title })}
-            >
-              Run on device
-            </Button>
+            {isPersonal ? (
+              task.status !== "done" && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  data-testid="task-handoff"
+                  iconLeft={<Icon name="send" className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={() => setHandoffOpen(true)}
+                >
+                  Hand off to {emberName}
+                </Button>
+              )
+            ) : (
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid="task-run-on-device"
+                iconLeft={<Icon name="laptop" className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => store.getState().openTaskLauncher({ mode: "run", taskId: task.id, title: task.title })}
+              >
+                Run on device
+              </Button>
+            )}
 
             {isRunning &&
               (confirmStop ? (
@@ -1181,6 +1222,13 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               : "Sends to the task thread"
         }
       />
+      {isPersonal && (
+        <HandoffDialog
+          task={handoffOpen ? task : null}
+          onClose={() => setHandoffOpen(false)}
+          onHandedOff={() => fireAndForget(refreshTaskAndSessions())}
+        />
+      )}
     </div>
   );
 }

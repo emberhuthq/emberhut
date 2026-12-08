@@ -26,14 +26,9 @@ describe("Desktop router & emberhut:// deep links", () => {
     expect(routeKey({ kind: "tasks", owner: "assistant" })).toBe("tasks:assistant");
     expect(routeKey({ kind: "tasks", owner: "owner" })).toBe("tasks:owner");
     expect(routeTitle({ kind: "needs" }, null)).toBe("Needs You");
-    expect(routeTitle({ kind: "tasks", owner: "assistant" }, null)).toBe("With Ember");
-    expect(
-      routeTitle(
-        { kind: "tasks", owner: "assistant" },
-        { ...createWorkspaceStore({ demoMode: null }).getState().state!, emberName: { name: "Nova", custom: true, at: null } },
-      ),
-    ).toBe("With Nova");
-    expect(routeTitle({ kind: "tasks", owner: "owner" }, null)).toBe("My Tasks");
+    // Tasks is only the person's own list: older owner links still open it, under its one name.
+    expect(routeTitle({ kind: "tasks", owner: "assistant" }, null)).toBe("Tasks");
+    expect(routeTitle({ kind: "tasks", owner: "owner" }, null)).toBe("Tasks");
   });
 
   it("parses deep links across chat, tasks, approvals, sessions, calendar, diary, browser, and sends dark to Main chat", () => {
@@ -186,7 +181,7 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
     fireEvent.change(search, { target: { value: "dark" } });
     expect(screen.queryByText(/Dark Room/i)).not.toBeInTheDocument();
     fireEvent.change(search, { target: { value: "" } });
-    fireEvent.click(screen.getByText("Run Task on Device"));
+    fireEvent.click(screen.getByText("Run on Device"));
     expect(storeHidden.getState().taskLauncher).toEqual({ mode: "run" });
     expect(screen.queryByText(/New Session/i)).not.toBeInTheDocument();
     cleanup();

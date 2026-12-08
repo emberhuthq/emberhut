@@ -19,6 +19,7 @@ import { RoomNotificationModal } from "@/features/notifications/RoomNotification
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { effectiveNotificationMode } from "@/state/roomNotifications.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { LiveAgentPill } from "./LiveAgentPill.tsx";
 import { agentSubtitle, isArchived, isPaused, listSidebarRooms } from "./sidebarRooms.ts";
 import { SystemHealthPopover } from "./SystemHealthPopover.tsx";
 import { useShellCounts } from "./useShellCounts.ts";
@@ -122,9 +123,9 @@ export interface WorkspaceSidebarProps {
 
 /**
  * The open sidebar (244px): the ember's menu, a flat primary group (Chat, Needs You, Tasks), Rooms, then two quiet folded
- * groups (Work, Tools) and a quiet footer that only speaks up when the connection is degraded. Memory, Connections,
- * Agents & Approvals, Devices, Activity and the Weekly Review & Goals live in Settings (and Spotlight); Approvals also
- * under Needs You.
+ * groups (Work, Tools) and a quiet footer: a live pill only while agent work runs, a status line only when the
+ * connection is degraded. Memory, Connections, Agents & Approvals, Devices, Activity and the Weekly Review & Goals live
+ * in Settings (and Spotlight); Approvals also under Needs You.
  */
 export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const store = useWorkspaceStoreApi();
@@ -484,7 +485,8 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
         </SidebarGroup>
       </div>
 
-      {/* Quiet footer: Settings and a health dot; a status line only when the connection is degraded. */}
+      {/* Quiet footer: the live agent pill (only while work runs), Settings and a health dot; a status line only when the
+          connection is degraded. */}
       <div className="shrink-0 border-t border-[var(--eh-border-light)] px-2 pt-1.5 pb-2">
         {isDegraded && (
           <div className="mb-1 flex flex-col gap-1.5 rounded-[var(--eh-radius-row)] bg-[var(--eh-control-fill)] px-2.5 py-2">
@@ -522,6 +524,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             )}
           </div>
         )}
+        <LiveAgentPill />
         <div className="flex items-center gap-1">
           <NavRow
             data-testid="sidebar-nav-settings"

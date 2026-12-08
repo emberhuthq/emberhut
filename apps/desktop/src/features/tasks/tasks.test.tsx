@@ -10,6 +10,9 @@ import { buildPreviewState } from "@/state/previewFixtures.ts";
 import { TaskDetailPage } from "./TaskDetailPage.tsx";
 import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
 import { TasksPage } from "./TasksPage.tsx";
+import { LiveAgentPill } from "@/features/shell/LiveAgentPill.tsx";
+import { agentTaskRoomId, collectLiveAgentWork, collectRoomAgentThreads, livePillLabel } from "@/features/shell/liveAgentWork.ts";
+import { bucketPersonalTasks, deadlineLabel, deadlineTone, effortOf, nextMonday, openPersonalTasks } from "./personalTasks.ts";
 import { CreateTaskDialog } from "./CreateTaskDialog.tsx";
 import {
   buildProjectAreaHierarchy,
@@ -102,57 +105,70 @@ describe("Task hierarchy & plan breakdown math", () => {
 });
 
 describe("TasksPage & TaskDetailPage UI", () => {
-  it("switches between Hierarchy & Sections, filters saved views, and opens Create Task dialog", async () => {
+  it("shows only the person's own tasks across Today, Upcoming, Anytime and Done, with no agent controls", () => {
     const store = createWorkspaceStore({ demoMode: null });
     renderWithProviders(<TasksPage />, store);
 
-    expect(screen.getByTestId("task-project-10")).toBeInTheDocument();
-    expect(screen.getByTestId("task-row-204")).toBeInTheDocument();
-    expect(screen.getByTestId("subtask-row-213")).toBeInTheDocument();
+    // Today: pinned, due today and late personal tasks, and never the assistant's work.
+    expect(screen.getByTestId("tasks-page")).toHaveAttribute("data-view", "today");
+    expect(screen.getByTestId("personal-task-310")).toBeInTheDocument();
+    expect(screen.getByTestId("personal-task-312")).toBeInTheDocument();
+    for (const agentId of [204, 301, 302, 303]) expect(screen.queryByTestId(`personal-task-${agentId}`)).not.toBeInTheDocument();
+    expect(screen.getByTestId("personal-task-deadline-310")).toHaveAttribute("data-tone", "overdue");
+    expect(screen.getByTestId("personal-task-deadline-311")).toHaveAttribute("data-tone", "today");
+    expect(screen.getByTestId("personal-task-effort-313")).toHaveTextContent("L");
+    expect(screen.getByTestId("personal-task-project-311")).toHaveTextContent("Design System");
 
-    // Switch layout to Sections
-    fireEvent.click(screen.getByRole("radio", { name: /Sections/i }));
-    expect(screen.getByTestId("task-section-running")).toBeInTheDocument();
+    // The old agent controls are gone.
+    expect(screen.queryByRole("radiogroup", { name: /Locus of control/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Filter by owner")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("tasks-run-on-device")).not.toBeInTheDocument();
+    expect(screen.queryByText("You")).not.toBeInTheDocument();
 
-    // Click saved view "Done" and confirm completed subtask & task surface
-    fireEvent.click(screen.getByRole("button", { name: /^Done$/ }));
-    expect(screen.getByTestId("task-row-210")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /Upcoming/ }));
+    expect(screen.getByTestId("personal-task-314")).toBeInTheDocument();
+    expect(screen.queryByTestId("personal-task-310")).not.toBeInTheDocument();
 
-    // Click saved view "Working"
-    fireEvent.click(screen.getByRole("button", { name: /^Working$/ }));
-    expect(screen.queryByTestId("task-row-205")).not.toBeInTheDocument();
-    expect(screen.getByTestId("task-row-204")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /Anytime/ }));
+    expect(screen.getByTestId("personal-task-318")).toBeInTheDocument();
+    expect(screen.getByTestId("personal-task-319")).toBeInTheDocument();
 
-    // Open New Task dialog and create a task
-    fireEvent.click(screen.getByRole("button", { name: /New task/i }));
-    const titleInput = await screen.findByLabelText("Title");
-    fireEvent.change(titleInput, { target: { value: "Verify keyboard navigation in Tasks" } });
-    fireEvent.click(screen.getByRole("button", { name: /Create task/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /Done/ }));
+    expect(screen.getByTestId("personal-task-321")).toBeInTheDocument();
+    expect(screen.queryByTestId("quick-add")).not.toBeInTheDocument();
+  });
 
-    await waitFor(() => {
-      expect(store.getState().route.kind).toBe("task");
-    });
+  it("Quick Add makes a personal task at once on Enter, with its day and effort", async () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    renderWithProviders(<TasksPage />, store);
 
-    // Switch between My Tasks and With <AgentName> locus scopes
-    cleanup();
-    const storeLocus = createWorkspaceStore({ demoMode: null });
-    const baseState = storeLocus.getState().state!;
-    storeLocus.setState({
-      state: {
-        ...baseState,
-        emberName: { name: "Nova", custom: true, at: null },
-        issues: PREVIEW_ISSUES,
-      },
-    });
-    renderWithProviders(<TasksPage initialOwner="assistant" />, storeLocus);
-    expect(screen.getByRole("heading", { name: "With Nova" })).toBeInTheDocument();
-    expect(screen.getByTestId("task-row-204")).toBeInTheDocument();
-    expect(screen.queryByTestId("task-row-205")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Effort medium" }));
+    const input = screen.getByLabelText("Add a personal task");
+    fireEvent.change(input, { target: { value: "Water the plants" } });
+    fireEvent.keyDown(input, { key: "Enter" });
 
-    fireEvent.click(screen.getByRole("radio", { name: "My Tasks" }));
-    expect(screen.getByRole("heading", { name: "My Tasks" })).toBeInTheDocument();
-    expect(screen.getByTestId("task-row-205")).toBeInTheDocument();
-    expect(screen.queryByTestId("task-row-204")).not.toBeInTheDocument();
+    const row = await screen.findByText("Water the plants");
+    const rowEl = row.closest("[data-testid^='personal-task-']")!;
+    expect(rowEl.querySelector("[data-testid^='personal-task-effort-']")).toHaveTextContent("M");
+    expect(rowEl.querySelector("[data-testid^='personal-task-deadline-']")).toHaveAttribute("data-tone", "today");
+    expect(input).toHaveValue("");
+  });
+
+  it("hands a personal task to the assistant: it leaves Tasks, the room hears about it and opens", async () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    renderWithProviders(<TasksPage />, store);
+
+    fireEvent.click(screen.getByTestId("personal-task-handoff-311"));
+    const dialog = await screen.findByTestId("handoff-dialog");
+    // The task's project room is the default.
+    expect(dialog).toHaveTextContent("Design System");
+    fireEvent.change(screen.getByPlaceholderText(/Anything that helps/), { target: { value: "Keep it short" } });
+    fireEvent.click(screen.getByTestId("handoff-confirm"));
+
+    await waitFor(() => expect(screen.queryByTestId("personal-task-311")).not.toBeInTheDocument());
+    expect(store.getState().route).toEqual({ kind: "room", roomId: 3 });
+    const sent = store.getState().roomMessages[3] ?? [];
+    expect(sent.some((m) => m.mine && m.text.includes("Review the onboarding copy") && m.text.includes("Keep it short"))).toBe(true);
   });
 
   it("renders TaskPlanChecklist steps, findings, artifacts, sessions, and submits inline task message", async () => {
@@ -239,6 +255,9 @@ describe("TasksPage & TaskDetailPage UI", () => {
 describe("TasksPage against a live hut", () => {
   const openTask = {
     ...PREVIEW_ISSUES.find((i) => i.id === 204)!,
+    owner: "owner",
+    today: false,
+    deadline: null,
     id: 901,
     key: "E-901",
     title: "An open task",
@@ -247,6 +266,7 @@ describe("TasksPage against a live hut", () => {
   };
   const doneTask = {
     ...PREVIEW_ISSUES.find((i) => i.id === 204)!,
+    owner: "owner",
     id: 902,
     key: "E-902",
     title: "A done task",
@@ -272,24 +292,21 @@ describe("TasksPage against a live hut", () => {
     return { store, asked };
   }
 
-  it("opens on the open tasks, and loads closed ones only when a view asks for them", async () => {
+  it("asks only for the person's open tasks, and for finished ones only once Done opens", async () => {
     const { store, asked } = liveHut();
-    renderWithProviders(<TasksPage />, store);
+    renderWithProviders(<TasksPage initialViewId="anytime" />, store);
 
-    expect(await screen.findByTestId("task-row-901")).toBeInTheDocument();
-    expect(screen.queryByTestId("task-row-902")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("personal-task-901")).toBeInTheDocument();
+    expect(screen.queryByTestId("personal-task-902")).not.toBeInTheDocument();
     expect(asked).toHaveLength(1);
     expect(asked[0]?.get("closed")).toBeNull();
+    expect(asked[0]?.get("owner")).toBe("owner");
     expect(asked[0]?.get("status")).toBe("todo,working,waiting");
 
-    fireEvent.click(screen.getByRole("button", { name: /^Done$/ }));
-    expect(await screen.findByTestId("task-row-902")).toBeInTheDocument();
-    expect(screen.queryByTestId("task-row-901")).not.toBeInTheDocument();
-    expect(asked.some((q) => q.get("closed") === "1")).toBe(true);
-
-    fireEvent.click(screen.getByRole("button", { name: /^All open$/ }));
-    expect(await screen.findByTestId("task-row-901")).toBeInTheDocument();
-    expect(screen.queryByTestId("task-row-902")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /Done/ }));
+    expect(await screen.findByTestId("personal-task-902")).toBeInTheDocument();
+    expect(screen.queryByTestId("personal-task-901")).not.toBeInTheDocument();
+    expect(asked.some((q) => q.get("closed") === "1" && q.get("owner") === "owner")).toBe(true);
   });
 
   it("a filter wants closed tasks only when its state asks for done or archived", () => {
@@ -505,145 +522,36 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
     });
   });
 
-  it("TasksPage shows idle diagnostics with actions and updates live Working/Starting badges from task_live SSE events", async () => {
+  it("keeps the assistant's tasks out of Tasks even as they start, while the live pill picks them up", async () => {
     const base = PREVIEW_ISSUES.find((i) => i.id === 204)!;
-    const readyTask = {
+    const agentTask = {
       ...base,
       id: 960,
       key: "E-960",
       title: "Live stream test task",
       owner: "assistant" as const,
       status: "todo" as const,
-      body: "Check test runner.",
-      live: {
-        state: "todo",
-        alarm: false,
-        idle: { code: "ready_to_start" as const, message: "Ready to start — click Start now or wait for the next worker check." },
-      },
+      today: true,
+      live: { state: "todo", alarm: false },
+      plan: { done: 1, total: 3, current: { id: 1, title: "Verify SSE badge", state: "doing" } },
       updated: "2026-12-06T00:00:00Z",
     };
-    const noBriefTask = {
-      ...base,
-      id: 961,
-      key: "E-961",
-      title: "Missing brief task",
-      owner: "assistant" as const,
-      status: "todo" as const,
-      body: null,
-      live: {
-        state: "todo",
-        alarm: false,
-        idle: { code: "no_brief" as const, message: "Add a short brief so the assistant knows what to do." },
-      },
-      updated: "2026-12-06T00:00:00Z",
-    };
-    const noAgentTask = {
-      ...base,
-      id: 962,
-      key: "E-962",
-      title: "No runtime task",
-      owner: "assistant" as const,
-      status: "todo" as const,
-      body: "Needs setup.",
-      live: {
-        state: "todo",
-        alarm: false,
-        idle: { code: "no_agent" as const, message: "No agent CLI is configured on this server yet." },
-      },
-      updated: "2026-12-06T00:00:00Z",
-    };
-    const slotsBusyTask = {
-      ...base,
-      id: 963,
-      key: "E-963",
-      title: "Queued slot task",
-      owner: "assistant" as const,
-      status: "todo" as const,
-      body: "Wait for slot.",
-      live: {
-        state: "todo",
-        alarm: false,
-        idle: {
-          code: "slots_busy" as const,
-          message: "Queued behind 1/1 active worker slots. It will start automatically when a slot opens.",
-        },
-      },
-      updated: "2026-12-06T00:00:00Z",
-    };
-
-    const settingsPayloads: unknown[] = [];
+    const mine = { ...agentTask, id: 961, key: "E-961", title: "My own errand", owner: "owner" as const, live: null, plan: null };
     const store = createWorkspaceStore({ demoMode: null });
     const baseState = store.getState().state!;
-    store.setState({ connectionMode: "live", activeUrl: "http://localhost:8787" });
+    store.setState({ state: { ...baseState, issues: [agentTask, mine], sessions: [] } });
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-        if (url.pathname === "/api/task-views") {
-          return Promise.resolve(
-            new Response(JSON.stringify({ views: PREVIEW_TASK_VIEWS }), {
-              status: 200,
-              headers: { "content-type": "application/json" },
-            }),
-          );
-        }
-        if (url.pathname === "/api/tasks") {
-          return Promise.resolve(
-            new Response(JSON.stringify({ tasks: [readyTask, noBriefTask, noAgentTask, slotsBusyTask] }), {
-              status: 200,
-              headers: { "content-type": "application/json" },
-            }),
-          );
-        }
-        if (url.pathname === "/api/settings") {
-          settingsPayloads.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
-          const started = {
-            ...readyTask,
-            status: "working" as const,
-            live: { state: "running", alarm: false, doing: "Starting worker…" },
-          };
-          return Promise.resolve(
-            new Response(JSON.stringify({ ok: true, ...baseState, issues: [started, noBriefTask, noAgentTask, slotsBusyTask] }), {
-              status: 200,
-              headers: { "content-type": "application/json" },
-            }),
-          );
-        }
-        if (url.pathname === "/api/state") {
-          return Promise.resolve(
-            new Response(JSON.stringify({ ...baseState, issues: [readyTask, noBriefTask, noAgentTask, slotsBusyTask] }), {
-              status: 200,
-              headers: { "content-type": "application/json" },
-            }),
-          );
-        }
-        return Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
-      }),
+    renderWithProviders(
+      <>
+        <TasksPage />
+        <LiveAgentPill />
+      </>,
+      store,
     );
 
-    renderWithProviders(<TasksPage />, store);
-
-    expect(await screen.findByTestId("task-idle-reason-960")).toHaveTextContent("Ready to start");
-    expect(screen.getByTestId("task-idle-reason-961")).toHaveTextContent("Add a short brief");
-    expect(screen.getByTestId("task-idle-reason-962")).toHaveTextContent("No agent CLI is configured");
-    expect(screen.getByTestId("task-idle-reason-963")).toHaveTextContent("Queued behind 1/1 active worker slots");
-
-    // Start now triggers { taskStart: 960 }
-    fireEvent.click(screen.getByRole("button", { name: /^Start now$/ }));
-    await waitFor(() => {
-      expect(settingsPayloads).toContainEqual({ taskStart: 960 });
-    });
-
-    // SSE Starting… then active Working state with doing line + plan step
-    store.getState().applyTaskLiveEvent({
-      taskId: 960,
-      status: "working",
-      state: "running",
-      doing: "Starting worker…",
-      updatedAt: "2026-12-06T00:01:00Z",
-    });
-    expect(await screen.findByTestId("task-live-badge-960")).toHaveTextContent("Starting…");
+    expect(screen.getByTestId("personal-task-961")).toBeInTheDocument();
+    expect(screen.queryByTestId("personal-task-960")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("live-agent-pill")).not.toBeInTheDocument();
 
     store.getState().applyTaskLiveEvent({
       taskId: 960,
@@ -653,17 +561,12 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
       planStep: "Verify SSE badge",
       updatedAt: "2026-12-06T00:02:00Z",
     });
-    expect(await screen.findByTestId("task-live-badge-960")).toHaveTextContent("Working");
-    expect(screen.getByTestId("task-live-activity-960")).toHaveTextContent("Running cargo test");
-    expect(screen.getByTestId("task-live-activity-960")).toHaveTextContent("Verify SSE badge");
-    expect(screen.queryByTestId("task-idle-reason-960")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("live-agent-pill")).toHaveTextContent("1 working · Verify SSE badge");
+    expect(screen.queryByTestId("personal-task-960")).not.toBeInTheDocument();
 
-    // Direct diagnostics recovery actions navigate cleanly
-    fireEvent.click(screen.getByRole("button", { name: /^Add brief$/ }));
-    expect(store.getState().route).toEqual({ kind: "task", taskId: 961 });
-
-    fireEvent.click(screen.getByRole("button", { name: /^Open Setup$/ }));
-    expect(store.getState().route).toEqual({ kind: "onboarding" });
+    fireEvent.click(screen.getByTestId("live-agent-pill"));
+    fireEvent.click(await screen.findByTestId("live-work-task:960"));
+    expect(store.getState().route).toEqual({ kind: "task", taskId: 960 });
   });
 
   it("TaskDetailPage renders idle diagnostics, direct Setup/Claude/brief actions, and live Working SSE banner", async () => {
@@ -986,7 +889,8 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
 
     renderWithProviders(<TaskDetailPage taskId={980} isMac={false} onOpenExternal={() => undefined} />, store);
 
-    expect(await screen.findByTestId("task-breadcrumb-room")).toHaveTextContent("General");
+    // An assistant thread goes back to its Room.
+    expect(await screen.findByTestId("task-back-home")).toHaveTextContent("General");
     expect(screen.getByTestId("task-breadcrumb")).toHaveTextContent("E-980");
     expect(screen.queryByRole("radiogroup", { name: /view mode/i })).not.toBeInTheDocument();
     expect(await screen.findByText("Thread reply from assistant")).toBeInTheDocument();
@@ -1020,46 +924,85 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
     expect(sessionSendCalls[0]).toMatchObject({ text: "Check build logs" });
   });
 
-  it("TasksPage shows running session badges, plan steps, and hides orphan sessions unless taskless sessions exist", () => {
+  it("counts live agent work once: running assistant tasks, then device runs no such task covers", () => {
     const baseState = buildPreviewState(1);
-    const taskLinkedSession = { ...baseState.sessions![0]!, id: "r-linked", title: "Live worker", status: "running", tasks: [204] };
-    const idleTaskWithPlan = {
+    const rooms = baseState.rooms ?? [];
+    const running = {
       ...PREVIEW_ISSUES[0]!,
       id: 299,
-      key: "E-299",
-      title: "Paused task with next step",
-      status: "todo" as const,
-      live: { state: "todo", alarm: false },
-      plan: { done: 1, total: 3, current: { id: 9, title: "Write migration notes", state: "doing" as const } },
+      owner: "assistant",
+      status: "working" as const,
+      pid: 11,
+      threadRoom: null,
+      live: { state: "running", alarm: false, since: "2026-12-06T00:00:00Z", doing: "Writing tests" },
+      plan: { done: 2, total: 5, current: { id: 9, title: "Write migration notes", state: "doing" as const } },
     };
+    const linkedRun = { ...baseState.sessions![0]!, id: "r-linked", status: "running", tasks: [299], room: 1 };
+    const looseRun = { ...baseState.sessions![0]!, id: "r-loose", title: "Loose scratch run", status: "running", tasks: [], room: 2 };
+    const stoppedRun = { ...looseRun, id: "r-stopped", status: "idle" };
+    const personalRunning = { ...running, id: 298, owner: "owner" };
 
-    const storeNoOrphans = createWorkspaceStore({ demoMode: null });
-    storeNoOrphans.setState({
-      state: {
-        ...baseState,
-        issues: [PREVIEW_ISSUES[0]!, PREVIEW_ISSUES[1]!, idleTaskWithPlan],
-        sessions: [taskLinkedSession],
-        mySessions: [],
-      },
-    });
-    const { unmount } = renderWithProviders(<TasksPage />, storeNoOrphans);
-    expect(screen.getByTestId("task-running-session-204")).toHaveTextContent("Live worker");
-    expect(screen.getByTestId("task-plan-step-299")).toHaveTextContent("Step: Write migration notes");
-    expect(screen.queryByTestId("tasks-orphan-sessions")).not.toBeInTheDocument();
-    unmount();
+    const items = collectLiveAgentWork({ issues: [running, personalRunning], sessions: [linkedRun, looseRun, stoppedRun], rooms });
+    expect(items.map((i) => i.id)).toEqual(["task:299", "run:r-loose"]);
+    expect(items[0]).toMatchObject({ roomId: 3, roomName: "Design System", planDone: 2, planTotal: 5, step: "Write migration notes" });
+    expect(items[1]).toMatchObject({ roomId: 2, sessionId: "r-loose", taskId: null });
+    expect(livePillLabel(items)).toBe("2 working");
+    expect(livePillLabel(items.slice(0, 1))).toBe("1 working · Write migration notes");
+    expect(collectLiveAgentWork({ issues: [], sessions: [stoppedRun], rooms })).toEqual([]);
+  });
 
-    const storeWithOrphan = createWorkspaceStore({ demoMode: null });
-    storeWithOrphan.setState({
-      state: {
-        ...baseState,
-        issues: [PREVIEW_ISSUES[0]!],
-        sessions: [taskLinkedSession, { ...taskLinkedSession, id: "r-orphan", title: "Loose scratch run", tasks: [] }],
-      },
-    });
-    renderWithProviders(<TasksPage />, storeWithOrphan);
-    const orphanBox = screen.getByTestId("tasks-orphan-sessions");
-    expect(orphanBox).toHaveTextContent("Loose scratch run");
-    expect(orphanBox).toHaveTextContent("Track as task");
+  it("finds a room's own agent threads by thread room, then project room, then the main room", () => {
+    const rooms = [
+      ...(buildPreviewState(1).rooms ?? []),
+      { id: 40, name: "E-401 thread", unread: 0, needs: 0, busy: false, active: true, parent: 4, task: 401 },
+    ];
+    const base = { ...PREVIEW_ISSUES[0]!, owner: "assistant", status: "todo" as const, live: null, plan: null, threadRoom: null };
+    const inThread = { ...base, id: 401, pid: 11, threadRoom: 40 };
+    const byProject = { ...base, id: 402, pid: 11 };
+    const loose = { ...base, id: 403, pid: null };
+    const finished = { ...base, id: 404, pid: 11, status: "done" as const };
+    const input = { issues: [inThread, byProject, loose, finished], sessions: [], rooms };
+
+    expect(agentTaskRoomId(inThread, rooms)).toBe(4);
+    expect(collectRoomAgentThreads(3, input).map((t) => t.taskId)).toEqual([402]);
+    expect(collectRoomAgentThreads(4, input).map((t) => t.taskId)).toEqual([401]);
+    expect(collectRoomAgentThreads(1, input).map((t) => t.taskId)).toEqual([403]);
+  });
+
+  it("sorts personal tasks into Today, Upcoming, Anytime and Done", () => {
+    const base = { ...PREVIEW_ISSUES[1]!, owner: "owner", status: "todo" as const, section: null, today: false, due: null, decideBy: null };
+    const today = "2026-12-09";
+    const buckets = bucketPersonalTasks(
+      [
+        { ...base, id: 1, title: "late", deadline: "2026-12-07" },
+        { ...base, id: 2, title: "pinned", today: true, deadline: null },
+        { ...base, id: 3, title: "later", deadline: "2026-12-12" },
+        { ...base, id: 4, title: "tomorrow", deadline: "2026-12-10" },
+        { ...base, id: 5, title: "someday", deadline: null },
+        { ...base, id: 6, title: "done", deadline: null, status: "done" as const, doneAt: "2026-12-08T10:00:00Z" },
+        { ...base, id: 7, title: "theirs", owner: "assistant", deadline: "2026-12-09" },
+      ],
+      today,
+    );
+    expect(buckets.today.map((t) => t.id)).toEqual([1, 2]);
+    expect(buckets.upcoming.map((g) => [g.day, g.tasks.map((t) => t.id)])).toEqual([
+      ["2026-12-10", [4]],
+      ["2026-12-12", [3]],
+    ]);
+    expect(buckets.anytime.map((t) => t.id)).toEqual([5]);
+    expect(buckets.done.map((t) => t.id)).toEqual([6]);
+    expect(deadlineTone("2026-12-07", today)).toBe("overdue");
+    expect(deadlineLabel("2026-12-07", today)).toBe("2d late");
+    expect(deadlineLabel("2026-12-10", today)).toBe("Tomorrow");
+    expect(effortOf("small")).toBe("S");
+    expect(effortOf("XL")).toBe("L");
+    expect(nextMonday("2026-12-09")).toBe("2026-12-14");
+    expect(
+      openPersonalTasks([
+        { ...base, id: 8 },
+        { ...base, id: 9, owner: "assistant" },
+      ]).map((t) => t.id),
+    ).toEqual([8]);
   });
 });
 

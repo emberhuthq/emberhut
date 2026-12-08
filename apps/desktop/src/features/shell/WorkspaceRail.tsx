@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, LivingEmberMark, Tooltip, cn } from "@/design-system/index.ts";
 import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { LiveAgentRailDot } from "./LiveAgentPill.tsx";
 import { listSidebarRooms } from "./sidebarRooms.ts";
 import { SystemHealthPopover } from "./SystemHealthPopover.tsx";
 import { useShellCounts } from "./useShellCounts.ts";
@@ -190,6 +191,7 @@ export function WorkspaceRail({ isMac }: WorkspaceRailProps) {
       </div>
 
       <div className="eh-no-drag mt-auto flex flex-col items-center gap-1">
+        <LiveAgentRailDot />
         <SystemHealthPopover />
         <RailButton
           label="Settings"
