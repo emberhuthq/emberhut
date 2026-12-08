@@ -380,6 +380,41 @@ export function SettingsEmberPane() {
         </CardBody>
       </Card>
 
+      {/* Weekly review: the report and goals live here and in Spotlight, not in the daily sidebar. */}
+      <Card data-testid="settings-weekly-review">
+        <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
+              <Icon name="compass" weight="duotone" className="h-4 w-4 text-[var(--eh-text-muted)]" />
+              <span>Weekly Review &amp; Goals</span>
+            </div>
+            <p className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
+              What you finished this week, the 8-week trend, and your ranked goals with their weekly rings.
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="settings-open-weekly-report"
+              iconLeft={<Icon name="compass" className="h-3.5 w-3.5" />}
+              onClick={() => store.getState().navigate({ kind: "report" })}
+            >
+              Weekly Report
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="settings-open-goals"
+              iconLeft={<Icon name="target" className="h-3.5 w-3.5" />}
+              onClick={() => store.getState().navigate({ kind: "goals" })}
+            >
+              Goals{(state?.goals?.length ?? 0) > 0 ? ` · ${state?.goals?.length}` : ""}
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
+
       {/* Sidebar visibility */}
       <Card>
         <CardBody className="flex flex-col gap-3 py-3.5">

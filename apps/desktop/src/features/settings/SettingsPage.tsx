@@ -31,7 +31,7 @@ const SETTINGS_NAV: readonly NavMeta[] = [
     id: "ember",
     group: "General",
     label: "Ember & Chat",
-    keywords: "name busy queue interrupt models room sidebar goals projects",
+    keywords: "name busy queue interrupt models room sidebar goals projects weekly report review progress rings",
     icon: <Icon name="sliders" className="h-4 w-4" />,
   },
   {

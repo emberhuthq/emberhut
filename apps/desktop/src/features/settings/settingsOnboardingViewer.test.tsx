@@ -111,6 +111,27 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     expect(store.getState().route).toEqual({ kind: "approvals" });
   });
 
+  it("opens the Weekly Report and Goals from Settings › Ember & Chat", () => {
+    const { store } = renderInApp(
+      <SettingsPage
+        isMac={false}
+        onStartHut={() => Promise.resolve({ ...NOOP_HUT, running: true })}
+        onStopHut={() => Promise.resolve(NOOP_HUT)}
+        onMintLocalPairCode={() => Promise.resolve("PAIR-1122")}
+        onSyncServerTheme={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("settings-weekly-review")).toHaveTextContent("Weekly Review & Goals");
+    fireEvent.click(screen.getByTestId("settings-open-weekly-report"));
+    expect(store.getState().route).toEqual({ kind: "report" });
+    fireEvent.click(screen.getByTestId("settings-open-goals"));
+    expect(store.getState().route).toEqual({ kind: "goals" });
+
+    // Searching Settings for the report finds the pane that holds it.
+    fireEvent.change(screen.getByLabelText("Search settings"), { target: { value: "weekly report" } });
+    expect(screen.getByTestId("settings-nav-ember")).toBeInTheDocument();
+  });
+
   it("advances OnboardingFlow across Choose AI, optional Account & Personalize steps and finishes into Room 1", () => {
     const { store } = renderInApp(
       <OnboardingFlow

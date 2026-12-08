@@ -123,7 +123,8 @@ export interface WorkspaceSidebarProps {
 /**
  * The open sidebar (244px): the ember's menu, a flat primary group (Chat, Needs You, Tasks), Rooms, then two quiet folded
  * groups (Work, Tools) and a quiet footer that only speaks up when the connection is degraded. Memory, Connections,
- * Agents & Approvals, Devices and Activity live in Settings; Approvals also under Needs You, Goals in the Weekly Report.
+ * Agents & Approvals, Devices, Activity and the Weekly Review & Goals live in Settings (and Spotlight); Approvals also
+ * under Needs You.
  */
 export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const store = useWorkspaceStoreApi();
@@ -451,13 +452,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             selected={route.kind === "people" || route.kind === "person"}
             leading={<Icon name="users" className={ICON} />}
             onClick={() => navigateTo({ kind: "people" })}
-          />
-          <NavRow
-            data-testid="sidebar-nav-report"
-            title={PHASE_ROUTE_META.report.label}
-            selected={route.kind === "report" || route.kind === "goals" || route.kind === "goal"}
-            leading={<Icon name="compass" className={ICON} />}
-            onClick={() => navigateTo({ kind: "report" })}
           />
         </SidebarGroup>
 
