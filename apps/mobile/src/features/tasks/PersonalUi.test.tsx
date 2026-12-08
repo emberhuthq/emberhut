@@ -2,7 +2,8 @@ import { createRequire } from "node:module";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ASSISTANT, OWNER, taskKey, type EmberhutState, type Issue } from "@/api";
-import { RoomThreadsStrip } from "@/features/chat/RoomThreadsStrip";
+import { RoomIsland } from "@/features/chat/RoomIsland";
+import type { RoomThread } from "@/features/chat/roomThreads";
 import { liveWork } from "@/features/liveWork/liveWork";
 import { LiveWorkPill } from "@/features/liveWork/LiveWorkPill";
 import { PersonalTaskRow } from "./PersonalTaskRow";
@@ -19,7 +20,8 @@ type Props = {
 };
 
 vi.mock("react-native", () => ({
-  StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles, hairlineWidth: 1 },
+  StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles, hairlineWidth: 1, absoluteFill: {} },
+  LayoutAnimation: { configureNext: () => undefined, Presets: { easeInEaseOut: {} } },
   View: ({ children, testID, accessibilityLabel, style }: Props) => (
     <div data-testid={testID} aria-label={accessibilityLabel} data-style={JSON.stringify(style ?? null)}>
       {children as ReactNode}
@@ -57,6 +59,13 @@ vi.mock("@/theme", () => ({
       textSecondary: "#AAAAAA",
       textTertiary: "#777777",
       accent: "#6E6CF0",
+      focal: "#6E6CF0",
+      statusWarning: "#F5C46B",
+      track: "#222222",
+      surfaceL1: "#111111",
+      shadow: "#000000",
+      controlFill: "#222222",
+      borderLight: "#222222",
       statusWarningBg: "#3A2A10",
       statusWarningText: "#F5C46B",
     },
@@ -136,30 +145,48 @@ describe("the live pill", () => {
   });
 });
 
-describe("the room's thread strip", () => {
-  it("hides with no threads and lists them with their plan progress", () => {
-    expect(renderToStaticMarkup(<RoomThreadsStrip threads={[]} onOpen={noop} />)).toBe("");
-    const html = renderToStaticMarkup(
-      <RoomThreadsStrip
-        threads={[
-          {
-            task: 9,
-            key: taskKey(9),
-            title: "Draft the launch post",
-            status: "working",
-            running: true,
-            planDone: 2,
-            planTotal: 5,
-            threadRoom: 40,
-            lastAt: null,
-          },
-        ]}
-        onOpen={noop}
-      />,
-    );
-    expect(html).toContain("Active in this room");
-    expect(html).toContain("1 working · 1 thread");
+describe("the room's Dynamic Island", () => {
+  const thread = (task: number, fields: Partial<RoomThread> = {}): RoomThread => ({
+    task,
+    key: taskKey(task),
+    title: `Thread ${task}`,
+    status: "working",
+    running: false,
+    waiting: false,
+    step: null,
+    planDone: null,
+    planTotal: null,
+    threadRoom: null,
+    lastAt: null,
+    ...fields,
+  });
+  const threads = [
+    thread(9, { title: "Draft the launch post", running: true, planDone: 2, planTotal: 5, step: "Write the intro" }),
+    thread(10, { title: "Pick a hero image", status: "waiting", waiting: true, planDone: 1, planTotal: 3 }),
+  ];
+
+  it("draws nothing for a room with no threads", () => {
+    expect(renderToStaticMarkup(<RoomIsland threads={[]} roomName="Launch" onOpen={noop} />)).toBe("");
+  });
+
+  it("shows a compact pill: the lead thread, its n/m and +N", () => {
+    const html = renderToStaticMarkup(<RoomIsland threads={threads} roomName="Launch" onOpen={noop} />).replace(/<!-- -->/g, "");
+    expect(html).toContain('data-testid="room-island-pill"');
     expect(html).toContain("Draft the launch post");
-    expect(html).toContain("<span>2/5</span>");
+    expect(html).toContain("2/5");
+    expect(html).toContain("+1");
+    expect(html).not.toContain("Pick a hero image");
+  });
+
+  it("opens into a card listing every thread with its step", () => {
+    const html = renderToStaticMarkup(<RoomIsland threads={threads} roomName="Launch" onOpen={noop} initiallyOpen />).replace(
+      /<!-- -->/g,
+      "",
+    );
+    expect(html).toContain('data-testid="room-island-card"');
+    expect(html).toContain("Active in Launch");
+    expect(html).toContain("2/5 · Write the intro");
+    expect(html).toContain("1/3 · Waiting on you");
+    expect(html).not.toContain('data-testid="room-island-pill"');
   });
 });

@@ -4,12 +4,13 @@ import { cn, useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { FailedOutgoing } from "@/state/workspaceStore.ts";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
+import { useRoomAgentThreads } from "@/features/shell/liveAgentWork.ts";
 import { AskHome } from "./agent/AskHome.tsx";
 import { RoomAsks } from "./agent/RoomAsks.tsx";
 import { Composer, classifyAttachmentKind } from "./Composer.tsx";
 import { BranchTaskDialog } from "./BranchTaskDialog.tsx";
 import { LivePlanDock } from "./LivePlanDock.tsx";
-import { RoomThreadsStrip } from "./RoomThreadsStrip.tsx";
+import { ROOM_ISLAND_CLEARANCE, RoomIsland } from "./RoomIsland.tsx";
 import { MessageList } from "./MessageList.tsx";
 import { QueuedMessagesTray } from "./QueuedMessagesTray.tsx";
 import { ReportSplitPane } from "./ReportSplitPane.tsx";
@@ -102,6 +103,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
   const isWorking = Boolean(liveTurn || (state?.room === roomId && state.busy));
   const pinnedIds = new Set(pinned.map((p) => p.id));
   const isEmptyRoom = messages.length === 0 && !liveTurn && failedSends.length === 0;
+  const hasIsland = useRoomAgentThreads(roomId).length > 0;
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Suggestions, templates and card escapes only ever prefill the composer; sending stays with the user.
@@ -187,7 +189,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
             </div>
           )}
 
-          <RoomThreadsStrip roomId={roomId} />
+          <RoomIsland roomId={roomId} roomName={roomName} />
 
           {isEmptyRoom ? (
             <AskHome
@@ -270,6 +272,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
                 onConnectHut={() => store.getState().navigate({ kind: "connect" })}
                 connectionMode={connectionMode}
                 isMac={isMac}
+                topClearance={hasIsland ? ROOM_ISLAND_CLEARANCE : undefined}
               />
 
               {liveTurn?.plan && liveTurn.plan.length > 0 && <LivePlanDock items={liveTurn.plan} />}

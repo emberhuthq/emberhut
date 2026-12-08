@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
-import { RoomThreadsStrip } from "@/features/chat/RoomThreadsStrip.tsx";
+import { RoomIsland } from "@/features/chat/RoomIsland.tsx";
 import { TaskDetailPage } from "@/features/tasks/TaskDetailPage.tsx";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
@@ -99,20 +99,38 @@ describe("Tasks badge", () => {
 });
 
 describe("Room-scoped agent work", () => {
-  it("lists a room's own agent threads, opening each into its Task Thread", () => {
-    const store = renderWith(<RoomThreadsStrip roomId={3} />);
-    const strip = screen.getByTestId("room-threads-strip");
-    expect(strip).toHaveTextContent("Active in this room");
-    expect(strip).toHaveTextContent("1 working");
-    expect(within(strip).getByTestId("room-thread-301")).toHaveTextContent("3/7");
-    expect(within(strip).getByTestId("room-thread-302")).toHaveTextContent("Waiting on you");
-    fireEvent.click(within(strip).getByTestId("room-thread-301"));
+  it("floats a compact island with the lead thread, its progress and +N, opening into every thread", () => {
+    const store = renderWith(<RoomIsland roomId={3} roomName="Design System" />);
+    const pill = screen.getByTestId("room-island-pill");
+    // The running thread leads; one of the others waits on you, so the dot is amber.
+    expect(pill).toHaveTextContent("Ship the onboarding checklist redesign");
+    expect(pill).toHaveTextContent("3/7");
+    expect(screen.getByTestId("room-island-more")).toHaveTextContent("+2");
+    expect(pill.querySelector("[data-tone]")).toHaveAttribute("data-tone", "waiting");
+
+    fireEvent.click(pill);
+    const island = screen.getByTestId("room-island");
+    expect(island).toHaveAttribute("data-open", "true");
+    expect(island).toHaveTextContent("Active in Design System");
+    expect(within(island).getByTestId("room-thread-301")).toHaveTextContent("3/7 · Write component tests");
+    expect(within(island).getByTestId("room-thread-302")).toHaveTextContent("2/4 · Waiting on you");
+    expect(within(island).getByTestId("room-thread-303")).toHaveTextContent("0/4 · Not started");
+
+    // Escape and a click outside fold it back.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByTestId("room-island")).toHaveAttribute("data-open", "false");
+    fireEvent.click(screen.getByTestId("room-island-pill"));
+    fireEvent.mouseDown(document.body);
+    expect(screen.getByTestId("room-island")).toHaveAttribute("data-open", "false");
+
+    fireEvent.click(screen.getByTestId("room-island-pill"));
+    fireEvent.click(screen.getByTestId("room-thread-301"));
     expect(store.getState().route).toEqual({ kind: "task", taskId: 301 });
   });
 
-  it("stays away from a room with no agent threads", () => {
-    renderWith(<RoomThreadsStrip roomId={7} />);
-    expect(screen.queryByTestId("room-threads-strip")).not.toBeInTheDocument();
+  it("draws nothing in a room with no agent threads", () => {
+    renderWith(<RoomIsland roomId={7} roomName="Launch Checklist" />);
+    expect(screen.queryByTestId("room-island")).not.toBeInTheDocument();
   });
 
   it("launches Run on device from the room's menu", () => {

@@ -42,6 +42,8 @@ export interface MessageListProps {
   onConnectHut: () => void;
   connectionMode?: ConnectionMode;
   isMac: boolean;
+  /** Space kept above the first message for something floating over the list's top (the room's island). */
+  topClearance?: number;
 }
 
 /** 28px after the user's turns, 24px after the assistant's, tighter after event batches. */
@@ -78,6 +80,7 @@ export function MessageList({
   onOpenExternal,
   onConnectHut,
   connectionMode = "preview",
+  topClearance,
   isMac,
 }: MessageListProps) {
   const store = useWorkspaceStoreApi();
@@ -346,6 +349,7 @@ export function MessageList({
         onKeyUp={refreshSelection}
         data-testid="chat-message-list"
         className="flex-1 overflow-y-auto px-4 pt-7 pb-2"
+        style={topClearance ? { paddingTop: topClearance } : undefined}
       >
         <div className="mx-auto flex w-full max-w-column flex-col">
           {/* Earlier History Pagination Button */}

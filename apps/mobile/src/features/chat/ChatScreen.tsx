@@ -75,7 +75,7 @@ import { QuoteSelectionSheet } from "./QuoteSelectionSheet";
 import { appendChatQuote, removeChatQuote } from "./quoteSelection";
 import { quoteExcerptOf, quoteOf } from "./rows";
 import { roomThreads, type RoomThread } from "./roomThreads";
-import { RoomThreadsStrip } from "./RoomThreadsStrip";
+import { ROOM_ISLAND_CLEARANCE, RoomIsland } from "./RoomIsland";
 import { emberhutStatus } from "./status";
 import { TaskThreadBar } from "./TaskThreadBar";
 import { useSeen } from "./useSeen";
@@ -321,7 +321,6 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const [connectionPillHeight, setConnectionPillHeight] = useState(40);
   const [runtimeBarHeight, setRuntimeBarHeight] = useState(36);
   const [threadBarHeight, setThreadBarHeight] = useState(0);
-  const [stripHeight, setStripHeight] = useState(0);
   const [pinnedRoom, setPinnedRoom] = useState(room);
   const [pinnedBarHeight, setPinnedBarHeight] = useState(36);
   const [pinnedSheetOpen, setPinnedSheetOpen] = useState(false);
@@ -364,7 +363,8 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     hasRuntimeBar,
     runtimeBarHeight,
     hasThreadBar: Boolean(thread) || threads.length > 0,
-    threadBarHeight: thread ? threadBarHeight : stripHeight,
+    // The room's island floats; the list only keeps its compact pill's clearance free.
+    threadBarHeight: thread ? threadBarHeight : ROOM_ISLAND_CLEARANCE,
     pinnedCount: pinned.length,
     pinnedBarHeight,
   });
@@ -480,11 +480,6 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           />
         </View>
       ) : null}
-      {!thread && threads.length > 0 ? (
-        <View style={{ position: "absolute", left: 0, right: 0, top: threadBarTop }}>
-          <RoomThreadsStrip key={room} threads={threads} onOpen={openRoomThread} onHeightChange={setStripHeight} />
-        </View>
-      ) : null}
       {pinned.length > 0 ? (
         <View style={{ position: "absolute", left: 0, right: 0, top: pinnedBarTop }}>
           <PinnedMessagesBar
@@ -494,6 +489,12 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
             onOpenList={() => setPinnedSheetOpen(true)}
             onHeightChange={setPinnedBarHeight}
           />
+        </View>
+      ) : null}
+      {/* Above the pinned bar, so the island's open card floats over it. */}
+      {!thread && threads.length > 0 ? (
+        <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: threadBarTop }}>
+          <RoomIsland key={room} threads={threads} roomName={name} onOpen={openRoomThread} />
         </View>
       ) : null}
       {/* The message box floats over the list's end, in glass, so the conversation scrolls under it. Where nothing is
