@@ -7,6 +7,7 @@ import { fetch } from "expo/fetch";
 import * as SecureStore from "expo-secure-store";
 import { AppState, Platform } from "react-native";
 import { getAccountBearerToken } from "@/account/accountStatus";
+import { createLiteTokenForwarder } from "@/account/liteToken";
 import {
   AuthSession,
   createApi,
@@ -123,7 +124,13 @@ const http = createServerHttp({
   uploadFile: mobileTransport.uploadFile,
   dialect,
 });
-export const api = createApi(http.inUse);
+// The account's sign-in token for Ember Lite: handed to Home in memory, never kept on the phone (src/account/liteToken.ts).
+export const liteTokenForwarder = createLiteTokenForwarder({
+  getToken: getAccountBearerToken,
+  put: (token) => api.focus.putLiteToken(token),
+  log: logError,
+});
+export const api = createApi(http.inUse, { liteToken: () => liteTokenForwarder.token() });
 
 export function refreshConnectRoutes(): Promise<boolean> {
   return auth.accessToken().then((token) => mobileTransport.refreshRoutes(token));

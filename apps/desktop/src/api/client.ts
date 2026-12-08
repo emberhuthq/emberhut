@@ -72,12 +72,16 @@ import type {
   ExternalPluginsPage,
   ExternalThreadActivity,
   FactsPage,
+  EngineSetupJob,
+  FocusConfigUpdate,
+  FocusConfigView,
   FocusEdgeCreateRequest,
   FocusFrameActionRequest,
   FocusRoomStateResponse,
   FocusStepMutationRequest,
   FocusSummaryResponse,
   FocusSweepResponse,
+  FocusTestResult,
   FolderListing,
   FolderRoots,
   ForgetPreview,
@@ -239,6 +243,8 @@ export class EmberhutApiClient {
   private readonly auth: AuthHandler | null;
   private readonly fetchFn: typeof fetch;
   private readonly stateCache = new Map<number, { etag: string; state: EmberhutState }>();
+  /** The account sign-in token for Ember Lite, held in memory only and sent with each turn. */
+  private liteToken: string | null = null;
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
@@ -249,6 +255,10 @@ export class EmberhutApiClient {
 
   setAccessToken(token: string | null): void {
     this.accessToken = token;
+  }
+
+  setLiteToken(token: string | null): void {
+    this.liteToken = token;
   }
 
   getBaseUrl(): string {
@@ -506,6 +516,36 @@ export class EmberhutApiClient {
 
   createFocusEdge(request: FocusEdgeCreateRequest): Promise<FocusRoomStateResponse> {
     return this.post<FocusRoomStateResponse>("/api/plugins/focus/edges", request);
+  }
+
+  getFocusConfig(signal?: AbortSignal): Promise<FocusConfigView> {
+    return this.get<FocusConfigView>("/api/plugins/focus/config", undefined, signal ? { signal } : undefined);
+  }
+
+  setFocusConfig(update: FocusConfigUpdate): Promise<FocusConfigView> {
+    return this.put<FocusConfigView>("/api/plugins/focus/config", update);
+  }
+
+  /** Tests `update` when given (unsaved values), else the saved config. */
+  testFocusConfig(update?: FocusConfigUpdate): Promise<FocusTestResult> {
+    return this.post<FocusTestResult>("/api/plugins/focus/test", update, { timeoutMs: 45_000 });
+  }
+
+  /** Hands the hut the account sign-in token for Ember Lite (`null` on sign-out); the hut keeps it in memory. */
+  putLiteToken(token: string | null): Promise<{ signedIn: boolean }> {
+    return this.put<{ signedIn: boolean }>("/api/account/lite-token", { token });
+  }
+
+  startEngineSetup(machine: string, engine: EngineSetupJob["engine"]): Promise<EngineSetupJob> {
+    return this.post<EngineSetupJob>(`/api/runners/${encodeURIComponent(machine)}/setup-engine`, { engine });
+  }
+
+  getEngineSetup(machine: string, jobId: string, signal?: AbortSignal): Promise<EngineSetupJob> {
+    return this.get<EngineSetupJob>(
+      `/api/runners/${encodeURIComponent(machine)}/setup-engine/${encodeURIComponent(jobId)}`,
+      undefined,
+      signal ? { signal } : undefined,
+    );
   }
 
   /** Clears legacy word-sliced noise and stale candidates from a room's Focus state. */
@@ -779,14 +819,12 @@ export class EmberhutApiClient {
   }
 
   postTalk(body: TalkRequest): Promise<TalkResult> {
-    return this.post<TalkResult>(
-      "/api/talk",
-      {
-        ...body,
-        files: body.files.map(fileForSend),
-      },
-      { timeoutMs: 30_000 },
-    );
+    return this.jsonRequest<TalkResult>("/api/talk", {
+      method: "POST",
+      timeoutMs: 30_000,
+      body: JSON.stringify({ ...body, files: body.files.map(fileForSend) }),
+      ...(this.liteToken ? { headers: { "X-Ember-Lite-Token": this.liteToken } } : {}),
+    });
   }
 
   steerThread(roomId: number, request: ThreadSteerRequest): Promise<ThreadSteerReply> {

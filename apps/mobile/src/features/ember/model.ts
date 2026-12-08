@@ -52,6 +52,8 @@ export interface ModelRow {
   disabled: boolean;
   /** What choosing it sends: a model, or null for the default. */
   choice: ModelChoice | null;
+  /** Why the room's target can't run it, when Ember can set that up for you ("Set up" beside it). */
+  setup?: UnavailableModel;
 }
 
 /** What an option's row says under it: why it can't answer, else where it runs. */
@@ -61,7 +63,8 @@ function optionDetail(option: ModelOption, targetWhy?: string): string | undefin
   return option.accounts.length > 0 ? `On ${option.accounts.join(", then ")}` : undefined;
 }
 
-function optionRow(option: ModelOption, checked: boolean, targetWhy?: string): ModelRow {
+function optionRow(option: ModelOption, checked: boolean, onTarget?: UnavailableModel): ModelRow {
+  const targetWhy = onTarget?.why;
   const unavailable = targetWhy !== undefined || !option.available;
   return {
     key: `${option.provider}/${option.model}`,
@@ -70,6 +73,7 @@ function optionRow(option: ModelOption, checked: boolean, targetWhy?: string): M
     checked,
     disabled: unavailable,
     choice: choiceOf(option),
+    ...(onTarget?.canAutoSetup && onTarget.machine && onTarget.missingEngine ? { setup: onTarget } : {}),
   };
 }
 
@@ -78,10 +82,13 @@ export function roomOwn(model: EmberModel, room: number): ModelChoice | undefine
   return model.rooms.find((r) => r.room === room)?.own ?? undefined;
 }
 
-/** A room's picker: "Use default (…)" first, then every option, the one answering checked; models unavailable on the room's target are greyed with their reason. */
+/**
+ * A room's picker: "Use default (…)" first, then every option, the one answering checked; models unavailable on the
+ * room's target are greyed with their reason, and offer to be set up when Ember can do that.
+ */
 export function roomRows(model: EmberModel, room: number, unavailable: readonly UnavailableModel[] = []): ModelRow[] {
   const own = roomOwn(model, room);
-  const byModel = new Map(unavailable.map((u) => [u.model, u.why]));
+  const byModel = new Map(unavailable.map((u) => [u.model, u]));
   return [
     {
       key: "default",

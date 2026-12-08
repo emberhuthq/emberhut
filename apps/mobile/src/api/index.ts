@@ -6,7 +6,9 @@ import { browserEndpoints } from "./endpoints/browser";
 import { chatEndpoints } from "./endpoints/chat";
 import { deviceEndpoints } from "./endpoints/devices";
 import { emberEndpoints } from "./endpoints/ember";
+import { engineSetupEndpoints } from "./endpoints/engineSetup";
 import { fileEndpoints } from "./endpoints/files";
+import { focusEndpoints } from "./endpoints/focus";
 import { healthDataEndpoints } from "./endpoints/healthData";
 import { machineEndpoints } from "./endpoints/machines";
 import { noteEndpoints } from "./endpoints/notes";
@@ -19,13 +21,18 @@ import { taskViewEndpoints } from "./endpoints/taskViews";
 import { themeEndpoints } from "./endpoints/theme";
 import type { EmberhutHttp } from "./http";
 
+export interface ApiOptions {
+  /** The account's sign-in token for Ember Lite, sent with each message; null when signed out. Kept in memory only. */
+  liteToken?: () => Promise<string | null>;
+}
+
 /** Every endpoint the app uses, grouped as the server's routes are. */
-export function createApi(http: EmberhutHttp) {
+export function createApi(http: EmberhutHttp, options: ApiOptions = {}) {
   return {
     http,
     auth: authEndpoints(http),
     state: stateEndpoints(http),
-    chat: chatEndpoints(http),
+    chat: chatEndpoints(http, options.liteToken),
     files: fileEndpoints(http),
     tasks: taskEndpoints(http),
     taskViews: taskViewEndpoints(http),
@@ -37,6 +44,8 @@ export function createApi(http: EmberhutHttp) {
     machines: machineEndpoints(http),
     theme: themeEndpoints(http),
     ember: emberEndpoints(http),
+    engineSetup: engineSetupEndpoints(http),
+    focus: focusEndpoints(http),
     agents: agentEndpoints(http),
     agentProvider: agentProviderEndpoints(http),
     approvals: approvalEndpoints(http),
@@ -91,6 +100,7 @@ export {
   ASSISTANT,
   EXTERNAL_THREADS_GROUP,
   LINK_SCHEME,
+  LITE_TOKEN_HEADER,
   LOOKING_HEADER,
   OWNER,
   PLAN_HISTORY_OPENINGS,

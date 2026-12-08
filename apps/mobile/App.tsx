@@ -7,6 +7,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 import { AccountProvider } from "@/account/AccountProvider";
+import { LiteTokenSync } from "@/account/LiteTokenSync";
 import { UndoToast } from "@/features/needsYou/UndoToast";
 import { inBackground } from "@/log";
 import { RootStack, linking } from "@/navigation/RootStack";
@@ -69,6 +70,7 @@ export default function App() {
       <KeyboardProvider>
         <QueryClientProvider client={queryClient}>
           <AccountProvider>
+            <LiteTokenSync />
             <ThemeProvider appearance={page.choice.appearance} tokens={page.tokens} choice={page.choice}>
               {starting || !transparencyKnown ? null : <Navigation />}
             </ThemeProvider>

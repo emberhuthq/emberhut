@@ -38,6 +38,8 @@ export const queryKeys = {
   agentProvider: ["agentProvider"] as const,
   /** The ember's model: the default, each room's and the options. */
   emberModel: ["emberModel"] as const,
+  /** How Focus reads messages, and how that stands now. */
+  focusConfig: ["focusConfig"] as const,
   /** The execution target page for `room` (`GET /api/rooms/{id}/target`). */
   roomTarget: (room: number) => ["roomTarget", room] as const,
   /** Every room target query. */

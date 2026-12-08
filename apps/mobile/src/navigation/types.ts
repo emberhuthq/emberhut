@@ -67,6 +67,8 @@ export type RootStackParamList = {
   /** Your ember's model: the default for every room, and the rooms with their own. */
   EmberModel: undefined;
   TasksModel: undefined;
+  /** Focus: how it keeps track of what each room is working on, and how it reads messages. */
+  Focus: undefined;
   /** Phone push status and every room's notification settings. */
   Notifications: undefined;
   /** Per-room notification rules, mute duration presets, sound, preview privacy, and icon. */

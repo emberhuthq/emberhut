@@ -20,16 +20,19 @@ import type {
   ThreadSteerReply,
   ThreadSteerRequest,
 } from "../types";
+import { LITE_TOKEN_HEADER } from "../wire";
 
-export function chatEndpoints(http: EmberhutHttp) {
+export function chatEndpoints(http: EmberhutHttp, liteToken?: () => Promise<string | null>) {
   return {
     /** The 60 messages before `before`, or the newest 60 after `after` (0: the newest page). */
     history(room: number, page: { before: number } | { after: number }): Promise<ChatPage> {
       return http.get<ChatPage>("/api/history", { room, ...page });
     },
     /** The whole file objects go back: the server only accepts files from its uploads folder. */
-    talk(request: TalkRequest): Promise<TalkResult> {
-      return http.post<TalkResult>("/api/talk", { ...request, files: request.files.map(fileForSend) }, { timeoutMs: 30_000 });
+    async talk(request: TalkRequest): Promise<TalkResult> {
+      const token = liteToken ? await liteToken().catch(() => null) : null;
+      const headers = token ? { [LITE_TOKEN_HEADER]: token } : undefined;
+      return http.post<TalkResult>("/api/talk", { ...request, files: request.files.map(fileForSend) }, { timeoutMs: 30_000, headers });
     },
     /** POST /api/messages/{id}/branch: branch a room message into a task and its anchored thread. */
     branchMessage(messageId: number, request: BranchTaskRequest): Promise<BranchTaskReply> {

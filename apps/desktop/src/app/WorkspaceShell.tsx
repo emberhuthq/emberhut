@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import { cn } from "@/design-system/index.ts";
 import { clampFixedPaneWidth } from "@/design-system/primitives/splitPaneMath.ts";
 import type { ThemePage } from "@/design-system/theme/types.ts";
+import { useLiteTokenForwarding } from "@/features/account/useLiteTokenForwarding.ts";
 import { FileViewerHost } from "@/features/fileViewer/FileViewerModal.tsx";
 import { QuickNoteModal } from "@/features/quickNote/QuickNoteModal.tsx";
 import { SpotlightDialog } from "@/features/shell/SpotlightDialog.tsx";
@@ -75,6 +76,7 @@ export function WorkspaceShell({
   const sidebarOpen = useWorkspace((s) => s.sidebarOpen);
   const sidebarWidth = useWorkspace((s) => s.sidebarWidth);
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  useLiteTokenForwarding();
 
   const settingsOpen = route.kind === "settings";
   const panelRoute = settingsOpen ? pageUnderSettings(history, activeRoom) : route;

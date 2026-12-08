@@ -87,6 +87,22 @@ describe("a room's model picker", () => {
     const sonnetRow = rows.find((r) => r.label === "Claude Sonnet 5.5");
     expect(sonnetRow?.disabled).toBe(true);
     expect(sonnetRow?.detail).toBe("The workstation's runner has no ACP agent");
+    expect(sonnetRow?.setup).toBeUndefined();
+  });
+
+  it("offers to set up a model Ember can install on the device, with the plain reason under it", () => {
+    const missing = {
+      model: "gemini-pro-orchestrator-neon",
+      why: "Gemini isn't set up on Workstation yet",
+      missingEngine: "acp" as const,
+      machine: "ws",
+      deviceLabel: "Workstation",
+      canAutoSetup: true,
+    };
+    const neonRow = roomRows(model, 1, [missing]).find((r) => r.label === "Gemini Neon");
+    expect(neonRow).toMatchObject({ disabled: true, detail: "Gemini isn't set up on Workstation yet", setup: missing });
+    const manual = roomRows(model, 1, [{ ...missing, canAutoSetup: false }]).find((r) => r.label === "Gemini Neon");
+    expect(manual?.setup).toBeUndefined();
   });
 });
 

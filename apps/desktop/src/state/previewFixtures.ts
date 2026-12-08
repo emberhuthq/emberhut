@@ -442,7 +442,8 @@ export const PREVIEW_MODELS: EmberModel = {
   options: [
     { provider: "claude", model: "claude-opus-4-5", label: "Claude Opus 4.5", accounts: ["primary"], available: true },
     { provider: "claude", model: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", accounts: ["primary"], available: true },
-    { provider: "gemini", model: "gemini-2.5-pro", label: "Gemini 2.5 Pro", accounts: ["acp"], available: true },
+    { provider: "gemini", model: "gemini-2.5-pro", label: "Gemini 2.5 Pro", accounts: ["acp"], available: false },
+    { provider: "gemini", model: "gemini-2.5-flash", label: "Gemini 2.5 Flash", accounts: ["acp"], available: false },
   ],
   rooms: PREVIEW_ROOMS.map((r) => ({
     room: r.id,
@@ -459,10 +460,20 @@ export const PREVIEW_ROOM_TARGET: RoomTargetPage = {
   current: { label: "Server (auto)", online: true, own: false, machine: null, folder: null },
   pinnable: true,
   huts: [
-    { machine: "workstation-1", label: "Workstation", online: true, acp: true },
-    { machine: "build-box", label: "Build Runner", online: false },
+    { machine: "workstation-1", label: "Workstation", online: true, acp: false },
+    { machine: "home-pc", label: "Home PC", online: true, acp: true },
+    { machine: "build-box", label: "Build Box", online: false },
   ],
-  unavailable: [],
+  unavailable: ["gemini-2.5-pro", "gemini-2.5-flash"].map((model) => ({
+    model,
+    why: "Gemini isn't set up on Workstation yet",
+    missingEngine: "acp" as const,
+    machine: "workstation-1",
+    deviceLabel: "Workstation",
+    canAutoSetup: true,
+    fallbackMachine: "home-pc",
+    fallbackLabel: "Home PC",
+  })),
 };
 
 export const PREVIEW_ROOM_ACCOUNT: RoomAccountPage = {
@@ -712,6 +723,9 @@ export const PREVIEW_FOCUS_PLUGIN: PluginDescriptor = {
   capabilities: [],
   hooks: [],
   migrations: [],
-  uiSlots: [{ slot: "chat.rightRail", slotId: "focus-stack-rail", title: "Focus Stack", priority: 10 }],
+  uiSlots: [
+    { slot: "chat.rightRail", slotId: "focus-stack-rail", title: "Focus Stack", priority: 10 },
+    { slot: "settings.panel", slotId: "focus-settings", title: "Focus", priority: 10 },
+  ],
   health: { status: "healthy", consecutiveFailures: 0, totalFailures: 0 },
 };

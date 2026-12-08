@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type {
   FocusCandidateView,
-  FocusExtractionStatusView,
   FocusFrameActionRequest,
   FocusFrameView,
   FocusRoomStateResponse,
@@ -9,29 +8,15 @@ import type {
   FocusSweepReport,
   PluginLiveEvent,
 } from "@/api/types.ts";
-import { Badge, Button, Chip, Icon, IconButton, Input, ProgressBar, Tooltip, cn } from "@/design-system/index.ts";
+import { Badge, Button, Chip, Icon, IconButton, Input, ProgressBar, cn } from "@/design-system/index.ts";
 import type { PluginSlotComponentProps } from "@/plugins/registry.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { FocusReadingConfig, previewFocusRoomState, readingMode } from "./FocusReadingConfig.tsx";
 
 const FOCUS_RAIL_OPEN_EVENT = "emberhut:focus-rail-open";
 
 /** Most semantic suggestions the rail shows (the server keeps five as well). */
 const MAX_VISIBLE_CANDIDATES = 5;
-
-const EXTRACTION_COPY: Record<FocusExtractionStatusView["mode"], { icon: "cpu" | "sparkles" | "list-checks"; hint: string }> = {
-  perceive_local: {
-    icon: "cpu",
-    hint: "Perceive reads each message locally; only calibrated goals change Focus.",
-  },
-  llm_structured: {
-    icon: "sparkles",
-    hint: "A semantic model reads each message; acknowledgements and questions never change Focus.",
-  },
-  manual_and_tasks_only: {
-    icon: "list-checks",
-    hint: "Turn reading is off: Focus follows task plans, agent tools and frames you pin.",
-  },
-};
 
 function isStepDone(step: FocusStepView): boolean {
   return step.status === "done" || step.status === "skipped";
@@ -86,6 +71,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [collapsedOverride, setCollapsedOverride] = useState<boolean | null>(null);
+  const [configOpen, setConfigOpen] = useState(false);
 
   const [showCreateForm, setShowCreateForm] = useState(initialOpenCreate);
   const [newTitle, setNewTitle] = useState("");
@@ -99,7 +85,11 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
   }, [initialOpenCreate, roomId]);
 
   const loadState = useCallback(async () => {
-    if (!client || connectionMode === "preview") {
+    if (connectionMode === "preview") {
+      setRoomState((prev) => prev ?? previewFocusRoomState(roomId));
+      return;
+    }
+    if (!client) {
       setRoomState(null);
       return;
     }
@@ -283,7 +273,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
   const returnStack = roomState?.returnStack ?? [];
   const candidates: FocusCandidateView[] = (roomState?.candidates ?? []).slice(0, MAX_VISIBLE_CANDIDATES);
   const extraction = roomState?.extraction;
-  const extractionCopy = extraction ? EXTRACTION_COPY[extraction.mode] : undefined;
+  const reading = extraction ? readingMode(extraction.mode) : undefined;
   const activeTaskId = activeFrame?.taskId ?? null;
   const stepsFromTask = activeTaskId !== null;
   const doneSteps = activeSteps.filter(isStepDone).length;
@@ -303,23 +293,6 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
         <div className="flex min-w-0 items-center gap-1.5">
           <Icon name="layers" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" />
           <span className="shrink-0 text-list font-semibold">Focus</span>
-          {extraction && extractionCopy && (
-            <Tooltip
-              content={
-                extraction.lastAbstainReason ? `${extractionCopy.hint} Last skipped: ${extraction.lastAbstainReason}.` : extractionCopy.hint
-              }
-            >
-              <span data-testid="focus-extraction-mode" data-mode={extraction.mode}>
-                <Badge
-                  tone={extraction.mode === "manual_and_tasks_only" ? "neutral" : "accent"}
-                  icon={<Icon name={extractionCopy.icon} className="h-3 w-3" />}
-                  className="whitespace-nowrap text-micro"
-                >
-                  {extraction.label}
-                </Badge>
-              </span>
-            </Tooltip>
-          )}
           {loading && <Icon name="loader" className="h-3.5 w-3.5 animate-spin text-[var(--eh-text-faint)]" />}
         </div>
         <div className="flex items-center gap-1">
@@ -377,22 +350,47 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
         </div>
       )}
 
-      {extraction?.mode === "manual_and_tasks_only" && (
-        <div
-          data-testid="focus-extraction-off"
-          className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-dashed border-[var(--eh-border)] px-2.5 py-1.5 text-caption text-[var(--eh-text-muted)]"
-        >
-          <span className="leading-snug">Focus follows tasks and what you pin.</span>
-          <Button
-            size="sm"
-            variant="ghost"
-            iconLeft={<Icon name="settings" className="h-3 w-3" />}
-            onClick={() => store.getState().navigate({ kind: "settings", pane: "connections", pluginId: "perceive" })}
-          >
-            Turn on
-          </Button>
-        </div>
-      )}
+      <section data-testid="focus-reading" className="flex flex-col gap-2">
+        <p className="text-caption leading-snug text-[var(--eh-text-muted)]">
+          Focus keeps track of what you&apos;re working on in this room.
+          <br />
+          It follows your messages, task plans and anything you pin, so replies stay on track.
+        </p>
+        {extraction && reading && (
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              data-testid="focus-extraction-mode"
+              data-mode={extraction.mode}
+              aria-expanded={configOpen}
+              aria-label={`How Focus reads: ${reading.label}`}
+              onClick={() => setConfigOpen((v) => !v)}
+              className="min-w-0"
+            >
+              <Badge
+                tone={extraction.mode === "manual_and_tasks_only" ? "neutral" : "accent"}
+                icon={<Icon name={reading.icon} className="h-3 w-3" />}
+                className="whitespace-nowrap text-micro"
+              >
+                {reading.label}
+              </Badge>
+            </button>
+            <Button size="sm" variant="ghost" aria-expanded={configOpen} onClick={() => setConfigOpen((v) => !v)}>
+              {configOpen ? "Done" : "Change"}
+            </Button>
+          </div>
+        )}
+        {extraction?.hint && (
+          <p data-testid="focus-extraction-hint" className="text-micro leading-snug text-[var(--eh-warn)]">
+            {extraction.hint}
+          </p>
+        )}
+        {configOpen && (
+          <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-default)] bg-[var(--eh-card-bg)] p-2.5">
+            <FocusReadingConfig onChanged={(status) => setRoomState((prev) => (prev ? { ...prev, extraction: status } : prev))} />
+          </div>
+        )}
+      </section>
 
       {showCreateForm && (
         <form

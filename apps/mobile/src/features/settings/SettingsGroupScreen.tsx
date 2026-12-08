@@ -9,7 +9,8 @@ import type { RootScreenProps } from "@/navigation/types";
 import { sessionStore } from "@/services";
 import { offlineReason } from "@/state/connection";
 import { useConnection, useSession } from "@/state/hooks";
-import { useEmberhutState } from "@/state/queries";
+import { focusBadge } from "@/features/focus/focus";
+import { useEmberhutState, useFocusConfig } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, Chip, ListRow, Screen, Section, Text, usePullRefresh } from "@/ui";
 import { StageTag } from "@/ui/StageTag";
@@ -179,9 +180,27 @@ function ConnectionsRows() {
   }
   return (
     <>
+      <FocusRow />
       <Environments show="sources" />
       <Switches />
     </>
+  );
+}
+
+/** Focus: how it stands, opening its screen. */
+function FocusRow() {
+  const navigation = useNavigation();
+  const config = useFocusConfig();
+  return (
+    <Section title="Focus">
+      <ListRow
+        key="focus"
+        icon="layers-outline"
+        title="Focus"
+        subtitle={config.data ? focusBadge(config.data.status).label : "Keeps track of what you're working on in each room"}
+        onPress={() => navigation.navigate("Focus")}
+      />
+    </Section>
   );
 }
 

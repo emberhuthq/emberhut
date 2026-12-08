@@ -3,13 +3,21 @@
 export type FocusFrameStatus = "active" | "suspended" | "completed" | "archived";
 export type FocusStepStatus = "todo" | "doing" | "done" | "blocked" | "skipped";
 
-/** How Focus reads owner turns: Perceive's calibrated lift, a structured model endpoint, or
- * neither (Focus then changes only by hand, through agent tools and from task plans). */
-export type FocusExtractionMode = "perceive_local" | "llm_structured" | "manual_and_tasks_only";
+/** How Focus reads owner turns: Ember Lite, Perceive's local lift, the owner's own model endpoint
+ * (`llm_structured` is the older name for it), or neither (Focus then changes only by hand and from task plans). */
+export type FocusExtractionMode = "auto_lite" | "perceive_local" | "custom_endpoint" | "llm_structured" | "manual_and_tasks_only";
+
+/** The reading modes an owner can pick. */
+export type FocusReadingMode = "auto_lite" | "perceive_local" | "custom_endpoint" | "manual_and_tasks_only";
 
 export interface FocusExtractionStatusView {
+  /** What is in effect now. */
   mode: FocusExtractionMode;
+  /** What the owner picked (absent on older servers). */
+  configuredMode?: FocusReadingMode;
   label: string;
+  /** Plain reason when the picked mode is not the one in effect. */
+  hint?: string | null;
   perceiveReady: boolean;
   structuredConfigured: boolean;
   abstainedTurns: number;
@@ -193,4 +201,34 @@ export interface FocusEdgeCreateRequest {
   toKind?: "frame" | "step";
   toId: string;
   weight?: number;
+}
+
+/** `GET/PUT /api/plugins/focus/config`. */
+export interface FocusConfigView {
+  mode: FocusReadingMode;
+  liteUrl: string;
+  signedIn: boolean;
+  customUrl?: string | null;
+  customModel?: string | null;
+  customKeySaved: boolean;
+  setByServer: boolean;
+  perceiveReady: boolean;
+  status: FocusExtractionStatusView;
+}
+
+export interface FocusConfigUpdate {
+  mode: FocusReadingMode;
+  customUrl?: string | null;
+  customModel?: string | null;
+  /** Write-only; never returned. */
+  customKey?: string | null;
+  clearCustomKey?: boolean;
+}
+
+/** `POST /api/plugins/focus/test`. */
+export interface FocusTestResult {
+  ok: boolean;
+  mode: FocusReadingMode;
+  message: string;
+  latencyMs?: number | null;
 }

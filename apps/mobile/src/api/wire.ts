@@ -14,6 +14,9 @@ export const ASSISTANT = "assistant";
 /** The request header that tells the server which room is on screen (GET /api/state). */
 export const LOOKING_HEADER = "X-Emberhut-Looking";
 
+/** The request header a message (POST /api/talk) carries the account's sign-in token for Ember Lite in. */
+export const LITE_TOKEN_HEADER = "X-Ember-Lite-Token";
+
 /** The Android notification channel the server's pushes name. */
 export const PUSH_CHANNEL = "emberhut";
 

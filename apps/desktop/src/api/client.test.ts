@@ -60,6 +60,17 @@ describe("EmberhutApiClient Phase 2 endpoints", () => {
       files: [{ name: "spec.md", url: "/uploads/spec.md", kind: "file", path: "" }],
     });
     expect(fileForSend({ name: "a", url: "/u", kind: "image" })).toEqual({ name: "a", url: "/u", kind: "image", path: "" });
+    expect(calls[0]?.headers.get("X-Ember-Lite-Token")).toBeNull();
+
+    client.setLiteToken("lite-abc");
+    await client.postTalk({ room: 2, text: "again", files: [] });
+    expect(calls[1]?.headers.get("X-Ember-Lite-Token")).toBe("lite-abc");
+    expect(calls[1]?.headers.get("Content-Type")).toBe("application/json");
+
+    await client.putLiteToken(null);
+    expect(calls[2]?.method).toBe("PUT");
+    expect(calls[2]?.url).toBe("http://127.0.0.1:18990/api/account/lite-token");
+    expect(calls[2]?.body).toEqual({ token: null });
   });
 
   it("serializes multi-quote arrays alongside legacy reply fields in postTalk and steerThread", async () => {

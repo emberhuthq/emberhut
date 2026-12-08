@@ -10,6 +10,7 @@ import {
   type ApproverChange,
   type ChatMsg,
   type EmberModelChange,
+  type FocusConfigUpdate,
   type PinMessageReply,
   type PinnedMessage,
   type PoliciesRequest,
@@ -198,6 +199,26 @@ export function useChooseModel() {
         client.invalidateQueries({ queryKey: queryKeys.emberModel }),
       ]),
   });
+}
+
+/** How Focus reads messages (`GET /api/plugins/focus/config`). */
+export function useFocusConfig(enabled = true) {
+  return useQuery({ queryKey: queryKeys.focusConfig, queryFn: ({ signal }) => api.focus.config(signal), enabled });
+}
+
+/** Saves how Focus reads messages; the answer is how it stands after. */
+export function useSetFocusConfig() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (update: FocusConfigUpdate) => api.focus.setConfig(update),
+    onSuccess: (config) => client.setQueryData(queryKeys.focusConfig, config),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.focusConfig }),
+  });
+}
+
+/** Has Focus read a sample message: with `update` unsaved, or with what is saved. */
+export function useTestFocusConfig() {
+  return useMutation({ mutationFn: (update?: FocusConfigUpdate) => api.focus.test(update) });
 }
 
 /** The tasks' model: the default for coding tasks and sessions, and the options; `enabled` false asks nothing yet. */

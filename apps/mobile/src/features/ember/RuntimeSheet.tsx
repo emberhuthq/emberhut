@@ -16,6 +16,8 @@ import {
 } from "@/state/queries";
 import { minTap, useTheme } from "@/theme";
 import { Button, Chip, Icon, ProgressBar, SectionHeading, Text } from "@/ui";
+import { EngineSetupSheet } from "./EngineSetupSheet";
+import { setupTarget, type SetupTarget } from "./engineSetup";
 import { changeFor, roomRows, type ModelRow } from "./model";
 import { ModelRows } from "./ModelRows";
 import { formatLimitedUntil, formatResetTime, meterFillColor, resolveProviderInfo } from "./runtime";
@@ -45,6 +47,7 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
   const { colors, radius, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const [subview, setSubview] = useState<"main" | "globalDefault">("main");
+  const [setup, setSetup] = useState<SetupTarget | null>(null);
 
   const model = useEmberModel(visible);
   const chooseModel = useChooseModel();
@@ -64,6 +67,7 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
     useAccount.reset();
     checkUsage.reset();
     setSubview("main");
+    setSetup(null);
     onClose();
   };
 
@@ -170,6 +174,7 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
                   <ModelRows
                     rows={roomRows(model.data, room, targetPage.data?.unavailable)}
                     onChoose={pickModel}
+                    onSetup={(row) => setSetup(setupTarget(row.setup))}
                     busy={chooseModel.isPending}
                   />
                 ) : model.isError ? (
@@ -282,6 +287,7 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
           ) : null}
         </ScrollView>
       </View>
+      <EngineSetupSheet target={visible ? setup : null} room={room} roomTarget={targetPage.data?.target} onClose={() => setSetup(null)} />
     </Modal>
   );
 }

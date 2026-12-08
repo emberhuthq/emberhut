@@ -90,9 +90,44 @@ export interface TargetHut {
   acp?: boolean;
 }
 
+/** Engines a device can be set up with: `acp` shows as Gemini, `claude` as Claude. */
+export type SetupEngine = "acp" | "claude";
+
 export interface UnavailableModel {
   model: string;
   why: string;
+  missingEngine?: SetupEngine;
+  /** Device id for setup calls. */
+  machine?: string;
+  deviceLabel?: string;
+  canAutoSetup?: boolean;
+  /** Another online device that already runs this model. */
+  fallbackMachine?: string;
+  fallbackLabel?: string;
+}
+
+export type EngineSetupState = "running" | "ready" | "sign_in" | "failed";
+export type EngineSetupStepState = "todo" | "doing" | "done" | "failed" | "skipped";
+
+export interface EngineSetupStep {
+  id: string;
+  title: string;
+  state: EngineSetupStepState;
+  detail?: string | null;
+}
+
+/** `POST /api/runners/{machine}/setup-engine` and its poll route. */
+export interface EngineSetupJob {
+  jobId: string;
+  machine: string;
+  deviceLabel: string;
+  engine: SetupEngine;
+  state: EngineSetupState;
+  steps: EngineSetupStep[];
+  signInUrl?: string | null;
+  message?: string | null;
+  startedAt: string;
+  finishedAt?: string | null;
 }
 
 export interface RoomTargetPage {
