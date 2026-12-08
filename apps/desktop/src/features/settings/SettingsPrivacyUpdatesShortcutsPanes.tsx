@@ -623,7 +623,7 @@ export function AgentPermissionsCard() {
                 className={cn(
                   "flex w-full items-start gap-3 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
                   selected
-                    ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/50"
+                    ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)]"
                     : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)] hover:bg-[var(--eh-surface-raised)]",
                   savingMode !== null && !busy && "opacity-70",
                 )}

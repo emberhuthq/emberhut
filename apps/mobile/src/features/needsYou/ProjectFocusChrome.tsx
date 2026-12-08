@@ -108,8 +108,8 @@ export function NeedsTopBar({
           {
             borderRadius: radius.pill,
             paddingHorizontal: spacing.md,
-            backgroundColor: isFocused || scoped ? colors.accentSoft : colors.surface,
-            borderColor: isFocused || scoped ? colors.accent : colors.border,
+            backgroundColor: isFocused || scoped ? colors.selectedBg : colors.surface,
+            borderColor: isFocused || scoped ? colors.selectedBorder : colors.border,
             opacity: pressed ? 0.8 : 1,
           },
         ]}
@@ -165,8 +165,8 @@ export function NeedsTopBar({
             styles.iconButton,
             {
               borderRadius: radius.pill,
-              backgroundColor: activeFilterCount > 0 ? colors.accentSoft : colors.surface,
-              borderColor: activeFilterCount > 0 ? colors.accent : colors.border,
+              backgroundColor: activeFilterCount > 0 ? colors.selectedBg : colors.surface,
+              borderColor: activeFilterCount > 0 ? colors.selectedBorder : colors.border,
               opacity: pressed ? 0.75 : 1,
             },
           ]}
@@ -293,14 +293,13 @@ function PickerQueueRow({
       style={({ pressed }) => [
         blockingMode ? styles.blockingRow : styles.quietRow,
         {
-          backgroundColor: pressed
-            ? colors.surfaceRaised
-            : isFocused
-              ? blendHex(colors.accent, colors.surface, isDark ? 0.14 : 0.09)
-              : "transparent",
+          backgroundColor: pressed ? colors.surfaceRaised : isFocused ? colors.selectedBg : "transparent",
         },
       ]}
     >
+      {isFocused ? (
+        <View testID={`project-stack-selected-bar-${entry.key}`} style={[styles.selectedBar, { backgroundColor: colors.selectedBar }]} />
+      ) : null}
       <View style={styles.pickerRowLeft}>
         <View style={[styles.swatch, !blockingMode && styles.quietSwatch, { backgroundColor: dot }]} />
         {blockingMode ? (
@@ -485,15 +484,14 @@ export function ProjectStacksSheet({
             styles.allBar,
             {
               borderRadius: barRadius,
-              borderColor: allActive ? hexWithAlpha(colors.accent, isDark ? 0.42 : 0.36) : colors.border,
-              backgroundColor: pressed
-                ? colors.surfaceRaised
-                : allActive
-                  ? blendHex(colors.accent, colors.surface, isDark ? 0.11 : 0.06)
-                  : colors.surface,
+              borderColor: allActive ? colors.selectedBorder : colors.border,
+              backgroundColor: pressed ? colors.surfaceRaised : allActive ? colors.selectedBg : colors.surface,
             },
           ]}
         >
+          {allActive ? (
+            <View testID="project-stack-all-selected-bar" style={[styles.selectedBar, { backgroundColor: colors.selectedBar }]} />
+          ) : null}
           <View style={styles.allBarLeft}>
             <View
               style={[
@@ -822,6 +820,8 @@ export function ProjectClosureCard({
 }
 
 const styles = StyleSheet.create({
+  // The 2.5pt focal bar on a picked row's left edge, the same mark as the desktop's selected rows.
+  selectedBar: { position: "absolute", left: 0, top: 8, bottom: 8, width: 2.5, borderRadius: 2 },
   topBar: {
     minHeight: TOP_CHROME_HEIGHT,
     flexDirection: "row",

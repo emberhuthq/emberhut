@@ -56,6 +56,14 @@ export interface QuietTones {
   controlActive: string;
   controlEdge: string;
   controlOff: string;
+  /** A segmented switch's recessed trough: the chosen segment (`controlActive`) lifts out of it. */
+  insetBg: string;
+  /**
+   * The selection contract for a picked row or an active filter: a focal wash, its focal edge and a 2.5pt `focal`
+   * bar, pre-blended onto the card surface like every tone here.
+   */
+  selectedBg: string;
+  selectedBorder: string;
   statusSuccess: string;
   statusWarning: string;
   statusError: string;
@@ -100,6 +108,9 @@ const light: QuietTones = {
   controlActive: "#FCFBF8",
   controlEdge: "#DDDCDA",
   controlOff: "#919298",
+  insetBg: "#EBEAE7",
+  selectedBg: "#E9E7F6",
+  selectedBorder: "#B7B3F0",
   statusSuccess: "#279B65",
   statusWarning: "#DF8A0C",
   statusError: "#DD2C2C",
@@ -143,6 +154,9 @@ const warmDark: QuietTones = {
   controlActive: "#292F3E",
   controlEdge: "#363A43",
   controlOff: "#5F6165",
+  insetBg: "#0E1016",
+  selectedBg: "#252940",
+  selectedBorder: "#505795",
   statusSuccess: "#77C591",
   statusWarning: "#E4B558",
   statusError: "#F47171",
@@ -186,6 +200,9 @@ const pureBlack: QuietTones = {
   controlActive: "#272C38",
   controlEdge: "#393B3F",
   controlOff: "#5B5C60",
+  insetBg: "#08090C",
+  selectedBg: "#23263E",
+  selectedBorder: "#4D5492",
   statusSuccess: "#77B692",
   statusWarning: "#D1A661",
   statusError: "#DE7C7C",
@@ -229,6 +246,9 @@ const liquidGlass: QuietTones = {
   controlActive: "#303540",
   controlEdge: "#424751",
   controlOff: "#65676D",
+  insetBg: "#121419",
+  selectedBg: "#323752",
+  selectedBorder: "#59609B",
   statusSuccess: "#77C591",
   statusWarning: "#E4B558",
   statusError: "#F47171",

@@ -31,7 +31,9 @@ export function LocusBar({ locus, agentName, counts, onChange }: LocusBarProps) 
       style={[
         styles.bar,
         {
-          backgroundColor: colors.track,
+          backgroundColor: colors.insetBg,
+          borderWidth: 1,
+          borderColor: colors.borderDefault,
           borderRadius: radius.md,
           padding: 3,
           gap: 3,

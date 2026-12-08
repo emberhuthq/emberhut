@@ -694,3 +694,27 @@
 .eh-nav-active .eh-nav-icon svg {
   color: var(--eh-focal);
 }
+
+/*
+ * The selection contract for a picked row (a queue item, an approval, a list entry): the focal wash, its focal edge,
+ * a 2.5px focal bar on the left and a soft lift. It reads on the pane rail and on the stage in every theme.
+ * Pair it with `relative` positioning and `aria-current` / `aria-selected` on the row.
+ */
+.eh-selected {
+  position: relative;
+  border-color: var(--eh-selected-border);
+  background-color: var(--eh-selected-bg);
+  box-shadow: var(--eh-shadow-xs);
+  color: var(--eh-text);
+}
+
+.eh-selected::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: -1px;
+  width: 2.5px;
+  border-radius: 9999px;
+  background-color: var(--eh-selected-bar);
+}

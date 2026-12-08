@@ -18,7 +18,7 @@ export interface SegmentedControlProps<T extends string> {
   className?: string;
 }
 
-/** Pill segmented radio group (h36 / h28): the active segment is a raised control with an inset edge. */
+/** Pill segmented radio group (h36 / h28): a recessed trough, the active segment lifted out of it with an edge and a soft shadow. */
 export function SegmentedControl<T extends string>({
   options,
   value,
@@ -58,7 +58,11 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className={cn("inline-flex items-center rounded-full bg-[var(--eh-control-fill)] p-0.5", fullWidth && "w-full", className)}
+      className={cn(
+        "inline-flex items-center rounded-full border border-[var(--eh-border-default)] bg-[var(--eh-inset-bg)] p-0.5 shadow-[var(--eh-shadow-inset)]",
+        fullWidth && "w-full",
+        className,
+      )}
     >
       {options.map((option, idx) => {
         const selected = option.value === value;
@@ -82,7 +86,7 @@ export function SegmentedControl<T extends string>({
               size === "sm" ? "h-6 px-2.5 text-caption" : "h-8 px-3.5 text-list",
               fullWidth && "flex-1",
               selected
-                ? "border border-[var(--eh-control-edge)] bg-[var(--eh-control-active)] text-[var(--eh-text)]"
+                ? "border border-[var(--eh-control-edge)] bg-[var(--eh-control-active)] font-semibold text-[var(--eh-text)] shadow-[var(--eh-shadow-xs)]"
                 : "border border-transparent text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]",
             )}
           >

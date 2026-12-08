@@ -80,7 +80,9 @@ export function Appearance() {
             style={[
               styles.modeTrack,
               {
-                backgroundColor: colors.track,
+                backgroundColor: colors.insetBg,
+                borderWidth: 1,
+                borderColor: colors.borderDefault,
                 borderRadius: radius.md,
               },
             ]}

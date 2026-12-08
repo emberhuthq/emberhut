@@ -90,6 +90,16 @@ function lc(ink: string, ground: Rgba): number {
   return Math.abs(apcaContrast(hex(over(ink, ground)), hex(ground)));
 }
 
+/** The OKLab hue plane (a, b) of an opaque composite: where it sits around neutral grey. */
+function hueAb(c: Rgba): readonly [number, number] {
+  const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = [lin(c[0]), lin(c[1]), lin(c[2])];
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+
 /**
  * The opaque grounds a quiet theme paints, composited as they stack: the window (Liquid Glass's ambient field, at
  * its darkest and at its brightest glow), the chrome and sidebar on it, the inset panel on it, and every ladder step,
@@ -397,6 +407,58 @@ describe("Theme tokens and WCAG AA contrast", () => {
         }
       }
     }
+  });
+
+  it("lifts raised fills, the selection and the active segment clearly off the grounds they sit on", () => {
+    const L = (c: Rgba) => oklchLightness(hex(c));
+    for (const id of Object.keys(QUIET_PALETTES) as QuietThemeId[]) {
+      const p = QUIET_PALETTES[id];
+      const vars = tokensToCssVars(id === "light" ? monochromeLight : monochromeDark, id === "light" ? "light" : "dark", {
+        preset: id === "pure-black" ? "pure-black" : id === "liquid-glass" ? "liquid-glass" : "monochrome",
+      });
+      // The CSS names the pages paint with carry the palette's values.
+      expect(vars["--eh-surface-raised"], `${id} surface-raised`).toBe(p.bgTertiary);
+      expect(vars["--eh-pane-rail"], `${id} pane-rail`).toBe(p.paneRail);
+      expect(vars["--eh-selected-bg"], `${id} selected-bg`).toBe(p.selectedBg);
+      expect(vars["--eh-selected-border"], `${id} selected-border`).toBe(p.selectedBorder);
+      expect(vars["--eh-selected-bar"], `${id} selected-bar`).toBe(p.focal);
+      for (const windowGround of windowGroundsFor(id)) {
+        const stage = over(p.desktopContent, windowGround);
+        const rail = over(p.paneRail, windowGround);
+        // A raised fill (a card, a chip, a picked pill) never melts into the pane rail.
+        expect(Math.abs(L(over(p.bgTertiary, rail)) - L(rail)), `${id} surface-raised vs pane rail`).toBeGreaterThanOrEqual(0.03);
+        // The selection reads on the rail and on the stage, by lightness and by its focal hue.
+        for (const [name, ground] of [
+          ["rail", rail],
+          ["stage", stage],
+        ] as const) {
+          const picked = over(p.selectedBg, ground);
+          expect(Math.abs(L(picked) - L(ground)), `${id} selected vs ${name}`).toBeGreaterThanOrEqual(0.025);
+          const [pa, pb] = hueAb(picked);
+          const [ga, gb] = hueAb(ground);
+          // The wash turns the ground toward the focal indigo (b falls), a clear hue/chroma step off a neutral or warm ground.
+          expect(Math.hypot(pa - ga, pb - gb), `${id} selected carries the focal hue on ${name}`).toBeGreaterThanOrEqual(0.015);
+          expect(pb, `${id} selected leans indigo on ${name}`).toBeLessThan(gb);
+          expect(lc(p.textPrimary, picked), `${id} title on the selection (${name})`).toBeGreaterThanOrEqual(id === "light" ? 75 : 90);
+          expect(lc(p.textSecondary, picked), `${id} meta on the selection (${name})`).toBeGreaterThanOrEqual(48);
+          // The selected edge and the 2.5px bar stand off the wash.
+          expect(Math.abs(L(over(p.selectedBorder, ground)) - L(picked)), `${id} selected edge on ${name}`).toBeGreaterThanOrEqual(0.06);
+          expect(lc(p.focal, picked), `${id} selected bar on ${name}`).toBeGreaterThanOrEqual(30);
+        }
+        // SegmentedControl: the active segment pops out of its recessed trough.
+        const trough = over(p.insetBg, stage);
+        expect(Math.abs(L(over(p.controlActive, trough)) - L(trough)), `${id} active segment vs trough`).toBeGreaterThanOrEqual(0.04);
+      }
+    }
+  });
+
+  it("keeps Light's quote chip in your bubble on warm card paper, never peak white", () => {
+    const vars = tokensToCssVars(monochromeLight, "light", { preset: "monochrome" });
+    const quote = vars["--eh-quote-bubble-bg"] ?? "";
+    expect(quote).toBe(QUIET_PALETTES.light.desktopRaised);
+    expect(oklchLightness(quote)).toBeLessThan(0.992);
+    // An earlier preset keeps its own quote chip.
+    expect(tokensToCssVars(linearLight, "light", { preset: "linear" })["--eh-quote-bubble-bg"]).toBe(linearLight.surface);
   });
 
   it("keeps every quiet status pill readable and the hairlines and user bubble visible", () => {

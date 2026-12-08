@@ -216,7 +216,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                   className={cn(
                     "flex items-center justify-between gap-2 rounded-[var(--eh-radius-row)] px-2.5 py-1.5 text-left text-caption transition-colors",
                     selected
-                      ? "bg-[var(--eh-selected)] font-medium text-[var(--eh-text)]"
+                      ? "bg-[var(--eh-selected-bg)] font-medium text-[var(--eh-text)]"
                       : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)] disabled:opacity-50",
                   )}
                 >
@@ -276,7 +276,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                       className={cn(
                         "flex flex-col gap-1 rounded-[var(--eh-radius-md)] border px-2.5 py-1.5 text-left transition-colors",
                         selected
-                          ? "border-[var(--eh-accent)] bg-[var(--eh-selected)]"
+                          ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)]"
                           : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:bg-[var(--eh-hover)]",
                       )}
                     >
@@ -342,7 +342,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                 className={cn(
                   "flex items-center justify-between rounded-[var(--eh-radius-row)] px-2.5 py-1.5 text-left text-caption",
                   targetPage.target === "auto"
-                    ? "bg-[var(--eh-selected)] font-medium text-[var(--eh-text)]"
+                    ? "bg-[var(--eh-selected-bg)] font-medium text-[var(--eh-text)]"
                     : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
                 )}
               >
@@ -367,7 +367,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                     className={cn(
                       "flex items-center justify-between rounded-[var(--eh-radius-row)] px-2.5 py-1.5 text-left text-caption",
                       pinned
-                        ? "bg-[var(--eh-selected)] font-medium text-[var(--eh-text)]"
+                        ? "bg-[var(--eh-selected-bg)] font-medium text-[var(--eh-text)]"
                         : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] disabled:opacity-50",
                     )}
                   >

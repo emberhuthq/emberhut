@@ -110,7 +110,7 @@ export function ThemePopover() {
                     "flex h-8 items-center gap-2 whitespace-nowrap rounded-[var(--eh-radius-field)] border px-2.5 text-left text-caption font-medium transition-colors",
                     "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-focus-ring)]",
                     selected
-                      ? "border-[var(--eh-border-heavy)] bg-[var(--eh-brand-accent-bg)] text-[var(--eh-text)]"
+                      ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)] text-[var(--eh-text)]"
                       : "border-[var(--eh-border-default)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]",
                   )}
                 >
@@ -171,7 +171,7 @@ export function ThemePopover() {
                   className={cn(
                     "whitespace-nowrap rounded-[var(--eh-radius-sm)] border px-1.5 py-1 text-caption font-medium transition-colors",
                     selected
-                      ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)] text-[var(--eh-text)]"
+                      ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)] text-[var(--eh-text)]"
                       : "border-[var(--eh-border)] bg-[var(--eh-surface)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
                   )}
                 >

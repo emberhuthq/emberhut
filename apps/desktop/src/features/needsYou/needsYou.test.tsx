@@ -398,6 +398,37 @@ describe("HoldToConfirmButton, DecisionCard & NeedsYouPage interactions", () => 
     expect(store.getState().route).toEqual({ kind: "approvals" });
   });
 
+  it("marks the clicked queue item and the active project pill with the focal selection, on a header band apart from the queue rail", () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    renderWithProviders(<NeedsYouPage onOpenExternal={() => undefined} />, store);
+
+    // The header band and the filter bar sit on the stage ground, never on the queue's pane rail.
+    for (const id of ["needs-you-header", "needs-you-filter-bar"]) {
+      expect(screen.getByTestId(id).className).toContain("bg-[var(--eh-surface)]");
+      expect(screen.getByTestId(id).className).not.toContain("eh-pane-rail");
+    }
+    expect(screen.getByRole("complementary", { name: "Project-blocked decision queue" }).className).toContain("bg-[var(--eh-pane-rail)]");
+
+    const picked = screen.getByTestId("queue-item-task-207");
+    fireEvent.click(picked);
+    expect(picked).toHaveAttribute("aria-current", "true");
+    expect(picked.className).toContain("eh-selected");
+    // Exactly one row reads as clicked; the rest stay quiet.
+    const queueRows = screen.getAllByTestId(/^queue-item-/);
+    expect(queueRows.filter((row) => row.getAttribute("aria-current") === "true")).toEqual([picked]);
+    for (const row of queueRows.filter((r) => r !== picked)) expect(row.className).not.toContain("eh-selected");
+
+    // The active "All" pill carries the selection tokens; an idle pill does not.
+    const all = screen.getByTestId("project-pill-all");
+    expect(all).toHaveAttribute("aria-pressed", "true");
+    expect(all.className).toContain("bg-[var(--eh-selected-bg)]");
+    expect(screen.getByTestId("project-pill-10").className).not.toContain("bg-[var(--eh-selected-bg)]");
+    fireEvent.click(screen.getByTestId("project-pill-10"));
+    expect(screen.getByTestId("project-pill-10")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("project-pill-10").className).toContain("border-[var(--eh-selected-border)]");
+    expect(screen.getByTestId("project-pill-all").className).not.toContain("bg-[var(--eh-selected-bg)]");
+  });
+
   it("wires live taskDecide, todoPark + undo, and approval decisions to real server endpoints", async () => {
     const calls: Array<{ path: string; body: unknown }> = [];
     const liveProjects: Project[] = [

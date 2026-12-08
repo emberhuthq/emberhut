@@ -80,6 +80,12 @@ export interface QuietPalette {
    */
   paneRail: string;
   insetBg: string;
+  /**
+   * The selection contract for a picked row or an active filter (a queue item, an approval, a project pill): a focal
+   * wash that reads on the pane rail and on the stage alike, its focal edge, and (in CSS) a 2.5px `focal` bar.
+   */
+  selectedBg: string;
+  selectedBorder: string;
   /** Desktop window ladder: chrome, sidebar, content, raised, raised-high. */
   desktopChrome: string;
   desktopSidebar: string;
@@ -175,13 +181,16 @@ const light: QuietPalette = {
   desktopRaisedHigh: "#FCFBF8",
   paneRail: "#ECEAE3",
   insetBg: "#EEEDE7",
+  selectedBg: "rgba(79, 70, 229, 0.08)",
+  selectedBorder: "rgba(79, 70, 229, 0.4)",
 };
 
 /** The default dark theme: ink on a deep obsidian reading canvas, framed by a lighter slate sidebar. */
 const warmDark: QuietPalette = {
   bgPrimary: "#0B0C0F",
   bgSecondary: "#12141A",
-  bgTertiary: "#14161D",
+  // Raised fills (cards, chips, the picked pill) sit a clear step above the pane rail, never on its ground.
+  bgTertiary: "#1D212D",
   bgScrim: "rgba(5, 6, 8, 0.8)",
   surfaceL1: "#14161D",
   surfaceL2: "#1B1E27",
@@ -234,6 +243,8 @@ const warmDark: QuietPalette = {
   desktopRaisedHigh: "#1B1E27",
   paneRail: "#13161D",
   insetBg: "#0E1016",
+  selectedBg: "rgba(129, 140, 248, 0.16)",
+  selectedBorder: "rgba(129, 140, 248, 0.55)",
 };
 
 /** True OLED black where you read, framed by a charcoal sidebar, with an off-white (anti-halation) ink. */
@@ -241,7 +252,7 @@ const pureBlack: QuietPalette = {
   ...warmDark,
   bgPrimary: "#000000",
   bgSecondary: "#0D0E12",
-  bgTertiary: "#0E1015",
+  bgTertiary: "#181C26",
   bgScrim: "rgba(0, 0, 0, 0.8)",
   surfaceL1: "#0E1015",
   surfaceL2: "#161921",
@@ -286,6 +297,8 @@ const pureBlack: QuietPalette = {
   desktopRaisedHigh: "#161921",
   paneRail: "#0D0E13",
   insetBg: "#08090C",
+  selectedBg: "rgba(129, 140, 248, 0.18)",
+  selectedBorder: "rgba(129, 140, 248, 0.55)",
 };
 
 /** A deep translucent reading pane beside a lighter frosted sidebar over the ambient field; toasts and actions stay opaque. */
@@ -324,6 +337,8 @@ const liquidGlass: QuietPalette = {
   desktopRaisedHigh: "rgba(40, 45, 55, 0.84)",
   paneRail: "rgba(26, 29, 37, 0.86)",
   insetBg: "rgba(0, 0, 0, 0.22)",
+  selectedBg: "rgba(139, 149, 249, 0.2)",
+  selectedBorder: "rgba(139, 149, 249, 0.55)",
 };
 
 /** The quiet palettes by theme id. */

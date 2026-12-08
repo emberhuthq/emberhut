@@ -512,7 +512,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                 className={cn(
                   "flex flex-col gap-0.5 rounded-[var(--eh-radius-md)] border px-3 py-2 text-left transition-colors",
                   active
-                    ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
+                    ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)]"
                     : done
                       ? "border-[var(--eh-success)]/40 bg-[var(--eh-surface)]"
                       : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] opacity-80 hover:opacity-100",
@@ -553,7 +553,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                   className={cn(
                     "flex flex-col gap-1 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
                     authChoice === "lite"
-                      ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
+                      ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)]"
                       : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)]",
                   )}
                 >
@@ -573,7 +573,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                   className={cn(
                     "flex flex-col gap-1 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
                     authChoice === "subscription"
-                      ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
+                      ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)]"
                       : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)]",
                   )}
                 >
@@ -595,7 +595,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                   className={cn(
                     "flex flex-col gap-1 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
                     authChoice === "api_key"
-                      ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
+                      ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)]"
                       : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)]",
                   )}
                 >

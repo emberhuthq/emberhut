@@ -77,6 +77,12 @@ export interface Palette {
   onBrand: string;
   /** Hue-less selection tint (a chosen row or chip). */
   selected: string;
+  /** The selection contract for a picked row or an active filter: focal wash, focal edge and the 2.5pt focal bar. */
+  selectedBg: string;
+  selectedBorder: string;
+  selectedBar: string;
+  /** A segmented switch's recessed trough. */
+  insetBg: string;
   /** Resting control fill, the active segment, and its edge. */
   controlFill: string;
   controlActive: string;
@@ -149,6 +155,10 @@ function derivedQuiet(t: ThemeTokens, dark: boolean): Omit<Palette, keyof Return
     toggleOn: t.accent,
     shadow: "#000000",
     selected: t.accentSoft,
+    selectedBg: t.accentSoft,
+    selectedBorder: mix(t.accent, t.surface, 0.5),
+    selectedBar: t.accent,
+    insetBg: t.surfaceRaised,
     controlFill: t.surfaceRaised,
     controlActive: dark ? mix(t.text, t.surface, 0.12) : t.surface,
     controlEdge: t.border,
@@ -225,6 +235,10 @@ export function paletteFrom(
     brandPressed: q.ctaPressed,
     onBrand: q.ctaFg,
     selected: q.brandAccentBg,
+    selectedBg: q.selectedBg,
+    selectedBorder: q.selectedBorder,
+    selectedBar: q.focal,
+    insetBg: q.insetBg,
     controlFill: q.controlFill,
     controlActive: q.controlActive,
     controlEdge: q.controlEdge,

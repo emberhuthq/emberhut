@@ -438,7 +438,7 @@ function PresetPreviewCard({ preset, active, scheme, onSelect }: PresetPreviewCa
       className={cn(
         "flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border p-3 text-left transition-colors",
         active
-          ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/30"
+          ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)]"
           : "border-[var(--eh-border)] bg-[var(--eh-surface)] hover:bg-[var(--eh-hover)]",
       )}
     >
@@ -520,7 +520,7 @@ function QuietThemeTile({ option, active, onSelect }: QuietThemeTileProps) {
         "group flex flex-col gap-2 rounded-[var(--eh-radius-card)] border p-2 text-left transition-colors",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--eh-focus-ring)]",
         active
-          ? "border-[var(--eh-border-heavy)] bg-[var(--eh-brand-accent-bg)]"
+          ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)]"
           : "border-[var(--eh-border-default)] hover:bg-[var(--eh-nav-hover)]",
       )}
     >

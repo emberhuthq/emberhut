@@ -13,7 +13,7 @@ export interface SegmentedProps<T extends string> {
   disabled?: boolean;
 }
 
-/** One choice of a few, side by side: a pill track; the chosen segment is the active control with an inset edge. */
+/** One choice of a few, side by side: a recessed pill trough; the chosen segment lifts out of it as the active control. */
 export function Segmented<T extends string>({ options, value, onChange, accessibilityLabel, disabled = false }: SegmentedProps<T>) {
   const { colors, radius, spacing } = useTheme();
   return (
@@ -23,7 +23,9 @@ export function Segmented<T extends string>({ options, value, onChange, accessib
       accessibilityState={{ disabled }}
       style={{
         flexDirection: "row",
-        backgroundColor: colors.controlFill,
+        backgroundColor: colors.insetBg,
+        borderWidth: 1,
+        borderColor: colors.borderDefault,
         borderRadius: radius.pill,
         padding: 3,
         gap: 3,

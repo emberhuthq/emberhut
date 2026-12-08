@@ -113,6 +113,8 @@ function derivedPalette(tokens: ThemeTokens, dark: boolean): QuietPalette {
     desktopRaisedHigh: tokens.surfaceRaised,
     paneRail: tokens.background,
     insetBg: tokens.background,
+    selectedBg: tokens.accentSoft,
+    selectedBorder: hexToRgba(tokens.accent, 0.5),
   };
 }
 
@@ -179,6 +181,9 @@ function quietVars(p: QuietPalette): CssTokenMap {
     "--eh-desktop-raised-high": p.desktopRaisedHigh,
     "--eh-pane-rail": p.paneRail,
     "--eh-inset-bg": p.insetBg,
+    "--eh-selected-bg": p.selectedBg,
+    "--eh-selected-border": p.selectedBorder,
+    "--eh-selected-bar": p.focal,
   };
 }
 
@@ -249,6 +254,8 @@ function quietOverrides(p: QuietPalette, highContrast: boolean, dark: boolean): 
     "--eh-shadow-composer": `0 0 0 1px ${p.borderHeavy}, inset 0 1px 0 ${dark ? "rgba(255, 255, 255, 0.05)" : "rgba(255, 255, 255, 0.9)"}`,
     "--eh-shadow-composer-focus": "none",
     "--eh-card-bg": p.desktopRaised,
+    // Light's quote chip inside your bubble is warm card paper, never peak white.
+    ...(dark ? {} : { "--eh-quote-bubble-bg": p.desktopRaised }),
   };
 }
 

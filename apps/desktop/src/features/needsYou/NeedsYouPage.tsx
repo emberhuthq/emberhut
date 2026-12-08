@@ -70,14 +70,16 @@ function horizonDotColor(horizon: NeedsHorizon): string {
 }
 
 const PILL_BASE_CLS = "inline-flex h-6.5 items-center gap-1.5 border px-2.5 text-caption font-medium transition-colors";
-const PILL_ACTIVE_CLS = "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text)] shadow-[var(--eh-shadow-xs)]";
+const PILL_ACTIVE_CLS =
+  "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)] font-semibold text-[var(--eh-text)] shadow-[var(--eh-shadow-xs)]";
 const PILL_IDLE_CLS = "border-transparent text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]";
 const SECTION_HEAD_CLS =
   "inline-flex min-w-0 items-center gap-1.5 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-muted)]";
 const PARKED_ROW_CLS =
   "flex w-full items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] px-2 py-1.5 text-left text-caption transition-colors hover:bg-[var(--eh-hover)]";
 const GOAL_DOT_CLS = "h-2 w-2 shrink-0 rounded-[2px]";
-const BAR_CLS = "flex items-center justify-between border-b border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)]";
+// The header band sits on the stage ground, apart from the pane-rail queue below it; its rows part on a soft hairline.
+const BAR_CLS = "flex items-center justify-between bg-[var(--eh-surface)]";
 const PROG_FILL_CLS = "h-full rounded-full bg-[var(--eh-accent)] transition-[width] duration-200";
 
 /** Redesigned Needs you Split-Queue with Project Focus Mode, Focus Sweep, 4 Decision Gates, and 3 Risk Tiers. */
@@ -737,12 +739,11 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
           setSelectedItemId(item.id);
           setHoldNotice(null);
         }}
+        aria-current={selected ? "true" : undefined}
         className={cn(
-          "flex w-full shrink-0 flex-col gap-1 rounded-[var(--eh-radius-row)] border border-transparent px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow] duration-100",
-          "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-accent)]",
-          selected
-            ? "border-[var(--eh-accent)]/40 bg-[var(--eh-surface-raised)] shadow-[var(--eh-shadow-xs)]"
-            : "hover:bg-[var(--eh-hover)]",
+          "relative flex w-full shrink-0 flex-col gap-1 rounded-[var(--eh-radius-row)] border border-transparent px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow] duration-100",
+          "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-focus-ring)]",
+          selected ? "eh-selected" : "hover:bg-[var(--eh-hover)]",
         )}
       >
         <div className="flex items-center justify-between gap-1.5">
@@ -768,7 +769,14 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
           </div>
         </div>
 
-        <div className="line-clamp-2 text-caption font-semibold leading-snug text-[var(--eh-text)]">{item.title}</div>
+        <div
+          className={cn(
+            "line-clamp-2 text-caption leading-snug",
+            selected ? "font-semibold text-[var(--eh-text)]" : "font-medium text-[var(--eh-text-secondary)]",
+          )}
+        >
+          {item.title}
+        </div>
 
         <div className="flex items-center gap-1.5 truncate text-micro text-[var(--eh-text-muted)]">
           {item.askedAt && (
@@ -844,7 +852,14 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
   return (
     <div data-testid="needs-you-page" className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-surface)]">
       {/* Unified Header Toolbar */}
-      <div className={cn(BAR_CLS, "flex-wrap gap-2 pr-4")}>
+      <div
+        data-testid="needs-you-header"
+        className={cn(
+          BAR_CLS,
+          "flex-wrap gap-2 pr-4",
+          showProjectPillsBar ? "border-b border-[var(--eh-border-light)]" : "border-b border-[var(--eh-border-default)]",
+        )}
+      >
         <div
           className={cn(
             "flex min-w-0 items-center justify-between gap-3 px-4 py-2.5",
@@ -930,11 +945,15 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
 
       {/* Active-Only Project Filter Pills Bar + Compact Approvals Banner Trigger */}
       {showProjectPillsBar && (
-        <div className={cn(BAR_CLS, "min-h-[40px] flex-wrap gap-2 px-4 py-1.5")}>
+        <div
+          data-testid="needs-you-filter-bar"
+          className={cn(BAR_CLS, "min-h-[40px] flex-wrap gap-2 border-b border-[var(--eh-border-default)] px-4 py-1.5")}
+        >
           <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto" role="group" aria-label="Filter by project">
             <button
               type="button"
               data-testid="project-pill-all"
+              aria-pressed={!isFocused && projectFilter === "all"}
               onClick={() => {
                 setFocusedProjectKey(null);
                 setProjectFilter("all");
@@ -960,6 +979,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                   <button
                     type="button"
                     data-testid={`project-pill-${proj.projectKey}`}
+                    aria-pressed={focusedPill || filteredPill}
                     onClick={() => {
                       if (isFocused) {
                         enterProjectFocus(proj.projectKey);
@@ -972,7 +992,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                       PILL_BASE_CLS,
                       filteredPill ? "rounded-l-full" : "rounded-full",
                       focusedPill
-                        ? "border-[var(--eh-accent)]/40 bg-[var(--eh-accent-soft)] font-semibold text-[var(--eh-accent)]"
+                        ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)] font-semibold text-[var(--eh-focal-text)]"
                         : filteredPill
                           ? PILL_ACTIVE_CLS
                           : PILL_IDLE_CLS,
@@ -990,7 +1010,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                       aria-label={`Focus ${proj.name}`}
                       title={`Lock into Project Focus Mode for ${proj.name}`}
                       onClick={() => enterProjectFocus(proj.projectKey)}
-                      className="inline-flex h-6.5 w-6 items-center justify-center rounded-r-full border border-l-0 border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text-faint)] transition-colors hover:bg-[var(--eh-accent-soft)] hover:text-[var(--eh-accent)]"
+                      className="inline-flex h-6.5 w-6 items-center justify-center rounded-r-full border border-l-0 border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)] text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-focal-soft)] hover:text-[var(--eh-focal-text)]"
                     >
                       <Icon name="target" className="h-3 w-3" aria-hidden="true" />
                     </button>
@@ -1272,7 +1292,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
       {/* Focus Sweep Overlay */}
       {focusSweepOpen && (
         <div data-testid="focus-sweep-overlay" className="absolute inset-0 z-30 flex flex-col overflow-hidden bg-[var(--eh-bg)]">
-          <div className={cn(BAR_CLS, "h-12 shrink-0 gap-3 px-6")}>
+          <div className={cn(BAR_CLS, "h-12 shrink-0 gap-3 border-b border-[var(--eh-border-default)] px-6")}>
             <div className="flex items-center gap-3">
               <Badge tone="accent" icon={<Icon name="target" className="h-3 w-3" aria-hidden="true" />}>
                 {isFocused && focusedProjectMeta ? `Focus: ${focusedProjectMeta.name}` : "Focus Sweep"}

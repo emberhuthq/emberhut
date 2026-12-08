@@ -529,7 +529,7 @@ export function BrowserPage() {
                         className={cn(
                           "inline-flex items-center gap-1 rounded px-2 py-0.5 text-micro",
                           t.active
-                            ? "bg-[var(--eh-accent-soft)] text-[var(--eh-accent)] font-medium"
+                            ? "bg-[var(--eh-selected-bg)] font-semibold text-[var(--eh-text)]"
                             : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
                         )}
                       >

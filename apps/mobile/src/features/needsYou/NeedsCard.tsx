@@ -584,8 +584,8 @@ function GateBody({
                   {
                     width: options.length > 1 ? choiceCardWidth : undefined,
                     borderRadius: radius.md,
-                    borderColor: picked ? colors.accent : colors.border,
-                    backgroundColor: picked ? colors.accentSoft : colors.background,
+                    borderColor: picked ? colors.selectedBorder : colors.border,
+                    backgroundColor: picked ? colors.selectedBg : colors.background,
                     padding: spacing.md,
                     gap: spacing.xs,
                     opacity: pressed ? 0.85 : 1,
@@ -870,8 +870,8 @@ function CompactDockAction({
         styles.compactAction,
         {
           borderRadius: radius.md,
-          borderColor: active ? colors.accent : colors.border,
-          backgroundColor: active ? colors.accentSoft : colors.surfaceRaised,
+          borderColor: active ? colors.selectedBorder : colors.border,
+          backgroundColor: active ? colors.selectedBg : colors.surfaceRaised,
           opacity: disabled ? 0.5 : pressed ? 0.78 : 1,
         },
       ]}

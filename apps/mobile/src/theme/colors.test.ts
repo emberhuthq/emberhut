@@ -331,4 +331,33 @@ describe("palette from the theme's tokens", () => {
       expect(ratio(l.borderDefault, l.surfaceL1), `${id} light hairline`).toBeGreaterThanOrEqual(1.15);
     }
   });
+
+  it("lifts the selection and the active segment clearly off what they sit on, in all four quiet themes", () => {
+    for (const id of ["monochrome", "pure-black", "liquid-glass"]) {
+      const preset = builtInTheme.presets.find((p) => p.id === id)!;
+      for (const scheme of ["light", "dark"] as const) {
+        const p = paletteFrom(preset[scheme], scheme, "standard", id);
+        const dark = scheme === "dark";
+        // A picked row or filter on a card, and on the screen behind it: a clear step plus the focal bar.
+        for (const ground of [p.surface, p.background]) {
+          expect(
+            Math.abs(oklchLightness(p.selectedBg) - oklchLightness(ground)),
+            `${id} ${scheme} selected vs ${ground}`,
+          ).toBeGreaterThanOrEqual(0.025);
+        }
+        expect(lc(p.text, p.selectedBg), `${id} ${scheme} title on the selection`).toBeGreaterThanOrEqual(dark ? 90 : 85);
+        expect(lc(p.textSecondary, p.selectedBg), `${id} ${scheme} meta on the selection`).toBeGreaterThanOrEqual(48);
+        expect(
+          Math.abs(oklchLightness(p.selectedBorder) - oklchLightness(p.selectedBg)),
+          `${id} ${scheme} selected edge`,
+        ).toBeGreaterThanOrEqual(0.06);
+        expect(p.selectedBar).toBe(p.focal);
+        // A segmented switch: the chosen segment pops out of its recessed trough.
+        expect(
+          Math.abs(oklchLightness(p.controlActive) - oklchLightness(p.insetBg)),
+          `${id} ${scheme} segment vs trough`,
+        ).toBeGreaterThanOrEqual(0.04);
+      }
+    }
+  });
 });

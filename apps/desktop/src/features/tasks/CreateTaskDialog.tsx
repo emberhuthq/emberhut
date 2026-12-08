@@ -204,7 +204,7 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultO
                   onClick={() => setOwner(opt.value)}
                   className={`flex items-start gap-2.5 rounded-[10px] border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)] ${
                     selected
-                      ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/45"
+                      ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)]"
                       : "border-[var(--eh-border)] bg-[var(--eh-surface)] hover:bg-[var(--eh-hover)]"
                   }`}
                 >

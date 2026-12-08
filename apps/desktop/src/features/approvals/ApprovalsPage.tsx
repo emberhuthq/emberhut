@@ -263,11 +263,12 @@ export function ApprovalsPage() {
                               type="button"
                               data-testid={`approval-row-${item.id}`}
                               onClick={() => setSelectedId(item.id)}
+                              aria-current={selected ? "true" : undefined}
                               className={cn(
-                                "flex flex-col gap-1.5 rounded-[10px] border p-3 text-left transition-colors",
-                                "focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]",
+                                "relative flex flex-col gap-1.5 rounded-[10px] border p-3 text-left transition-colors",
+                                "focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]",
                                 selected
-                                  ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/55"
+                                  ? "eh-selected"
                                   : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:bg-[var(--eh-hover)]",
                               )}
                             >
