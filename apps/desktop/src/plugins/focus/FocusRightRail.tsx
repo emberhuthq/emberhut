@@ -262,7 +262,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
         data-testid="focus-right-rail"
         data-collapsed="true"
         aria-label="Focus Stack Rail (Collapsed)"
-        className="flex h-full min-h-0 w-10 shrink-0 flex-col items-center gap-2 border-l border-[var(--eh-border-subtle)] bg-[var(--eh-surface-subtle)] py-2.5"
+        className="flex h-full min-h-0 w-10 shrink-0 flex-col items-center gap-2 border-l border-[var(--eh-border-default)] bg-[var(--eh-pane-rail,var(--eh-desktop-sidebar))] py-2.5"
       >
         <IconButton
           aria-label="Expand Focus Stack"
@@ -297,7 +297,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
       data-testid="focus-right-rail"
       data-collapsed="false"
       aria-label="Focus Stack Rail"
-      className="flex h-full min-h-0 w-[300px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3 text-[var(--eh-text)]"
+      className="flex h-full min-h-0 w-[300px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--eh-border-default)] bg-[var(--eh-pane-rail,var(--eh-desktop-sidebar))] p-3 text-[var(--eh-text)]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
