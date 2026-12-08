@@ -394,7 +394,7 @@ export function SettingsEmberPane() {
                 store.getState().setShowAllSidebarSections(checked);
               }}
               label="Show all sidebar sections"
-              description="Display With Ember, Sessions, Approvals, Projects, Goals, and plugin panels directly in the sidebar instead of the simplified Core-3 layout."
+              description="Name the main chat after its room and list your projects and plugin panels directly in the sidebar."
             />
           </div>
           <Switch
@@ -410,8 +410,8 @@ export function SettingsEmberPane() {
             onCheckedChange={(checked) => {
               toggleSidebarVisibility({ hideGoals: !checked }).catch(() => undefined);
             }}
-            label="Show Goals in sidebar"
-            description="Display ranked goals and weekly trajectory links under Workspace."
+            label="Show Goals links"
+            description="A Goals button in Projects and the Weekly Report, one click from your ranked goals and weekly rings."
           />
         </CardBody>
       </Card>

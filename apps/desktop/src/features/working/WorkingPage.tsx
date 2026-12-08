@@ -26,6 +26,8 @@ export type ActivityTab = "running" | "sessions" | "services" | "scheduled";
 
 export interface WorkingPageProps {
   initialTab?: ActivityTab;
+  /** Drawn inside Settings: no page padding or scroll of its own, and the pane header carries the title. */
+  embedded?: boolean;
 }
 
 function formatDurationSeconds(sec: number): string {
@@ -89,7 +91,7 @@ function JobIcon({ kind, state }: { kind?: string; state: string }) {
 }
 
 /** Execution plane (Activity): live sessions, workers, background services, and schedules across machines. */
-export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
+export function WorkingPage({ initialTab, embedded = false }: WorkingPageProps = {}) {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const state = useWorkspace((s) => s.state);
@@ -337,11 +339,14 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
   const sessionTabCount = runnerSessions.length + extraSessionJobs.length;
 
   return (
-    <div data-testid="working-page" className="flex flex-1 flex-col overflow-y-auto bg-[var(--eh-surface)] px-6 py-5">
-      <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5">
+    <div
+      data-testid="working-page"
+      className={cn("flex flex-col", embedded ? "" : "flex-1 overflow-y-auto bg-[var(--eh-surface)] px-6 py-5")}
+    >
+      <div className={cn("flex w-full flex-col gap-5", !embedded && "mx-auto max-w-[960px]")}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Activity</h1>
+            {!embedded && <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Activity</h1>}
             <p className="text-caption text-[var(--eh-text-muted)]">
               Live sessions, workers, background processes, and schedules across your machines · {runningCount} running
               {failedCount > 0 ? ` · ${failedCount} failed` : ""}

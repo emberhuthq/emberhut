@@ -39,6 +39,19 @@ export function WeeklyReportPage() {
           icon={<Icon name="compass" className="h-5 w-5 text-[var(--eh-accent)]" />}
           title="No weekly report yet"
           description="Complete tasks or sync with your hut to build weekly history."
+          action={
+            state.ui?.hideGoals ? undefined : (
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid="weekly-report-goals"
+                iconLeft={<Icon name="target" className="h-3.5 w-3.5" />}
+                onClick={() => store.getState().navigate({ kind: "goals" })}
+              >
+                Goals
+              </Button>
+            )
+          }
         />
       </div>
     );
@@ -57,9 +70,17 @@ export function WeeklyReportPage() {
               {report.since ? ` · tracked since ${formatShortDay(report.since)}` : ""}
             </p>
           </div>
-          <Button size="sm" variant="secondary" onClick={() => store.getState().navigate({ kind: "goals" })}>
-            Manage Goals
-          </Button>
+          {!state.ui?.hideGoals && (
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="weekly-report-goals"
+              iconLeft={<Icon name="target" className="h-3.5 w-3.5" />}
+              onClick={() => store.getState().navigate({ kind: "goals" })}
+            >
+              Goals{goals.length > 0 ? ` · ${goals.length}` : ""}
+            </Button>
+          )}
         </div>
 
         {/* Ultimate Concern */}

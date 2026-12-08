@@ -75,6 +75,32 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
     expect(store.getState().activeRoom).toBe(3);
   });
 
+  it("finds the panes that left the sidebar in Spotlight and opens each straight in Settings", () => {
+    const cases: Array<[string, string]> = [
+      ["Activity & Scheduled", "activity"],
+      ["Devices pairing", "devices"],
+      ["Agents & Approvals", "agents"],
+      ["About You & Memory", "aboutYou"],
+      ["Connections", "connections"],
+    ];
+    for (const [query, pane] of cases) {
+      const store = createWorkspaceStore({ demoMode: "spotlight" });
+      render(
+        <ThemeProvider>
+          <ToastProvider>
+            <WorkspaceStoreProvider value={store}>
+              <SpotlightDialog isMac={false} />
+            </WorkspaceStoreProvider>
+          </ToastProvider>
+        </ThemeProvider>,
+      );
+      fireEvent.change(screen.getByLabelText("Search rooms, commands, tasks, projects, and views"), { target: { value: query } });
+      fireEvent.keyDown(screen.getByTestId("spotlight-dialog"), { key: "Enter" });
+      expect(store.getState().route).toEqual({ kind: "settings", pane });
+      cleanup();
+    }
+  });
+
   it("navigates sidebar triage routes, maintains history, and goes back cleanly", async () => {
     const store = createWorkspaceStore({ demoMode: null });
     render(
@@ -106,15 +132,14 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(store.getState().route).toEqual({ kind: "room", roomId: 1 });
 
-    // Enable power-user Show all sidebar sections toggle -> reveals With Ember & My Tasks split
+    // Show all sidebar sections keeps one Tasks row: no With Ember, Approvals or Goals rows come back.
     store.getState().setShowAllSidebarSections(true);
-    fireEvent.click(await screen.findByTestId("sidebar-nav-with-agent"));
-    expect(store.getState().route).toEqual({ kind: "tasks", owner: "assistant" });
-    expect(await screen.findByTestId("tasks-page")).toHaveAttribute("data-owner-scope", "assistant");
-
+    expect(await screen.findByTestId("sidebar-nav-tasks")).toHaveTextContent("Tasks");
+    expect(screen.queryByTestId("sidebar-nav-with-agent")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sidebar-nav-approvals")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("sidebar-nav-tasks"));
-    expect(store.getState().route).toEqual({ kind: "tasks", owner: "owner" });
-    expect(await screen.findByTestId("tasks-page")).toHaveAttribute("data-owner-scope", "owner");
+    expect(store.getState().route).toEqual({ kind: "tasks" });
+    expect(await screen.findByTestId("tasks-page")).toBeInTheDocument();
     // Every section is out, and none of them offers the Dark room.
     expect(screen.queryByText(/Dark Room/i)).not.toBeInTheDocument();
     localStorage.clear();
@@ -282,7 +307,7 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(store.getState().route).toEqual({ kind: "settings", pane: "agents" });
   });
 
-  it("hides External Agents when only the main agent is configured and keeps Agents reachable in Vault", () => {
+  it("hides External Agents when only the main agent is configured; Agents live in Settings, not the sidebar", () => {
     const store = createWorkspaceStore({ demoMode: null });
     const baseState: EmberhutState = store.getState().state!;
 
@@ -305,9 +330,9 @@ describe("WorkspaceSidebar external agent separation", () => {
 
     expect(screen.queryByTestId("sidebar-external-agents-section")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Vault/ }));
-    fireEvent.click(screen.getByTestId("sidebar-nav-agents"));
-    expect(store.getState().route).toEqual({ kind: "settings", pane: "agents" });
+    expect(screen.queryByTestId("sidebar-nav-agents")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("sidebar-nav-settings"));
+    expect(store.getState().route).toEqual({ kind: "settings" });
   });
 
   it("portals the WorkspaceSidebar workspace menu into document.body with shortcuts and keyboard isolation", () => {
@@ -335,7 +360,7 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(within(menu).getByText("⌘K")).toBeInTheDocument();
     expect(within(menu).getByText("Quick Note")).toBeInTheDocument();
     expect(within(menu).getByText("⇧⌘N")).toBeInTheDocument();
-    expect(within(menu).getByText("Devices")).toBeInTheDocument();
+    expect(within(menu).queryByText("Devices")).not.toBeInTheDocument();
     expect(within(menu).getByText("Settings…")).toBeInTheDocument();
     expect(within(menu).getByText("⌘,")).toBeInTheDocument();
 
@@ -350,7 +375,7 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(screen.queryByRole("menu", { name: "Workspace actions" })).not.toBeInTheDocument();
   });
 
-  it("renders quiet Work, Vault and Tools groups instead of a More toggle and preserves backwards-compatible deep links", async () => {
+  it("renders quiet Work and Tools groups with no Vault, keeps every moved page in Settings, and preserves deep links", async () => {
     expect(routeTitle({ kind: "machines" }, null)).toBe("Devices");
     expect(routeTitle({ kind: "jobs" }, null)).toBe("Activity");
     expect(routeTitle({ kind: "environment" }, null)).toBe("Connection Diagnostics");
@@ -367,6 +392,7 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(parseDeepLink("emberhut://environment/gmail")).toEqual({ route: { kind: "environment", environmentId: "gmail" } });
     expect(parseDeepLink("emberhut://connections")).toEqual({ route: { kind: "settings", pane: "connections" } });
     expect(parseDeepLink("emberhut://plugins")).toEqual({ route: { kind: "settings", pane: "connections" } });
+    expect(parseDeepLink("emberhut://settings/activity")).toEqual({ route: { kind: "settings", pane: "activity" } });
     expect(parseDeepLink("emberhut://plugin/whatsapp")).toEqual({
       route: { kind: "settings", pane: "connections", pluginId: "whatsapp" },
     });
@@ -385,14 +411,28 @@ describe("WorkspaceSidebar external agent separation", () => {
     const sidebar = screen.getByTestId("workspace-sidebar");
     expect(within(sidebar).queryByRole("button", { name: /^More/ })).not.toBeInTheDocument();
     // Day-0 calm: the secondary groups start folded.
-    expect(screen.queryByTestId("sidebar-nav-machines")).not.toBeInTheDocument();
-    for (const group of ["Work", "Vault", "Tools"]) {
+    for (const group of ["Work", "Tools"]) {
       const toggle = within(sidebar).getByRole("button", { name: new RegExp(`^${group}$`) });
       expect(toggle).toHaveAttribute("aria-expanded", "false");
       fireEvent.click(toggle);
       expect(toggle).toHaveAttribute("aria-expanded", "true");
     }
-    expect(within(screen.getByTestId("sidebar-vault-group")).getByText("Memory")).toBeInTheDocument();
+    expect(within(sidebar).queryByRole("button", { name: /^Vault/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sidebar-vault-group")).not.toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("sidebar-work-group"))
+        .getAllByRole("button")
+        .map((b) => b.textContent?.replace(/\d+$/, "")),
+    ).toEqual(["Work", "Projects", "People", "Weekly Report"]);
+    expect(
+      within(screen.getByTestId("sidebar-tools-group"))
+        .getAllByRole("button")
+        .map((b) => b.textContent?.replace(/\d+$/, "")),
+    ).toEqual(["Tools", "Calendar", "Diary", "Quick Note", "Live Browser"]);
+    for (const gone of ["Memory", "Connections", "Agents", "Devices", "Activity", "Approvals", "Goals"]) {
+      expect(within(sidebar).queryByText(gone)).not.toBeInTheDocument();
+    }
+    expect(within(sidebar).queryByText(/^With /)).not.toBeInTheDocument();
     expect(within(sidebar).queryByText("Huts & Machines")).not.toBeInTheDocument();
     expect(within(sidebar).queryByText("Working Jobs")).not.toBeInTheDocument();
     expect(within(sidebar).queryByText("Scheduled")).not.toBeInTheDocument();
@@ -400,18 +440,17 @@ describe("WorkspaceSidebar external agent separation", () => {
     // ADR 0038: no standalone Sessions anywhere in the sidebar, folded or open, nor with every section shown.
     expect(within(sidebar).queryByText("Sessions")).not.toBeInTheDocument();
     store.getState().setShowAllSidebarSections(true);
-    expect(await screen.findByTestId("sidebar-nav-tasks")).toHaveTextContent("My Tasks");
+    expect(await screen.findByTestId("sidebar-nav-tasks")).toHaveTextContent("Tasks");
     expect(within(sidebar).queryByText("Sessions")).not.toBeInTheDocument();
+    for (const gone of ["Approvals", "Goals", "Memory", "Devices", "Activity"]) {
+      expect(within(sidebar).queryByText(gone)).not.toBeInTheDocument();
+    }
     store.getState().setShowAllSidebarSections(false);
 
-    fireEvent.click(screen.getByTestId("sidebar-nav-machines"));
-    expect(store.getState().route).toEqual({ kind: "machines" });
-
-    fireEvent.click(screen.getByTestId("sidebar-nav-activity"));
-    expect(store.getState().route).toEqual({ kind: "jobs" });
-
-    fireEvent.click(screen.getByTestId("sidebar-nav-connections"));
-    expect(store.getState().route).toEqual({ kind: "settings", pane: "connections" });
+    fireEvent.click(screen.getByTestId("sidebar-nav-report"));
+    expect(store.getState().route).toEqual({ kind: "report" });
+    fireEvent.click(screen.getByTestId("sidebar-nav-projects"));
+    expect(store.getState().route).toEqual({ kind: "projects" });
   });
 
   it("aggregates System Health issues across Machines, Activity, and Connections and navigates in 1 click", async () => {

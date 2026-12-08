@@ -66,7 +66,7 @@ export function TopBar({ back, options, route, navigation, menu = false }: TopBa
   );
 }
 
-/** The navigation drawer's content: the primary rows, the Vault and Tools groups, and Settings at the foot. */
+/** The navigation drawer's content: the primary rows, the Tools group, and Settings at the foot. */
 function NavDrawer({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { colors, spacing } = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();

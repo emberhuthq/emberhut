@@ -181,6 +181,17 @@ export function ProjectsPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {!state?.ui?.hideGoals && (
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid="projects-goals"
+                iconLeft={<Icon name="target" className="h-3.5 w-3.5" />}
+                onClick={() => store.getState().navigate({ kind: "goals" })}
+              >
+                Goals
+              </Button>
+            )}
             <Button size="sm" variant="primary" iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />} onClick={() => setCreateOpen(true)}>
               New Project
             </Button>

@@ -14,6 +14,7 @@ export type SettingsPane =
   | "aboutYou"
   | "credentials"
   | "agents"
+  | "activity"
   | "updates";
 
 export type DesktopRoute =
@@ -236,6 +237,7 @@ const SETTINGS_PANES: ReadonlySet<SettingsPane> = new Set<SettingsPane>([
   "aboutYou",
   "credentials",
   "agents",
+  "activity",
   "updates",
 ]);
 

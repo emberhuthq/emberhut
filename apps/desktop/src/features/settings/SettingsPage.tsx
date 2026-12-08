@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { SettingsPane } from "@/app/routes.ts";
 import type { ThemePage } from "@/design-system/theme/types.ts";
 import { Icon, IconButton, IconScope, Input, cn } from "@/design-system/index.ts";
@@ -15,6 +15,8 @@ import {
   SettingsSharingPane,
   SettingsUpdatesPane,
 } from "./SettingsPrivacyUpdatesShortcutsPanes.tsx";
+
+const WorkingPage = lazy(() => import("@/features/working/WorkingPage.tsx").then((m) => ({ default: m.WorkingPage })));
 
 interface NavMeta {
   id: SettingsPane;
@@ -60,6 +62,13 @@ const SETTINGS_NAV: readonly NavMeta[] = [
     keywords:
       "plugins connections hub slack gmail whatsapp calendar chrome mac hands runners environments data sources mcp tools skills github linear notion filesystem postgres brave search bunyan memory qr reconnect",
     icon: <Icon name="plug" className="h-4 w-4" />,
+  },
+  {
+    id: "activity",
+    group: "Runtime",
+    label: "Activity & Scheduled",
+    keywords: "activity jobs background workers sessions services systemd running scheduled check-ins watches routines recurring",
+    icon: <Icon name="activity" className="h-4 w-4" />,
   },
   {
     id: "chrome",
@@ -165,7 +174,7 @@ export function SettingsPage({
   };
 
   const active = SETTINGS_NAV.find((n) => n.id === pane) ?? SETTINGS_NAV[0]!;
-  const wide = pane === "connections" || pane === "agents";
+  const wide = pane === "connections" || pane === "agents" || pane === "activity";
   const close = () => store.getState().closeSettings();
 
   return (
@@ -259,6 +268,11 @@ export function SettingsPage({
                 <SettingsDevicesPane onStartHut={onStartHut} onStopHut={onStopHut} onMintLocalPairCode={onMintLocalPairCode} />
               )}
               {pane === "connections" && <SettingsConnectionsPane initialPluginId={initialPluginId} />}
+              {pane === "activity" && (
+                <Suspense fallback={null}>
+                  <WorkingPage embedded />
+                </Suspense>
+              )}
               {pane === "chrome" && <SettingsChromePane />}
               {pane === "credentials" && <SettingsCredentialsPane />}
               {pane === "agents" && <SettingsAgentsPane />}

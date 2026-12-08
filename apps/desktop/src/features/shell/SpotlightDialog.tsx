@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { PHASE_ROUTE_META, type DesktopRoute, type RouteKind } from "@/app/routes.ts";
-import { Badge, Dialog, Icon, IconScope, Input, cn, useTheme } from "@/design-system/index.ts";
+import { PHASE_ROUTE_META, type DesktopRoute, type RouteKind, type SettingsPane } from "@/app/routes.ts";
+import { Badge, Dialog, Icon, IconScope, Input, cn, useTheme, type IconName } from "@/design-system/index.ts";
 import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
@@ -257,18 +257,44 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
           close();
         },
       },
+    );
+
+    // Settings panes that used to sit in the sidebar: each opens straight to its pane.
+    const settingsPanes: Array<{ pane: SettingsPane; label: string; subtitle: string; icon: IconName }> = [
       {
-        id: "view-connections",
-        section: "Views",
+        pane: "connections",
         label: "Connections",
         subtitle: "Connected apps, model accounts, plugins, and integrations.",
-        icon: <Icon name="plug-zap" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        icon: "plug-zap",
+      },
+      { pane: "devices", label: "Devices", subtitle: "Your home device, paired computers, and pairing codes.", icon: "laptop" },
+      { pane: "agents", label: "Agents & Approvals", subtitle: "Agents, approval policies, trusted approvers.", icon: "bot" },
+      {
+        pane: "aboutYou",
+        label: "About You & Memory",
+        subtitle: "What Ember remembers about you, lessons, and exports.",
+        icon: "heart-handshake",
+      },
+      {
+        pane: "activity",
+        label: "Activity & Scheduled",
+        subtitle: "Background jobs, workers, services, watches, and scheduled runs.",
+        icon: "activity",
+      },
+    ];
+    for (const entry of settingsPanes) {
+      items.push({
+        id: entry.pane === "connections" ? "view-connections" : `settings-${entry.pane}`,
+        section: "Views",
+        label: entry.label,
+        subtitle: entry.subtitle,
+        icon: <Icon name={entry.icon} className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
-          store.getState().navigate({ kind: "settings", pane: "connections" });
+          store.getState().navigate({ kind: "settings", pane: entry.pane });
           close();
         },
-      },
-    );
+      });
+    }
 
     const simpleViews: Array<{ kind: RouteKind; route: DesktopRoute }> = [
       { kind: "needs", route: { kind: "needs" } },
@@ -277,10 +303,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
       { kind: "projects", route: { kind: "projects" } },
       { kind: "goals", route: { kind: "goals" } },
       { kind: "people", route: { kind: "people" } },
-      { kind: "machines", route: { kind: "machines" } },
-      { kind: "jobs", route: { kind: "jobs" } },
       { kind: "environment", route: { kind: "environment" } },
-      { kind: "scheduled", route: { kind: "scheduled" } },
       { kind: "report", route: { kind: "report" } },
       { kind: "calendar", route: { kind: "calendar" } },
       { kind: "diary", route: { kind: "diary" } },
@@ -316,8 +339,26 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
     const trimmed = query.trim();
     if (!trimmed) {
       const preferredIds = devToolsEnabled
-        ? ["room-1", "cmd-new-task", "cmd-run-task-on-device", "view-needs", "view-tasks", "view-machines", "view-settings", "cmd-gallery"]
-        : ["room-1", "cmd-new-task", "cmd-run-task-on-device", "view-needs", "view-tasks", "view-machines", "view-note", "view-settings"];
+        ? [
+            "room-1",
+            "cmd-new-task",
+            "cmd-run-task-on-device",
+            "view-needs",
+            "view-tasks",
+            "settings-devices",
+            "view-settings",
+            "cmd-gallery",
+          ]
+        : [
+            "room-1",
+            "cmd-new-task",
+            "cmd-run-task-on-device",
+            "view-needs",
+            "view-tasks",
+            "settings-devices",
+            "view-note",
+            "view-settings",
+          ];
       const byId = new Map(allItems.map((item) => [item.id, item]));
       const curated: SpotlightEntry[] = [];
       for (const id of preferredIds) {

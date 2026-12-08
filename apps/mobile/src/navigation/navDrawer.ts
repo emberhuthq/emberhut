@@ -6,7 +6,7 @@ export type DrawerTarget =
   | { kind: "tab"; tab: keyof TabParamList }
   | {
       kind: "screen";
-      screen: Extract<keyof RootStackParamList, "Rooms" | "AboutYou" | "Agents" | "Machines" | "Diary" | "Browser" | "Settings">;
+      screen: Extract<keyof RootStackParamList, "Rooms" | "Diary" | "Browser" | "Settings">;
     };
 
 export interface DrawerItem {
@@ -25,7 +25,8 @@ export interface DrawerGroup {
 
 /**
  * The navigation drawer's rows, grouped as the desktop sidebar is: a flat primary group (Chat, Needs you, Tasks,
- * Rooms), then the quieter Vault and Tools; Settings sits on its own at the foot (`footer`).
+ * Rooms), then the quieter Tools; Settings sits on its own at the foot (`footer`) and holds what you remember, agents and
+ * approvals, and devices.
  */
 export function navDrawerGroups(): { groups: DrawerGroup[]; footer: DrawerItem } {
   return {
@@ -37,15 +38,6 @@ export function navDrawerGroups(): { groups: DrawerGroup[]; footer: DrawerItem }
           { id: "needs", label: "Needs you", icon: "hand-left-outline", target: { kind: "tab", tab: "NeedsYou" } },
           { id: "tasks", label: "Tasks", icon: "checkbox-outline", target: { kind: "tab", tab: "Tasks" } },
           { id: "rooms", label: "Rooms", icon: "chatbubbles-outline", target: { kind: "screen", screen: "Rooms" } },
-        ],
-      },
-      {
-        id: "vault",
-        title: "Vault",
-        items: [
-          { id: "memory", label: "About you & memory", icon: "person-circle-outline", target: { kind: "screen", screen: "AboutYou" } },
-          { id: "agents", label: "Agents", icon: "people-outline", target: { kind: "screen", screen: "Agents" } },
-          { id: "devices", label: "Devices", icon: "desktop-outline", target: { kind: "screen", screen: "Machines" } },
         ],
       },
       {

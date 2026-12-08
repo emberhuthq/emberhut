@@ -1,7 +1,6 @@
 import { useAccountAuth } from "@/account/accountStatus";
 import { OWNER } from "@/api";
 import { accountConfig } from "@/config/account";
-import { aboutYouTitle } from "@/features/aboutYou/facts";
 import { statusText } from "@/features/browser/browser";
 import { useBrowserDevice } from "@/features/browser/browserDevice";
 import { todayLists } from "@/features/tasks/model";
@@ -11,8 +10,8 @@ import { useEmberhutState } from "@/state/queries";
 import { ListRow, Screen, Section } from "@/ui";
 
 /**
- * Everything without a tab of its own: Today, your diary, what your ember knows about you, Emberhut's browser, the rooms, the huts and Settings, and
- * the emberhut.com account in builds that have it.
+ * The daily tools without a tab of their own: Today, your diary, Emberhut's browser and the rooms, then Settings (where devices, connections,
+ * agents and approvals, and what your ember knows about you live) and the emberhut.com account in builds that have it.
  */
 export function MoreScreen({ navigation }: TabScreenProps<"More">) {
   const accountAuth = useAccountAuth();
@@ -52,14 +51,6 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
           subtitle="Your quick notes by day, and a few lines from Ember each evening"
           onPress={() => navigation.navigate("Diary")}
         />
-        <ListRow
-          key="about"
-          icon="person-outline"
-          iconWeight="duotone"
-          title={aboutYouTitle}
-          subtitle="Facts, and lessons from your corrections"
-          onPress={() => navigation.navigate("AboutYou")}
-        />
       </Section>
       <Section>
         <ListRow
@@ -78,14 +69,6 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
           subtitle="Main and a room per project"
           onPress={() => navigation.navigate("Rooms")}
         />
-        <ListRow
-          key="machines"
-          icon="hardware-chip-outline"
-          iconWeight="duotone"
-          title="Devices"
-          subtitle="Your Home computer and other devices: online or asleep, accounts, what runs there"
-          onPress={() => navigation.navigate("Machines")}
-        />
       </Section>
       <Section>
         <ListRow
@@ -93,7 +76,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
           icon="settings-outline"
           iconWeight="duotone"
           title="Settings"
-          subtitle="Search them, or browse General, Runtime, Safety & Memory, System"
+          subtitle="Devices, connections, agents & approvals, memory, and the rest"
           onPress={() => navigation.navigate("Settings")}
         />
         {accountConfig ? (

@@ -516,9 +516,20 @@ export function SettingsAgentsPane() {
             Configure autonomous agents, immutable core safety gates, custom policies, and trusted approvers.
           </p>
         </div>
-        <Button size="sm" variant="primary" iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />} onClick={() => setNewAgentOpen(true)}>
-          New agent
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid="settings-agents-approval-history"
+            iconLeft={<Icon name="shield-check" className="h-3.5 w-3.5" />}
+            onClick={() => store.getState().navigate({ kind: "approvals" })}
+          >
+            Approval history
+          </Button>
+          <Button size="sm" variant="primary" iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />} onClick={() => setNewAgentOpen(true)}>
+            New agent
+          </Button>
+        </div>
       </div>
 
       {/* Agent selector pills */}
