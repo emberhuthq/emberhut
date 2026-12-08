@@ -1,38 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { createApi, LITE_TOKEN_HEADER, type EngineSetupJob, type FocusConfigView } from "@/api";
+import { createApi, LITE_TOKEN_HEADER, type BuiltinAiView, type EngineSetupJob, type FocusConfigView } from "@/api";
 import { fakeApi, json } from "@/test/fakes";
 
 const status = {
+  enabled: true,
   mode: "auto_lite" as const,
   configuredMode: "auto_lite" as const,
-  label: "Auto · Ember Lite",
+  label: "Ember Lite",
   perceiveReady: false,
   structuredConfigured: false,
   abstainedTurns: 0,
 };
-const config: FocusConfigView = {
-  mode: "auto_lite",
-  liteUrl: "https://lite.emberhut.com/v1/chat/completions",
-  signedIn: true,
-  customKeySaved: false,
-  setByServer: false,
-  perceiveReady: false,
-  status,
-};
+const config: FocusConfigView = { enabled: true, status };
 
 describe("Focus's endpoints", () => {
-  it("reads, saves and tests how Focus reads messages", async () => {
+  it("reads Focus and turns it off", async () => {
     const { server, api } = fakeApi();
     server.on("GET", "/api/plugins/focus/config", () => json(200, config));
-    server.on("PUT", "/api/plugins/focus/config", () => json(200, { ...config, mode: "custom_endpoint" }));
-    server.on("POST", "/api/plugins/focus/test", () => json(200, { ok: true, mode: "auto_lite", message: "It read it.", latencyMs: 840 }));
+    server.on("PUT", "/api/plugins/focus/config", () => json(200, { enabled: false, status: { ...status, enabled: false, label: "Off" } }));
 
     expect(await api.focus.config()).toEqual(config);
-    const update = { mode: "custom_endpoint" as const, customUrl: "https://example.com/v1", customModel: "m", customKey: "k" };
-    expect((await api.focus.setConfig(update)).mode).toBe("custom_endpoint");
-    expect(server.to("/api/plugins/focus/config")[1]).toMatchObject({ method: "PUT", body: update });
-    expect(await api.focus.test()).toMatchObject({ ok: true, message: "It read it." });
-    expect(server.to("/api/plugins/focus/test")[0]!.body).toEqual({});
+    const after = await api.focus.setConfig({ enabled: false });
+    expect([after.enabled, after.status.enabled, after.status.label]).toEqual([false, false, "Off"]);
+    expect(server.to("/api/plugins/focus/config")[1]).toMatchObject({ method: "PUT", body: { enabled: false } });
   });
 
   it("hands Home the sign-in token, and null on signing out", async () => {
@@ -43,6 +33,36 @@ describe("Focus's endpoints", () => {
     expect(await api.focus.putLiteToken("jwt-1")).toEqual({ signedIn: true });
     expect(await api.focus.putLiteToken(null)).toEqual({ signedIn: false });
     expect(server.to("/api/account/lite-token").map((r) => r.body)).toEqual([{ token: "jwt-1" }, { token: null }]);
+  });
+});
+
+describe("Built-in AI's endpoints", () => {
+  const view: BuiltinAiView = {
+    mode: "ember_lite",
+    inEffect: "off",
+    hint: "Sign in to use Ember Lite",
+    liteUrl: "https://lite.emberhut.com/v1/chat/completions",
+    signedIn: false,
+    localReady: false,
+    customKeySaved: false,
+    setByServer: false,
+  };
+
+  it("reads, saves and tests how the built-in services run", async () => {
+    const { server, api } = fakeApi();
+    server.on("GET", "/api/settings/builtin-ai", () => json(200, view));
+    server.on("PUT", "/api/settings/builtin-ai", () => json(200, { ...view, mode: "custom", inEffect: "custom", hint: null }));
+    server.on("POST", "/api/settings/builtin-ai/test", () =>
+      json(200, { ok: true, mode: "ember_lite", message: "It read it.", latencyMs: 840 }),
+    );
+
+    expect(await api.settings.builtinAi()).toEqual(view);
+    const update = { mode: "custom" as const, customUrl: "https://example.com/v1", customModel: "m", customKey: "k" };
+    expect((await api.settings.setBuiltinAi(update)).inEffect).toBe("custom");
+    expect(server.to("/api/settings/builtin-ai")[1]).toMatchObject({ method: "PUT", body: update });
+    expect(await api.settings.testBuiltinAi()).toMatchObject({ ok: true, message: "It read it." });
+    expect(await api.settings.testBuiltinAi({ mode: "local" })).toMatchObject({ ok: true });
+    expect(server.to("/api/settings/builtin-ai/test").map((r) => r.body)).toEqual([{}, { mode: "local" }]);
   });
 });
 

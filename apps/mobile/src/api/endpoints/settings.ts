@@ -1,6 +1,9 @@
 import type { EmberhutHttp } from "../http";
 import type {
   AccountUseResult,
+  BuiltinAiTestResult,
+  BuiltinAiUpdate,
+  BuiltinAiView,
   EnvironmentsPage,
   FactsPage,
   EmberhutState,
@@ -11,8 +14,23 @@ import type {
   SwitchPage,
 } from "../types";
 
+/** A test reads a sample message with the model: give it longer than the usual 15 s. */
+const builtinAiTestMs = 30_000;
+
 export function settingsEndpoints(http: EmberhutHttp) {
   return {
+    /** GET /api/settings/builtin-ai: how the built-in services (Focus, Memory, Guided Setup) run, and what runs now. */
+    builtinAi(signal?: AbortSignal): Promise<BuiltinAiView> {
+      return http.get<BuiltinAiView>("/api/settings/builtin-ai", undefined, { signal });
+    },
+    /** PUT /api/settings/builtin-ai: a new choice; a key sent is saved, never sent back. */
+    setBuiltinAi(update: BuiltinAiUpdate): Promise<BuiltinAiView> {
+      return http.put<BuiltinAiView>("/api/settings/builtin-ai", update);
+    },
+    /** POST /api/settings/builtin-ai/test: reads a sample message with `update` unsaved, or with what is saved. */
+    testBuiltinAi(update?: BuiltinAiUpdate): Promise<BuiltinAiTestResult> {
+      return http.post<BuiltinAiTestResult>("/api/settings/builtin-ai/test", update ?? {}, { timeoutMs: builtinAiTestMs });
+    },
     /** POST /api/settings: answers the whole state of `change.room` (or Main). */
     apply(change: SettingsChange): Promise<Reply & EmberhutState> {
       return http.post<Reply & EmberhutState>("/api/settings", change, { timeoutMs: 30_000 });

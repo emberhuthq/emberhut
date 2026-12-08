@@ -2,7 +2,7 @@ import type { NativeBottomTabScreenProps } from "@bottom-tabs/react-navigation";
 import type { CompositeScreenProps, NavigatorScreenParams } from "@react-navigation/native";
 import type { NativeStackNavigationOptions, NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { ChatFile } from "@/api";
-import type { GroupId as SettingsGroupId } from "@/features/settings/entries";
+import type { SettingsFocus, GroupId as SettingsGroupId } from "@/features/settings/entries";
 import type { PairRole } from "@/state/session";
 
 export type TabParamList = {
@@ -58,8 +58,11 @@ export type RootStackParamList = {
   /** Settings' front door: the search, the groups, the suggestions. */
   Settings: undefined;
   /** One group of Settings ("ember", "connections"), on a screen of its own. */
-  /** A group of Settings; `focus`: a setting on it to open at once (Your ember's name, to type a new one). */
-  SettingsGroup: { group: SettingsGroupId; focus?: "ember-name" };
+  /**
+   * A group of Settings; `focus`: a setting on it to open at once (Your ember's name, to type a new one; Privacy's
+   * Built-in AI section, ringed).
+   */
+  SettingsGroup: { group: SettingsGroupId; focus?: SettingsFocus };
   /** What your ember thinks with: the model provider, its key and model, checked with the provider before it's saved. */
   Credentials: undefined;
   Agents: undefined;

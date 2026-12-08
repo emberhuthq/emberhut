@@ -331,12 +331,14 @@ impl FocusService {
         let extraction = &self.inner.extraction;
         let state = extraction.reading_state();
         let mode = extraction.mode_in(state.as_ref());
+        let enabled = state.as_ref().is_none_or(|s| s.enabled);
         FocusExtractionStatusView {
             mode,
+            enabled,
             configured_mode: state.as_ref().map(|s| s.configured),
-            label: mode.label().to_owned(),
+            label: if enabled { mode.label() } else { "Off" }.to_owned(),
             hint: state
-                .filter(|s| s.configured.extraction_mode() != mode)
+                .filter(|s| s.enabled && s.configured.extraction_mode() != mode)
                 .and_then(|s| s.hint),
             perceive_ready: extraction.perceive.as_ref().is_some_and(|p| p.is_ready()),
             structured_configured: extraction.structured.is_some(),
@@ -351,77 +353,47 @@ impl FocusService {
         }
     }
 
-    /// Reads the owner's saved reading choice.
+    /// Reads the owner's saved choices.
     pub(crate) async fn load_reading(&self) {
         if let Some(switch) = &self.inner.extraction.switch {
             switch.load().await;
         }
     }
 
-    /// The owner's reading config with what is in effect now; none without a switch.
-    pub(crate) fn reading_config(&self) -> Option<crate::dto::FocusConfigView> {
-        let switch = self.inner.extraction.switch.as_ref()?;
-        Some(self.with_status(switch.config()))
+    /// Whether Focus is on (always, on a host without a switch).
+    pub(crate) fn enabled(&self) -> bool {
+        self.inner
+            .extraction
+            .reading_state()
+            .is_none_or(|s| s.enabled)
     }
 
-    /// Saves the owner's reading config.
-    pub(crate) async fn set_reading_config(
+    /// Whether Focus is on, with what is in effect now; none without a switch.
+    pub(crate) fn reading_config(&self) -> Option<crate::dto::FocusConfigView> {
+        self.inner.extraction.switch.as_ref()?;
+        Some(crate::dto::FocusConfigView {
+            enabled: self.enabled(),
+            status: self.extraction_status(),
+        })
+    }
+
+    /// Turns Focus on or off.
+    pub(crate) async fn set_enabled(
         &self,
         update: crate::dto::FocusConfigUpdate,
     ) -> Result<crate::dto::FocusConfigView, FocusOpError> {
         let switch =
             self.inner.extraction.switch.as_ref().ok_or_else(|| {
-                FocusOpError::NotFound("this hut has no reading settings".to_owned())
+                FocusOpError::NotFound("Focus can't be turned off here".to_owned())
             })?;
-        let saved = switch
-            .set_config(update)
+        switch
+            .set_enabled(update.enabled)
             .await
             .map_err(FocusOpError::BadRequest)?;
-        Ok(self.with_status(saved))
-    }
-
-    /// Tries a reading with `update` or the saved config.
-    pub(crate) async fn test_reading(
-        &self,
-        update: Option<crate::dto::FocusConfigUpdate>,
-    ) -> Result<crate::dto::FocusTestResult, FocusOpError> {
-        let switch =
-            self.inner.extraction.switch.as_ref().ok_or_else(|| {
-                FocusOpError::NotFound("this hut has no reading settings".to_owned())
-            })?;
-        let mut result = switch.test(update.clone()).await;
-        let mode = update.map_or_else(|| switch.state().configured, |u| u.mode);
-        if mode == crate::semantic::FocusReadingMode::PerceiveLocal {
-            let ready = self
-                .inner
-                .extraction
-                .perceive
-                .as_ref()
-                .is_some_and(|p| p.is_ready());
-            result = crate::dto::FocusTestResult {
-                ok: ready,
-                mode,
-                message: if ready {
-                    "Perceive is calibrated and reads messages on this hut.".to_owned()
-                } else {
-                    "Perceive isn't calibrated on this hut yet, so Focus follows tasks and pins for now."
-                        .to_owned()
-                },
-                latency_ms: None,
-            };
-        }
-        Ok(result)
-    }
-
-    fn with_status(&self, mut view: crate::dto::FocusConfigView) -> crate::dto::FocusConfigView {
-        view.perceive_ready = self
-            .inner
-            .extraction
-            .perceive
-            .as_ref()
-            .is_some_and(|p| p.is_ready());
-        view.status = self.extraction_status();
-        view
+        Ok(crate::dto::FocusConfigView {
+            enabled: self.enabled(),
+            status: self.extraction_status(),
+        })
     }
 
     fn record_abstain(&self, reason: &str) {
@@ -846,7 +818,7 @@ impl FocusService {
     ) -> Result<Vec<ContextFrame>, PluginError> {
         // Automated wake event batches expect their prompt to start with "Event:" for clean
         // batch framing; avoid prepending conversational Focus blocks onto wake-event turns.
-        if input.prompt_preview.trim_start().starts_with("Event:") {
+        if !self.enabled() || input.prompt_preview.trim_start().starts_with("Event:") {
             return Ok(Vec::new());
         }
 
@@ -899,6 +871,9 @@ impl FocusService {
     /// `abstained`) emitted. Abstentions never change Focus state.
     pub(crate) async fn after_turn(&self, event: &TurnCompletedEvent) -> Result<(), PluginError> {
         if matches!(event.outcome, TurnOutcome::Stopped | TurnOutcome::Failed) {
+            return Ok(());
+        }
+        if !self.enabled() {
             return Ok(());
         }
         if self.inner.extraction.mode() == ExtractionMode::ManualAndTasksOnly {

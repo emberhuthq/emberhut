@@ -229,6 +229,7 @@ struct Inner {
     sealed: crate::sealed::SealedState,
     plugins: PluginRegistry,
     ember_lite: crate::services::ember_lite::EmberLite,
+    builtin_ai: crate::services::builtin_ai::BuiltinAi,
 }
 
 /// What the services are built from, besides the database: the dependencies a test swaps.
@@ -355,9 +356,9 @@ pub struct Dependencies {
     pub plugins: Vec<Arc<dyn emberhut_plugin_sdk::EmberhutPlugin>>,
     /// Ember Lite, reached with the sign-in the apps forward (held in memory only).
     pub ember_lite: crate::services::ember_lite::EmberLite,
-    /// Focus's reading switch, when the plugins were built around one: its choices are saved in
-    /// the settings.
-    pub focus_reader: Option<crate::services::focus_extraction::FocusReader>,
+    /// The built-in AI setting the plugins were built around (none: a default one over
+    /// `ember_lite`); its choices are kept in the settings.
+    pub builtin_ai: Option<crate::services::builtin_ai::BuiltinAi>,
 }
 
 /// How the server runs the assistant's workers: the CLI (none: no workers, and the
@@ -457,7 +458,7 @@ impl Default for Dependencies {
             agent_bridge: None,
             plugins: Vec::new(),
             ember_lite: crate::services::ember_lite::EmberLite::default(),
-            focus_reader: None,
+            builtin_ai: None,
         }
     }
 }
@@ -521,11 +522,17 @@ impl AppState {
             agent_bridge,
             plugins: registered_plugins,
             ember_lite,
-            focus_reader,
+            builtin_ai,
         } = dependencies;
-        if let Some(reader) = &focus_reader {
-            reader.attach(db.settings());
-        }
+        let builtin_ai = builtin_ai.unwrap_or_else(|| {
+            crate::services::builtin_ai::BuiltinAi::new(
+                &crate::config::FocusExtractorConfig::default(),
+                &secrets_dir,
+                &reqwest::Client::new(),
+                ember_lite.clone(),
+            )
+        });
+        builtin_ai.attach(db.settings());
         let runner_own = public_url.clone();
         let WorkerSetup {
             runtime: worker_runtime,
@@ -1215,7 +1222,7 @@ impl AppState {
                 context,
                 engine_setup: crate::services::engine_setup::EngineSetupService::new(
                     Arc::new(runner_service.clone()),
-                    ember_lite.clone(),
+                    builtin_ai.clone(),
                 ),
                 runners: runner_service,
                 runner_pairing,
@@ -1253,6 +1260,7 @@ impl AppState {
                 sealed,
                 plugins,
                 ember_lite,
+                builtin_ai,
             }),
         }
     }
@@ -1261,6 +1269,12 @@ impl AppState {
     #[must_use]
     pub fn engine_setup(&self) -> &crate::services::engine_setup::EngineSetupService {
         &self.inner.engine_setup
+    }
+
+    /// How the built-in services run their model calls.
+    #[must_use]
+    pub fn builtin_ai(&self) -> &crate::services::builtin_ai::BuiltinAi {
+        &self.inner.builtin_ai
     }
 
     /// Ember Lite, with the sign-in the apps last forwarded (held in memory only).

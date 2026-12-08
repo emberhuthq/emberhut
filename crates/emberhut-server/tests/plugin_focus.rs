@@ -588,7 +588,7 @@ async fn after_turn_routes_sticky_crp_and_streams_sse_plugin_events() {
         "Q4 travel budget review"
     );
     assert_eq!(view.candidates[0].steps.len(), 2);
-    assert_eq!(view.extraction.label, "Custom model");
+    assert_eq!(view.extraction.label, "Your own model");
 
     // An acknowledgement abstains: nothing on the stack or the candidate list changes.
     state
@@ -1372,13 +1372,12 @@ async fn focus_http_routes_cover_all_documented_openapi_statuses_and_schemas() {
     assert_eq!(st, 404);
     check("POST", "/api/plugins/focus/edges", st, &body);
 
-    // Reading settings: none on a hut without a reading switch, and signed-in only.
+    // Focus on/off: not here without a switch, and signed-in only.
     let config_routes = [
         (Method::GET, "/api/plugins/focus/config"),
         (Method::PUT, "/api/plugins/focus/config"),
-        (Method::POST, "/api/plugins/focus/test"),
     ];
-    let mode = json!({ "mode": "manual_and_tasks_only" });
+    let mode = json!({ "enabled": false });
     for (method, path) in &config_routes {
         let body = (*method != Method::GET).then(|| mode.clone());
         let (st, text) =
@@ -1389,7 +1388,7 @@ async fn focus_http_routes_cover_all_documented_openapi_statuses_and_schemas() {
         assert_eq!(st, 401, "{method} {path}: {text}");
         check(method.as_str(), path, st, &text);
     }
-    // And on a hut built around one.
+    // And on a server built around the built-in AI setting.
     let reader_dir = tempfile::tempdir().unwrap();
     let (reader_state, _) = reader_app(
         &reader_dir,
@@ -1409,14 +1408,7 @@ async fn focus_http_routes_cover_all_documented_openapi_statuses_and_schemas() {
         (
             Method::PUT,
             "/api/plugins/focus/config",
-            Some(json!({ "mode": "custom_endpoint", "customUrl": "ftp://nope" })),
-            400,
-        ),
-        (Method::POST, "/api/plugins/focus/test", None, 200),
-        (
-            Method::POST,
-            "/api/plugins/focus/test",
-            Some(json!({ "mode": "sometimes" })),
+            Some(json!({ "enabled": "sometimes" })),
             400,
         ),
     ];
@@ -1452,12 +1444,12 @@ fn request(
     }
 }
 
-/// An app whose Focus reads through a switch, with Ember Lite as `lite`.
+/// An app whose Focus reads under the built-in AI setting, with Ember Lite as `lite`.
 async fn reader_app(
     dir: &TempDir,
     lite: emberhut_server::services::ember_lite::EmberLite,
 ) -> (AppState, Database) {
-    let reader = emberhut_server::services::focus_extraction::FocusReader::new(
+    let reader = emberhut_server::services::builtin_ai::BuiltinAi::new(
         &emberhut_server::config::FocusExtractorConfig::default(),
         &dir.path().join("secrets"),
         &reqwest::Client::new(),
@@ -1473,7 +1465,7 @@ async fn reader_app(
         home: Some(dir.path().join("home")),
         plugins: emberhut_server::plugins::builtin_plugins_reading(&reader),
         ember_lite: lite,
-        focus_reader: Some(reader),
+        builtin_ai: Some(reader),
         ..Dependencies::default()
     };
     let state = AppState::new(&db, deps, AuthMode::Enforce);
@@ -1540,22 +1532,20 @@ async fn focus_reads_with_ember_lite_by_default_once_an_app_forwards_its_sign_in
     let (st, body) = get_json(&router, "/api/plugins/focus/config", &bearer).await;
     assert_eq!(st, 200, "{body}");
     let config: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(config["mode"], "auto_lite");
-    assert_eq!(config["signedIn"], false);
+    assert_eq!(config["enabled"], true);
     assert_eq!(config["status"]["mode"], "manual_and_tasks_only");
     assert_eq!(config["status"]["configuredMode"], "auto_lite");
     assert_eq!(
         config["status"]["hint"],
         "Sign in to enable automatic Focus with Ember Lite"
     );
+    let (_, body) = get_json(&router, paths::BUILTIN_AI, &bearer).await;
+    let ai: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(ai["mode"], "ember_lite");
+    assert_eq!(ai["inEffect"], "off");
     let (_, body) = send_req(
         &router,
-        request(
-            &Method::POST,
-            "/api/plugins/focus/test",
-            Some(&bearer),
-            None,
-        ),
+        request(&Method::POST, paths::BUILTIN_AI_TEST, Some(&bearer), None),
     )
     .await;
     let test: Value = serde_json::from_str(&body).unwrap();
@@ -1578,16 +1568,11 @@ async fn focus_reads_with_ember_lite_by_default_once_an_app_forwards_its_sign_in
     let (_, body) = get_json(&router, "/api/plugins/focus/state?room=1", &bearer).await;
     let room: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(room["extraction"]["mode"], "auto_lite");
-    assert_eq!(room["extraction"]["label"], "Auto · Ember Lite");
+    assert_eq!(room["extraction"]["label"], "Ember Lite");
     assert!(room["extraction"].get("hint").is_none());
     let (_, body) = send_req(
         &router,
-        request(
-            &Method::POST,
-            "/api/plugins/focus/test",
-            Some(&bearer),
-            None,
-        ),
+        request(&Method::POST, paths::BUILTIN_AI_TEST, Some(&bearer), None),
     )
     .await;
     let test: Value = serde_json::from_str(&body).unwrap();
@@ -1599,21 +1584,21 @@ async fn focus_reads_with_ember_lite_by_default_once_an_app_forwards_its_sign_in
             .starts_with("Ember Lite read a sample message")
     );
 
-    // A custom endpoint needs its address; its key is saved as a secret and never sent back.
+    // Your own model needs its address; its key is kept as a secret and never sent back.
     let (st, _) = put_json(
         &router,
-        "/api/plugins/focus/config",
+        paths::BUILTIN_AI,
         &bearer,
-        json!({ "mode": "custom_endpoint" }),
+        json!({ "mode": "custom" }),
     )
     .await;
     assert_eq!(st, 400);
     let (st, body) = put_json(
         &router,
-        "/api/plugins/focus/config",
+        paths::BUILTIN_AI,
         &bearer,
         json!({
-            "mode": "custom_endpoint",
+            "mode": "custom",
             "customUrl": "https://models.example/v1",
             "customModel": "small",
             "customKey": "sk-test-key",
@@ -1624,28 +1609,51 @@ async fn focus_reads_with_ember_lite_by_default_once_an_app_forwards_its_sign_in
     assert!(!body.contains("sk-test-key"));
     let saved: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(saved["customKeySaved"], true);
-    assert_eq!(saved["status"]["mode"], "custom_endpoint");
-    assert_eq!(saved["status"]["label"], "Custom model");
+    assert_eq!(saved["inEffect"], "custom");
+    let (_, body) = get_json(&router, "/api/plugins/focus/config", &bearer).await;
+    let config: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(config["status"]["mode"], "custom_endpoint");
+    assert_eq!(config["status"]["label"], "Your own model");
 
-    // Reading off, and the choice is kept in the settings.
+    // Off, and the choice is kept in the settings.
     let (_, body) = put_json(
         &router,
-        "/api/plugins/focus/config",
+        paths::BUILTIN_AI,
         &bearer,
-        json!({ "mode": "manual_and_tasks_only", "clearCustomKey": true }),
+        json!({ "mode": "off", "clearCustomKey": true }),
     )
     .await;
     let off: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(off["status"]["mode"], "manual_and_tasks_only");
+    assert_eq!(off["inEffect"], "off");
     assert_eq!(off["customKeySaved"], false);
     let kept = db
         .settings()
-        .get(&emberhut_db::SettingKey::<Value>::new("focusReading"))
+        .get(&emberhut_db::SettingKey::<Value>::new("builtinAi"))
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(kept["mode"], "manual_and_tasks_only");
+    assert_eq!(kept["mode"], "off");
     assert_eq!(kept["customUrl"], "https://models.example/v1");
+
+    // Focus itself off: it says so, and the choice is kept.
+    let (st, body) = put_json(
+        &router,
+        "/api/plugins/focus/config",
+        &bearer,
+        json!({ "enabled": false }),
+    )
+    .await;
+    assert_eq!(st, 200, "{body}");
+    let focus: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(focus["enabled"], false);
+    assert_eq!(focus["status"]["enabled"], false);
+    assert_eq!(focus["status"]["label"], "Off");
+    let kept_on = db
+        .settings()
+        .get(&emberhut_db::SettingKey::<bool>::new("focusEnabled"))
+        .await
+        .unwrap();
+    assert_eq!(kept_on, Some(false));
 
     // Signing out forgets the token.
     let (_, body) = put_json(

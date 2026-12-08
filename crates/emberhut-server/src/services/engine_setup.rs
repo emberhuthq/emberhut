@@ -1,14 +1,15 @@
 //! Guided engine setup: when a device can't run a model because its engine is missing (Gemini's
 //! command line, Claude Code) or not signed in, the owner asks for it to be set up from the
-//! model picker and the hut does it over the device's runner, with no terminal:
+//! model picker and the server does it over the device's runner, with no terminal:
 //!
 //! 1. **Check** the device (`GET /engines/doctor` on its runner: system, tools, engines).
-//! 2. **Install** the missing command line with a recipe from a fixed list. Ember Lite (with the
-//!    owner's sign-in, `X-Ember-Purpose: setup`) picks the recipe from the device's report and,
-//!    after a failed try, the next one or none; without a sign-in the official installer is
-//!    used. The model only ever picks a word from the list; the runner maps it to a fixed command.
+//! 2. **Install** the missing command line with a recipe from a fixed list. The built-in AI
+//!    (Ember Lite by default, `X-Ember-Purpose: setup`, or the owner's own model) picks the recipe
+//!    from the device's report and, after a failed try, the next one or none; with built-in AI
+//!    off or local, or Ember Lite not signed in, the official installer is used. The model only
+//!    ever picks a word from the list; the runner maps it to a fixed command.
 //! 3. **Configure** and **verify**: the runner finds the binary, switches it on and checks its
-//!    version; the hut re-reads the device's engines so the model unlocks.
+//!    version; the server re-reads the device's engines so the model unlocks.
 //! 4. **Sign in** when Claude Code needs it: the page to sign in on is handed to the apps.
 //!
 //! Bounded throughout: two install tries at most, one job per device at a time, and a time
@@ -25,18 +26,18 @@ use emberhut_api::time::Timestamp;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
-use crate::services::ember_lite::EmberLite;
+use crate::services::builtin_ai::BuiltinAi;
 use crate::services::runner_api::{RunnerError, Verb};
 
 /// Install tries at most.
 const MAX_TRIES: usize = 2;
-/// How long one runner job is followed before the hut gives up on it.
+/// How long one runner job is followed before the server gives up on it.
 const INSTALL_WAIT: Duration = Duration::from_mins(8);
 /// How long a sign-in is waited for.
 const SIGN_IN_WAIT: Duration = Duration::from_mins(10);
 /// How often a runner job is read.
 const POLL: Duration = Duration::from_millis(1500);
-/// How long Ember Lite may think about a recipe.
+/// How long the built-in AI may think about a recipe.
 const LITE_WAIT: Duration = Duration::from_secs(20);
 /// Jobs kept for reading.
 const KEPT: usize = 16;
@@ -87,11 +88,11 @@ pub enum SetupError {
     Busy(String),
 }
 
-/// The hut's setup jobs.
+/// The server's setup jobs.
 #[derive(Clone)]
 pub struct EngineSetupService {
     runner: Arc<dyn SetupRunner>,
-    lite: EmberLite,
+    ai: BuiltinAi,
     jobs: Arc<Mutex<Vec<Arc<Mutex<EngineSetupJob>>>>>,
     poll: Duration,
 }
@@ -103,12 +104,12 @@ impl std::fmt::Debug for EngineSetupService {
 }
 
 impl EngineSetupService {
-    /// Setup over `runner`, asking `lite`.
+    /// Setup over `runner`, asking the built-in AI setting `ai`.
     #[must_use]
-    pub fn new(runner: Arc<dyn SetupRunner>, lite: EmberLite) -> Self {
+    pub fn new(runner: Arc<dyn SetupRunner>, ai: BuiltinAi) -> Self {
         Self {
             runner,
-            lite,
+            ai,
             jobs: Arc::default(),
             poll: POLL,
         }
@@ -292,7 +293,7 @@ impl EngineSetupService {
         }
     }
 
-    /// The recipe to try next: Ember Lite's pick among those that fit the device and weren't
+    /// The recipe to try next: the built-in AI's pick among those that fit the device and weren't
     /// tried, or the first of them.
     async fn pick(
         &self,
@@ -321,7 +322,7 @@ impl EngineSetupService {
             { "role": "user", "content": asked.to_string() },
         ]);
         let answer = self
-            .lite
+            .ai
             .complete("setup", messages, 200, true, LITE_WAIT)
             .await
             .ok()
@@ -352,7 +353,7 @@ impl EngineSetupService {
         Ok(picked.unwrap_or(first).to_owned())
     }
 
-    /// `error` in one plain sentence (Ember Lite's, when it can).
+    /// `error` in one plain sentence (the built-in AI's, when it can).
     async fn explain(&self, engine: SetupEngine, label: &str, error: &str) -> String {
         let plain = format!("{} couldn't be set up on {label}: {error}", engine.tool());
         let messages = json!([
@@ -360,7 +361,7 @@ impl EngineSetupService {
             { "role": "user", "content": json!({ "tool": engine.tool(), "device": label, "error": error }).to_string() },
         ]);
         match self
-            .lite
+            .ai
             .complete("setup", messages, 120, false, LITE_WAIT)
             .await
         {
@@ -437,12 +438,12 @@ enum Followed {
     Gone(String),
 }
 
-/// What Ember Lite is told when it picks a recipe.
+/// What the built-in AI is told when it picks a recipe.
 const SETUP_PROMPT: &str = r#"You help set up a coding tool on the owner's computer, with no terminal for them. You get a JSON report: the tool, the computer's system and architecture, which helper programs it has, the install recipes allowed, and any recipes already tried with their errors. Answer with exactly one JSON object and nothing else:
 {"recipe": one id from "allowed", or "stop" when none fits, "say": one short, friendly sentence for the owner saying what you're doing, with no technical words}
 Prefer "official_script". After a failure, pick a different allowed recipe only if the report suggests it will work."#;
 
-/// What Ember Lite is told when it explains a failure.
+/// What the built-in AI is told when it explains a failure.
 const EXPLAIN_PROMPT: &str = "Explain in one short, plain sentence for a non-technical person why installing the tool on their device failed and what they could do next. No jargon, no commands, no file paths.";
 
 /// The device as setup reads its report.
@@ -696,7 +697,13 @@ mod tests {
     }
 
     fn service(runner: Arc<FakeRunner>) -> EngineSetupService {
-        EngineSetupService::new(runner, EmberLite::default()).polling(Duration::from_millis(1))
+        let ai = BuiltinAi::new(
+            &crate::config::FocusExtractorConfig::default(),
+            std::path::Path::new("no-secrets-here"),
+            &reqwest::Client::new(),
+            crate::services::ember_lite::EmberLite::default(),
+        );
+        EngineSetupService::new(runner, ai).polling(Duration::from_millis(1))
     }
 
     #[tokio::test]

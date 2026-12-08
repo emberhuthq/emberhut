@@ -5,6 +5,7 @@ export * from "./sessions.ts";
 export * from "./approvals.ts";
 export * from "./runtime.ts";
 export * from "./agentPermissions.ts";
+export * from "./builtinAi.ts";
 export * from "./roomNotifications.ts";
 export * from "./plugins.ts";
 export * from "./briefings.ts";

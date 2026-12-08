@@ -184,24 +184,19 @@ function sampleSummary(): FocusSummaryResponse {
     signalsScored: 1,
     taskSyncs: 1,
     lastRouteDecision: "attach",
+    extraction: sampleConfig().status,
   };
 }
 
-function sampleConfig(): FocusConfigView {
+function sampleConfig(enabled = true): FocusConfigView {
   return {
-    mode: "auto_lite",
-    liteUrl: "https://lite.emberhut.com/v1/chat/completions",
-    signedIn: false,
-    customUrl: null,
-    customModel: null,
-    customKeySaved: false,
-    setByServer: false,
-    perceiveReady: false,
+    enabled,
     status: {
+      enabled,
       mode: "manual_and_tasks_only",
       configuredMode: "auto_lite",
-      label: "Tasks & Manual",
-      hint: "Sign in to enable automatic Focus with Ember Lite",
+      label: enabled ? "Manual only" : "Off",
+      hint: "Sign in to use Ember Lite",
       perceiveReady: false,
       structuredConfigured: false,
       abstainedTurns: 0,
@@ -257,7 +252,11 @@ describe("Focus Desktop plugin UI slots", () => {
     await waitFor(() => {
       expect(screen.getByTestId("focus-right-rail")).toHaveAttribute("data-collapsed", "false");
     });
-    expect(screen.getByText(/No active Focus frames/i)).toBeInTheDocument();
+    expect(screen.getByTestId("focus-explainer")).toHaveTextContent(
+      "Focus keeps track of what you're working on in this room.It follows your messages, task plans and anything you pin, so replies stay on track.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "New focus frame" }));
+    expect(screen.getByRole("textbox", { name: "New focus title" })).toBeInTheDocument();
   });
 
   it("renders active frame, weighted progress, ready vs blocked steps, return stack, and updates live on SSE plugin_event", async () => {
@@ -317,7 +316,7 @@ describe("Focus Desktop plugin UI slots", () => {
     });
   });
 
-  it("shows the extraction mode, a linked task chip, read-only task steps, and at most five semantic candidates", async () => {
+  it("stays calm (no reading-mode clutter) with a linked task chip, read-only task steps, and at most five semantic candidates", async () => {
     const base = populatedRoomState(1);
     const taskState: FocusRoomStateResponse = {
       ...base,
@@ -362,6 +361,7 @@ describe("Focus Desktop plugin UI slots", () => {
         steps: i === 0 ? ["Audit current emails"] : [],
       })),
       extraction: {
+        enabled: true,
         mode: "llm_structured",
         label: "Semantic model",
         perceiveReady: false,
@@ -383,9 +383,11 @@ describe("Focus Desktop plugin UI slots", () => {
     await waitFor(() => {
       expect(screen.getByText("Quarterly invoice export")).toBeInTheDocument();
     });
-    expect(screen.getByTestId("focus-extraction-mode")).toHaveAttribute("data-mode", "llm_structured");
-    expect(screen.getByText("Custom model")).toBeInTheDocument();
-    expect(screen.getByText(/Focus keeps track of what you're working on in this room\./)).toBeInTheDocument();
+    expect(screen.queryByTestId("focus-extraction-mode")).not.toBeInTheDocument();
+    expect(screen.queryByText("Semantic model")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Test" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("focus-explainer")).not.toBeInTheDocument();
     expect(screen.getByText("Export quarterly invoices as CSV for the accountants.")).toBeInTheDocument();
     expect(screen.getByText("1/2 steps")).toBeInTheDocument();
     expect(screen.getByText("Steps from T-42 plan")).toBeInTheDocument();
@@ -405,7 +407,7 @@ describe("Focus Desktop plugin UI slots", () => {
     expect(store.getState().route).toEqual({ kind: "task", taskId: 42 });
   });
 
-  it("hides empty candidates, explains why reading is off, opens the reading switcher, and clears stale items with Sweep", async () => {
+  it("hides empty candidates and clears stale items with Sweep", async () => {
     const base = populatedRoomState(1);
     const junk: FocusRoomStateResponse = {
       ...base,
@@ -418,10 +420,11 @@ describe("Focus Desktop plugin UI slots", () => {
         lastSeenAt: 1700000000,
       })),
       extraction: {
+        enabled: true,
         mode: "manual_and_tasks_only",
         configuredMode: "auto_lite",
-        label: "Tasks & Manual",
-        hint: "Sign in to enable automatic Focus with Ember Lite",
+        label: "Manual only",
+        hint: "Sign in to use Ember Lite",
         perceiveReady: false,
         structuredConfigured: false,
         abstainedTurns: 0,
@@ -441,8 +444,7 @@ describe("Focus Desktop plugin UI slots", () => {
       },
       state: clean,
     });
-    const getFocusConfig = vi.fn().mockResolvedValue(sampleConfig());
-    const store = createConnectedStore({ getFocusState, sweepFocusRoom, getFocusConfig });
+    const store = createConnectedStore({ getFocusState, sweepFocusRoom });
 
     render(
       <WorkspaceStoreProvider value={store}>
@@ -453,9 +455,8 @@ describe("Focus Desktop plugin UI slots", () => {
     await waitFor(() => {
       expect(screen.getByText("yes please")).toBeInTheDocument();
     });
-    expect(screen.getByText("Tasks & Manual")).toBeInTheDocument();
-    expect(screen.getByTestId("focus-extraction-hint")).toHaveTextContent("Sign in to enable automatic Focus with Ember Lite");
-    expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Manual only")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on Focus" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear stale focus items" }));
     await waitFor(() => {
@@ -466,14 +467,31 @@ describe("Focus Desktop plugin UI slots", () => {
     });
     expect(screen.queryByText(/Candidates/)).not.toBeInTheDocument();
     expect(screen.getByText("Cleared 3 stale items")).toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Change" }));
-    const group = await screen.findByRole("radiogroup", { name: "How Focus reads your messages" });
-    expect(group).toBeInTheDocument();
-    expect(getFocusConfig).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("radio", { name: /Auto · Ember Lite/ })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByText("Sign in to your Emberhut account to turn this on.")).toBeInTheDocument();
-    expect(store.getState().route).not.toEqual({ kind: "settings", pane: "connections", pluginId: "perceive" });
+  it("shows only Turn on Focus when Focus is off, and turns it on", async () => {
+    const base = populatedRoomState(1);
+    const off: FocusRoomStateResponse = { ...base, extraction: sampleConfig(false).status };
+    const on: FocusRoomStateResponse = { ...base, extraction: sampleConfig(true).status };
+    const getFocusState = vi.fn().mockResolvedValueOnce(off).mockResolvedValue(on);
+    const setFocusConfig = vi.fn().mockResolvedValue(sampleConfig(true));
+    const store = createConnectedStore({ getFocusState, setFocusConfig });
+
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="chat.rightRail" context={{ roomId: 1, forceExpanded: true }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    const turnOn = await screen.findByRole("button", { name: "Turn on Focus" });
+    expect(screen.queryByText("Hotfix Latency Bug")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear stale focus items" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New focus frame" })).not.toBeInTheDocument();
+
+    fireEvent.click(turnOn);
+    await waitFor(() => expect(setFocusConfig).toHaveBeenCalledWith({ enabled: true }));
+    expect(await screen.findByText("Hotfix Latency Bug")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on Focus" })).not.toBeInTheDocument();
   });
 
   it("renders task.badge, command.palette, and settings.panel slots using summary telemetry", async () => {
@@ -481,8 +499,7 @@ describe("Focus Desktop plugin UI slots", () => {
     const refreshPlugins = vi.fn().mockResolvedValue(undefined);
     const onClose = vi.fn();
 
-    const getFocusConfig = vi.fn().mockResolvedValue(sampleConfig());
-    const store = createConnectedStore({ getFocusSummary, getFocusConfig });
+    const store = createConnectedStore({ getFocusSummary });
     store.setState({ refreshPlugins });
 
     render(
@@ -507,7 +524,43 @@ describe("Focus Desktop plugin UI slots", () => {
     const settingsCard = await screen.findByTestId("focus-settings-panel");
     expect(settingsCard).toHaveTextContent("Focus Stack & Plan DAG");
     expect(settingsCard).toHaveTextContent("Last route: attach");
-    expect(await screen.findByRole("radiogroup", { name: "How Focus reads your messages" })).toBeInTheDocument();
+    const toggle = await screen.findByRole("switch", { name: "Focus" });
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
+    expect(settingsCard).toHaveTextContent("Using Manual only");
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+  });
+
+  it("turns Focus off and on from Settings and links to the Built-in AI & Privacy card", async () => {
+    const getFocusSummary = vi.fn().mockResolvedValue({
+      ...sampleSummary(),
+      extraction: { ...sampleConfig().status, mode: "auto_lite", label: "Ember Lite", hint: null },
+    });
+    const setFocusConfig = vi.fn().mockImplementation(({ enabled }: { enabled: boolean }) => Promise.resolve(sampleConfig(enabled)));
+    const store = createConnectedStore({ getFocusSummary, setFocusConfig });
+    store.setState({ refreshPlugins: vi.fn().mockResolvedValue(undefined) });
+
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="settings.panel" context={{ pane: "connections" }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    const card = await screen.findByTestId("focus-settings-panel");
+    const toggle = await screen.findByRole("switch", { name: "Focus" });
+    await waitFor(() => expect(card).toHaveTextContent("Using Ember Lite"));
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(setFocusConfig).toHaveBeenCalledWith({ enabled: false }));
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
+    expect(card).not.toHaveTextContent("Using");
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(setFocusConfig).toHaveBeenLastCalledWith({ enabled: true }));
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
+    expect(screen.getByTestId("focus-status-hint")).toHaveTextContent("Sign in to use Ember Lite");
+
+    fireEvent.click(screen.getByRole("button", { name: "Uses Built-in AI & Privacy settings →" }));
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "privacy" });
   });
 
   it("isolates a throwing Focus slot inside PluginErrorBoundary without crashing the host shell", async () => {

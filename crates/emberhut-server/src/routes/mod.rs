@@ -31,6 +31,7 @@ mod approve;
 mod auth;
 mod backup;
 mod browser;
+mod builtin_ai;
 mod calendar;
 mod calls;
 mod connect;
@@ -191,6 +192,8 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(engine_setup::start))
         .routes(routes!(engine_setup::job))
         .routes(routes!(engine_setup::lite_token))
+        .routes(routes!(builtin_ai::get, builtin_ai::put))
+        .routes(routes!(builtin_ai::test))
         .routes(routes!(room_account::account, room_account::set_account))
         .routes(routes!(room_notifications::get, room_notifications::patch))
         .routes(routes!(nodes::card, nodes::set_card))

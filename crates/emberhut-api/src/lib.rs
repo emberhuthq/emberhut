@@ -50,6 +50,7 @@ pub mod auth;
 pub mod background;
 pub mod browser;
 pub mod builds;
+pub mod builtin_ai;
 pub mod calendar;
 pub mod calls;
 pub mod chat;

@@ -14,6 +14,7 @@ pub mod auth;
 pub mod awareness;
 pub mod backup;
 pub mod browser;
+pub mod builtin_ai;
 pub mod calendar;
 pub mod calls;
 pub mod chat;

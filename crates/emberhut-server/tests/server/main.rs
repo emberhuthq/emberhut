@@ -15,6 +15,7 @@
 
 mod auth_routes;
 mod backup_route;
+mod builtin_ai_route;
 #[expect(
     dead_code,
     reason = "shared harness across server, server_routes, and services test binaries"

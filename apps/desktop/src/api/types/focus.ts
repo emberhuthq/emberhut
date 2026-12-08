@@ -11,6 +11,8 @@ export type FocusExtractionMode = "auto_lite" | "perceive_local" | "custom_endpo
 export type FocusReadingMode = "auto_lite" | "perceive_local" | "custom_endpoint" | "manual_and_tasks_only";
 
 export interface FocusExtractionStatusView {
+  /** False when the owner turned Focus off. */
+  enabled: boolean;
   /** What is in effect now. */
   mode: FocusExtractionMode;
   /** What the owner picked (absent on older servers). */
@@ -203,32 +205,12 @@ export interface FocusEdgeCreateRequest {
   weight?: number;
 }
 
-/** `GET/PUT /api/plugins/focus/config`. */
+/** `GET/PUT /api/plugins/focus/config`: Focus on or off. How it reads messages is the global built-in AI setting. */
 export interface FocusConfigView {
-  mode: FocusReadingMode;
-  liteUrl: string;
-  signedIn: boolean;
-  customUrl?: string | null;
-  customModel?: string | null;
-  customKeySaved: boolean;
-  setByServer: boolean;
-  perceiveReady: boolean;
+  enabled: boolean;
   status: FocusExtractionStatusView;
 }
 
 export interface FocusConfigUpdate {
-  mode: FocusReadingMode;
-  customUrl?: string | null;
-  customModel?: string | null;
-  /** Write-only; never returned. */
-  customKey?: string | null;
-  clearCustomKey?: boolean;
-}
-
-/** `POST /api/plugins/focus/test`. */
-export interface FocusTestResult {
-  ok: boolean;
-  mode: FocusReadingMode;
-  message: string;
-  latencyMs?: number | null;
+  enabled: boolean;
 }

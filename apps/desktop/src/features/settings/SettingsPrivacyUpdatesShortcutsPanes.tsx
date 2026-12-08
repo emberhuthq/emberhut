@@ -14,9 +14,9 @@ import {
   Textarea,
   useToast,
   Icon,
-  cn,
 } from "@/design-system/index.ts";
 import { bytesToBase64DataUrl } from "@/features/fileViewer/fileViewerUtils.ts";
+import { BuiltinAiCard, ChoiceRow } from "./BuiltinAiCard.tsx";
 import { RoomNotificationsOverviewCard } from "@/features/notifications/RoomNotificationsOverviewCard.tsx";
 import { PREVIEW_FACTS } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
@@ -610,44 +610,25 @@ export function AgentPermissionsCard() {
             const selected = permissions.mode === option.value;
             const busy = savingMode === option.value;
             return (
-              <button
+              <ChoiceRow
                 key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={selected}
+                selected={selected}
                 disabled={savingMode !== null}
-                data-testid={`agent-permission-option-${option.value}`}
+                testId={`agent-permission-option-${option.value}`}
                 onClick={() => {
                   handleSelectMode(option.value).catch(() => undefined);
                 }}
-                className={cn(
-                  "flex w-full items-start gap-3 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
-                  selected
-                    ? "border-[var(--eh-selected-border)] bg-[var(--eh-selected-bg)]"
-                    : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)] hover:bg-[var(--eh-surface-raised)]",
-                  savingMode !== null && !busy && "opacity-70",
-                )}
+                className={savingMode !== null && !busy && "opacity-70"}
               >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
-                    selected ? "border-[var(--eh-accent)] bg-[var(--eh-accent)]" : "border-[var(--eh-border)]",
-                  )}
-                >
-                  {selected && <span className="h-1.5 w-1.5 rounded-full bg-[var(--eh-on-accent)]" />}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-list font-semibold text-[var(--eh-text)]">{option.title}</span>
-                    {option.recommended && <Badge tone="accent">Recommended</Badge>}
-                    {option.defaultMode && <Badge tone="neutral">Default</Badge>}
-                    {busy && <span className="text-caption text-[var(--eh-text-muted)]">Saving...</span>}
-                  </div>
-                  <p className="mt-1 text-caption text-[var(--eh-text-muted)]">{option.summary}</p>
-                  <div className="mt-1 font-mono text-micro text-[var(--eh-text-faint)]">{option.detail}</div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-list font-semibold text-[var(--eh-text)]">{option.title}</span>
+                  {option.recommended && <Badge tone="accent">Recommended</Badge>}
+                  {option.defaultMode && <Badge tone="neutral">Default</Badge>}
+                  {busy && <span className="text-caption text-[var(--eh-text-muted)]">Saving...</span>}
                 </div>
-              </button>
+                <p className="mt-1 text-caption text-[var(--eh-text-muted)]">{option.summary}</p>
+                <div className="mt-1 font-mono text-micro text-[var(--eh-text-faint)]">{option.detail}</div>
+              </ChoiceRow>
             );
           })}
         </div>
@@ -745,9 +726,11 @@ export function SettingsPrivacyPane() {
       <div>
         <h2 className="text-chat font-semibold text-[var(--eh-text)]">Privacy &amp; Notifications</h2>
         <p className="text-caption text-[var(--eh-text-muted)]">
-          Agent tool permissions, app lock, quiet hours schedule, desktop notification tests, and archived rooms.
+          Built-in AI, agent tool permissions, app lock, quiet hours schedule, desktop notification tests, and archived rooms.
         </p>
       </div>
+
+      <BuiltinAiCard />
 
       {/* Agent tool permissions */}
       <AgentPermissionsCard />

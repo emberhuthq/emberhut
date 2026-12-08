@@ -101,6 +101,23 @@ describe("Ember's model", () => {
   });
 });
 
+describe("Built-in AI & Privacy", () => {
+  it("lives in Privacy and opens its section there", () => {
+    const entry = entries.find((e) => e.id === "builtin-ai");
+    expect(entry && [entry.title, entry.group, pathOf(entry), entry.to]).toEqual([
+      "Built-in AI & Privacy",
+      "privacy",
+      "Privacy › Built-in AI",
+      { group: "privacy", focus: "builtin-ai" },
+    ]);
+    expect(entry?.synonyms).toEqual(expect.arrayContaining(["focus", "ember lite", "perceive", "privacy", "built-in ai"]));
+  });
+
+  it("is found by its keywords", () => {
+    for (const query of ["focus", "ember lite", "perceive", "privacy", "built-in ai"]) expect(first(query), query).toBe("builtin-ai");
+  });
+});
+
 describe("search", () => {
   it("finds a setting by its other names", () => {
     for (const [query, id] of [

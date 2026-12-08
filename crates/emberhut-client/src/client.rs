@@ -1042,6 +1042,42 @@ impl Client {
         exchange::json(self.post(&paths::room_target(room), change)?)
     }
 
+    /// How the built-in services run their model calls (`GET /api/settings/builtin-ai`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], the transport's and decoding errors.
+    pub fn builtin_ai(&self) -> Result<emberhut_api::builtin_ai::BuiltinAiView, Error> {
+        exchange::json(self.get(paths::BUILTIN_AI, "")?)
+    }
+
+    /// Changes how the built-in services run their model calls
+    /// (`PUT /api/settings/builtin-ai`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 400 with the server's reason; [`Error::SignInRequired`], the
+    /// transport's and decoding errors.
+    pub fn set_builtin_ai(
+        &self,
+        update: &emberhut_api::builtin_ai::BuiltinAiUpdate,
+    ) -> Result<emberhut_api::builtin_ai::BuiltinAiView, Error> {
+        exchange::json(self.put(paths::BUILTIN_AI, update)?)
+    }
+
+    /// Tries a built-in AI choice (or the saved one) on a sample message
+    /// (`POST /api/settings/builtin-ai/test`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], the transport's and decoding errors.
+    pub fn test_builtin_ai(
+        &self,
+        update: Option<&emberhut_api::builtin_ai::BuiltinAiUpdate>,
+    ) -> Result<emberhut_api::builtin_ai::BuiltinAiTestResult, Error> {
+        exchange::json(self.post(paths::BUILTIN_AI_TEST, &update)?)
+    }
+
     /// Starts guided setup of `engine` on the device `machine`
     /// (`POST /api/runners/{machine}/setup-engine`).
     ///
@@ -1074,8 +1110,8 @@ impl Client {
         exchange::json(self.get(&paths::runner_setup_engine_job(machine, job), "")?)
     }
 
-    /// Hands the hut this app's fresh sign-in for Ember Lite, or forgets it with none
-    /// (`PUT /api/account/lite-token`); whether the hut holds one now.
+    /// Hands the server this app's fresh sign-in for Ember Lite, or forgets it with none
+    /// (`PUT /api/account/lite-token`); whether the server holds one now.
     ///
     /// # Errors
     ///

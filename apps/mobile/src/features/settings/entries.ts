@@ -124,9 +124,12 @@ export const nothingKnown: Now = {
   showContextIndicator: true,
 };
 
+/** A setting on its group's screen to open at once: Your ember's name, or Privacy's Built-in AI section. */
+export type SettingsFocus = "ember-name" | "builtin-ai";
+
 /** Where opening a setting goes: its group's screen, or a screen of its own. */
 export type Destination =
-  | { group: GroupId; focus?: "ember-name" }
+  | { group: GroupId; focus?: SettingsFocus }
   | { screen: "Credentials" | "Agents" | "EmberModel" | "TasksModel" | "AboutYou" | "Machines" | "Account" | "Notifications" };
 
 export interface Entry {
@@ -484,6 +487,17 @@ export const entries: readonly Entry[] = [
     synonyms: ["data", "privacy", "push", "apple", "sent"],
     to: { group: "privacy" },
     icon: "shield-outline",
+  },
+  {
+    id: "builtin-ai",
+    title: "Built-in AI & Privacy",
+    line: "Choose how Emberhut's built-in services (Focus, Memory, Guided Setup) run.",
+    group: "privacy",
+    place: "Built-in AI",
+    synonyms: ["focus", "ember lite", "perceive", "privacy", "built-in ai", "local model", "own model", "manual only"],
+    // Its group's screen, the section ringed.
+    to: { group: "privacy", focus: "builtin-ai" },
+    icon: "sparkles-outline",
   },
   {
     id: "updates",

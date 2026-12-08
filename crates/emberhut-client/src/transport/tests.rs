@@ -576,6 +576,23 @@ fn guided_engine_setup_and_lite_token_round_trip() {
         Some("https://example.com/sign-in")
     );
     assert!(client.set_lite_token(Some("tok")).unwrap());
+
+    let view = json!({
+        "mode": "ember_lite", "inEffect": "off", "hint": "Sign in to use Ember Lite",
+        "liteUrl": "https://lite.example/v1/chat/completions", "signedIn": false,
+        "localReady": false, "customKeySaved": false, "setByServer": false
+    });
+    let ai = Fake::new([
+        json_answer(200, &view),
+        json_answer(
+            200,
+            &json!({ "ok": true, "mode": "ember_lite", "message": "fine" }),
+        ),
+    ]);
+    let ai_client = self::client(&ai);
+    let got = ai_client.builtin_ai().unwrap();
+    assert_eq!(got.in_effect, emberhut_api::builtin_ai::BuiltinAiMode::Off);
+    assert!(ai_client.test_builtin_ai(None).unwrap().ok);
     let busy = client
         .start_engine_setup(
             "workstation",

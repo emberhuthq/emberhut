@@ -1,13 +1,22 @@
+import { useState } from "react";
+import type { FocusExtractionStatusView } from "@/api/types.ts";
+import { requestBuiltinAiReveal } from "@/features/settings/builtinAiReveal.ts";
 import { PluginSettingsCard } from "@/plugins/PluginSettingsKit.tsx";
 import type { PluginSlotComponentProps } from "@/plugins/registry.ts";
-import { useWorkspace } from "@/state/WorkspaceContext.tsx";
-import { FocusReadingConfig, readingMode } from "./FocusReadingConfig.tsx";
+import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { PREVIEW_FOCUS_STATUS } from "./focusPreview.ts";
 import { refreshFocusSummary, useFocusSummary } from "./focusSummaryCache.ts";
 
-/** Lazy `settings.panel` card inside Settings -> Connections: how Focus reads messages, plus plugin health and counts. */
+/** Lazy `settings.panel` card inside Settings -> Connections: Focus on or off, what it reads with, plus plugin health and counts. */
 export function FocusSettingsPanel({ plugin, events }: PluginSlotComponentProps) {
   const client = useWorkspace((s) => s.getClient());
+  const preview = useWorkspace((s) => s.connectionMode === "preview");
+  const store = useWorkspaceStoreApi();
   const { summary, loading } = useFocusSummary(events);
+  const [saved, setSaved] = useState<FocusExtractionStatusView | null>(null);
+
+  const status = saved ?? summary?.extraction ?? (preview ? PREVIEW_FOCUS_STATUS : null);
+  const enabled = status?.enabled !== false;
 
   return (
     <PluginSettingsCard
@@ -15,7 +24,7 @@ export function FocusSettingsPanel({ plugin, events }: PluginSlotComponentProps)
       icon="layers"
       plugin={plugin}
       loading={loading}
-      togglesDisabled
+      togglesDisabled={!status}
       onRefresh={() => {
         if (client) refreshFocusSummary(client).catch(() => undefined);
       }}
@@ -25,35 +34,40 @@ export function FocusSettingsPanel({ plugin, events }: PluginSlotComponentProps)
         { label: "Routed Turns", value: summary ? summary.routedTurns : "—" },
         { label: "Task Syncs / Signals", value: summary ? `${summary.taskSyncs} / ${summary.signalsScored}` : "—" },
       ]}
-      toggles={[]}
-      badges={[
-        ...(summary?.extraction
-          ? [
-              {
-                key: "mode",
-                label: `Reads messages: ${readingMode(summary.extraction.mode).label}`,
-                tone: summary.extraction.mode === "manual_and_tasks_only" ? ("neutral" as const) : ("accent" as const),
-              },
-            ]
-          : []),
-        ...(summary?.lastRouteDecision
-          ? [{ key: "last", label: `Last route: ${summary.lastRouteDecision}`, tone: "accent" as const }]
-          : []),
+      toggles={[
+        {
+          key: "enabled",
+          label: "Focus",
+          description: !status ? "Loading…" : enabled ? `Using ${status.label}` : "Off",
+          checked: Boolean(status) && enabled,
+          onToggle: async (next) => {
+            if (preview || !client) {
+              setSaved(status && { ...status, enabled: next });
+              return;
+            }
+            const config = await client.setFocusConfig({ enabled: next });
+            setSaved({ ...config.status, enabled: config.enabled });
+            refreshFocusSummary(client).catch(() => undefined);
+          },
+        },
       ]}
+      badges={summary?.lastRouteDecision ? [{ key: "last", label: `Last route: ${summary.lastRouteDecision}`, tone: "accent" }] : []}
     >
-      <section className="flex flex-col gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] p-3">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-list font-semibold text-[var(--eh-text)]">How Focus reads your messages</span>
-          <span className="text-caption text-[var(--eh-text-muted)]">
-            Focus keeps track of what you&apos;re working on in each room, so replies stay on track.
-          </span>
-        </div>
-        <FocusReadingConfig
-          onChanged={() => {
-            if (client) refreshFocusSummary(client).catch(() => undefined);
-          }}
-        />
-      </section>
+      {enabled && status?.hint && (
+        <p data-testid="focus-status-hint" className="text-caption text-[var(--eh-warn-text)]">
+          {status.hint}
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={() => {
+          requestBuiltinAiReveal();
+          store.getState().navigate({ kind: "settings", pane: "privacy" });
+        }}
+        className="self-start text-caption text-[var(--eh-text-muted)] underline-offset-2 hover:text-[var(--eh-text)] hover:underline"
+      >
+        Uses Built-in AI &amp; Privacy settings →
+      </button>
     </PluginSettingsCard>
   );
 }

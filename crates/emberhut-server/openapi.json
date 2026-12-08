@@ -1994,6 +1994,159 @@
         ]
       }
     },
+    "/api/settings/builtin-ai": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "How the built-in services run their model calls: Ember Lite (the default), a model on the\nowner's device, their own model, or off; and what runs now.",
+        "operationId": "get",
+        "responses": {
+          "200": {
+            "description": "The built-in AI setting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuiltinAiView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Changes how the built-in services run their model calls. A custom model's key is kept as a\nsecret and never sent back.",
+        "operationId": "put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuiltinAiUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The setting, changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuiltinAiView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A choice that can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/settings/builtin-ai/test": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Tries a choice (or, without a body, the saved one) on a sample message and says how it went.",
+        "operationId": "test",
+        "requestBody": {
+          "description": "A choice to try before keeping it",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BuiltinAiUpdate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How the sample reading went",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuiltinAiTestResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A body that isn't a choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/rooms/{id}/account": {
       "get": {
         "tags": [
@@ -12644,11 +12797,11 @@
         "tags": [
           "focus"
         ],
-        "summary": "How Focus reads messages: the owner's choice (Ember Lite by default, Perceive, a custom\nendpoint, or tasks and pins only), whether the hut holds a sign-in for Ember Lite, and\nwhat is in effect now.",
+        "summary": "Whether Focus is on, and what it reads messages with now (the built-in AI setting at\n`/api/settings/builtin-ai`, shared by the built-in services).",
         "operationId": "get_config",
         "responses": {
           "200": {
-            "description": "The reading config and its status",
+            "description": "Focus on or off, and its status",
             "content": {
               "application/json": {
                 "schema": {
@@ -12668,7 +12821,7 @@
             }
           },
           "404": {
-            "description": "This hut has no reading settings",
+            "description": "Focus can't be turned off here",
             "content": {
               "application/json": {
                 "schema": {
@@ -12688,7 +12841,7 @@
         "tags": [
           "focus"
         ],
-        "summary": "Changes how Focus reads messages. A custom endpoint's key is kept as a secret on the hut\nand never sent back.",
+        "summary": "Turns Focus on or off. Off, it reads no messages and adds nothing to turns; its frames and\nsteps stay for when it is back on.",
         "operationId": "put_config",
         "requestBody": {
           "content": {
@@ -12702,7 +12855,7 @@
         },
         "responses": {
           "200": {
-            "description": "The saved config and its status",
+            "description": "Focus on or off, and its status",
             "content": {
               "application/json": {
                 "schema": {
@@ -12712,7 +12865,7 @@
             }
           },
           "400": {
-            "description": "The config can't be used",
+            "description": "A body that isn't { enabled }",
             "content": {
               "application/json": {
                 "schema": {
@@ -12732,80 +12885,7 @@
             }
           },
           "404": {
-            "description": "This hut has no reading settings",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/plugins/focus/test": {
-      "post": {
-        "tags": [
-          "focus"
-        ],
-        "summary": "Reads one sample message with the given (unsaved) config, or the saved one without a body,\nand says how it went.",
-        "operationId": "post_test",
-        "requestBody": {
-          "description": "A config to try before saving it",
-          "content": {
-            "application/json": {
-              "schema": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/FocusConfigUpdate"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "How the sample reading went",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FocusTestResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A body that isn't a config",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No signed-in device",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "This hut has no reading settings",
+            "description": "Focus can't be turned off here",
             "content": {
               "application/json": {
                 "schema": {
@@ -17877,6 +17957,150 @@
           }
         }
       },
+      "BuiltinAiMode": {
+        "type": "string",
+        "description": "How the built-in services run their model calls.",
+        "enum": [
+          "ember_lite",
+          "local",
+          "custom",
+          "off"
+        ]
+      },
+      "BuiltinAiTestResult": {
+        "type": "object",
+        "description": "`POST /api/settings/builtin-ai/test`: whether the choice reads a sample message.",
+        "required": [
+          "ok",
+          "mode",
+          "message"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "It worked."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/BuiltinAiMode",
+            "description": "The choice tried."
+          },
+          "message": {
+            "type": "string",
+            "description": "What happened, in one plain sentence."
+          },
+          "latencyMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long the reading took.",
+            "minimum": 0
+          }
+        }
+      },
+      "BuiltinAiUpdate": {
+        "type": "object",
+        "description": "`PUT /api/settings/builtin-ai` (and `POST .../test`'s optional body).",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/BuiltinAiMode",
+            "description": "The new choice."
+          },
+          "customUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The custom address (`https://host/v1`; `/chat/completions` is added)."
+          },
+          "customModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model to ask for there."
+          },
+          "customKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A key for it, kept as a secret (write-only)."
+          },
+          "clearCustomKey": {
+            "type": "boolean",
+            "description": "Forget the saved key."
+          }
+        }
+      },
+      "BuiltinAiView": {
+        "type": "object",
+        "description": "`GET /api/settings/builtin-ai` (and `PUT`'s answer).",
+        "required": [
+          "mode",
+          "inEffect",
+          "liteUrl",
+          "signedIn",
+          "localReady",
+          "customKeySaved",
+          "setByServer"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/BuiltinAiMode",
+            "description": "The owner's choice."
+          },
+          "inEffect": {
+            "$ref": "#/components/schemas/BuiltinAiMode",
+            "description": "What runs now (`off` while Ember Lite waits for a sign-in and nothing else can run)."
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the choice isn't what runs now, in plain words."
+          },
+          "liteUrl": {
+            "type": "string",
+            "description": "Where Ember Lite is reached."
+          },
+          "signedIn": {
+            "type": "boolean",
+            "description": "Whether a fresh sign-in for Ember Lite is held (in memory only)."
+          },
+          "localReady": {
+            "type": "boolean",
+            "description": "Whether the on-device model is calibrated and reads messages."
+          },
+          "customUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The custom address."
+          },
+          "customModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model asked for there."
+          },
+          "customKeySaved": {
+            "type": "boolean",
+            "description": "Whether a key for it is saved (never sent back)."
+          },
+          "setByServer": {
+            "type": "boolean",
+            "description": "Whether the server was started with a model of its own (`--focus-extractor-url`)."
+          }
+        }
+      },
       "BusySendMode": {
         "type": "string",
         "description": "What sending a message does while a room is already busy.",
@@ -22398,92 +22622,28 @@
       },
       "FocusConfigUpdate": {
         "type": "object",
-        "description": "`PUT /api/plugins/focus/config` (and `POST /test`'s optional body).",
+        "description": "`PUT /api/plugins/focus/config`: Focus on or off.",
         "required": [
-          "mode"
+          "enabled"
         ],
         "properties": {
-          "mode": {
-            "$ref": "#/components/schemas/FocusReadingMode",
-            "description": "The new choice."
-          },
-          "customUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The custom endpoint's base address (`https://host/v1`; `/chat/completions` is added)."
-          },
-          "customModel": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The model to ask for there."
-          },
-          "customKey": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "A key for the custom endpoint, saved as a secret (write-only)."
-          },
-          "clearCustomKey": {
+          "enabled": {
             "type": "boolean",
-            "description": "Forget the saved custom key."
+            "description": "On or off."
           }
         }
       },
       "FocusConfigView": {
         "type": "object",
-        "description": "`GET /api/plugins/focus/config`: how Focus reads messages, as the owner set it.",
+        "description": "`GET /api/plugins/focus/config`: whether Focus is on, and what it reads with now. How it\nreads is the host's built-in AI setting, shared by its built-in services.",
         "required": [
-          "mode",
-          "liteUrl",
-          "signedIn",
-          "customKeySaved",
-          "setByServer",
-          "perceiveReady",
+          "enabled",
           "status"
         ],
         "properties": {
-          "mode": {
-            "$ref": "#/components/schemas/FocusReadingMode",
-            "description": "The owner's choice."
-          },
-          "liteUrl": {
-            "type": "string",
-            "description": "Where Ember Lite is reached."
-          },
-          "signedIn": {
+          "enabled": {
             "type": "boolean",
-            "description": "Whether the hut holds a fresh sign-in for Ember Lite (kept in memory only)."
-          },
-          "customUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The custom endpoint's base address."
-          },
-          "customModel": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The model asked for at the custom endpoint."
-          },
-          "customKeySaved": {
-            "type": "boolean",
-            "description": "Whether a key for the custom endpoint is saved (it is never sent back)."
-          },
-          "setByServer": {
-            "type": "boolean",
-            "description": "Whether the hut was started with an endpoint of its own (`--focus-extractor-url`)."
-          },
-          "perceiveReady": {
-            "type": "boolean",
-            "description": "Whether Perceive reads messages with a calibrated local model."
+            "description": "Whether Focus is on."
           },
           "status": {
             "$ref": "#/components/schemas/FocusExtractionStatusView",
@@ -22616,6 +22776,10 @@
             "$ref": "#/components/schemas/ExtractionMode",
             "description": "The mode in effect now: `auto_lite`, `perceive_local`, `custom_endpoint`,\n`llm_structured` or `manual_and_tasks_only`."
           },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether Focus is on (off: it reads nothing and adds nothing to turns)."
+          },
           "configuredMode": {
             "oneOf": [
               {
@@ -22629,7 +22793,7 @@
           },
           "label": {
             "type": "string",
-            "description": "Short label for the mode in effect (`Auto · Ember Lite`, `Local · Perceive`,\n`Custom model`, `Tasks & Manual`)."
+            "description": "Short label for the mode in effect (`Ember Lite`, `Local on this device`,\n`Your own model`, `Manual only`), or `Off`."
           },
           "hint": {
             "type": [
@@ -22989,7 +23153,7 @@
       },
       "FocusReadingMode": {
         "type": "string",
-        "description": "How the owner chose for Focus to read their messages.",
+        "description": "How the owner chose for the built-in services, Focus among them, to read their messages.",
         "enum": [
           "auto_lite",
           "perceive_local",
@@ -23556,38 +23720,6 @@
           "blockedStepCount": {
             "type": "integer",
             "description": "Blocked step count.",
-            "minimum": 0
-          }
-        }
-      },
-      "FocusTestResult": {
-        "type": "object",
-        "description": "`POST /api/plugins/focus/test`: whether the mode reads a sample message.",
-        "required": [
-          "ok",
-          "mode",
-          "message"
-        ],
-        "properties": {
-          "ok": {
-            "type": "boolean",
-            "description": "It worked."
-          },
-          "mode": {
-            "$ref": "#/components/schemas/FocusReadingMode",
-            "description": "The mode tested."
-          },
-          "message": {
-            "type": "string",
-            "description": "What happened, in one plain sentence."
-          },
-          "latencyMs": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "How long the reading took.",
             "minimum": 0
           }
         }
@@ -26427,7 +26559,7 @@
         "properties": {
           "signedIn": {
             "type": "boolean",
-            "description": "Whether the hut holds a fresh sign-in now."
+            "description": "Whether the server holds a fresh sign-in now."
           }
         }
       },

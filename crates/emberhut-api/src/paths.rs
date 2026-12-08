@@ -336,6 +336,12 @@ pub const RUNNERS: &str = "/api/runners";
 pub const RUNNER_SETUP_ENGINE: &str = "/api/runners/{machine}/setup-engine";
 /// `GET`: a guided setup job ([`crate::engine_setup::EngineSetupJob`]).
 pub const RUNNER_SETUP_ENGINE_JOB: &str = "/api/runners/{machine}/setup-engine/{job_id}";
+/// `GET`/`PUT`: how the built-in services run their model calls
+/// ([`crate::builtin_ai::BuiltinAiView`]).
+pub const BUILTIN_AI: &str = "/api/settings/builtin-ai";
+/// `POST`: tries a built-in AI choice on a sample message
+/// ([`crate::builtin_ai::BuiltinAiTestResult`]).
+pub const BUILTIN_AI_TEST: &str = "/api/settings/builtin-ai/test";
 /// `PUT`: the app's fresh sign-in for Ember Lite, held in memory
 /// ([`crate::engine_setup::LiteTokenRequest`]).
 pub const LITE_TOKEN: &str = "/api/account/lite-token";

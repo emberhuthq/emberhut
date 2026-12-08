@@ -11,9 +11,11 @@ import type {
 import { Badge, Button, Chip, Icon, IconButton, Input, ProgressBar, cn } from "@/design-system/index.ts";
 import type { PluginSlotComponentProps } from "@/plugins/registry.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
-import { FocusReadingConfig, previewFocusRoomState, readingMode } from "./FocusReadingConfig.tsx";
+import { previewFocusRoomState } from "./focusPreview.ts";
 
 const FOCUS_RAIL_OPEN_EVENT = "emberhut:focus-rail-open";
+
+const SECTION_LABEL = "text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]";
 
 /** Most semantic suggestions the rail shows (the server keeps five as well). */
 const MAX_VISIBLE_CANDIDATES = 5;
@@ -71,7 +73,6 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [collapsedOverride, setCollapsedOverride] = useState<boolean | null>(null);
-  const [configOpen, setConfigOpen] = useState(false);
 
   const [showCreateForm, setShowCreateForm] = useState(initialOpenCreate);
   const [newTitle, setNewTitle] = useState("");
@@ -157,6 +158,23 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
       setMutating(false);
     }
   }, [client, roomId]);
+
+  const handleTurnOn = useCallback(async () => {
+    setMutating(true);
+    try {
+      if (connectionMode === "preview" || !client) {
+        setRoomState((prev) => prev && { ...prev, extraction: { ...prev.extraction!, enabled: true } });
+      } else {
+        await client.setFocusConfig({ enabled: true });
+        await loadState();
+      }
+      setError(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Couldn't turn on Focus");
+    } finally {
+      setMutating(false);
+    }
+  }, [client, connectionMode, loadState]);
 
   const handleToggleStep = useCallback(
     async (step: FocusStepView) => {
@@ -272,8 +290,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
 
   const returnStack = roomState?.returnStack ?? [];
   const candidates: FocusCandidateView[] = (roomState?.candidates ?? []).slice(0, MAX_VISIBLE_CANDIDATES);
-  const extraction = roomState?.extraction;
-  const reading = extraction ? readingMode(extraction.mode) : undefined;
+  const focusOff = roomState?.extraction?.enabled === false;
   const activeTaskId = activeFrame?.taskId ?? null;
   const stepsFromTask = activeTaskId !== null;
   const doneSteps = activeSteps.filter(isStepDone).length;
@@ -296,23 +313,27 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
           {loading && <Icon name="loader" className="h-3.5 w-3.5 animate-spin text-[var(--eh-text-faint)]" />}
         </div>
         <div className="flex items-center gap-1">
-          <IconButton
-            aria-label="Clear stale focus items"
-            tooltip="Clear stale"
-            icon={<Icon name="wand" className="h-3.5 w-3.5" />}
-            size="sm"
-            disabled={mutating || !roomState}
-            onClick={() => {
-              handleSweep().catch(() => undefined);
-            }}
-          />
-          <IconButton
-            aria-label="New focus frame"
-            tooltip="New focus frame"
-            icon={<Icon name="plus" className="h-3.5 w-3.5" />}
-            size="sm"
-            onClick={() => setShowCreateForm((prev) => !prev)}
-          />
+          {!focusOff && (
+            <>
+              <IconButton
+                aria-label="Clear stale focus items"
+                tooltip="Clear stale"
+                icon={<Icon name="wand" className="h-3.5 w-3.5" />}
+                size="sm"
+                disabled={mutating || !roomState}
+                onClick={() => {
+                  handleSweep().catch(() => undefined);
+                }}
+              />
+              <IconButton
+                aria-label="New focus frame"
+                tooltip="New focus frame"
+                icon={<Icon name="plus" className="h-3.5 w-3.5" />}
+                size="sm"
+                onClick={() => setShowCreateForm((prev) => !prev)}
+              />
+            </>
+          )}
           <IconButton
             aria-label="Collapse Focus Stack"
             tooltip="Collapse Focus rail"
@@ -350,348 +371,308 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
         </div>
       )}
 
-      <section data-testid="focus-reading" className="flex flex-col gap-2">
-        <p className="text-caption leading-snug text-[var(--eh-text-muted)]">
-          Focus keeps track of what you&apos;re working on in this room.
-          <br />
-          It follows your messages, task plans and anything you pin, so replies stay on track.
-        </p>
-        {extraction && reading && (
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              data-testid="focus-extraction-mode"
-              data-mode={extraction.mode}
-              aria-expanded={configOpen}
-              aria-label={`How Focus reads: ${reading.label}`}
-              onClick={() => setConfigOpen((v) => !v)}
-              className="min-w-0"
-            >
-              <Badge
-                tone={extraction.mode === "manual_and_tasks_only" ? "neutral" : "accent"}
-                icon={<Icon name={reading.icon} className="h-3 w-3" />}
-                className="whitespace-nowrap text-micro"
-              >
-                {reading.label}
-              </Badge>
-            </button>
-            <Button size="sm" variant="ghost" aria-expanded={configOpen} onClick={() => setConfigOpen((v) => !v)}>
-              {configOpen ? "Done" : "Change"}
-            </Button>
-          </div>
-        )}
-        {extraction?.hint && (
-          <p data-testid="focus-extraction-hint" className="text-micro leading-snug text-[var(--eh-warn)]">
-            {extraction.hint}
-          </p>
-        )}
-        {configOpen && (
-          <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-default)] bg-[var(--eh-card-bg)] p-2.5">
-            <FocusReadingConfig onChanged={(status) => setRoomState((prev) => (prev ? { ...prev, extraction: status } : prev))} />
-          </div>
-        )}
-      </section>
-
-      {showCreateForm && (
-        <form
-          onSubmit={handleCreateFrame}
-          className="flex flex-col gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-default)] bg-[var(--eh-card-bg)] p-2.5"
+      {focusOff ? (
+        <Button
+          variant="primary"
+          size="sm"
+          data-testid="focus-turn-on"
+          loading={mutating}
+          onClick={() => {
+            handleTurnOn().catch(() => undefined);
+          }}
         >
-          <Input
-            inputSize="sm"
-            placeholder="Focus title..."
-            aria-label="New focus title"
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            disabled={mutating}
-          />
-          <Input
-            inputSize="sm"
-            placeholder="Optional summary..."
-            aria-label="New focus summary"
-            value={newSummary}
-            onChange={(e) => setNewSummary(e.target.value)}
-            disabled={mutating}
-          />
-          <div className="flex justify-end gap-1.5">
-            <Button size="sm" variant="ghost" onClick={() => setShowCreateForm(false)}>
-              Cancel
-            </Button>
-            <Button size="sm" variant="primary" type="submit" disabled={mutating || !newTitle.trim()}>
-              Push Focus
-            </Button>
-          </div>
-        </form>
-      )}
-
-      {!hasContent && !showCreateForm && (
-        <div className="flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border border-dashed border-[var(--eh-border)] bg-[var(--eh-surface-subtle)] p-3 text-caption text-[var(--eh-text-muted)]">
-          <p className="leading-relaxed">
-            No active Focus frames in this room yet. Start a frame below to pin your current goal and plan, or keep chatting.
-          </p>
-          <Button
-            size="sm"
-            variant="secondary"
-            iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
-            onClick={() => setShowCreateForm(true)}
-          >
-            Start a focus frame
-          </Button>
-        </div>
-      )}
-
-      {activeFrame && (
-        <section className="flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border border-[var(--eh-border-default)] bg-[var(--eh-card-bg)] p-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <Badge tone="accent" dot>
-                  Active
-                </Badge>
-                {activeFrame.pinned && <Badge tone="neutral">Pinned</Badge>}
-                {activeTaskId !== null && (
-                  <Chip
-                    label={`T-${activeTaskId}`}
-                    leading={<Icon name="list-checks" className="h-3 w-3" />}
-                    onClick={() => store.getState().navigate({ kind: "task", taskId: activeTaskId })}
-                  />
-                )}
+          Turn on Focus
+        </Button>
+      ) : (
+        <>
+          {showCreateForm && (
+            <form
+              onSubmit={handleCreateFrame}
+              className="flex flex-col gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-default)] bg-[var(--eh-card-bg)] p-2.5"
+            >
+              <Input
+                inputSize="sm"
+                placeholder="Focus title..."
+                aria-label="New focus title"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                disabled={mutating}
+              />
+              <Input
+                inputSize="sm"
+                placeholder="Optional summary..."
+                aria-label="New focus summary"
+                value={newSummary}
+                onChange={(e) => setNewSummary(e.target.value)}
+                disabled={mutating}
+              />
+              <div className="flex justify-end gap-1.5">
+                <Button size="sm" variant="ghost" onClick={() => setShowCreateForm(false)}>
+                  Cancel
+                </Button>
+                <Button size="sm" variant="primary" type="submit" disabled={mutating || !newTitle.trim()}>
+                  Push Focus
+                </Button>
               </div>
-              <h4 className="mt-1.5 text-list font-semibold leading-snug text-[var(--eh-text)]">{activeFrame.title}</h4>
-              {activeFrame.summary && <p className="mt-0.5 text-caption leading-snug text-[var(--eh-text-muted)]">{activeFrame.summary}</p>}
-            </div>
-          </div>
-
-          {activeSteps.length > 0 && (
-            <ProgressBar
-              value={activeFrame.progress * 100}
-              showValue
-              label={`${doneSteps}/${activeSteps.length} steps${stuckSteps > 0 ? ` · ${stuckSteps} blocked` : ""}`}
-              size="sm"
-              tone={stuckSteps > 0 ? "warn" : "accent"}
-            />
+            </form>
           )}
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={mutating}
-              iconLeft={<Icon name="pause" className="h-3 w-3" />}
-              onClick={() => {
-                runFrameAction({ action: "suspend", frameId: activeFrame.id }).catch(() => undefined);
-              }}
-            >
-              Suspend
-            </Button>
-            <Button
-              size="sm"
-              variant="subtle"
-              disabled={mutating}
-              iconLeft={<Icon name="check-circle" className="h-3 w-3" />}
-              onClick={() => {
-                runFrameAction({ action: "pop", targetStatus: "completed" }).catch(() => undefined);
-              }}
-            >
-              Complete & Pop
-            </Button>
-          </div>
+          {!hasContent && !showCreateForm && (
+            <p data-testid="focus-explainer" className="text-caption leading-relaxed text-[var(--eh-text-muted)]">
+              Focus keeps track of what you&apos;re working on in this room.
+              <br />
+              It follows your messages, task plans and anything you pin, so replies stay on track.
+            </p>
+          )}
 
-          <div className="flex flex-col gap-1.5 border-t border-[var(--eh-border-subtle)] pt-2">
-            <span className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
-              {stepsFromTask ? `Steps from T-${activeTaskId} plan` : "Steps"}
-            </span>
-            {activeSteps.length === 0 ? (
-              <span className="text-caption text-[var(--eh-text-faint)]">No steps yet.</span>
-            ) : (
-              <div className="flex flex-col gap-1">
-                {activeSteps.map((step) => (
-                  <button
-                    key={step.id}
-                    type="button"
-                    role="checkbox"
-                    aria-checked={isStepDone(step)}
-                    aria-label={step.title}
-                    disabled={mutating || stepsFromTask}
-                    title={stepsFromTask ? "Ticked from the task's plan" : undefined}
-                    onClick={() => {
-                      handleToggleStep(step).catch(() => undefined);
-                    }}
-                    className={cn(
-                      "flex w-full items-start gap-2 rounded-[var(--eh-radius-sm)] px-1.5 py-1 text-left transition-colors enabled:hover:bg-[var(--eh-hover)] disabled:cursor-default",
-                      step.status === "done" && "opacity-70",
-                    )}
-                  >
-                    <Icon
-                      name={stepStatusIcon(step)}
-                      className={cn(
-                        "mt-0.5 h-3.5 w-3.5 shrink-0",
-                        step.status === "done"
-                          ? "text-[var(--eh-success)]"
-                          : step.status === "blocked"
-                            ? "text-[var(--eh-warn)]"
-                            : step.status === "doing"
-                              ? "text-[var(--eh-accent)]"
-                              : "text-[var(--eh-text-faint)]",
-                      )}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className={cn("text-caption leading-snug", step.status === "done" && "line-through")}>{step.title}</div>
-                      {step.blockedBy.length > 0 && !isStepDone(step) && (
-                        <div className="text-micro text-[var(--eh-text-faint)]">
-                          After {step.blockedBy.map((ref) => stepTitles.get(ref) ?? ref).join(", ")}
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-            {!stepsFromTask && (
-              <form onSubmit={handleAddStep} className="mt-1 flex items-center gap-1.5">
-                <div className="min-w-0 flex-1">
-                  <Input
-                    inputSize="sm"
-                    placeholder="Add a step..."
-                    aria-label="New step title"
-                    value={newStepTitle}
-                    onChange={(e) => setNewStepTitle(e.target.value)}
-                    disabled={mutating}
-                  />
-                </div>
-                <IconButton
-                  aria-label="Add step"
-                  tooltip="Add step"
-                  type="submit"
-                  variant="secondary"
-                  size="sm"
-                  icon={<Icon name="plus" className="h-3.5 w-3.5" />}
-                  disabled={mutating || !newStepTitle.trim()}
-                />
-              </form>
-            )}
-          </div>
-        </section>
-      )}
-
-      {candidates.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <span className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
-              Candidates ({candidates.length})
-            </span>
-          </div>
-          {candidates.map((cand) => (
-            <div
-              key={cand.id}
-              className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface-subtle)] p-2.5"
-            >
+          {activeFrame && (
+            <section className="flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border border-[var(--eh-border-default)] bg-[var(--eh-card-bg)] p-3">
               <div className="flex items-start justify-between gap-2">
-                <span className="text-caption font-medium leading-snug text-[var(--eh-text)]">{cand.provisionalTitle}</span>
-                {typeof cand.confidence === "number" ? (
-                  <Badge tone="neutral" className="tabular-nums">
-                    {Math.round(cand.confidence * 100)}%
-                  </Badge>
-                ) : (
-                  <Badge tone="warn">x{cand.reinforcements}</Badge>
-                )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <Badge tone="accent" dot>
+                      Active
+                    </Badge>
+                    {activeFrame.pinned && <Badge tone="neutral">Pinned</Badge>}
+                    {activeTaskId !== null && (
+                      <Chip
+                        label={`T-${activeTaskId}`}
+                        leading={<Icon name="list-checks" className="h-3 w-3" />}
+                        onClick={() => store.getState().navigate({ kind: "task", taskId: activeTaskId })}
+                      />
+                    )}
+                  </div>
+                  <h4 className="mt-1.5 text-list font-semibold leading-snug text-[var(--eh-text)]">{activeFrame.title}</h4>
+                  {activeFrame.summary && (
+                    <p className="mt-0.5 text-caption leading-snug text-[var(--eh-text-muted)]">{activeFrame.summary}</p>
+                  )}
+                </div>
               </div>
-              {cand.goalSummary && <p className="text-micro leading-snug text-[var(--eh-text-muted)]">{cand.goalSummary}</p>}
-              {cand.steps && cand.steps.length > 0 && (
-                <span className="text-micro text-[var(--eh-text-faint)]">
-                  {cand.steps.length} step{cand.steps.length === 1 ? "" : "s"} proposed
-                </span>
+
+              {activeSteps.length > 0 && (
+                <ProgressBar
+                  value={activeFrame.progress * 100}
+                  showValue
+                  label={`${doneSteps}/${activeSteps.length} steps${stuckSteps > 0 ? ` · ${stuckSteps} blocked` : ""}`}
+                  size="sm"
+                  tone={stuckSteps > 0 ? "warn" : "accent"}
+                />
               )}
-              <div className="flex items-center gap-1.5">
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={mutating}
+                  iconLeft={<Icon name="pause" className="h-3 w-3" />}
+                  onClick={() => {
+                    runFrameAction({ action: "suspend", frameId: activeFrame.id }).catch(() => undefined);
+                  }}
+                >
+                  Suspend
+                </Button>
                 <Button
                   size="sm"
                   variant="subtle"
                   disabled={mutating}
+                  iconLeft={<Icon name="check-circle" className="h-3 w-3" />}
                   onClick={() => {
-                    runFrameAction({ action: "promote_candidate", candidateId: cand.id, push: true }).catch(() => undefined);
+                    runFrameAction({ action: "pop", targetStatus: "completed" }).catch(() => undefined);
                   }}
                 >
-                  Promote
+                  Complete & Pop
                 </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={mutating}
-                  onClick={() => {
-                    runFrameAction({ action: "dismiss_candidate", candidateId: cand.id }).catch(() => undefined);
-                  }}
+              </div>
+
+              <div className="flex flex-col gap-1.5 border-t border-[var(--eh-border-subtle)] pt-2">
+                <span className={SECTION_LABEL}>{stepsFromTask ? `Steps from T-${activeTaskId} plan` : "Steps"}</span>
+                {activeSteps.length === 0 ? (
+                  <span className="text-caption text-[var(--eh-text-faint)]">No steps yet.</span>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    {activeSteps.map((step) => (
+                      <button
+                        key={step.id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={isStepDone(step)}
+                        aria-label={step.title}
+                        disabled={mutating || stepsFromTask}
+                        title={stepsFromTask ? "Ticked from the task's plan" : undefined}
+                        onClick={() => {
+                          handleToggleStep(step).catch(() => undefined);
+                        }}
+                        className={cn(
+                          "flex w-full items-start gap-2 rounded-[var(--eh-radius-sm)] px-1.5 py-1 text-left transition-colors enabled:hover:bg-[var(--eh-hover)] disabled:cursor-default",
+                          step.status === "done" && "opacity-70",
+                        )}
+                      >
+                        <Icon
+                          name={stepStatusIcon(step)}
+                          className={cn(
+                            "mt-0.5 h-3.5 w-3.5 shrink-0",
+                            step.status === "done"
+                              ? "text-[var(--eh-success)]"
+                              : step.status === "blocked"
+                                ? "text-[var(--eh-warn)]"
+                                : step.status === "doing"
+                                  ? "text-[var(--eh-accent)]"
+                                  : "text-[var(--eh-text-faint)]",
+                          )}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className={cn("text-caption leading-snug", step.status === "done" && "line-through")}>{step.title}</div>
+                          {step.blockedBy.length > 0 && !isStepDone(step) && (
+                            <div className="text-micro text-[var(--eh-text-faint)]">
+                              After {step.blockedBy.map((ref) => stepTitles.get(ref) ?? ref).join(", ")}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {!stepsFromTask && (
+                  <form onSubmit={handleAddStep} className="mt-1 flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <Input
+                        inputSize="sm"
+                        placeholder="Add a step..."
+                        aria-label="New step title"
+                        value={newStepTitle}
+                        onChange={(e) => setNewStepTitle(e.target.value)}
+                        disabled={mutating}
+                      />
+                    </div>
+                    <IconButton
+                      aria-label="Add step"
+                      tooltip="Add step"
+                      type="submit"
+                      variant="secondary"
+                      size="sm"
+                      icon={<Icon name="plus" className="h-3.5 w-3.5" />}
+                      disabled={mutating || !newStepTitle.trim()}
+                    />
+                  </form>
+                )}
+              </div>
+            </section>
+          )}
+
+          {candidates.length > 0 && (
+            <section className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <span className={SECTION_LABEL}>Candidates ({candidates.length})</span>
+              </div>
+              {candidates.map((cand) => (
+                <div
+                  key={cand.id}
+                  className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface-subtle)] p-2.5"
                 >
-                  Dismiss
-                </Button>
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
-
-      {returnStack.length > 0 && (
-        <section className="flex flex-col gap-1.5">
-          <span className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
-            Return Stack ({returnStack.length})
-          </span>
-          {returnStack.map((entry) => (
-            <div
-              key={entry.frameId}
-              className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-subtle)] px-2.5 py-2"
-            >
-              <div className="min-w-0">
-                <div className="truncate text-caption font-medium text-[var(--eh-text)]">{entry.title}</div>
-                <div className="text-micro text-[var(--eh-text-faint)] tabular-nums">
-                  {Math.round(entry.progress * 100)}% · {entry.readyStepCount} ready
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-caption font-medium leading-snug text-[var(--eh-text)]">{cand.provisionalTitle}</span>
+                    {typeof cand.confidence === "number" ? (
+                      <Badge tone="neutral" className="tabular-nums">
+                        {Math.round(cand.confidence * 100)}%
+                      </Badge>
+                    ) : (
+                      <Badge tone="warn">x{cand.reinforcements}</Badge>
+                    )}
+                  </div>
+                  {cand.goalSummary && <p className="text-micro leading-snug text-[var(--eh-text-muted)]">{cand.goalSummary}</p>}
+                  {cand.steps && cand.steps.length > 0 && (
+                    <span className="text-micro text-[var(--eh-text-faint)]">
+                      {cand.steps.length} step{cand.steps.length === 1 ? "" : "s"} proposed
+                    </span>
+                  )}
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="subtle"
+                      disabled={mutating}
+                      onClick={() => {
+                        runFrameAction({ action: "promote_candidate", candidateId: cand.id, push: true }).catch(() => undefined);
+                      }}
+                    >
+                      Promote
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={mutating}
+                      onClick={() => {
+                        runFrameAction({ action: "dismiss_candidate", candidateId: cand.id }).catch(() => undefined);
+                      }}
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
                 </div>
-              </div>
-              <IconButton
-                aria-label={`Resume ${entry.title}`}
-                tooltip="Resume onto stack top"
-                icon={<Icon name="play" className="h-3.5 w-3.5" />}
-                size="sm"
-                variant="secondary"
-                disabled={mutating}
-                onClick={() => {
-                  runFrameAction({ action: "activate", frameId: entry.frameId }).catch(() => undefined);
-                }}
-              />
-            </div>
-          ))}
-        </section>
-      )}
+              ))}
+            </section>
+          )}
 
-      {otherSuspended.length > 0 && (
-        <section className="flex flex-col gap-1.5">
-          <span className="text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
-            Other Frames ({otherSuspended.length})
-          </span>
-          {otherSuspended.map((frame) => (
-            <div
-              key={frame.id}
-              className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-2.5 py-1.5"
-            >
-              <div className="min-w-0">
-                <div className="truncate text-caption font-medium text-[var(--eh-text)]">{frame.title}</div>
-                <div className="text-micro text-[var(--eh-text-faint)]">
-                  {frame.status} · {Math.round(frame.progress * 100)}%
+          {returnStack.length > 0 && (
+            <section className="flex flex-col gap-1.5">
+              <span className={SECTION_LABEL}>Return Stack ({returnStack.length})</span>
+              {returnStack.map((entry) => (
+                <div
+                  key={entry.frameId}
+                  className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-subtle)] px-2.5 py-2"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-caption font-medium text-[var(--eh-text)]">{entry.title}</div>
+                    <div className="text-micro text-[var(--eh-text-faint)] tabular-nums">
+                      {Math.round(entry.progress * 100)}% · {entry.readyStepCount} ready
+                    </div>
+                  </div>
+                  <IconButton
+                    aria-label={`Resume ${entry.title}`}
+                    tooltip="Resume onto stack top"
+                    icon={<Icon name="play" className="h-3.5 w-3.5" />}
+                    size="sm"
+                    variant="secondary"
+                    disabled={mutating}
+                    onClick={() => {
+                      runFrameAction({ action: "activate", frameId: entry.frameId }).catch(() => undefined);
+                    }}
+                  />
                 </div>
-              </div>
-              {frame.status !== "completed" && (
-                <IconButton
-                  aria-label={`Activate ${frame.title}`}
-                  tooltip="Push onto Focus Stack"
-                  icon={<Icon name="arrow-up" className="h-3.5 w-3.5" />}
-                  size="sm"
-                  disabled={mutating}
-                  onClick={() => {
-                    runFrameAction({ action: "activate", frameId: frame.id }).catch(() => undefined);
-                  }}
-                />
-              )}
-            </div>
-          ))}
-        </section>
+              ))}
+            </section>
+          )}
+
+          {otherSuspended.length > 0 && (
+            <section className="flex flex-col gap-1.5">
+              <span className={SECTION_LABEL}>Other Frames ({otherSuspended.length})</span>
+              {otherSuspended.map((frame) => (
+                <div
+                  key={frame.id}
+                  className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-2.5 py-1.5"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-caption font-medium text-[var(--eh-text)]">{frame.title}</div>
+                    <div className="text-micro text-[var(--eh-text-faint)]">
+                      {frame.status} · {Math.round(frame.progress * 100)}%
+                    </div>
+                  </div>
+                  {frame.status !== "completed" && (
+                    <IconButton
+                      aria-label={`Activate ${frame.title}`}
+                      tooltip="Push onto Focus Stack"
+                      icon={<Icon name="arrow-up" className="h-3.5 w-3.5" />}
+                      size="sm"
+                      disabled={mutating}
+                      onClick={() => {
+                        runFrameAction({ action: "activate", frameId: frame.id }).catch(() => undefined);
+                      }}
+                    />
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
+        </>
       )}
     </aside>
   );

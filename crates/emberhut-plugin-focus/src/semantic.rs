@@ -125,15 +125,15 @@ impl ExtractionMode {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::AutoLite => "Auto · Ember Lite",
-            Self::PerceiveLocal => "Local · Perceive",
-            Self::CustomEndpoint | Self::LlmStructured => "Custom model",
-            Self::ManualAndTasksOnly => "Tasks & Manual",
+            Self::AutoLite => "Ember Lite",
+            Self::PerceiveLocal => "Local on this device",
+            Self::CustomEndpoint | Self::LlmStructured => "Your own model",
+            Self::ManualAndTasksOnly => "Manual only",
         }
     }
 }
 
-/// How the owner chose for Focus to read their messages.
+/// How the owner chose for the built-in services, Focus among them, to read their messages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FocusReadingMode {
@@ -162,8 +162,10 @@ impl FocusReadingMode {
 }
 
 /// What the host's reading switch says right now.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadingState {
+    /// Whether Focus is on at all.
+    pub enabled: bool,
     /// The owner's choice.
     pub configured: FocusReadingMode,
     /// Whether the chosen model can read a turn now (Ember Lite: a fresh sign-in is held;
@@ -173,31 +175,31 @@ pub struct ReadingState {
     pub hint: Option<String>,
 }
 
-/// The host's switch between reading modes: what the owner chose, whether it can run, and
-/// the config routes' backend. Focus asks it at every turn, so a change applies at once.
+impl Default for ReadingState {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            configured: FocusReadingMode::default(),
+            structured_ready: false,
+            hint: None,
+        }
+    }
+}
+
+/// The host's switch: whether Focus is on, and how the host's built-in AI setting (shared by
+/// its built-in services) reads messages. Focus asks it at every turn, so a change applies at
+/// once.
 pub trait ReadingSwitch: Send + Sync + fmt::Debug {
-    /// Reads the saved choice, once, when Focus starts.
+    /// Reads the saved choices, once, when Focus starts.
     fn load(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
 
-    /// The choice and whether it can run now.
+    /// Whether Focus is on, the choice, and whether it can run now.
     fn state(&self) -> ReadingState;
 
-    /// The saved config, as `GET /config` answers it (status fields are filled by Focus).
-    fn config(&self) -> crate::dto::FocusConfigView;
-
-    /// Saves `update`; a refusal is a plain sentence.
-    fn set_config(
-        &self,
-        update: crate::dto::FocusConfigUpdate,
-    ) -> BoxFuture<'_, Result<crate::dto::FocusConfigView, String>>;
-
-    /// Reads a sample message with `update` (unsaved) or the saved config.
-    fn test(
-        &self,
-        update: Option<crate::dto::FocusConfigUpdate>,
-    ) -> BoxFuture<'_, crate::dto::FocusTestResult>;
+    /// Turns Focus on or off; a refusal is a plain sentence.
+    fn set_enabled(&self, enabled: bool) -> BoxFuture<'_, Result<(), String>>;
 }
 
 /// One frame as the extractor sees it.
@@ -557,7 +559,8 @@ impl FocusExtraction {
     /// Whether Perceive reads this turn: ready, and not switched off.
     fn perceive_on(&self, state: Option<&ReadingState>) -> bool {
         self.perceive_ready()
-            && state.is_none_or(|s| s.configured != FocusReadingMode::ManualAndTasksOnly)
+            && state
+                .is_none_or(|s| s.enabled && s.configured != FocusReadingMode::ManualAndTasksOnly)
     }
 
     /// The structured extractor, when it reads this turn.
@@ -567,7 +570,8 @@ impl FocusExtraction {
     ) -> Option<&Arc<dyn StructuredTurnExtractor>> {
         self.structured.as_ref().filter(|_| {
             state.is_none_or(|s| {
-                s.structured_ready
+                s.enabled
+                    && s.structured_ready
                     && matches!(
                         s.configured,
                         FocusReadingMode::AutoLite | FocusReadingMode::CustomEndpoint

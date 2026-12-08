@@ -4,7 +4,7 @@
 //! `GET /api/runners/{machine}/setup-engine/{jobId}` follows its steps.
 //!
 //! The apps also forward their sign-in for Ember Lite, which guided setup and Focus ask:
-//! `PUT /api/account/lite-token` (held in memory on the hut, never saved).
+//! `PUT /api/account/lite-token` (held in memory on the server, never saved).
 
 use serde::{Deserialize, Serialize};
 
@@ -153,7 +153,7 @@ pub struct LiteTokenRequest {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct LiteTokenReply {
-    /// Whether the hut holds a fresh sign-in now.
+    /// Whether the server holds a fresh sign-in now.
     pub signed_in: bool,
 }
 

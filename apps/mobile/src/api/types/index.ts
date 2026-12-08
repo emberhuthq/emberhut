@@ -4,6 +4,7 @@ export type * from "./approvals";
 export type * from "./areas";
 export type * from "./auth";
 export type * from "./browser";
+export type * from "./builtinAi";
 export type * from "./chat";
 export type * from "./emberModel";
 export type * from "./engineSetup";

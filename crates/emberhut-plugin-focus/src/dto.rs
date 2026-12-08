@@ -202,11 +202,14 @@ pub struct FocusExtractionStatusView {
     /// The mode in effect now: `auto_lite`, `perceive_local`, `custom_endpoint`,
     /// `llm_structured` or `manual_and_tasks_only`.
     pub mode: ExtractionMode,
+    /// Whether Focus is on (off: it reads nothing and adds nothing to turns).
+    #[serde(default = "on")]
+    pub enabled: bool,
     /// The mode the owner chose (none on a host without a reading switch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub configured_mode: Option<FocusReadingMode>,
-    /// Short label for the mode in effect (`Auto · Ember Lite`, `Local · Perceive`,
-    /// `Custom model`, `Tasks & Manual`).
+    /// Short label for the mode in effect (`Ember Lite`, `Local on this device`,
+    /// `Your own model`, `Manual only`), or `Off`.
     pub label: String,
     /// Why the chosen mode isn't the one in effect, in plain words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -431,75 +434,34 @@ pub struct FocusEdgeCreateRequest {
     pub weight: Option<f64>,
 }
 
-/// `GET /api/plugins/focus/config`: how Focus reads messages, as the owner set it.
+const fn on() -> bool {
+    true
+}
+
+/// `GET /api/plugins/focus/config`: whether Focus is on, and what it reads with now. How it
+/// reads is the host's built-in AI setting, shared by its built-in services.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "a wire view: each flag is a separate fact the apps show"
-)]
 pub struct FocusConfigView {
-    /// The owner's choice.
-    pub mode: FocusReadingMode,
-    /// Where Ember Lite is reached.
-    pub lite_url: String,
-    /// Whether the hut holds a fresh sign-in for Ember Lite (kept in memory only).
-    pub signed_in: bool,
-    /// The custom endpoint's base address.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custom_url: Option<String>,
-    /// The model asked for at the custom endpoint.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custom_model: Option<String>,
-    /// Whether a key for the custom endpoint is saved (it is never sent back).
-    pub custom_key_saved: bool,
-    /// Whether the hut was started with an endpoint of its own (`--focus-extractor-url`).
-    pub set_by_server: bool,
-    /// Whether Perceive reads messages with a calibrated local model.
-    pub perceive_ready: bool,
+    /// Whether Focus is on.
+    pub enabled: bool,
     /// What is in effect now.
     pub status: FocusExtractionStatusView,
 }
 
-/// `PUT /api/plugins/focus/config` (and `POST /test`'s optional body).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// `PUT /api/plugins/focus/config`: Focus on or off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FocusConfigUpdate {
-    /// The new choice.
-    pub mode: FocusReadingMode,
-    /// The custom endpoint's base address (`https://host/v1`; `/chat/completions` is added).
-    #[serde(default)]
-    pub custom_url: Option<String>,
-    /// The model to ask for there.
-    #[serde(default)]
-    pub custom_model: Option<String>,
-    /// A key for the custom endpoint, saved as a secret (write-only).
-    #[serde(default)]
-    pub custom_key: Option<String>,
-    /// Forget the saved custom key.
-    #[serde(default)]
-    pub clear_custom_key: bool,
-}
-
-/// `POST /api/plugins/focus/test`: whether the mode reads a sample message.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct FocusTestResult {
-    /// It worked.
-    pub ok: bool,
-    /// The mode tested.
-    pub mode: FocusReadingMode,
-    /// What happened, in one plain sentence.
-    pub message: String,
-    /// How long the reading took.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub latency_ms: Option<u64>,
+    /// On or off.
+    pub enabled: bool,
 }
 
 impl Default for FocusExtractionStatusView {
     fn default() -> Self {
         Self {
             mode: ExtractionMode::ManualAndTasksOnly,
+            enabled: true,
             configured_mode: None,
             label: ExtractionMode::ManualAndTasksOnly.label().to_owned(),
             hint: None,

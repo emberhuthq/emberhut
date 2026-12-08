@@ -1,4 +1,4 @@
-//! Ember Lite: the small hosted model (`ember-lite`) the hut reaches with its owner's sign-in.
+//! Ember Lite: the small hosted model (`ember-lite`) the server reaches with its owner's sign-in.
 //!
 //! The apps forward their fresh sign-in token (`PUT /api/account/lite-token`, or the
 //! [`LITE_TOKEN_HEADER`] on a turn); it is held in memory only, never written to the database
@@ -23,7 +23,7 @@ pub const PURPOSE_HEADER: &str = "x-ember-purpose";
 /// The header an app may send its sign-in token in, on a turn.
 pub const LITE_TOKEN_HEADER: &str = "x-ember-lite-token";
 
-/// How long a forwarded token is used before the hut waits for a fresh one.
+/// How long a forwarded token is used before the server waits for a fresh one.
 const TOKEN_MAX_AGE: Duration = Duration::from_mins(15);
 
 /// The longest token taken.
@@ -57,7 +57,7 @@ struct Inner {
     token: Mutex<Option<Held>>,
 }
 
-/// Ember Lite, as this hut reaches it. Cheap to clone; clones share the held token.
+/// Ember Lite, as this server reaches it. Cheap to clone; clones share the held token.
 #[derive(Clone)]
 pub struct EmberLite {
     inner: Arc<Inner>,

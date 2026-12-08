@@ -1,16 +1,9 @@
 /**
- * Focus in Settings: how it reads your messages (one of four ways), how that stands now, and what a test said. Kept pure
- * for the tests; FocusScreen.tsx draws it.
+ * Focus in Settings: on or off, and how it stands now. How it reads messages is the Built-in AI setting's
+ * (`@/features/settings/builtinAi`). Kept pure for the tests; FocusScreen.tsx draws it.
  */
 
-import type {
-  FocusConfigUpdate,
-  FocusConfigView,
-  FocusExtractionMode,
-  FocusExtractionStatusView,
-  FocusReadingMode,
-  FocusTestResult,
-} from "@/api";
+import type { FocusConfigUpdate, FocusConfigView, FocusExtractionMode, FocusExtractionStatusView, FocusReadingMode } from "@/api";
 import type { ChipTone } from "@/ui";
 
 /** What Focus is, in two plain lines. */
@@ -19,92 +12,68 @@ export const focusExplainer = [
   "It follows your messages, task plans and anything you pin, so replies stay on track.",
 ] as const;
 
-export interface ModeOption {
-  mode: FocusReadingMode;
-  label: string;
-  line: string;
-}
+/** The one action while Focus is off. */
+export const turnOnFocus = "Turn on Focus";
 
-/** The four ways, in the order they show. */
-export const modeOptions: readonly ModeOption[] = [
-  { mode: "auto_lite", label: "Auto · Ember Lite", line: "Ember Lite reads your messages. Needs you signed in." },
-  { mode: "perceive_local", label: "Local · Perceive", line: "Read on your Home computer. Nothing leaves it." },
-  { mode: "custom_endpoint", label: "Custom model", line: "Your own model, at an address you give." },
-  { mode: "manual_and_tasks_only", label: "Tasks & Manual", line: "Only your task plans and what you pin." },
-];
+/** The quiet link to where how Focus reads messages is chosen. */
+export const builtinAiLinkLabel = "Uses Built-in AI & Privacy settings →";
 
-/** The label a way goes by. */
-export function modeLabel(mode: FocusReadingMode): string {
-  return modeOptions.find((option) => option.mode === mode)?.label ?? mode;
-}
+/** Where that link goes: the Privacy group, opened at its Built-in AI section. */
+export const builtinAiPlace = { group: "privacy", focus: "builtin-ai" } as const;
+
+/** Each way of reading by the name the server gives it. */
+const modeLabels: Record<FocusReadingMode, string> = {
+  auto_lite: "Ember Lite",
+  perceive_local: "Local on this device",
+  custom_endpoint: "Your own model",
+  manual_and_tasks_only: "Manual only",
+};
 
 /** A mode in effect as one of the four ways: an older server's `llm_structured` is a custom model. */
 export function readingMode(mode: FocusExtractionMode): FocusReadingMode {
   return mode === "llm_structured" ? "custom_endpoint" : mode;
 }
 
-export interface FocusBadge {
-  label: string;
+/** The label a way goes by. */
+export function modeLabel(mode: FocusExtractionMode): string {
+  return modeLabels[readingMode(mode)];
+}
+
+/** Whether Focus is on: the config and its status agree, and an older status without the flag counts as on. */
+export function focusOn(config: Pick<FocusConfigView, "enabled" | "status">): boolean {
+  return config.enabled && config.status.enabled !== false;
+}
+
+/** What turning Focus on or off sends. */
+export function toggleUpdate(on: boolean): FocusConfigUpdate {
+  return { enabled: on };
+}
+
+export interface FocusStatusLine {
+  /** `Using Ember Lite`, `Manual only · task plans and pins`, `Off`. */
+  text: string;
   tone: ChipTone;
   /** Why what runs isn't what was picked, when it isn't. */
   hint: string | null;
 }
 
-/** The status badge: what reads messages now, and a hint when that isn't what was picked. */
-export function focusBadge(status: FocusExtractionStatusView): FocusBadge {
+/** How Focus stands, in a line: what reads messages now, and a hint when that isn't what was picked. */
+export function focusStatusLine(status: FocusExtractionStatusView): FocusStatusLine {
+  if (status.enabled === false) return { text: "Off", tone: "muted", hint: null };
   const now = readingMode(status.mode);
+  const label = status.label.trim() || modeLabel(now);
   const falling = status.configuredMode !== undefined && status.configuredMode !== now;
   const hint = status.hint?.trim() || null;
-  const tone: ChipTone = falling ? "warning" : now === "manual_and_tasks_only" ? "muted" : "done";
-  return { label: status.label || modeLabel(now), tone, hint: falling || hint ? hint : null };
+  if (now === "manual_and_tasks_only") {
+    return { text: `${label} · task plans and pins`, tone: falling ? "warning" : "muted", hint };
+  }
+  return { text: `Using ${label}`, tone: falling ? "warning" : "done", hint };
 }
 
-/** What the custom model form holds: the address, the model, and a key typed in (never shown back). */
-export interface CustomDraft {
-  url: string;
-  model: string;
-  key: string;
-}
-
-/** The form as the saved settings leave it: the key always starts empty. */
-export function draftFrom(config: Pick<FocusConfigView, "customUrl" | "customModel"> | undefined): CustomDraft {
-  return { url: config?.customUrl ?? "", model: config?.customModel ?? "", key: "" };
-}
-
-/** Whether a custom model can be saved: an http(s) address and a model name. */
-export function customComplete(draft: CustomDraft): boolean {
-  return /^https?:\/\/\S+$/i.test(draft.url.trim()) && draft.model.trim() !== "";
-}
-
-/**
- * What picking `mode` sends. A custom model sends the form with it (a key only when one was typed: an empty box keeps the
- * saved one); the other ways send the mode alone.
- */
-export function updateFor(mode: FocusReadingMode, draft?: CustomDraft): FocusConfigUpdate {
-  if (mode !== "custom_endpoint" || !draft) return { mode };
-  const key = draft.key.trim();
-  return {
-    mode,
-    customUrl: draft.url.trim() || null,
-    customModel: draft.model.trim() || null,
-    ...(key !== "" ? { customKey: key } : {}),
-  };
-}
-
-/** Whether choosing `mode` can be sent now: a custom model needs the form filled in first. */
-export function canPick(mode: FocusReadingMode, draft: CustomDraft): boolean {
-  return mode !== "custom_endpoint" || customComplete(draft);
-}
-
-/** A test's answer, as the screen shows it. */
-export function testLine(result: FocusTestResult): { text: string; tone: "done" | "danger" } {
-  const text = result.message.trim() || (result.ok ? "It worked." : "It didn't work.");
-  return { text, tone: result.ok ? "done" : "danger" };
-}
-
-/** The line under the key box: whether one is saved. */
-export function keyLine(config: Pick<FocusConfigView, "customKeySaved"> | undefined): string {
-  return config?.customKeySaved
-    ? "A key is saved. Type a new one to replace it."
-    : "Optional. Saved on your Home computer, never shown again.";
+/** The health line: how many messages Focus passed over lately, and why; null when none. */
+export function focusHealthLine(status: Pick<FocusExtractionStatusView, "abstainedTurns" | "lastAbstainReason">): string | null {
+  const n = status.abstainedTurns;
+  if (n <= 0) return null;
+  const reason = status.lastAbstainReason?.trim();
+  return `Passed over ${n} ${n === 1 ? "message" : "messages"}${reason ? ` · last: ${reason}` : ""}`;
 }

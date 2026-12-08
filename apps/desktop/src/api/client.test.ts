@@ -73,6 +73,34 @@ describe("EmberhutApiClient Phase 2 endpoints", () => {
     expect(calls[2]?.body).toEqual({ token: null });
   });
 
+  it("reads and writes the built-in AI setting and Focus on/off", async () => {
+    const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990/",
+      accessToken: "tok-123",
+      fetchImpl: (input, init) => {
+        calls.push({ url: urlString(input), method: init?.method ?? "GET", body: parseJsonBody(init?.body) });
+        return Promise.resolve(jsonResponse(200, {}));
+      },
+    });
+
+    await client.getBuiltinAi();
+    await client.setBuiltinAi({ mode: "custom", customUrl: "https://models.example/v1", customKey: "k" });
+    await client.testBuiltinAi();
+    await client.testBuiltinAi({ mode: "local" });
+    await client.setFocusConfig({ enabled: false });
+    expect(calls.map((c) => `${c.method} ${c.url.replace("http://127.0.0.1:18990", "")}`)).toEqual([
+      "GET /api/settings/builtin-ai",
+      "PUT /api/settings/builtin-ai",
+      "POST /api/settings/builtin-ai/test",
+      "POST /api/settings/builtin-ai/test",
+      "PUT /api/plugins/focus/config",
+    ]);
+    expect(calls[1]?.body).toEqual({ mode: "custom", customUrl: "https://models.example/v1", customKey: "k" });
+    expect(calls[3]?.body).toEqual({ mode: "local" });
+    expect(calls[4]?.body).toEqual({ enabled: false });
+  });
+
   it("serializes multi-quote arrays alongside legacy reply fields in postTalk and steerThread", async () => {
     const calls: Array<{ url: string; body: unknown }> = [];
     const client = new EmberhutApiClient({

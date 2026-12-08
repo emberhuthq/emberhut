@@ -42,6 +42,9 @@ import type {
   BriefingsRunsResponse,
   BriefingsSummaryResponse,
   BrowserInfo,
+  BuiltinAiTestResult,
+  BuiltinAiUpdate,
+  BuiltinAiView,
   BrowserInput,
   BrowserSession,
   CalendarPage,
@@ -81,7 +84,6 @@ import type {
   FocusStepMutationRequest,
   FocusSummaryResponse,
   FocusSweepResponse,
-  FocusTestResult,
   FolderListing,
   FolderRoots,
   ForgetPreview,
@@ -518,6 +520,7 @@ export class EmberhutApiClient {
     return this.post<FocusRoomStateResponse>("/api/plugins/focus/edges", request);
   }
 
+  /** Whether Focus is on, with its reading status. */
   getFocusConfig(signal?: AbortSignal): Promise<FocusConfigView> {
     return this.get<FocusConfigView>("/api/plugins/focus/config", undefined, signal ? { signal } : undefined);
   }
@@ -526,9 +529,18 @@ export class EmberhutApiClient {
     return this.put<FocusConfigView>("/api/plugins/focus/config", update);
   }
 
-  /** Tests `update` when given (unsaved values), else the saved config. */
-  testFocusConfig(update?: FocusConfigUpdate): Promise<FocusTestResult> {
-    return this.post<FocusTestResult>("/api/plugins/focus/test", update, { timeoutMs: 45_000 });
+  /** How the built-in services (Focus, Memory, Guided Setup) run. */
+  getBuiltinAi(): Promise<BuiltinAiView> {
+    return this.get<BuiltinAiView>("/api/settings/builtin-ai");
+  }
+
+  setBuiltinAi(update: BuiltinAiUpdate): Promise<BuiltinAiView> {
+    return this.put<BuiltinAiView>("/api/settings/builtin-ai", update);
+  }
+
+  /** Tests `update` when given (unsaved values), else the saved setting. */
+  testBuiltinAi(update?: BuiltinAiUpdate): Promise<BuiltinAiTestResult> {
+    return this.post<BuiltinAiTestResult>("/api/settings/builtin-ai/test", update, { timeoutMs: 45_000 });
   }
 
   /** Hands the hut the account sign-in token for Ember Lite (`null` on sign-out); the hut keeps it in memory. */

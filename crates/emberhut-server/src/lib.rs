@@ -483,7 +483,7 @@ async fn dependencies(
     let voice = Arc::new(openai_voice(config, http.clone()));
     let ember_lite =
         services::ember_lite::EmberLite::new(http.clone(), &config.focus_extractor.lite_url);
-    let focus_reader = services::focus_extraction::FocusReader::new(
+    let builtin_ai = services::builtin_ai::BuiltinAi::new(
         &config.focus_extractor,
         &config.secrets_dir,
         &http,
@@ -598,8 +598,8 @@ async fn dependencies(
                 .map(std::path::PathBuf::from),
         )),
         agent_bridge: bridge,
-        plugins: plugins::builtin_plugins_reading(&focus_reader),
-        focus_reader: Some(focus_reader),
+        plugins: plugins::builtin_plugins_reading(&builtin_ai),
+        builtin_ai: Some(builtin_ai),
         ember_lite,
         ..Dependencies::default()
     })

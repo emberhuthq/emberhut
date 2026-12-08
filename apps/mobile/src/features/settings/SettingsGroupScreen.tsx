@@ -9,17 +9,18 @@ import type { RootScreenProps } from "@/navigation/types";
 import { sessionStore } from "@/services";
 import { offlineReason } from "@/state/connection";
 import { useConnection, useSession } from "@/state/hooks";
-import { focusBadge } from "@/features/focus/focus";
-import { useEmberhutState, useFocusConfig } from "@/state/queries";
+import { focusOn, focusStatusLine, toggleUpdate, turnOnFocus } from "@/features/focus/focus";
+import { useEmberhutState, useFocusConfig, useSetFocusConfig } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, Chip, ListRow, Screen, Section, Text, usePullRefresh } from "@/ui";
 import { StageTag } from "@/ui/StageTag";
 import { Appearance, RoomsList, SessionsLook } from "./Appearance";
+import { BuiltinAiSection } from "./BuiltinAiSection";
 import { BusySendModeSection } from "./BusySendMode";
 import { ContextIndicatorSection } from "./ContextIndicator";
 import { Devices, PairAnother } from "./Devices";
 import { EmberHero } from "./EmberHero";
-import { calledIn, groupStatus, type GroupId, type Now } from "./entries";
+import { calledIn, groupStatus, type GroupId, type Now, type SettingsFocus } from "./entries";
 import { Environments } from "./Environments";
 import { FallbackServer } from "./FallbackServer";
 import { HealthRow } from "./HealthRow";
@@ -50,13 +51,14 @@ export function SettingsGroupScreen({ route }: RootScreenProps<"SettingsGroup">)
             {status}
           </Text>
         ) : null}
-        <GroupRows group={group} now={now} renaming={focus === "ember-name"} />
+        <GroupRows group={group} now={now} focus={focus} />
       </View>
     </Screen>
   );
 }
 
-function GroupRows({ group, now, renaming }: { group: GroupId; now: Now; renaming: boolean }) {
+function GroupRows({ group, now, focus }: { group: GroupId; now: Now; focus?: SettingsFocus }) {
+  const renaming = focus === "ember-name";
   switch (group) {
     case "ember":
       return (
@@ -83,7 +85,7 @@ function GroupRows({ group, now, renaming }: { group: GroupId; now: Now; renamin
     case "sharing":
       return <SharingRows />;
     case "privacy":
-      return <PrivacyRows now={now} />;
+      return <PrivacyRows now={now} builtinAi={focus === "builtin-ai"} />;
     case "advanced":
       return <AdvancedRows />;
     case "account":
@@ -187,20 +189,26 @@ function ConnectionsRows() {
   );
 }
 
-/** Focus: how it stands, opening its screen. */
+/** Focus: how it stands, opening its screen; while it is off, the one action that turns it on. */
 function FocusRow() {
+  const { spacing } = useTheme();
   const navigation = useNavigation();
   const config = useFocusConfig();
+  const turnOn = useSetFocusConfig();
+  const off = config.data !== undefined && !focusOn(config.data);
   return (
-    <Section title="Focus">
-      <ListRow
-        key="focus"
-        icon="layers-outline"
-        title="Focus"
-        subtitle={config.data ? focusBadge(config.data.status).label : "Keeps track of what you're working on in each room"}
-        onPress={() => navigation.navigate("Focus")}
-      />
-    </Section>
+    <View style={{ gap: spacing.sm }}>
+      <Section title="Focus">
+        <ListRow
+          key="focus"
+          icon="layers-outline"
+          title="Focus"
+          subtitle={config.data ? focusStatusLine(config.data.status).text : "Keeps track of what you're working on in each room"}
+          onPress={() => navigation.navigate("Focus")}
+        />
+      </Section>
+      {off ? <Button label={turnOnFocus} loading={turnOn.isPending} onPress={() => turnOn.mutate(toggleUpdate(true))} /> : null}
+    </View>
   );
 }
 
@@ -267,19 +275,23 @@ function SharingRows() {
   );
 }
 
-/** Privacy: what your ember knows, and where your data goes. */
-function PrivacyRows({ now }: { now: Now }) {
+/** Privacy: how the built-in AI runs (with a Home computer), what your ember knows, and where your data goes. */
+function PrivacyRows({ now, builtinAi }: { now: Now; builtinAi: boolean }) {
   const navigate = useNavigate();
+  const serverUrl = useSession((s) => s.serverUrl);
   return (
-    <Section footer={dataFlow}>
-      <ListRow
-        key="about"
-        icon="book-outline"
-        title={aboutYouTitle}
-        subtitle={now.facts === undefined ? "Fix or forget any of it" : `${now.facts} things · fix or forget any`}
-        onPress={() => navigate("AboutYou")}
-      />
-    </Section>
+    <>
+      {serverUrl !== null ? <BuiltinAiSection highlight={builtinAi} /> : null}
+      <Section footer={dataFlow}>
+        <ListRow
+          key="about"
+          icon="book-outline"
+          title={aboutYouTitle}
+          subtitle={now.facts === undefined ? "Fix or forget any of it" : `${now.facts} things · fix or forget any`}
+          onPress={() => navigate("AboutYou")}
+        />
+      </Section>
+    </>
   );
 }
 
