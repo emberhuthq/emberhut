@@ -962,20 +962,13 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             <LiveActivityCard
               status={status}
               stepTitle={stepTitle}
-              steps={steps}
               since={task.live?.since ?? task.live?.run?.started ?? null}
               emberName={emberName}
               checklist={checklist}
             />
           )}
           {status.state === "waiting" && (
-            <WaitingHero
-              status={status}
-              stepTitle={stepTitle}
-              steps={steps}
-              ask={task.action ?? task.plan?.blocker ?? null}
-              checklist={checklist}
-            >
+            <WaitingHero status={status} stepTitle={stepTitle} ask={task.action ?? task.plan?.blocker ?? null} checklist={checklist}>
               <div id={`task-decision-${task.id}`}>
                 {task.decision && (
                   <DecisionCard

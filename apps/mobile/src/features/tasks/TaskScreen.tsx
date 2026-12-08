@@ -46,7 +46,6 @@ import { CompletedJourneyPill, LiveActivityCard, ResultCard, ThreadBadge } from 
 import {
   composerPlaceholder,
   elapsedWords,
-  journeyStops,
   planComplete,
   resultCallouts,
   resultText,
@@ -60,8 +59,7 @@ import { Details, Finding, Findings, Folded, History, SinceAsked, Subtasks } fro
  * A task's page as one Task Thread with one honest state (threadState): the badge, the one main action and the hero all
  * read it, so a run is never "Starting…" with every step done.
  *
- * Running: a Live Activity card (the ring, the step it's on, the journey from Start to the deliverable, every step on
- * demand). Waiting on you: the same card in amber, holding the decision. Ready or done: a one-line finished journey (its
+ * Running: a Live Activity card (the ring, the step it's on, every step on demand). Waiting on you: the same card in amber, holding the decision. Ready or done: a one-line finished journey (its
  * steps and the execution trace behind it), then the result first: what it came to, what to confirm, its files.
  * Then the conversation and your reply; the brief folded; the system's bookkeeping in the execution trace.
  *
@@ -149,7 +147,6 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
   const live = threadState({ ...task, plan: summary ?? task.plan });
   const label = threadStateLabel({ ...task, plan: summary ?? task.plan });
   const counts = shown && shown.steps.length > 0 ? planCounts(shown) : { done: summary?.done ?? 0, total: summary?.total ?? 0 };
-  const stops = shown ? journeyStops(shown, live) : [];
   const since = parseInstant(task.live?.since ?? task.live?.run?.started ?? null);
   const elapsed = live === "running" ? elapsedWords(since, minute) : null;
   const headline =
@@ -289,7 +286,6 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
             total={counts.total}
             headline={headline}
             meta={stepMeta(counts.done, counts.total, elapsed, live)}
-            stops={stops}
             steps={checklist}
           >
             {live === "waiting" ? decisionCard : null}

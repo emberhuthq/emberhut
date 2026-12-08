@@ -5,7 +5,7 @@ import { ASSISTANT, taskKey, type Issue } from "@/api";
 import { CircularProgressRing } from "./CircularProgressRing";
 import { TaskActionsBar } from "./TaskActionsBar";
 import { CompletedJourneyPill, LiveActivityCard, ResultCard } from "./ThreadHero";
-import { journeyStops, threadState, type ThreadState } from "./threadState";
+import { threadState, type ThreadState } from "./threadState";
 
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
   renderToStaticMarkup: (element: ReactNode) => string;
@@ -130,12 +130,7 @@ describe("the circular progress ring", () => {
 });
 
 describe("the task thread's hero", () => {
-  const plan = {
-    steps: ["done", "done", "doing", "todo", "todo"].map((state, i) => ({ id: i + 1, title: `Step ${i + 1}`, state, updated: "" })),
-    summary: { done: 2, total: 5 },
-  };
-
-  it("runs as a Live Activity: ring, the step it's on, its meta and the journey to the deliverable", () => {
+  it("runs as a Live Activity: ring, the step it's on and its meta, with no dot-to-dot track", () => {
     const out = html(
       <LiveActivityCard
         state="running"
@@ -143,7 +138,6 @@ describe("the task thread's hero", () => {
         total={5}
         headline="Write component tests"
         meta="Step 3 of 5 · 14m elapsed"
-        stops={journeyStops(plan, "running")}
         steps={<ol>steps</ol>}
       />,
     );
@@ -151,8 +145,8 @@ describe("the task thread's hero", () => {
     expect(out).toContain("Working now");
     expect(out).toContain("Write component tests");
     expect(out).toContain("Step 3 of 5 · 14m elapsed");
-    expect(out).toContain('data-testid="journey-track"');
-    expect(out).toContain('data-testid="journey-stop-now"');
+    expect(out).not.toContain("journey-track");
+    expect(out).not.toContain("Deliverable");
     expect(out).toContain("Show all 5 steps");
     expect(out).not.toContain("Starting");
   });

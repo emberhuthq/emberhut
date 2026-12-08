@@ -225,3 +225,23 @@ export function useRoomAgentThreads(roomId: number): RoomAgentThread[] {
   const input = useLiveWorkInput();
   return useMemo(() => collectRoomAgentThreads(roomId, input), [input, roomId]);
 }
+
+/**
+ * The room the open page belongs to in the sidebar: an assistant's task thread (or a run on a device) lives in its room;
+ * the person's own tasks live in Tasks (null).
+ */
+export function useNavRoom(): number | null {
+  const route = useWorkspace((s) => s.route);
+  const input = useLiveWorkInput();
+  return useMemo(() => {
+    if (route.kind === "task") {
+      const issue = input.issues.find((i) => i.id === route.taskId);
+      return issue && issue.owner !== "owner" ? agentTaskRoomId(issue, input.rooms, input.taskThreads) : null;
+    }
+    if (route.kind === "session") {
+      const room = input.sessions.find((s) => s.id === route.sessionId)?.room;
+      return room ? (input.rooms.find((r) => r.id === room)?.parent ?? room) : null;
+    }
+    return null;
+  }, [input, route]);
+}

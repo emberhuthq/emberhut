@@ -969,14 +969,15 @@ describe("Task Thread: one honest state, live activity and result first", () => 
     expect(done!.querySelector("path")).not.toBeNull();
   });
 
-  it("shows a running thread as a Live Activity: ring, the step in plain words, the journey, one Stop", () => {
+  it("shows a running thread as a Live Activity: ring, the step in plain words, the steps on demand, one Stop", () => {
     renderWithProviders(<TaskDetailPage taskId={301} isMac={false} onOpenExternal={() => undefined} />);
     const card = screen.getByTestId("task-live-activity");
     expect(card).toHaveTextContent("Write component tests");
     expect(card).toHaveTextContent("Step 4 of 7");
     expect(card.querySelector("[data-ring-state='running']")).not.toBeNull();
-    const nodes = Array.from(screen.getByTestId("task-journey").querySelectorAll("[data-node-state]"));
-    expect(nodes.map((n) => n.getAttribute("data-node-state"))).toEqual(["done", "done", "done", "active", "todo", "todo", "todo"]);
+    // Just the ring, the step and its count: no dot-to-dot track.
+    expect(screen.queryByTestId("task-journey")).not.toBeInTheDocument();
+    expect(card).toHaveTextContent("Show all 7 steps");
     expect(screen.getByTestId("task-primary-action")).toHaveTextContent(/^Stop$/);
     expect(screen.queryByText(/Starting/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Message or steer task")).toHaveAttribute("placeholder", "Steer this task...");

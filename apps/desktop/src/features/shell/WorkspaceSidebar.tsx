@@ -22,6 +22,7 @@ import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx
 import { LiveAgentPill } from "./LiveAgentPill.tsx";
 import { agentSubtitle, isArchived, isPaused, listSidebarRooms } from "./sidebarRooms.ts";
 import { SystemHealthPopover } from "./SystemHealthPopover.tsx";
+import { useNavRoom } from "./liveAgentWork.ts";
 import { useShellCounts } from "./useShellCounts.ts";
 
 const GROUP_KEY_PREFIX = "emberhut:sidebar-group:";
@@ -132,6 +133,9 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const state = useWorkspace((s) => s.state);
   const route = useWorkspace((s) => s.route);
   const activeRoom = useWorkspace((s) => s.activeRoom);
+  // The room in focus: the open room, or the room an assistant's thread (or a device run) belongs to.
+  const navRoom = useNavRoom();
+  const inRoom = (id: number) => (route.kind === "room" && activeRoom === id) || navRoom === id;
   const liveTurn = useWorkspace((s) => s.liveTurn);
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const failover = useWorkspace((s) => s.failover);
@@ -275,7 +279,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               )
             }
             unread={Boolean(mainRoom?.unread)}
-            selected={route.kind === "room" && activeRoom === mainRoomId}
+            selected={inRoom(mainRoomId)}
             trailing={mainMuted ? mutedIcon : undefined}
             onClick={() => store.getState().selectRoom(mainRoomId)}
           />
@@ -290,7 +294,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           <NavRow
             data-testid="sidebar-nav-tasks"
             title="Tasks"
-            selected={route.kind === "tasks" || route.kind === "task" || route.kind === "session"}
+            selected={route.kind === "tasks" || ((route.kind === "task" || route.kind === "session") && navRoom === null)}
             leading={<Icon name="check-square" className={ICON} />}
             trailing={<Count value={openTaskCount} />}
             onClick={() => navigateTo({ kind: "tasks" })}
@@ -333,7 +337,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                     data-testid={`sidebar-room-${room.id}`}
                     title={room.name}
                     subtitle={isPaused(room) ? "Paused" : undefined}
-                    selected={route.kind === "room" && room.id === activeRoom}
+                    selected={inRoom(room.id)}
                     unread={room.unread > 0}
                     leading={
                       room.busy ? (
@@ -388,7 +392,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                   data-testid={`sidebar-agent-room-${room.id}`}
                   title={room.name}
                   subtitle={agentSubtitle(agent, room)}
-                  selected={route.kind === "room" && room.id === activeRoom}
+                  selected={inRoom(room.id)}
                   unread={hasUnread}
                   className={isOff ? "opacity-65" : undefined}
                   leading={

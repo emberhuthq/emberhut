@@ -5,7 +5,7 @@ import type { TaskArtifact } from "@/api";
 import { useTheme } from "@/theme";
 import { Chip, Icon, Markdown, Text, type ChipTone } from "@/ui";
 import { CircularProgressRing } from "./CircularProgressRing";
-import { ringState, type JourneyStop, type ThreadState } from "./threadState";
+import { ringState, type ThreadState } from "./threadState";
 
 const badgeTone: Record<ThreadState, ChipTone> = {
   running: "running",
@@ -24,45 +24,6 @@ export function ThreadBadge({ state, label }: { state: ThreadState; label: strin
   );
 }
 
-/** Start → each step → the deliverable: passed stops filled, the trail lit up to the live marker. */
-export function JourneyTrack({ stops, waiting = false }: { stops: readonly JourneyStop[]; waiting?: boolean }) {
-  const { colors, spacing } = useTheme();
-  const live = waiting ? colors.statusWarning : colors.focal;
-  const lastLit = stops.reduce((at, s, i) => (s.mark !== "todo" ? i : at), 0);
-  return (
-    <View testID="journey-track" style={{ gap: spacing.xs }}>
-      <View style={styles.track}>
-        {stops.map((stop, i) => (
-          <View key={stop.key} style={[styles.stopWrap, i === 0 && styles.firstStop]}>
-            {i > 0 ? <View style={[styles.segment, { backgroundColor: i <= lastLit ? colors.focal : colors.borderDefault }]} /> : null}
-            <View
-              testID={`journey-stop-${stop.mark}`}
-              accessibilityLabel={`${stop.label}: ${stop.mark === "done" ? "done" : stop.mark === "now" ? "now" : "ahead"}`}
-              style={[
-                styles.node,
-                stop.mark === "now"
-                  ? { width: 14, height: 14, borderRadius: 7, backgroundColor: live, borderColor: colors.surfaceL1, borderWidth: 2 }
-                  : stop.mark === "done"
-                    ? { backgroundColor: colors.focal, borderColor: colors.focal }
-                    : { backgroundColor: colors.surfaceL1, borderColor: colors.borderHeavy },
-                stop.mark === "now" && { shadowColor: live, shadowOpacity: 0.7, shadowRadius: 6, shadowOffset: { width: 0, height: 0 } },
-              ]}
-            />
-          </View>
-        ))}
-      </View>
-      <View style={styles.ends}>
-        <Text variant="caption" tone="tertiary">
-          Start
-        </Text>
-        <Text variant="caption" tone="tertiary">
-          Deliverable
-        </Text>
-      </View>
-    </View>
-  );
-}
-
 export interface LiveActivityCardProps {
   state: ThreadState;
   done: number;
@@ -70,15 +31,14 @@ export interface LiveActivityCardProps {
   /** The step it's on (or blocked at). */
   headline: string;
   meta: string;
-  stops: readonly JourneyStop[];
   /** The full checklist, shown on demand. */
   steps?: ReactNode;
   /** The decision card, in the hero while it waits on you. */
   children?: ReactNode;
 }
 
-/** The running (or waiting) hero: the ring, the step it's on, the journey, and every step on demand. */
-export function LiveActivityCard({ state, done, total, headline, meta, stops, steps, children }: LiveActivityCardProps) {
+/** The running (or waiting) hero: the ring, the step it's on, and every step on demand. */
+export function LiveActivityCard({ state, done, total, headline, meta, steps, children }: LiveActivityCardProps) {
   const { colors, radius, spacing } = useTheme();
   const [open, setOpen] = useState(false);
   const waiting = state === "waiting";
@@ -112,7 +72,6 @@ export function LiveActivityCard({ state, done, total, headline, meta, stops, st
           ) : null}
         </View>
       </View>
-      {stops.length > 2 ? <JourneyTrack stops={stops} waiting={waiting} /> : null}
       {children}
       {steps && total > 0 ? (
         <>
@@ -262,10 +221,4 @@ const styles = StyleSheet.create({
   flex: { flex: 1, gap: 2 },
   shrink: { flexShrink: 1 },
   pill: { minHeight: 34, alignSelf: "flex-start" },
-  track: { flexDirection: "row", alignItems: "center", height: 16 },
-  stopWrap: { flex: 1, flexDirection: "row", alignItems: "center" },
-  firstStop: { flex: 0 },
-  segment: { flex: 1, height: 3, borderRadius: 2 },
-  node: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5 },
-  ends: { flexDirection: "row", justifyContent: "space-between" },
 });

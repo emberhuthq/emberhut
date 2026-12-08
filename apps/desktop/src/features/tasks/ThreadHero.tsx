@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { PlanStep, TaskArtifact, TaskMoment } from "@/api/types.ts";
-import { Button, Card, CircularProgressRing, Icon, Markdown, cn, type RingState } from "@/design-system/index.ts";
+import type { TaskArtifact, TaskMoment } from "@/api/types.ts";
+import { Button, Card, CircularProgressRing, Icon, Markdown, type RingState } from "@/design-system/index.ts";
 import { copyToClipboard, fireAndForget, formatRelativeTime } from "@/features/phase3Data.ts";
 import { formatRunningFor } from "@/features/shell/LiveAgentPill.tsx";
 import { calloutOf, type ThreadStatus } from "./threadState.ts";
@@ -28,69 +28,6 @@ export function Disclosure(props: { label: ReactNode; count?: number; defaultOpe
   );
 }
 
-/**
- * The journey from Start to the deliverable, laid out like a trip: a lit trail up to the step under way, finished stops
- * filled, and a glowing marker on the live one.
- */
-export function JourneyTrack({ steps, done, waiting = false }: { steps: readonly PlanStep[]; done: number; waiting?: boolean }) {
-  const n = steps.length;
-  if (n === 0) return null;
-  const at = (i: number) => `${(i / (n + 1)) * 100}%`;
-  const active = Math.min(done, n - 1);
-  const live = waiting ? "var(--eh-status-warning)" : "var(--eh-focal)";
-  const dot = (left: string, size: number, fill: boolean, extra?: object) => ({
-    left,
-    top: 9 - size / 2,
-    width: size,
-    height: size,
-    transform: "translateX(-50%)",
-    border: `2px solid ${fill ? live : "var(--eh-border-heavy)"}`,
-    backgroundColor: fill ? live : "var(--eh-popover-bg)",
-    ...extra,
-  });
-  const line = (width: string, color: string) => ({ top: 8, height: 2, left: 0, width, backgroundColor: color });
-  const label = "absolute text-micro text-[var(--eh-text-faint)]";
-  return (
-    <div data-testid="task-journey" className="relative mx-2 select-none" style={{ height: 46 }}>
-      <span aria-hidden="true" className="absolute rounded-full" style={line("100%", "var(--eh-border-default)")} />
-      <span aria-hidden="true" className="absolute rounded-full" style={line(at(done < n ? active + 1 : n + 1), live)} />
-      <span aria-hidden="true" className="absolute rounded-full" style={dot("0%", 10, true)} />
-      {steps.map((step, i) => {
-        const state = i < done ? "done" : i === active && done < n ? "active" : "todo";
-        return (
-          <span
-            key={step.id}
-            role="img"
-            aria-label={`${step.title}: ${state === "active" ? (waiting ? "waiting on you" : "under way") : state}`}
-            data-node-state={state}
-            className={cn("absolute rounded-full", state === "active" && !waiting && "eh-ember-glow-working")}
-            style={
-              state === "active"
-                ? dot(at(i + 1), 16, false, { borderColor: live, boxShadow: `0 0 0 4px color-mix(in oklch, ${live} 22%, transparent)` })
-                : dot(at(i + 1), 10, state === "done", state === "done" ? { opacity: 0.75 } : undefined)
-            }
-          />
-        );
-      })}
-      <span aria-hidden="true" className="absolute rounded-full" style={dot("100%", 16, done >= n)} />
-      <span className={`${label} left-0`} style={{ top: 26 }}>
-        Start
-      </span>
-      {done < n && (
-        <span
-          className={`${label} truncate font-semibold text-[var(--eh-text-secondary)]`}
-          style={{ top: 26, left: at(active + 1), transform: "translateX(-50%)", maxWidth: 160 }}
-        >
-          {steps[active]?.title}
-        </span>
-      )}
-      <span className={`${label} right-0`} style={{ top: 26 }}>
-        Deliverable
-      </span>
-    </div>
-  );
-}
-
 interface HeroProps {
   testId: string;
   status: ThreadStatus;
@@ -98,13 +35,12 @@ interface HeroProps {
   kicker: ReactNode;
   title: string;
   meta: string;
-  steps: readonly PlanStep[];
   checklist?: ReactNode;
   children?: ReactNode;
 }
 
-/** A Live Activity card: the ring, what is happening in plain words, the journey, and the steps on demand. */
-function Hero({ testId, status, ring, kicker, title, meta, steps, checklist, children }: HeroProps) {
+/** A Live Activity card: the ring, what is happening in plain words, and the steps on demand. */
+function Hero({ testId, status, ring, kicker, title, meta, checklist, children }: HeroProps) {
   return (
     <Card data-testid={testId} elevated className="flex flex-col gap-4 p-4">
       <div className="flex items-start gap-3.5">
@@ -115,7 +51,6 @@ function Hero({ testId, status, ring, kicker, title, meta, steps, checklist, chi
           {meta && <p className={MUTED}>{meta}</p>}
         </div>
       </div>
-      <JourneyTrack steps={steps} done={status.planDone} waiting={ring === "waiting"} />
       {children}
       {checklist && status.planTotal > 0 && (
         <Disclosure label={`Show all ${status.planTotal} steps`} testId="task-all-steps">
@@ -132,7 +67,6 @@ const stepOf = (s: ThreadStatus) => Math.min(s.planDone + 1, s.planTotal);
 export function LiveActivityCard(props: {
   status: ThreadStatus;
   stepTitle: string | null;
-  steps: readonly PlanStep[];
   since: string | null;
   emberName: string;
   checklist: ReactNode;
@@ -156,7 +90,6 @@ export function LiveActivityCard(props: {
       kicker={<div className={`${KICKER} text-[var(--eh-text-faint)]`}>{props.emberName} is working</div>}
       title={props.stepTitle ?? "Working on it"}
       meta={meta.filter(Boolean).join(" · ")}
-      steps={props.steps}
       checklist={props.checklist}
     />
   );
@@ -166,7 +99,6 @@ export function LiveActivityCard(props: {
 export function WaitingHero(props: {
   status: ThreadStatus;
   stepTitle: string | null;
-  steps: readonly PlanStep[];
   ask: string | null;
   checklist?: ReactNode;
   children?: ReactNode;
@@ -180,7 +112,6 @@ export function WaitingHero(props: {
       kicker={<div className={`${KICKER} text-[var(--eh-status-warning-text)]`}>Waiting on you</div>}
       title={ask ?? stepTitle ?? "A decision is needed"}
       meta={status.planTotal ? `Paused at step ${stepOf(status)} of ${status.planTotal}${stepTitle && ask ? ` · ${stepTitle}` : ""}` : ""}
-      steps={props.steps}
       checklist={props.checklist}
     >
       {props.children}

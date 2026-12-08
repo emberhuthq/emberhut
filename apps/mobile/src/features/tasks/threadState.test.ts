@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ASSISTANT, OWNER, type Issue, type Plan, type PlanStep } from "@/api";
+import { ASSISTANT, OWNER, type Issue } from "@/api";
 import {
   composerPlaceholder,
   elapsedWords,
   isSystemMoment,
-  journeyStops,
   resultCallouts,
   resultText,
   ringFraction,
@@ -16,10 +15,6 @@ import {
 
 type T = Pick<Issue, "status" | "live" | "plan" | "decision">;
 const running = { state: "running", alarm: false };
-
-function step(id: number, state: string): PlanStep {
-  return { id, title: `Step ${id}`, state, updated: "2026-12-09T10:00:00Z" };
-}
 
 describe("a task thread's one state", () => {
   it("never calls a run with every step done running: it's ready for review", () => {
@@ -57,28 +52,6 @@ describe("the progress ring's arc", () => {
     expect(ringFraction(0, 5, "waiting")).toBeCloseTo(0.12);
     expect(ringFraction(0, 5, "idle")).toBe(0);
     expect(ringFraction(1, 4, "done")).toBe(1);
-  });
-});
-
-describe("the journey track", () => {
-  const plan = (states: string[]): Plan => ({ steps: states.map((s, i) => step(i + 1, s)), summary: { done: 0, total: states.length } });
-
-  it("runs from Start through each step to the deliverable, the live marker on the step at work", () => {
-    const stops = journeyStops(plan(["done", "done", "doing", "todo", "todo"]), "running");
-    expect(stops.map((s) => s.mark)).toEqual(["done", "done", "done", "now", "todo", "todo", "todo"]);
-    expect(stops[0]!.label).toBe("Start");
-    expect(stops.at(-1)!.label).toBe("Deliverable");
-  });
-
-  it("folds the middle of a long plan, keeping the live step in sight", () => {
-    const stops = journeyStops(plan(["done", "done", "done", "done", "done", "doing", "todo", "todo", "todo", "todo"]), "running");
-    expect(stops.length).toBeLessThan(12);
-    expect(stops.some((s) => s.folded)).toBe(true);
-    expect(stops.filter((s) => s.mark === "now")).toHaveLength(1);
-  });
-
-  it("marks the deliverable reached once done", () => {
-    expect(journeyStops(plan(["done", "done"]), "done").at(-1)!.mark).toBe("done");
   });
 });
 

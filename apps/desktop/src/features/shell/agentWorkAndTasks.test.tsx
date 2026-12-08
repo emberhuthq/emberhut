@@ -100,6 +100,28 @@ describe("Tasks badge", () => {
   });
 });
 
+describe("Sidebar focus", () => {
+  it("highlights an assistant thread's room, not Tasks; a personal task keeps Tasks", () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    store.getState().navigate({ kind: "task", taskId: 301 });
+    renderWith(
+      <>
+        <WorkspaceSidebar isMac={false} />
+        <WorkspaceRail isMac={false} />
+      </>,
+      store,
+    );
+    expect(screen.getByTestId("sidebar-room-3")).toHaveAttribute("aria-current", "page");
+    expect(screen.getByTestId("sidebar-nav-tasks")).not.toHaveAttribute("aria-current");
+    expect(screen.getByTestId("rail-room-3")).toHaveAttribute("aria-current", "page");
+    expect(screen.getByTestId("rail-nav-tasks")).not.toHaveAttribute("aria-current");
+
+    act(() => store.getState().navigate({ kind: "task", taskId: 311 }));
+    expect(screen.getByTestId("sidebar-nav-tasks")).toHaveAttribute("aria-current", "page");
+    expect(screen.getByTestId("sidebar-room-3")).not.toHaveAttribute("aria-current");
+  });
+});
+
 describe("Room-scoped agent work", () => {
   it("floats a compact island of live work only, opening into rows with their own Stop and Review", () => {
     const store = renderWith(<RoomIsland roomId={3} roomName="Design System" />);

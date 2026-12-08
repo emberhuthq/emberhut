@@ -1,4 +1,4 @@
-import { OWNER, type Issue, type Plan, type PlanStep, type TaskMoment } from "@/api";
+import { OWNER, type Issue, type TaskMoment } from "@/api";
 
 // One honest state for a task's thread, read the same way everywhere on its page: a run is only "running" while it really
 // runs and has steps left, so the page never says "Starting…" or offers Stop over a finished plan.
@@ -71,61 +71,6 @@ export function ringState(state: ThreadState): "running" | "waiting" | "done" | 
   if (state === "waiting") return "waiting";
   if (state === "done") return "done";
   return "idle";
-}
-
-/** A journey's stops: Start, each counted step, then the deliverable. Middle steps fold into one stop past six. */
-export interface JourneyStop {
-  key: string;
-  label: string;
-  /** done: passed; now: the live marker; todo: ahead. */
-  mark: "done" | "now" | "todo";
-  /** Several steps folded into one stop. */
-  folded?: number;
-}
-
-const counted = (plan: Plan): PlanStep[] => plan.steps.filter((s) => !s.parent && s.state !== "skipped");
-
-export function journeyStops(plan: Plan, state: ThreadState, most = 6): JourneyStop[] {
-  const steps = counted(plan);
-  const nowIndex = state === "done" ? -1 : steps.findIndex((s) => s.state === "doing" || s.state === "blocked" || s.state === "waiting");
-  const firstOpen = steps.findIndex((s) => s.state !== "done");
-  const live = state === "running" || state === "waiting" ? (nowIndex >= 0 ? nowIndex : firstOpen) : -1;
-  let stops: JourneyStop[] = steps.map((s, i) => ({
-    key: `s-${s.id}`,
-    label: s.title,
-    mark: i === live ? "now" : s.state === "done" ? "done" : "todo",
-  }));
-  if (stops.length > most) {
-    // Keep the first, the live one and the last; fold the runs between them.
-    const keep = new Set([0, stops.length - 1, Math.max(0, live), Math.max(0, live) - 1, Math.max(0, live) + 1]);
-    const out: JourneyStop[] = [];
-    let run: JourneyStop[] = [];
-    const flush = () => {
-      if (run.length === 0) return;
-      out.push({
-        key: `fold-${run[0]!.key}`,
-        label: `${run.length} steps`,
-        mark: run.every((r) => r.mark === "done") ? "done" : "todo",
-        folded: run.length,
-      });
-      run = [];
-    };
-    stops.forEach((s, i) => {
-      if (keep.has(i)) {
-        flush();
-        out.push(s);
-      } else run.push(s);
-    });
-    flush();
-    stops = out;
-  }
-  const started = steps.some((s) => s.state !== "todo") || state !== "ready";
-  const finished = state === "done" || (steps.length > 0 && steps.every((s) => s.state === "done"));
-  return [
-    { key: "start", label: "Start", mark: started ? "done" : "todo" },
-    ...stops,
-    { key: "end", label: "Deliverable", mark: finished ? "done" : "todo" },
-  ];
 }
 
 // The thread body keeps the conversation; the system's own bookkeeping goes to the execution trace.

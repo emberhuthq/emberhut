@@ -5,6 +5,7 @@ import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx
 import { LiveAgentRailDot } from "./LiveAgentPill.tsx";
 import { listSidebarRooms } from "./sidebarRooms.ts";
 import { SystemHealthPopover } from "./SystemHealthPopover.tsx";
+import { useNavRoom } from "./liveAgentWork.ts";
 import { useShellCounts } from "./useShellCounts.ts";
 
 /** How long the rail's mark is hovered before it turns into the "open sidebar" glyph. */
@@ -70,6 +71,9 @@ export function WorkspaceRail({ isMac }: WorkspaceRailProps) {
   const state = useWorkspace((s) => s.state);
   const route = useWorkspace((s) => s.route);
   const activeRoom = useWorkspace((s) => s.activeRoom);
+  // The room in focus: the open room, or the room an assistant's thread (or a device run) belongs to.
+  const navRoom = useNavRoom();
+  const inRoom = (id: number) => (route.kind === "room" && activeRoom === id) || navRoom === id;
   const liveTurn = useWorkspace((s) => s.liveTurn);
   const roomNotificationsByRoom = useWorkspace((s) => s.roomNotificationsByRoom);
   const { needsCount, openTaskCount } = useShellCounts();
@@ -132,7 +136,7 @@ export function WorkspaceRail({ isMac }: WorkspaceRailProps) {
         <RailButton
           label="Chat"
           testId="rail-nav-home"
-          selected={route.kind === "room" && activeRoom === mainRoomId}
+          selected={inRoom(mainRoomId)}
           dot={mainRoom?.unread ? "unread" : undefined}
           onClick={() => store.getState().selectRoom(mainRoomId)}
         >
@@ -150,7 +154,7 @@ export function WorkspaceRail({ isMac }: WorkspaceRailProps) {
         <RailButton
           label={openTaskCount > 0 ? `Tasks · ${openTaskCount}` : "Tasks"}
           testId="rail-nav-tasks"
-          selected={route.kind === "tasks" || route.kind === "task"}
+          selected={route.kind === "tasks" || (route.kind === "task" && navRoom === null)}
           onClick={() => store.getState().navigate({ kind: "tasks" })}
         >
           <Icon name="check-square" className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -161,7 +165,7 @@ export function WorkspaceRail({ isMac }: WorkspaceRailProps) {
             key={room.id}
             label={room.name}
             testId={`rail-room-${room.id}`}
-            selected={route.kind === "room" && activeRoom === room.id}
+            selected={inRoom(room.id)}
             dot={room.needs > 0 ? "warning" : room.unread > 0 ? "unread" : undefined}
             onClick={() => store.getState().selectRoom(room.id)}
           >
@@ -181,7 +185,7 @@ export function WorkspaceRail({ isMac }: WorkspaceRailProps) {
           <RailButton
             label={`More rooms · ${foldedRooms.length}`}
             testId="rail-nav-rooms"
-            selected={route.kind === "room" && foldedRooms.some((r) => r.id === activeRoom)}
+            selected={foldedRooms.some((r) => inRoom(r.id))}
             dot={roomsNeedYou ? "warning" : roomsUnread ? "unread" : undefined}
             onClick={openSidebar}
           >
