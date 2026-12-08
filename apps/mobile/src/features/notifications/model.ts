@@ -115,16 +115,6 @@ export const BADGE_COLOR_PRESETS: readonly string[] = [
   "#475569",
 ];
 
-/** Quiet accent hues a room geometry emblem may be tinted with (the same six as Desktop). */
-export const GEOMETRY_TINT_PRESETS: readonly { id: string; label: string; color: string }[] = [
-  { id: "clay", label: "Clay", color: "#C2643F" },
-  { id: "ochre", label: "Ochre", color: "#B08A35" },
-  { id: "sage", label: "Sage", color: "#5F8F6B" },
-  { id: "tide", label: "Tide", color: "#3E8A8F" },
-  { id: "dusk", label: "Dusk", color: "#5B74A8" },
-  { id: "plum", label: "Plum", color: "#8C6A9F" },
-];
-
 const KNOWN_MODES = new Set<KnownNotificationMode>(["all", "important", "muted"]);
 const KNOWN_PRIORITIES = new Set<KnownNotificationPriority>(["passive", "normal", "time_sensitive"]);
 const KNOWN_SOUNDS = new Set<KnownNotificationSound>(["default", "silent", "chime", "ember", "pulse", "glass", "knock"]);

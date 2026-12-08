@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   defaultRoomGeometry,
+  defaultRoomGeometryColor,
+  FILL,
+  roomGeometryColor,
   isRoomGeometryShape,
   parseRoomGeometryShape,
   ROOM_GEOMETRIES,
@@ -231,6 +234,18 @@ describe("room geometry emblems", () => {
     expect(firstSixteen.size).toBe(16);
     expect(defaultRoomGeometry("Design System")).toBe(defaultRoomGeometry("Design System"));
     expect(isRoomGeometryShape(defaultRoomGeometry("Design System"))).toBe(true);
+  });
+
+  it("paints every geometry filled and in a palette hue, as Desktop does", () => {
+    for (const shape of ROOM_GEOMETRY_SHAPES) {
+      expect(ROOM_GEOMETRIES[shape].some(([, paint]) => paint === FILL)).toBe(true);
+    }
+    // The same default hues as Desktop: room ids step by 3 through the ten, so the first ten never repeat.
+    expect(new Set(Array.from({ length: 10 }, (_, i) => defaultRoomGeometryColor(String(i + 1)))).size).toBe(10);
+    expect(roomGeometryColor("#4F46E5", "3", "dark")).toBe("#818CF8");
+    expect(roomGeometryColor("#818CF8", "3", "light")).toBe("#4F46E5");
+    expect(roomGeometryColor("#5B74A8", "3", "dark")).toBe("#5B74A8");
+    expect(roomGeometryColor(null, "3", "light")).toMatch(/^#[0-9A-F]{6}$/);
   });
 
   it("normalizes, compares, validates and patches geometry icons", () => {

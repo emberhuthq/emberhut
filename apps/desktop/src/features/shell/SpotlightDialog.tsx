@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { PHASE_ROUTE_META, type DesktopRoute, type RouteKind } from "@/app/routes.ts";
 import { Badge, Dialog, Icon, IconScope, Input, cn, useTheme } from "@/design-system/index.ts";
+import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 
@@ -33,6 +34,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
   const store = useWorkspaceStoreApi();
   const open = useWorkspace((s) => s.spotlightOpen);
   const state = useWorkspace((s) => s.state);
+  const roomNotificationsByRoom = useWorkspace((s) => s.roomNotificationsByRoom);
   const busySendMode = useWorkspace((s) => s.busySendMode);
   const showContextIndicator = useWorkspace((s) => s.showContextIndicator);
   const { scheme, setAppearance } = useTheme();
@@ -61,7 +63,14 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         label: room.name,
         subtitle: room.doing ?? (room.unread > 0 ? `${room.unread} unread` : "Chat room"),
         badge: room.busy ? "Active" : undefined,
-        icon: <Icon name="message" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />,
+        icon: (
+          <RoomIconBadge
+            icon={(roomNotificationsByRoom[room.id] ?? room.notifications ?? null)?.icon}
+            roomName={room.name}
+            roomKey={String(room.id)}
+            size="xs"
+          />
+        ),
         run: () => {
           store.getState().selectRoom(room.id);
           close();
@@ -302,7 +311,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
     }
 
     return items;
-  }, [state, isMac, scheme, busySendMode, showContextIndicator, setAppearance, store, close, devToolsEnabled]);
+  }, [state, roomNotificationsByRoom, isMac, scheme, busySendMode, showContextIndicator, setAppearance, store, close, devToolsEnabled]);
 
   const filtered = useMemo(() => {
     const trimmed = query.trim();

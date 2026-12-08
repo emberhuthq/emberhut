@@ -395,7 +395,7 @@ describe("RoomNotificationsScreen & NotificationsSettingsScreen UI", () => {
     expect(html).toContain('data-testid="room-geometry-arch"');
   });
 
-  it("renders the 4x4 geometry grid and tint swatches for a saved geometry icon", () => {
+  it("renders the 4x4 filled geometry grid and palette swatches for a saved geometry icon", () => {
     captured.roomPrefsPage = {
       room: 2,
       notifications: {
@@ -434,11 +434,13 @@ describe("RoomNotificationsScreen & NotificationsSettingsScreen UI", () => {
     ]) {
       expect(html).toContain(`aria-label="${label}"`);
     }
-    for (const tint of ["Monochrome", "Clay tint", "Ochre tint", "Sage tint", "Tide tint", "Dusk tint", "Plum tint"]) {
-      expect(html).toContain(`aria-label="${tint}"`);
+    for (const swatch of ["Automatic colour", "Indigo colour", "Teal colour", "Ember colour", "Sky colour"]) {
+      expect(html).toContain(`aria-label="${swatch}"`);
     }
-    expect(html).toContain("Prism · Tinted");
-    expect(html).toContain('stroke="#3E8A8F"');
+    // An earlier tint keeps its own colour and fills the marks: never a hollow grey outline.
+    expect(html).toContain("Prism · Custom");
+    expect(html).toContain('fill="#3E8A8F"');
+    expect(html).not.toContain("stroke=");
   });
 
   it("renders Settings > Notifications with all rooms, custom icons, summaries, and one-tap navigation", () => {

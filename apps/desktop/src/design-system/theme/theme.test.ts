@@ -245,10 +245,10 @@ describe("Theme tokens and WCAG AA contrast", () => {
 
   it("swaps in the quiet monochrome palettes for the four themes and leaves earlier presets alone", () => {
     const light = tokensToCssVars(monochromeLight, "light", { preset: "monochrome" });
-    expect(light["--eh-brand"]).toBe("#111318");
-    expect(light["--eh-border-default"]).toBe("rgba(15, 20, 30, 0.14)");
-    expect(light["--eh-surface"]).toBe("#FFFFFF");
-    expect(light["--eh-sidebar-bg"]).toBe("#F4F5F8");
+    expect(light["--eh-brand"]).toBe("#1F2024");
+    expect(light["--eh-border-default"]).toBe("rgba(31, 32, 36, 0.09)");
+    expect(light["--eh-surface"]).toBe("#F5F4F0");
+    expect(light["--eh-sidebar-bg"]).toBe("#EAE8E2");
     // Quiet themes lift cards, the composer and overlays on real elevation planes.
     expect(light["--eh-shadow-sm"]).not.toBe("none");
     expect(light["--eh-inner-highlight"]).not.toBe("transparent");
@@ -328,26 +328,29 @@ describe("Theme tokens and WCAG AA contrast", () => {
     }
   });
 
-  it("holds Light to the APCA ink bands and OKLCH tier gaps on every ground", () => {
+  it("holds Light to its anti-glare bounds, APCA ink bands and OKLCH tier gaps on every ground", () => {
     const p = QUIET_PALETTES.light;
     const { text, selected } = quietGrounds(p, OPAQUE_WHITE);
-    const reading = { panel: text.panel, sidebar: text.sidebar, l1: text.l1, l2: text.l2, popover: text.popover, input: text.input };
-    for (const [name, ground] of Object.entries(reading)) {
-      expect(lc(p.textPrimary, ground), `light primary on ${name}`).toBeGreaterThanOrEqual(98);
-    }
+    const canvasL = oklchLightness(hex(text.panel));
+    // A calm paper canvas, never peak white, framed by a darker stone sidebar, with cards lifted just above it.
+    expect(canvasL).toBeGreaterThanOrEqual(0.955);
+    expect(canvasL).toBeLessThanOrEqual(0.976);
+    expect(canvasL - oklchLightness(hex(text.sidebar))).toBeGreaterThanOrEqual(0.025);
+    expect(oklchLightness(hex(text.chrome))).toBeLessThanOrEqual(oklchLightness(hex(text.sidebar)));
+    const cardL = oklchLightness(hex(text.raised));
+    expect(cardL).toBeGreaterThan(canvasL);
+    expect(cardL).toBeLessThan(0.992);
     for (const [name, ground] of [...Object.entries(text), ...Object.entries(selected)]) {
-      expect(lc(p.textPrimary, ground), `light primary on ${name}`).toBeGreaterThanOrEqual(90);
-      expect(lc(p.textSecondary, ground), `light secondary on ${name}`).toBeGreaterThanOrEqual(65);
-      expect(lc(p.textSecondary, ground), `light secondary on ${name}`).toBeLessThanOrEqual(82);
-      expect(lc(p.textTertiary, ground), `light tertiary on ${name}`).toBeGreaterThanOrEqual(50);
-      expect(lc(p.textTertiary, ground), `light tertiary on ${name}`).toBeLessThanOrEqual(66);
+      expect(lc(p.textPrimary, ground), `light primary on ${name}`).toBeGreaterThanOrEqual(85);
+      expect(lc(p.textPrimary, ground), `light primary on ${name}`).toBeLessThanOrEqual(102);
+      expect(lc(p.textSecondary, ground), `light secondary on ${name}`).toBeGreaterThanOrEqual(55);
+      expect(lc(p.textSecondary, ground), `light secondary on ${name}`).toBeLessThanOrEqual(74);
+      expect(lc(p.textTertiary, ground), `light tertiary on ${name}`).toBeGreaterThanOrEqual(38);
+      expect(lc(p.textTertiary, ground), `light tertiary on ${name}`).toBeLessThanOrEqual(54);
     }
     expect(oklchLightness(p.textSecondary) - oklchLightness(p.textPrimary)).toBeGreaterThanOrEqual(0.22);
     expect(oklchLightness(p.textTertiary) - oklchLightness(p.textSecondary)).toBeGreaterThanOrEqual(0.07);
-    // The sidebar and chrome are tinted below the white canvas, the chrome a step further.
-    expect(oklchLightness(hex(text.panel)) - oklchLightness(hex(text.sidebar))).toBeGreaterThanOrEqual(0.025);
-    expect(oklchLightness(hex(text.sidebar)) - oklchLightness(hex(text.chrome))).toBeGreaterThanOrEqual(0.015);
-    expect(lc(p.brandFg, over(p.brand, text.panel))).toBeGreaterThanOrEqual(90);
+    expect(lc(p.ctaFg, over(p.cta, text.panel))).toBeGreaterThanOrEqual(75);
   });
 
   it("keeps the one focal accent legible at its four landmarks in every quiet theme", () => {
@@ -361,7 +364,8 @@ describe("Theme tokens and WCAG AA contrast", () => {
         expect(lc(p.ctaFg, over(p.ctaHover, text.panel)), `${id} cta hover label`).toBeGreaterThanOrEqual(ctaFloor);
         // Active nav row: primary ink stays fluent on the soft fill; the accent bar and icon read as spot marks.
         const activeRow = over(p.focalSoft, text.sidebar);
-        expect(lc(p.textPrimary, activeRow), `${id} active nav label`).toBeGreaterThanOrEqual(90);
+        // Light's soft indigo wash keeps the label fluent (75+); the dark rows stay at 90+.
+        expect(lc(p.textPrimary, activeRow), `${id} active nav label`).toBeGreaterThanOrEqual(id === "light" ? 75 : 90);
         expect(lc(p.focal, activeRow), `${id} active nav icon`).toBeGreaterThanOrEqual(40);
         // Counts that wait on you: accent ink on the soft pill.
         expect(lc(p.focalText, over(p.focalSoft, text.sidebar)), `${id} count pill`).toBeGreaterThanOrEqual(60);
@@ -385,8 +389,10 @@ describe("Theme tokens and WCAG AA contrast", () => {
           expect(lc(ink, over(fill, text.panel)), `${id} pill ${ink} on ${fill}`).toBeGreaterThanOrEqual(60);
         }
         expect(ratio(text.l3, text.panel), `${id} user bubble vs panel`).toBeGreaterThanOrEqual(1.1);
-        expect(ratio(over(p.borderDefault, text.panel), text.panel), `${id} hairline on panel`).toBeGreaterThanOrEqual(1.25);
-        expect(ratio(over(p.borderHeavy, text.panel), text.panel), `${id} heavy edge on panel`).toBeGreaterThanOrEqual(1.5);
+        // Light's paper hairlines are deliberately soft; the dark themes keep crisper edges.
+        const [hairline, heavy] = id === "light" ? [1.15, 1.28] : [1.25, 1.5];
+        expect(ratio(over(p.borderDefault, text.panel), text.panel), `${id} hairline on panel`).toBeGreaterThanOrEqual(hairline);
+        expect(ratio(over(p.borderHeavy, text.panel), text.panel), `${id} heavy edge on panel`).toBeGreaterThanOrEqual(heavy);
       }
     }
   });

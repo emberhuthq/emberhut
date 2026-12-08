@@ -6,7 +6,7 @@ import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
 import { accessibleBadgeTextColor, imageIconServerPath, isValidBadgeColor } from "./model";
 import { RoomGeometryMark } from "./RoomGeometryMark";
-import { defaultRoomGeometry, parseRoomGeometryShape } from "./roomGeometries";
+import { defaultRoomGeometry, parseRoomGeometryShape, roomGeometryColor } from "./roomGeometries";
 
 export interface RoomIconBadgeProps {
   icon?: RoomNotificationIcon | null;
@@ -18,25 +18,26 @@ export interface RoomIconBadgeProps {
 }
 
 /**
- * Room avatar: a custom glyph badge, a cached/server room image, a geometric emblem (custom or the room's deterministic
- * default), or a muted bell for a muted room without a custom icon.
+ * Room avatar: a custom glyph badge, a cached/server room image, a filled colourful geometric emblem (custom or the
+ * room's deterministic default, always in a palette hue), or a muted bell for a muted room without a custom icon.
  */
 export function RoomIconBadge({ icon, roomName, roomKey, size = 36, muted = false }: RoomIconBadgeProps) {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const [failedPath, setFailedPath] = useState<string | null>(null);
   const radius = size / 2;
-  const defaultShape = defaultRoomGeometry(roomKey ?? roomName);
+  const geometryKey = roomKey ?? roomName;
+  const defaultShape = defaultRoomGeometry(geometryKey);
 
   if (icon?.kind === "geometry") {
     const shape = parseRoomGeometryShape(icon.shape) ?? defaultShape;
-    const tint = icon.color && isValidBadgeColor(icon.color) ? icon.color.trim().toUpperCase() : null;
+    const ink = roomGeometryColor(icon.color, geometryKey, scheme);
     return (
       <View
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={[styles.bare, { width: size, height: size }]}
       >
-        <RoomGeometryMark shape={shape} size={Math.round(size * 0.86)} color={tint} muted={muted} />
+        <RoomGeometryMark shape={shape} size={Math.round(size * 0.86)} color={ink} muted={muted} />
       </View>
     );
   }
@@ -125,7 +126,7 @@ export function RoomIconBadge({ icon, roomName, roomKey, size = 36, muted = fals
 
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.bare, { width: size, height: size }]}>
-      <RoomGeometryMark shape={defaultShape} size={Math.round(size * 0.86)} />
+      <RoomGeometryMark shape={defaultShape} size={Math.round(size * 0.86)} color={roomGeometryColor(null, geometryKey, scheme)} />
     </View>
   );
 }

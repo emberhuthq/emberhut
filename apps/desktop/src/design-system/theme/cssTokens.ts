@@ -1,3 +1,4 @@
+import { ROOM_ICON_PALETTE } from "./brandColors.ts";
 import { GOAL_COLORS } from "./builtIn.ts";
 import { hexToRgba, mixHex, readableOn, theirsBubbleFill, tintedPillColors } from "./colorMath.ts";
 import { QUIET_PALETTES, quietThemeFor, type QuietPalette } from "./quietThemes.ts";
@@ -226,16 +227,21 @@ function quietOverrides(p: QuietPalette, highContrast: boolean, dark: boolean): 
     "--eh-overlay": p.bgScrim,
     // Four elevation planes: borderless wells (0), cards with a top highlight and a soft lift (1), the floating
     // composer and inline asks (2), and overlays with the deepest ambient lift (3). Fields sit recessed.
-    "--eh-inner-highlight": dark ? "rgba(255, 255, 255, 0.05)" : "rgba(255, 255, 255, 0.9)",
-    "--eh-shadow-xs": dark ? "0 1px 2px rgba(0, 0, 0, 0.35)" : "0 1px 2px rgba(15, 20, 30, 0.05)",
-    "--eh-shadow-sm": dark ? "0 1px 3px rgba(0, 0, 0, 0.4)" : "0 1px 3px rgba(15, 20, 30, 0.07)",
+    // Light keeps its lifts whisper-soft and warm so the stone paper never looks grey.
+    "--eh-inner-highlight": dark ? "rgba(255, 255, 255, 0.05)" : "rgba(255, 255, 255, 0.7)",
+    "--eh-shadow-xs": dark ? "0 1px 2px rgba(0, 0, 0, 0.35)" : "0 1px 2px rgba(60, 48, 30, 0.05)",
+    "--eh-shadow-sm": dark ? "0 1px 3px rgba(0, 0, 0, 0.4)" : "0 1px 3px rgba(60, 48, 30, 0.06)",
     "--eh-shadow-md": dark
       ? "0 8px 24px -6px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3)"
-      : "0 8px 24px -8px rgba(15, 20, 30, 0.14), 0 2px 6px rgba(15, 20, 30, 0.05)",
+      : "0 8px 24px -10px rgba(60, 48, 30, 0.12), 0 2px 6px rgba(60, 48, 30, 0.04)",
     "--eh-shadow-lg": dark
       ? "0 24px 56px -12px rgba(0, 0, 0, 0.72), 0 6px 16px rgba(0, 0, 0, 0.4)"
-      : "0 24px 56px -16px rgba(15, 20, 30, 0.24), 0 6px 16px rgba(15, 20, 30, 0.08)",
-    "--eh-shadow-inset": dark ? "inset 0 1px 2px rgba(0, 0, 0, 0.35)" : "inset 0 1px 2px rgba(15, 20, 30, 0.06)",
+      : "0 24px 56px -16px rgba(60, 48, 30, 0.2), 0 6px 16px rgba(60, 48, 30, 0.07)",
+    "--eh-shadow-inset": dark ? "inset 0 1px 2px rgba(0, 0, 0, 0.35)" : "inset 0 1px 2px rgba(60, 48, 30, 0.06)",
+    // Recessed wells, inputs and code sit below the canvas in Light and on the first raised step in the dark.
+    "--eh-surface-subtle": dark ? p.surfaceL1 : p.inputBg,
+    "--eh-code-bg": dark ? p.surfaceL1 : p.inputBg,
+    "--eh-code-header": dark ? p.surfaceL2 : p.bgSecondary,
     "--eh-shadow-composer": `0 0 0 1px ${p.borderHeavy}, inset 0 1px 0 ${dark ? "rgba(255, 255, 255, 0.05)" : "rgba(255, 255, 255, 0.9)"}`,
     "--eh-shadow-composer-focus": "none",
     "--eh-card-bg": p.desktopRaised,
@@ -340,6 +346,7 @@ export function tokensToCssVars(tokens: ThemeTokens, scheme: ColorScheme, option
     "--eh-glow": hexToRgba(tokens.accent, dark ? 0.64 : 0.48),
     "--eh-scrollbar-thumb": hexToRgba(tokens.faint, dark ? 0.28 : 0.24),
     "--eh-scrollbar-thumb-hover": hexToRgba(tokens.faint, dark ? 0.52 : 0.48),
+    "--eh-surface-subtle": mixHex(tokens.surfaceRaised, tokens.surface, 0.5),
     "--eh-code-bg": dark ? mixHex(tokens.background, tokens.surface, 0.45) : mixHex(tokens.surfaceRaised, tokens.surface, 0.6),
     "--eh-code-header": dark ? mixHex(tokens.surfaceRaised, tokens.surface, 0.45) : mixHex(tokens.surfaceRaised, tokens.surface, 0.4),
     "--eh-inner-highlight": dark ? "rgba(255, 248, 239, 0.045)" : "rgba(255, 255, 255, 0.78)",
@@ -379,6 +386,8 @@ export function tokensToCssVars(tokens: ThemeTokens, scheme: ColorScheme, option
     "--eh-goal-5": goals[4],
     "--eh-goal-6": goals[5],
     "--eh-goal-7": goals[6],
+    // Room icons: the luminous shade of each hue in the dark, the deep one in light.
+    ...Object.fromEntries(ROOM_ICON_PALETTE.map((c) => [`--eh-room-${c.id}`, dark ? c.bright : c.deep])),
   };
 
   return { ...base, ...quietVars(palette), ...(quietId ? quietOverrides(palette, highContrast, dark) : {}) };

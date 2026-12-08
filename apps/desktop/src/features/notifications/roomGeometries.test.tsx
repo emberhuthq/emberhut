@@ -5,11 +5,15 @@ import { RoomGeometryMark } from "./RoomGeometryMark.tsx";
 import {
   ROOM_GEOMETRIES,
   ROOM_GEOMETRY_SHAPES,
+  FILL,
   defaultRoomGeometry,
+  defaultRoomGeometryColor,
   isRoomGeometryShape,
   parseRoomGeometryShape,
+  roomGeometryColorCss,
+  roomGeometryColorHex,
   roomGeometryLabel,
-  roomGeometryStrokeWidth,
+  roomIconColorId,
 } from "./roomGeometries.ts";
 import { renderGeometryIconDataUrl, resolveRoomNotificationIconDataUrl } from "./roomIconRenderer.ts";
 
@@ -38,6 +42,8 @@ describe("room geometries", () => {
     for (const shape of ROOM_GEOMETRY_SHAPES) {
       expect(ROOM_GEOMETRIES[shape].length).toBeGreaterThan(0);
       for (const [d] of ROOM_GEOMETRIES[shape]) expect(d).toMatch(/^M[\d.]/);
+      // Every mark has a solid part: never a hollow outline.
+      expect(ROOM_GEOMETRIES[shape].some(([, paint]) => paint === FILL)).toBe(true);
     }
     expect(roomGeometryLabel("concentric")).toBe("Concentric");
   });
@@ -60,21 +66,31 @@ describe("room geometries", () => {
     expect(defaultRoomGeometry(" 7 ")).toBe(defaultRoomGeometry("7"));
   });
 
-  it("thickens the hairline at small sizes", () => {
-    expect(roomGeometryStrokeWidth(16)).toBeGreaterThan(roomGeometryStrokeWidth(24));
-    expect(roomGeometryStrokeWidth(24)).toBeGreaterThan(roomGeometryStrokeWidth(40));
+  it("gives every room a vivid default hue and maps palette colours to theme tokens", () => {
+    const firstTen = new Set(Array.from({ length: 10 }, (_, i) => defaultRoomGeometryColor(String(i + 1))));
+    expect(firstTen.size).toBe(10);
+    expect(defaultRoomGeometryColor("Design Review")).toBe(defaultRoomGeometryColor(" Design Review "));
+    // Either shade of a palette hue names it; the stored deep hex paints with the theme-adaptive token.
+    expect(roomIconColorId("#4f46e5")).toBe("indigo");
+    expect(roomIconColorId("#818CF8")).toBe("indigo");
+    expect(roomGeometryColorCss("#0D9488", "3")).toBe("var(--eh-room-teal)");
+    // Earlier tints keep their colour; no colour falls back to the room's own hue, never a grey.
+    expect(roomGeometryColorCss("#5B74A8", "3")).toBe("#5B74A8");
+    expect(roomGeometryColorCss(null, "3")).toBe(`var(--eh-room-${defaultRoomGeometryColor("3")})`);
+    expect(roomGeometryColorHex("#818CF8", "3")).toBe("#4F46E5");
+    expect(roomGeometryColorHex("#5B74A8", "3")).toBe("#5B74A8");
   });
 
-  it("renders monochrome in currentColor and tints with a chosen colour", () => {
+  it("renders filled, even-odd marks in the colour it is given", () => {
     const { container, rerender } = render(<RoomGeometryMark shape="orbit" size={20} />);
     const svg = container.querySelector("svg")!;
     expect(svg).toHaveAttribute("data-shape", "orbit");
-    expect(svg).toHaveAttribute("stroke", "currentColor");
-    expect(svg.getAttribute("style")).toBeNull();
+    expect(svg).toHaveAttribute("fill", "currentColor");
+    expect(svg).toHaveAttribute("fill-rule", "evenodd");
+    expect(svg).not.toHaveAttribute("stroke");
     expect(svg.querySelectorAll("path")).toHaveLength(2);
-    expect(svg.querySelector("path")).toHaveAttribute("fill", "currentColor");
-    rerender(<RoomGeometryMark shape="orbit" size={20} color="#5B74A8" />);
-    expect(container.querySelector("svg")!.getAttribute("style")).toContain("color");
+    rerender(<RoomGeometryMark shape="orbit" size={20} color="var(--eh-room-teal)" />);
+    expect(container.querySelector("svg")!.getAttribute("style")).toContain("--eh-room-teal");
   });
 
   it("validates geometry drafts and compares colours case-insensitively", () => {

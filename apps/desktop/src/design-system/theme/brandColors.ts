@@ -87,18 +87,26 @@ export const EMBER_RIM_FILL = "#F6E6D2";
 /** The default room badge colour: the ember's own orange. */
 export const ROOM_BADGE_DEFAULT_COLOR = "#E0501E";
 
-/** Quiet accent hues a room geometry emblem may be tinted with: calm mid-tones that read on light and dark panes. */
-export const ROOM_GEOMETRY_TINTS = [
-  { id: "clay", label: "Clay", color: "#C2643F" },
-  { id: "ochre", label: "Ochre", color: "#B08A35" },
-  { id: "sage", label: "Sage", color: "#5F8F6B" },
-  { id: "tide", label: "Tide", color: "#3E8A8F" },
-  { id: "dusk", label: "Dusk", color: "#5B74A8" },
-  { id: "plum", label: "Plum", color: "#8C6A9F" },
+/**
+ * The room-icon palette: ten curated hues, each a luminous shade for the dark themes and a deeper one for Light. A room
+ * stores the deep hex (the server takes `#RRGGBB`); either shade maps back to its theme-adaptive `--eh-room-<id>` token.
+ */
+export const ROOM_ICON_PALETTE = [
+  { id: "indigo", label: "Indigo", bright: "#818CF8", deep: "#4F46E5" },
+  { id: "cobalt", label: "Cobalt", bright: "#60A5FA", deep: "#2563EB" },
+  { id: "teal", label: "Teal", bright: "#2DD4BF", deep: "#0D9488" },
+  { id: "emerald", label: "Emerald", bright: "#34D399", deep: "#059669" },
+  { id: "amber", label: "Amber", bright: "#FBBF24", deep: "#D97706" },
+  { id: "ember", label: "Ember", bright: "#FB923C", deep: "#EA580C" },
+  { id: "rose", label: "Rose", bright: "#FB7185", deep: "#E11D48" },
+  { id: "violet", label: "Violet", bright: "#A78BFA", deep: "#7C3AED" },
+  { id: "fuchsia", label: "Fuchsia", bright: "#E879F9", deep: "#C026D3" },
+  { id: "sky", label: "Sky", bright: "#38BDF8", deep: "#0284C7" },
 ] as const;
 
-/** Ink and plate for a monochrome room geometry rasterized into an OS notification icon. */
-export const ROOM_GEOMETRY_NOTIFICATION_INK = "#2A2420";
+export type RoomIconColorId = (typeof ROOM_ICON_PALETTE)[number]["id"];
+
+/** The light plate a room geometry sits on when rasterized into an OS notification icon. */
 export const ROOM_GEOMETRY_NOTIFICATION_PLATE = "#F4F0EA";
 
 /** Official four-colour sign-in mark. */

@@ -1,8 +1,8 @@
 import type { EmberhutApiClient } from "@/api/client.ts";
 import type { NotificationSound, RoomNotificationIcon } from "@/api/types.ts";
-import { ROOM_GEOMETRY_NOTIFICATION_INK, ROOM_GEOMETRY_NOTIFICATION_PLATE } from "@/design-system/index.ts";
+import { ROOM_GEOMETRY_NOTIFICATION_PLATE } from "@/design-system/index.ts";
 import { badgeContrastColor, validateImagePath } from "@/state/roomNotifications.ts";
-import { FILL, ROOM_GEOMETRIES, ROOM_GEOMETRY_SOFT_OPACITY, SOFT, parseRoomGeometryShape } from "./roomGeometries.ts";
+import { ROOM_GEOMETRIES, ROOM_GEOMETRY_SOFT_OPACITY, SOFT, parseRoomGeometryShape, roomGeometryColorHex } from "./roomGeometries.ts";
 
 const MAX_CACHE_ENTRIES = 64;
 
@@ -94,14 +94,14 @@ export function renderBadgeIconDataUrl(glyph: string, color: string, size = 128)
 }
 
 /**
- * Renders a room geometry emblem as a PNG for Electron `nativeImage`: the mark on a soft round plate, in dark ink when
- * monochrome or in its tint (over a faint wash of the same hue) when a colour is set.
+ * Renders a room geometry emblem as a PNG for Electron `nativeImage`: the filled mark in its hue (the deep shade of its
+ * palette colour, or the default hue for its key) over a faint wash of the same hue on a soft round plate.
  */
-export function renderGeometryIconDataUrl(shapeKey: string, color?: string | null, size = 128): string | null {
+export function renderGeometryIconDataUrl(shapeKey: string, color?: string | null, size = 128, roomKey = shapeKey): string | null {
   const shape = parseRoomGeometryShape(shapeKey);
   if (!shape) return null;
-  const tint = color && /^#[0-9A-F]{6}$/i.test(color.trim()) ? color.trim().toUpperCase() : null;
-  const key = `${size}:${shape}:${tint ?? "mono"}`;
+  const ink = roomGeometryColorHex(color, roomKey);
+  const key = `${size}:${shape}:${ink}`;
   const cached = geometryDataUrlCache.get(key);
   if (cached) return cached;
 
@@ -116,33 +116,25 @@ export function renderGeometryIconDataUrl(shapeKey: string, color?: string | nul
     if (!ctx) return null;
 
     const half = size / 2;
-    const ink = tint ?? ROOM_GEOMETRY_NOTIFICATION_INK;
     ctx.clearRect(0, 0, size, size);
     ctx.beginPath();
     ctx.arc(half, half, half - 2, 0, Math.PI * 2);
     ctx.fillStyle = ROOM_GEOMETRY_NOTIFICATION_PLATE;
     ctx.fill();
-    if (tint) {
-      ctx.globalAlpha = 0.14;
-      ctx.fillStyle = tint;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    }
+    ctx.globalAlpha = 0.14;
+    ctx.fillStyle = ink;
+    ctx.fill();
+    ctx.globalAlpha = 1;
 
     // The 24-unit grid fills ~62% of the plate, centred.
     const scale = (size * 0.62) / 24;
     ctx.save();
     ctx.translate(size * 0.19, size * 0.19);
     ctx.scale(scale, scale);
-    ctx.lineWidth = 1.85;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = ink;
     ctx.fillStyle = ink;
     for (const [d, paint] of ROOM_GEOMETRIES[shape]) {
       ctx.globalAlpha = paint === SOFT ? ROOM_GEOMETRY_SOFT_OPACITY : 1;
-      if (paint === FILL) ctx.fill(new Path2D(d));
-      else ctx.stroke(new Path2D(d));
+      ctx.fill(new Path2D(d), "evenodd");
     }
     ctx.restore();
 

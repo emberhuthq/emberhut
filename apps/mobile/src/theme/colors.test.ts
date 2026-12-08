@@ -215,7 +215,7 @@ describe("palette from the theme's tokens", () => {
       accent: QUIET_TONES.light.text,
       needsYou: QUIET_TONES.light.focal,
       bubbleMine: QUIET_TONES.light.surfaceL3,
-      background: "#FFFFFF",
+      background: "#F5F4F0",
       text: QUIET_TONES.light.text,
       textSecondary: QUIET_TONES.light.textSecondary,
       textTertiary: QUIET_TONES.light.textTertiary,
@@ -255,19 +255,22 @@ describe("palette from the theme's tokens", () => {
         const p = paletteFrom(preset[scheme], scheme, "standard", id);
         const grounds = [p.background, p.surface, p.surfaceL1, p.surfaceL2, p.surfaceL3, p.surfaceL4, p.track, p.raised, p.bubbleTheirs];
         const dark = scheme === "dark";
-        const [secLo, secHi, terLo, terHi] = dark ? [48, 66, 35, 48] : [65, 82, 50, 66];
+        const [secLo, secHi, terLo, terHi] = dark ? [48, 66, 35, 48] : [55, 74, 38, 54];
         for (const ground of grounds) {
-          expect(lc(p.text, ground), `${id} ${scheme} primary on ${ground}`).toBeGreaterThanOrEqual(90);
-          if (dark) expect(lc(p.text, ground), `${id} primary halation on ${ground}`).toBeLessThanOrEqual(102);
+          expect(lc(p.text, ground), `${id} ${scheme} primary on ${ground}`).toBeGreaterThanOrEqual(dark ? 90 : 85);
+          expect(lc(p.text, ground), `${id} ${scheme} primary ceiling on ${ground}`).toBeLessThanOrEqual(102);
           expect(lc(p.textSecondary, ground), `${id} ${scheme} secondary on ${ground}`).toBeGreaterThanOrEqual(secLo);
           expect(lc(p.textSecondary, ground), `${id} ${scheme} secondary on ${ground}`).toBeLessThanOrEqual(secHi);
           expect(lc(p.textTertiary, ground), `${id} ${scheme} tertiary on ${ground}`).toBeGreaterThanOrEqual(terLo);
           expect(lc(p.textTertiary, ground), `${id} ${scheme} tertiary on ${ground}`).toBeLessThanOrEqual(terHi);
         }
         if (!dark) {
-          for (const ground of [p.background, p.surface, p.surfaceL2]) {
-            expect(lc(p.text, ground), `light primary on ${ground}`).toBeGreaterThanOrEqual(98);
-          }
+          // Anti-glare paper: the reading ground is never peak white, and cards lift just above it.
+          const groundL = oklchLightness(p.background);
+          expect(groundL, `${id} light canvas`).toBeGreaterThanOrEqual(0.955);
+          expect(groundL, `${id} light canvas`).toBeLessThanOrEqual(0.976);
+          expect(oklchLightness(p.surface), `${id} light card`).toBeGreaterThan(groundL);
+          expect(oklchLightness(p.surface), `${id} light card`).toBeLessThan(0.992);
         }
         // Each tier sits clearly apart from the one above it.
         const [l1, l2, l3] = [p.text, p.textSecondary, p.textTertiary].map(oklchLightness);
@@ -300,7 +303,7 @@ describe("palette from the theme's tokens", () => {
         expect(lc(p.onBrand, p.brandPressed), `${id} ${scheme} pressed primary`).toBeGreaterThanOrEqual(ctaFloor);
         expect(lc(p.onFocal, p.focal), `${id} ${scheme} badge`).toBeGreaterThanOrEqual(60);
         expect(lc(p.focalText, p.focalSoft), `${id} ${scheme} count pill`).toBeGreaterThanOrEqual(60);
-        expect(lc(p.text, p.focalSoft), `${id} ${scheme} text on the active fill`).toBeGreaterThanOrEqual(90);
+        expect(lc(p.text, p.focalSoft), `${id} ${scheme} text on the active fill`).toBeGreaterThanOrEqual(scheme === "light" ? 75 : 90);
         expect(lc(p.focal, p.background), `${id} ${scheme} active tab icon`).toBeGreaterThanOrEqual(40);
         // The earlier accent stays neutral ink in the quiet themes.
         expect(p.accent).toBe(p.text);
@@ -321,10 +324,11 @@ describe("palette from the theme's tokens", () => {
       }
       expect(ratio(d.borderDefault, d.surfaceL1), `${id} dark hairline`).toBeGreaterThanOrEqual(1.25);
       const l = paletteFrom(preset.light, "light", "standard", id);
-      expect(oklchLightness(l.background) - oklchLightness(l.surface), `${id} light card tint`).toBeGreaterThanOrEqual(0.015);
-      expect(oklchLightness(l.surfaceL3), `${id} light bubble`).toBeLessThan(oklchLightness(l.surface));
+      // Light: cards lift just above the paper canvas; your bubble and the selected fill sit below it.
+      expect(oklchLightness(l.surface) - oklchLightness(l.background), `${id} light card lift`).toBeGreaterThanOrEqual(0.01);
+      expect(oklchLightness(l.background) - oklchLightness(l.surfaceL3), `${id} light bubble`).toBeGreaterThanOrEqual(0.025);
       expect(oklchLightness(l.surfaceL4), `${id} light selected`).toBeLessThan(oklchLightness(l.surfaceL3));
-      expect(ratio(l.borderDefault, l.surfaceL1), `${id} light hairline`).toBeGreaterThanOrEqual(1.25);
+      expect(ratio(l.borderDefault, l.surfaceL1), `${id} light hairline`).toBeGreaterThanOrEqual(1.15);
     }
   });
 });

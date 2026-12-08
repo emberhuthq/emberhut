@@ -207,8 +207,8 @@ export function paletteFrom(
     onPrimary: q.ctaFg,
     // Your bubble is the third tonal step; the assistant's, in bubbles, the one tint (light) or its lifted fill (dark).
     bubbleMine: q.surfaceL3,
-    bubbleTheirs: scheme === "light" ? t.surfaceRaised : base.bubbleTheirs,
-    bubbleTheirsEdge: scheme === "light" ? q.borderDefault : base.bubbleTheirsEdge,
+    bubbleTheirs: scheme === "light" ? q.surfaceL2 : base.bubbleTheirs,
+    bubbleTheirsEdge: scheme === "light" ? q.borderHeavy : base.bubbleTheirsEdge,
     onBubbleMine: q.text,
     track: q.controlFill,
     raised: q.controlActive,

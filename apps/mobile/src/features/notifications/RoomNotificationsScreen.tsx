@@ -12,7 +12,6 @@ import { Button, Icon, Loading, PickChip, Screen, Section, Segmented, Text, Text
 import {
   BADGE_COLOR_PRESETS,
   BADGE_GLYPH_PRESETS,
-  GEOMETRY_TINT_PRESETS,
   DEFAULT_ROOM_NOTIFICATION_PREFS,
   MAX_CUSTOM_TITLE_CHARS,
   MODE_OPTIONS,
@@ -39,7 +38,12 @@ import {
   roomGeometryLabel,
   ROOM_GEOMETRY_SHAPES,
   defaultRoomGeometry,
+  defaultRoomGeometryColor,
   parseRoomGeometryShape,
+  ROOM_ICON_PALETTE,
+  roomGeometryColor,
+  roomIconColorId,
+  roomIconShade,
   type RoomGeometryShape,
 } from "./roomGeometries";
 
@@ -144,7 +148,7 @@ export function resolveDraftPrefs(draft: NotificationDraft): {
 /** Per-room notification rules, mute timer presets, sound, preview privacy, custom title, and custom room icon. */
 export function RoomNotificationsScreen({ route, navigation }: RootScreenProps<"RoomNotifications">) {
   const { room, roomName: paramRoomName } = route.params;
-  const { colors, radius, spacing } = useTheme();
+  const { colors, radius, spacing, scheme } = useTheme();
 
   const stateQuery = useEmberhutState(room);
   const prefsQuery = useRoomNotifications(room);
@@ -166,7 +170,13 @@ export function RoomNotificationsScreen({ route, navigation }: RootScreenProps<"
   // `localDraft` stays null until the user edits, so live SSE updates from other devices apply immediately.
   const [localDraft, setLocalDraft] = useState<NotificationDraft | null>(null);
   const roomKey = String(room);
+  const autoColor = defaultRoomGeometryColor(roomKey);
   const draft = useMemo(() => localDraft ?? draftFromPrefs(serverPrefs, roomKey), [localDraft, roomKey, serverPrefs]);
+  const pickedColorId = roomIconColorId(draft.geometryColor);
+  const geometryColorLabel =
+    draft.geometryColor === null
+      ? `Auto (${ROOM_ICON_PALETTE.find((c) => c.id === autoColor)!.label})`
+      : (ROOM_ICON_PALETTE.find((c) => c.id === pickedColorId)?.label ?? "Custom");
 
   const updateDraft = useCallback(
     (updater: (prev: NotificationDraft) => NotificationDraft) => {
@@ -427,12 +437,12 @@ export function RoomNotificationsScreen({ route, navigation }: RootScreenProps<"
                             styles.geometryTile,
                             {
                               borderRadius: radius.md,
-                              borderColor: selected ? colors.text : colors.border,
-                              backgroundColor: selected || pressed ? colors.surfaceRaised : "transparent",
+                              borderColor: selected ? colors.focal : colors.border,
+                              backgroundColor: selected ? colors.focalSoft : pressed ? colors.surfaceRaised : "transparent",
                             },
                           ]}
                         >
-                          <RoomGeometryMark shape={shape} size={26} color={draft.geometryColor} />
+                          <RoomGeometryMark shape={shape} size={26} color={roomGeometryColor(draft.geometryColor, roomKey, scheme)} />
                         </Pressable>
                       </View>
                     );
@@ -440,30 +450,34 @@ export function RoomNotificationsScreen({ route, navigation }: RootScreenProps<"
                 </View>
                 <View style={{ gap: spacing.xs }}>
                   <Text variant="footnote" weight="600" tone="secondary">
-                    {roomGeometryLabel(draft.geometryShape)} · {draft.geometryColor ? "Tinted" : "Monochrome"}
+                    {roomGeometryLabel(draft.geometryShape)} · {geometryColorLabel}
                   </Text>
                   <View style={[styles.chipWrap, { gap: spacing.sm }]}>
                     <Pressable
                       onPress={() => updateDraft((prev) => ({ ...prev, geometryColor: null }))}
                       accessibilityRole="button"
-                      accessibilityLabel="Monochrome"
+                      accessibilityLabel="Automatic colour"
                       accessibilityState={{ selected: draft.geometryColor === null }}
-                      style={[styles.swatchOuter, { borderColor: draft.geometryColor === null ? colors.text : "transparent" }]}
+                      style={[styles.swatchOuter, { borderColor: draft.geometryColor === null ? colors.focal : "transparent" }]}
                     >
-                      <View style={[styles.swatchInner, styles.monoSwatch, { borderColor: colors.textSecondary }]} />
+                      <View style={[styles.swatchInner, styles.autoSwatch, { backgroundColor: roomIconShade(autoColor, scheme) }]}>
+                        <Text variant="caption" weight="600" style={{ color: colors.onFocal }}>
+                          A
+                        </Text>
+                      </View>
                     </Pressable>
-                    {GEOMETRY_TINT_PRESETS.map((tint) => {
-                      const selected = draft.geometryColor?.toUpperCase() === tint.color;
+                    {ROOM_ICON_PALETTE.map((hue) => {
+                      const selected = pickedColorId === hue.id;
                       return (
                         <Pressable
-                          key={tint.id}
-                          onPress={() => updateDraft((prev) => ({ ...prev, geometryColor: tint.color }))}
+                          key={hue.id}
+                          onPress={() => updateDraft((prev) => ({ ...prev, geometryColor: hue.deep }))}
                           accessibilityRole="button"
-                          accessibilityLabel={`${tint.label} tint`}
+                          accessibilityLabel={`${hue.label} colour`}
                           accessibilityState={{ selected }}
-                          style={[styles.swatchOuter, { borderColor: selected ? colors.text : "transparent" }]}
+                          style={[styles.swatchOuter, { borderColor: selected ? colors.focal : "transparent" }]}
                         >
-                          <View style={[styles.swatchInner, { backgroundColor: tint.color }]} />
+                          <View style={[styles.swatchInner, { backgroundColor: roomIconShade(hue.id, scheme) }]} />
                         </Pressable>
                       );
                     })}
@@ -636,7 +650,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  monoSwatch: { borderWidth: 2, backgroundColor: "transparent" },
+  autoSwatch: { alignItems: "center", justifyContent: "center" },
   swatchOuter: {
     width: 36,
     height: 36,

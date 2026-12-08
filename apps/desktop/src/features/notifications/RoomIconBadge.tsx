@@ -4,7 +4,7 @@ import { ROOM_BADGE_DEFAULT_COLOR, cn } from "@/design-system/index.ts";
 import { badgeContrastColor } from "@/state/roomNotifications.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { RoomGeometryMark } from "./RoomGeometryMark.tsx";
-import { defaultRoomGeometry, parseRoomGeometryShape } from "./roomGeometries.ts";
+import { defaultRoomGeometry, parseRoomGeometryShape, roomGeometryColorCss } from "./roomGeometries.ts";
 import { getCachedRoomIconImageDataUrl, resolveRoomNotificationIconDataUrl } from "./roomIconRenderer.ts";
 
 /** 16px sidebar/rail, 20px header, 24px card, 32px, 40px preview. */
@@ -33,8 +33,8 @@ const SIZE_CLASSES: Record<RoomIconBadgeSize, string> = {
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 /**
- * A room's icon: its geometric emblem (chosen, or the quiet deterministic default when none is set), a glyph badge, or
- * a cached room image. Geometry draws bare in the theme ink, or in its chosen quiet tint.
+ * A room's icon: its filled geometric emblem (chosen, or the deterministic default when none is set), a glyph badge, or
+ * a cached room image. Geometry always paints in colour: its chosen palette hue, or the room's own default hue.
  */
 export function RoomIconBadge({ icon, roomName, roomKey, size = "sm", previewDataUrl, className }: RoomIconBadgeProps) {
   const store = useWorkspaceStoreApi();
@@ -122,23 +122,18 @@ export function RoomIconBadge({ icon, roomName, roomKey, size = "sm", previewDat
     );
   }
 
-  const fallbackShape = defaultRoomGeometry(roomKey ?? roomName);
+  const geometryKey = roomKey ?? roomName;
+  const fallbackShape = defaultRoomGeometry(geometryKey);
   if (icon?.kind === "geometry") {
     const shape = parseRoomGeometryShape(icon.shape) ?? fallbackShape;
-    const tint = icon.color && HEX_COLOR.test(icon.color.trim()) ? icon.color.trim().toUpperCase() : null;
     return (
       <span
         data-testid="room-icon-geometry"
         data-shape={shape}
         aria-hidden="true"
-        className={cn(
-          "inline-flex shrink-0 select-none items-center justify-center",
-          !tint && "text-[var(--eh-text-secondary)]",
-          sizeCls,
-          className,
-        )}
+        className={cn("inline-flex shrink-0 select-none items-center justify-center", sizeCls, className)}
       >
-        <RoomGeometryMark shape={shape} size={SIZE_PX[size]} color={tint} />
+        <RoomGeometryMark shape={shape} size={SIZE_PX[size]} color={roomGeometryColorCss(icon.color, geometryKey)} />
       </span>
     );
   }
@@ -148,9 +143,9 @@ export function RoomIconBadge({ icon, roomName, roomKey, size = "sm", previewDat
       data-testid="room-icon-default"
       data-shape={fallbackShape}
       aria-hidden="true"
-      className={cn("inline-flex shrink-0 select-none items-center justify-center text-[var(--eh-text-tertiary)]", sizeCls, className)}
+      className={cn("inline-flex shrink-0 select-none items-center justify-center", sizeCls, className)}
     >
-      <RoomGeometryMark shape={fallbackShape} size={SIZE_PX[size]} />
+      <RoomGeometryMark shape={fallbackShape} size={SIZE_PX[size]} color={roomGeometryColorCss(null, geometryKey)} />
     </span>
   );
 }

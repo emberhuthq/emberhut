@@ -208,22 +208,22 @@ describe("Per-room notification UI & Settings overview", () => {
     expect(screen.getByTestId("room-notif-save-btn")).toBeDisabled();
 
     fireEvent.click(screen.getByTestId("room-geometry-arch"));
-    fireEvent.click(screen.getByTestId("room-geometry-tint-dusk"));
+    fireEvent.click(screen.getByTestId("room-geometry-color-cobalt"));
     expect(screen.getByTestId("room-geometry-name")).toHaveTextContent("Arch");
     const previewMark = screen.getByTestId("room-notif-preview-card").querySelector("[data-testid='room-icon-geometry']");
     expect(previewMark).toHaveAttribute("data-shape", "arch");
 
     fireEvent.click(screen.getByTestId("room-notif-save-btn"));
     await vi.waitFor(() => {
-      expect(store.getState().roomNotificationsByRoom[6]?.icon).toEqual({ kind: "geometry", shape: "arch", color: "#5B74A8" });
+      expect(store.getState().roomNotificationsByRoom[6]?.icon).toEqual({ kind: "geometry", shape: "arch", color: "#2563EB" });
       expect(screen.queryByTestId("room-notification-modal")).not.toBeInTheDocument();
     });
     expect(screen.getByTestId("room-header-icon").querySelector("[data-shape]")).toHaveAttribute("data-shape", "arch");
 
-    // Back to the automatic, monochrome geometry clears the stored icon.
+    // Back to the automatic geometry in its automatic hue clears the stored icon.
     fireEvent.click(screen.getByTestId("room-header-icon"));
     fireEvent.click(screen.getByTestId("room-geometry-auto"));
-    fireEvent.click(screen.getByTestId("room-geometry-mono"));
+    fireEvent.click(screen.getByTestId("room-geometry-color-auto"));
     fireEvent.click(screen.getByTestId("room-notif-save-btn"));
     await vi.waitFor(() => {
       expect(store.getState().roomNotificationsByRoom[6]?.icon).toBeUndefined();

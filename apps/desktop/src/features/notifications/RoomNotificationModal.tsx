@@ -14,7 +14,7 @@ import {
   IconButton,
   Input,
   ROOM_BADGE_DEFAULT_COLOR,
-  ROOM_GEOMETRY_TINTS,
+  ROOM_ICON_PALETTE,
   SegmentedControl,
   Select,
   cn,
@@ -54,7 +54,10 @@ import { RoomIconBadge } from "./RoomIconBadge.tsx";
 import {
   ROOM_GEOMETRY_SHAPES,
   defaultRoomGeometry,
+  defaultRoomGeometryColor,
   parseRoomGeometryShape,
+  roomGeometryColorCss,
+  roomIconColorId,
   roomGeometryLabel,
   type RoomGeometryShape,
 } from "./roomGeometries.ts";
@@ -151,7 +154,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
   const [imagePath, setImagePath] = useState<string>(() => (storePrefs.icon?.kind === "image" ? storePrefs.icon.path : ""));
   /** `null` keeps the room's automatic geometry. */
   const [geometryShape, setGeometryShape] = useState<RoomGeometryShape | null>(() => toGeometryShape(storePrefs.icon));
-  /** `null` draws the geometry in the theme's monochrome ink. */
+  /** `null` paints the geometry in the room's automatic palette hue. */
   const [geometryColor, setGeometryColor] = useState<string | null>(() => toGeometryColor(storePrefs.icon));
   const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -210,11 +213,18 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
     !titleCheck.ok || (iconKind === "badge" && (!glyphCheck.ok || !colorCheck.ok)) || (iconKind === "image" && !imageCheck.ok);
 
   const autoShape = defaultRoomGeometry(String(effectiveRoomId));
+  const autoColor = defaultRoomGeometryColor(String(effectiveRoomId));
+  const pickedColorId = roomIconColorId(geometryColor);
+  const geometryColorCss = roomGeometryColorCss(geometryColor, String(effectiveRoomId));
+  const geometryColorLabel =
+    geometryColor === null
+      ? `Auto (${ROOM_ICON_PALETTE.find((c) => c.id === autoColor)!.label})`
+      : (ROOM_ICON_PALETTE.find((c) => c.id === pickedColorId)?.label ?? "Custom");
 
   const draftPrefs = useMemo<RoomNotificationPrefs>(() => {
     let icon: RoomNotificationIcon | undefined;
     if (iconKind === "geometry") {
-      // The automatic, monochrome geometry is no icon at all: nothing to store.
+      // The automatic geometry in its automatic hue is no icon at all: nothing to store.
       if (geometryShape !== null || geometryColor !== null) {
         icon = { kind: "geometry", shape: geometryShape ?? autoShape, ...(geometryColor ? { color: geometryColor } : {}) };
       }
@@ -563,11 +573,11 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
                     className={cn(
                       "flex h-11 w-11 items-center justify-center rounded-[var(--eh-radius-md)] border active:scale-95",
                       (geometryShape ?? autoShape) === shape
-                        ? "border-[var(--eh-text-tertiary)] bg-[var(--eh-surface-raised)] text-[var(--eh-text)]"
-                        : "border-transparent text-[var(--eh-text-secondary)] hover:bg-[var(--eh-hover)]",
+                        ? "border-[var(--eh-focal)] bg-[var(--eh-focal-soft)]"
+                        : "border-transparent hover:bg-[var(--eh-hover)]",
                     )}
                   >
-                    <RoomGeometryMark shape={shape} size={24} color={geometryColor} />
+                    <RoomGeometryMark shape={shape} size={24} color={geometryColorCss} />
                   </button>
                 ))}
               </div>
@@ -578,38 +588,38 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
                   <span className="font-normal text-[var(--eh-text-muted)]">
                     {geometryShape === null ? " · automatic" : ""}
                     {" · "}
-                    {ROOM_GEOMETRY_TINTS.find((t) => t.color === geometryColor)?.label ?? "Monochrome"}
+                    {geometryColorLabel}
                   </span>
                 </span>
-                <div className="flex flex-wrap items-center gap-2">
+                <div role="group" aria-label="Room icon colour" className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    data-testid="room-geometry-mono"
+                    data-testid="room-geometry-color-auto"
                     aria-pressed={geometryColor === null}
                     onClick={() => setGeometryColor(null)}
                     className={cn(
-                      "h-7 rounded-full border px-2.5 text-caption font-medium",
+                      "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-caption font-medium",
                       geometryColor === null
-                        ? "border-[var(--eh-text-tertiary)] text-[var(--eh-text)]"
+                        ? "border-[var(--eh-focal)] text-[var(--eh-text)]"
                         : "border-[var(--eh-border)] text-[var(--eh-text-muted)]",
                     )}
                   >
-                    Monochrome
+                    <span aria-hidden="true" className="h-3 w-3 rounded-full" style={{ backgroundColor: `var(--eh-room-${autoColor})` }} />
+                    Auto
                   </button>
-                  {ROOM_GEOMETRY_TINTS.map((tint) => (
+                  {ROOM_ICON_PALETTE.map((hue) => (
                     <button
-                      key={tint.id}
+                      key={hue.id}
                       type="button"
-                      data-testid={`room-geometry-tint-${tint.id}`}
-                      aria-label={`${tint.label} tint`}
-                      aria-pressed={geometryColor === tint.color}
-                      title={tint.label}
-                      onClick={() => setGeometryColor(tint.color)}
-                      style={{ backgroundColor: tint.color }}
+                      data-testid={`room-geometry-color-${hue.id}`}
+                      aria-label={`${hue.label} colour`}
+                      aria-pressed={pickedColorId === hue.id}
+                      title={hue.label}
+                      onClick={() => setGeometryColor(hue.deep)}
+                      style={{ backgroundColor: `var(--eh-room-${hue.id})` }}
                       className={cn(
                         "h-6 w-6 rounded-full active:scale-90",
-                        geometryColor === tint.color &&
-                          "ring-2 ring-[var(--eh-text-tertiary)] ring-offset-2 ring-offset-[var(--eh-surface)]",
+                        pickedColorId === hue.id && "ring-2 ring-[var(--eh-focal)] ring-offset-2 ring-offset-[var(--eh-surface)]",
                       )}
                     />
                   ))}
