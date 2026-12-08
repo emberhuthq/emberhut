@@ -112,7 +112,8 @@ impl Runner {
                 .as_ref()
                 .map_or_else(Vec::new, |a| a.models.clone()),
             config.acp.as_ref().map(|a| a.command.display().to_string()),
-        );
+        )
+        .with_claude_command(config.agent_command.clone(), config.user.clone());
         let user = config.user.clone();
         let logins = Logins::new(
             user,
@@ -164,6 +165,7 @@ impl Runner {
             files,
             machine: Arc::clone(&machine),
             started: now(),
+            setup: Arc::default(),
         });
         let mut addresses = Vec::new();
         let mut tasks = Vec::new();

@@ -166,14 +166,35 @@ pub struct TargetHut {
     pub acp: bool,
 }
 
-/// A model the room's target can't run, and why, for the model chip to grey it out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A model the room's target can't run, and why, for the model chip to grey it out and offer
+/// to set it up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
 pub struct UnavailableModel {
     /// The model's id.
     pub model: String,
-    /// Why not, in one plain line (`The workstation's runner has no ACP agent`).
+    /// Why not, in one plain line (`Gemini isn't set up on Workstation yet`).
     pub why: String,
+    /// What the device lacks to run it (`acp`: Gemini's CLI; `claude`: Claude Code or its
+    /// sign-in).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_engine: Option<crate::engine_setup::SetupEngine>,
+    /// The device, as guided setup names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineId>,
+    /// The device's name for people.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_label: Option<String>,
+    /// Guided setup can install or sign in what is missing there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_auto_setup: bool,
+    /// Another online device that runs the model already.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_machine: Option<MachineId>,
+    /// That device's name for people.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_label: Option<String>,
 }
 
 /// `GET /api/rooms/{id}/target` (and `POST`'s answer): the room's own target, what it runs on

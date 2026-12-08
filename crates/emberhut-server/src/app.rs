@@ -190,6 +190,7 @@ struct Inner {
     nightly: crate::services::nightly::NightlyService,
     context: ContextService,
     runners: RunnerService,
+    engine_setup: crate::services::engine_setup::EngineSetupService,
     runner_pairing: RunnerPairingService,
     runner_links: RunnerLinks,
     huts: Arc<crate::services::hut_turns::HutAssistant>,
@@ -227,6 +228,7 @@ struct Inner {
     agent_conversations: AgentConversations,
     sealed: crate::sealed::SealedState,
     plugins: PluginRegistry,
+    ember_lite: crate::services::ember_lite::EmberLite,
 }
 
 /// What the services are built from, besides the database: the dependencies a test swaps.
@@ -351,6 +353,11 @@ pub struct Dependencies {
     pub agent_bridge: Option<BridgeAccess>,
     /// Microkernel plugins booted and hosted by [`PluginRegistry`] (none by default).
     pub plugins: Vec<Arc<dyn emberhut_plugin_sdk::EmberhutPlugin>>,
+    /// Ember Lite, reached with the sign-in the apps forward (held in memory only).
+    pub ember_lite: crate::services::ember_lite::EmberLite,
+    /// Focus's reading switch, when the plugins were built around one: its choices are saved in
+    /// the settings.
+    pub focus_reader: Option<crate::services::focus_extraction::FocusReader>,
 }
 
 /// How the server runs the assistant's workers: the CLI (none: no workers, and the
@@ -449,6 +456,8 @@ impl Default for Dependencies {
             claude_probe: Arc::new(NoClaudeProbe),
             agent_bridge: None,
             plugins: Vec::new(),
+            ember_lite: crate::services::ember_lite::EmberLite::default(),
+            focus_reader: None,
         }
     }
 }
@@ -511,7 +520,12 @@ impl AppState {
             claude_probe,
             agent_bridge,
             plugins: registered_plugins,
+            ember_lite,
+            focus_reader,
         } = dependencies;
+        if let Some(reader) = &focus_reader {
+            reader.attach(db.settings());
+        }
         let runner_own = public_url.clone();
         let WorkerSetup {
             runtime: worker_runtime,
@@ -1199,6 +1213,10 @@ impl AppState {
                 recall,
                 nightly,
                 context,
+                engine_setup: crate::services::engine_setup::EngineSetupService::new(
+                    Arc::new(runner_service.clone()),
+                    ember_lite.clone(),
+                ),
                 runners: runner_service,
                 runner_pairing,
                 runner_links,
@@ -1234,8 +1252,21 @@ impl AppState {
                 agent_conversations,
                 sealed,
                 plugins,
+                ember_lite,
             }),
         }
+    }
+
+    /// Guided engine setup's jobs.
+    #[must_use]
+    pub fn engine_setup(&self) -> &crate::services::engine_setup::EngineSetupService {
+        &self.inner.engine_setup
+    }
+
+    /// Ember Lite, with the sign-in the apps last forwarded (held in memory only).
+    #[must_use]
+    pub fn ember_lite(&self) -> &crate::services::ember_lite::EmberLite {
+        &self.inner.ember_lite
     }
 
     /// Sealed sessions through the relay: their registry, the device keys and tickets.

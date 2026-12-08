@@ -541,6 +541,51 @@ fn a_streamed_request_goes_once_and_its_failure_back_to_the_caller() {
 }
 
 #[test]
+fn guided_engine_setup_and_lite_token_round_trip() {
+    let job = json!({
+        "jobId": "es-1",
+        "machine": "workstation",
+        "deviceLabel": "Workstation",
+        "engine": "acp",
+        "state": "sign_in",
+        "steps": [{ "id": "check", "title": "Checking Workstation", "state": "done" }],
+        "signInUrl": "https://example.com/sign-in",
+        "startedAt": "2026-12-09T10:00:00Z"
+    });
+    let fake = Fake::new([
+        json_answer(200, &job),
+        json_answer(200, &job),
+        json_answer(200, &json!({ "signedIn": true })),
+        json_answer(
+            409,
+            &json!({ "error": "A setup is already running on Workstation" }),
+        ),
+    ]);
+    let client = client(&fake);
+    let started = client
+        .start_engine_setup("workstation", emberhut_api::engine_setup::SetupEngine::Acp)
+        .unwrap();
+    assert_eq!(started.job_id, "es-1");
+    let again = client.engine_setup_job("workstation", "es-1").unwrap();
+    assert_eq!(
+        again.state,
+        emberhut_api::engine_setup::EngineSetupState::SignIn
+    );
+    assert_eq!(
+        again.sign_in_url.as_deref(),
+        Some("https://example.com/sign-in")
+    );
+    assert!(client.set_lite_token(Some("tok")).unwrap());
+    let busy = client
+        .start_engine_setup(
+            "workstation",
+            emberhut_api::engine_setup::SetupEngine::Claude,
+        )
+        .unwrap_err();
+    assert!(matches!(busy, Error::Status { status: 409, .. }));
+}
+
+#[test]
 fn room_target_and_message_trace_routes_round_trip() {
     let page = json!({
         "room": 2,
@@ -554,7 +599,16 @@ fn room_target_and_message_trace_routes_round_trip() {
         },
         "pinnable": true,
         "huts": [{ "machine": "workstation", "label": "Workstation", "online": true, "acp": false }],
-        "unavailable": [{ "model": "codex", "why": "The runner has no ACP agent" }]
+        "unavailable": [{
+            "model": "codex",
+            "why": "Gemini isn't set up on Workstation yet",
+            "missingEngine": "acp",
+            "machine": "workstation",
+            "deviceLabel": "Workstation",
+            "canAutoSetup": true,
+            "fallbackMachine": "home-pc",
+            "fallbackLabel": "Home PC"
+        }]
     });
     let trace = json!({
         "message": 42,
@@ -574,6 +628,11 @@ fn room_target_and_message_trace_routes_round_trip() {
     let got_page = client.room_target(RoomId::new(2)).unwrap();
     assert_eq!(got_page.current.label, "workstation · api");
     assert_eq!(got_page.unavailable.len(), 1);
+    assert!(got_page.unavailable[0].can_auto_setup);
+    assert_eq!(
+        got_page.unavailable[0].fallback_label.as_deref(),
+        Some("Home PC")
+    );
 
     let change = emberhut_api::room_target::RoomTargetChange {
         target: Some(emberhut_api::room_target::RoomTarget::Pinned(

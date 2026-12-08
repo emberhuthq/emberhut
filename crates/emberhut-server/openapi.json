@@ -1785,6 +1785,215 @@
         ]
       }
     },
+    "/api/runners/{machine}/setup-engine": {
+      "post": {
+        "tags": [
+          "runners"
+        ],
+        "summary": "Starts setting up an engine (Gemini's command line, or Claude Code and its sign-in) on a\ndevice, with no terminal: the job's steps follow at `GET .../setup-engine/{job_id}`.",
+        "operationId": "start",
+        "parameters": [
+          {
+            "name": "machine",
+            "in": "path",
+            "description": "The device's runner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EngineSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The setup job, started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineSetupJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A body the route refuses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A setup runs on the device already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/runners/{machine}/setup-engine/{job_id}": {
+      "get": {
+        "tags": [
+          "runners"
+        ],
+        "summary": "A guided setup job's steps, and where it is.",
+        "operationId": "job",
+        "parameters": [
+          {
+            "name": "machine",
+            "in": "path",
+            "description": "The device's runner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "description": "The job",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The setup job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineSetupJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/account/lite-token": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "The app's fresh sign-in, for Ember Lite: held in memory only (never saved), used by Focus\nand guided setup, forgotten after a while or on `null`.",
+        "operationId": "lite_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiteTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Whether a sign-in is held now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiteTokenReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A body the route refuses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/rooms/{id}/account": {
       "get": {
         "tags": [
@@ -12430,6 +12639,189 @@
         ]
       }
     },
+    "/api/plugins/focus/config": {
+      "get": {
+        "tags": [
+          "focus"
+        ],
+        "summary": "How Focus reads messages: the owner's choice (Ember Lite by default, Perceive, a custom\nendpoint, or tasks and pins only), whether the hut holds a sign-in for Ember Lite, and\nwhat is in effect now.",
+        "operationId": "get_config",
+        "responses": {
+          "200": {
+            "description": "The reading config and its status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusConfigView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This hut has no reading settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "focus"
+        ],
+        "summary": "Changes how Focus reads messages. A custom endpoint's key is kept as a secret on the hut\nand never sent back.",
+        "operationId": "put_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FocusConfigUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The saved config and its status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusConfigView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The config can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This hut has no reading settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/focus/test": {
+      "post": {
+        "tags": [
+          "focus"
+        ],
+        "summary": "Reads one sample message with the given (unsaved) config, or the saved one without a body,\nand says how it went.",
+        "operationId": "post_test",
+        "requestBody": {
+          "description": "A config to try before saving it",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FocusConfigUpdate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How the sample reading went",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusTestResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A body that isn't a config",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This hut has no reading settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/plugins/briefings/summary": {
       "get": {
         "tags": [
@@ -20174,6 +20566,141 @@
           }
         }
       },
+      "EngineSetupJob": {
+        "type": "object",
+        "description": "A guided setup job.",
+        "required": [
+          "jobId",
+          "machine",
+          "deviceLabel",
+          "engine",
+          "state",
+          "steps",
+          "startedAt"
+        ],
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "machine": {
+            "$ref": "#/components/schemas/MachineId",
+            "description": "The device."
+          },
+          "deviceLabel": {
+            "type": "string",
+            "description": "The device's name for people."
+          },
+          "engine": {
+            "$ref": "#/components/schemas/SetupEngine",
+            "description": "What is set up."
+          },
+          "state": {
+            "$ref": "#/components/schemas/EngineSetupState",
+            "description": "Where it is."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EngineSetupStep"
+            },
+            "description": "Its steps, in order."
+          },
+          "signInUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the owner signs in, when [`EngineSetupState::SignIn`]."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What happened, in one plain sentence."
+          },
+          "startedAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When it started."
+          },
+          "finishedAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When it ended."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "EngineSetupRequest": {
+        "type": "object",
+        "description": "`POST /api/runners/{machine}/setup-engine`.",
+        "required": [
+          "engine"
+        ],
+        "properties": {
+          "engine": {
+            "$ref": "#/components/schemas/SetupEngine",
+            "description": "What to set up."
+          }
+        }
+      },
+      "EngineSetupState": {
+        "type": "string",
+        "description": "Where a setup job is.",
+        "enum": [
+          "running",
+          "ready",
+          "sign_in",
+          "failed"
+        ]
+      },
+      "EngineSetupStep": {
+        "type": "object",
+        "description": "One step of a setup job.",
+        "required": [
+          "id",
+          "title",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`check`, `install`, `configure`, `verify` or `finish`."
+          },
+          "title": {
+            "type": "string",
+            "description": "The step in plain words (`Installing Gemini CLI`)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/EngineSetupStepState",
+            "description": "Where it is."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One line more, when there is one."
+          }
+        }
+      },
+      "EngineSetupStepState": {
+        "type": "string",
+        "description": "Where one step is.",
+        "enum": [
+          "todo",
+          "doing",
+          "done",
+          "failed",
+          "skipped"
+        ]
+      },
       "EnvAction": {
         "type": "object",
         "description": "An action a row offers.",
@@ -21324,7 +21851,9 @@
         "type": "string",
         "description": "How Focus currently reads turns, as the status API reports it.",
         "enum": [
+          "auto_lite",
           "perceive_local",
+          "custom_endpoint",
           "llm_structured",
           "manual_and_tasks_only"
         ]
@@ -21867,6 +22396,101 @@
           }
         }
       },
+      "FocusConfigUpdate": {
+        "type": "object",
+        "description": "`PUT /api/plugins/focus/config` (and `POST /test`'s optional body).",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/FocusReadingMode",
+            "description": "The new choice."
+          },
+          "customUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The custom endpoint's base address (`https://host/v1`; `/chat/completions` is added)."
+          },
+          "customModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model to ask for there."
+          },
+          "customKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A key for the custom endpoint, saved as a secret (write-only)."
+          },
+          "clearCustomKey": {
+            "type": "boolean",
+            "description": "Forget the saved custom key."
+          }
+        }
+      },
+      "FocusConfigView": {
+        "type": "object",
+        "description": "`GET /api/plugins/focus/config`: how Focus reads messages, as the owner set it.",
+        "required": [
+          "mode",
+          "liteUrl",
+          "signedIn",
+          "customKeySaved",
+          "setByServer",
+          "perceiveReady",
+          "status"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/FocusReadingMode",
+            "description": "The owner's choice."
+          },
+          "liteUrl": {
+            "type": "string",
+            "description": "Where Ember Lite is reached."
+          },
+          "signedIn": {
+            "type": "boolean",
+            "description": "Whether the hut holds a fresh sign-in for Ember Lite (kept in memory only)."
+          },
+          "customUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The custom endpoint's base address."
+          },
+          "customModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model asked for at the custom endpoint."
+          },
+          "customKeySaved": {
+            "type": "boolean",
+            "description": "Whether a key for the custom endpoint is saved (it is never sent back)."
+          },
+          "setByServer": {
+            "type": "boolean",
+            "description": "Whether the hut was started with an endpoint of its own (`--focus-extractor-url`)."
+          },
+          "perceiveReady": {
+            "type": "boolean",
+            "description": "Whether Perceive reads messages with a calibrated local model."
+          },
+          "status": {
+            "$ref": "#/components/schemas/FocusExtractionStatusView",
+            "description": "What is in effect now."
+          }
+        }
+      },
       "FocusEdgeCreateRequest": {
         "type": "object",
         "description": "Request body for `POST /api/plugins/focus/edges`.",
@@ -21990,11 +22614,29 @@
         "properties": {
           "mode": {
             "$ref": "#/components/schemas/ExtractionMode",
-            "description": "`perceive_local`, `llm_structured` or `manual_and_tasks_only`."
+            "description": "The mode in effect now: `auto_lite`, `perceive_local`, `custom_endpoint`,\n`llm_structured` or `manual_and_tasks_only`."
+          },
+          "configuredMode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FocusReadingMode",
+                "description": "The mode the owner chose (none on a host without a reading switch)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "label": {
             "type": "string",
-            "description": "Short label for the mode (`Perceive`, `Semantic model`, `Tasks & Manual`)."
+            "description": "Short label for the mode in effect (`Auto · Ember Lite`, `Local · Perceive`,\n`Custom model`, `Tasks & Manual`)."
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the chosen mode isn't the one in effect, in plain words."
           },
           "perceiveReady": {
             "type": "boolean",
@@ -22344,6 +22986,16 @@
             "description": "In plain words."
           }
         }
+      },
+      "FocusReadingMode": {
+        "type": "string",
+        "description": "How the owner chose for Focus to read their messages.",
+        "enum": [
+          "auto_lite",
+          "perceive_local",
+          "custom_endpoint",
+          "manual_and_tasks_only"
+        ]
       },
       "FocusRoomStateResponse": {
         "type": "object",
@@ -22904,6 +23556,38 @@
           "blockedStepCount": {
             "type": "integer",
             "description": "Blocked step count.",
+            "minimum": 0
+          }
+        }
+      },
+      "FocusTestResult": {
+        "type": "object",
+        "description": "`POST /api/plugins/focus/test`: whether the mode reads a sample message.",
+        "required": [
+          "ok",
+          "mode",
+          "message"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "It worked."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/FocusReadingMode",
+            "description": "The mode tested."
+          },
+          "message": {
+            "type": "string",
+            "description": "What happened, in one plain sentence."
+          },
+          "latencyMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long the reading took.",
             "minimum": 0
           }
         }
@@ -25733,6 +26417,32 @@
           }
         ],
         "description": "A runner's listing passed through (folders: `{ machine, home, recent, documents, projects }`\nor `{ machine, home, path, git, folders }`; branches: `{ repo, current, branches }`).\n\nThe server relays it as the runner sends it; [`crate::runner::new_session::FolderList`] describes the same wire."
+      },
+      "LiteTokenReply": {
+        "type": "object",
+        "description": "`PUT /api/account/lite-token`'s answer.",
+        "required": [
+          "signedIn"
+        ],
+        "properties": {
+          "signedIn": {
+            "type": "boolean",
+            "description": "Whether the hut holds a fresh sign-in now."
+          }
+        }
+      },
+      "LiteTokenRequest": {
+        "type": "object",
+        "description": "`PUT /api/account/lite-token`: the app's fresh sign-in, or none on sign-out.",
+        "properties": {
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The token; none or blank forgets the one held."
+          }
+        }
       },
       "Live": {
         "type": "object",
@@ -34409,6 +35119,14 @@
           }
         }
       },
+      "SetupEngine": {
+        "type": "string",
+        "description": "The engine a model needs on a device.",
+        "enum": [
+          "acp",
+          "claude"
+        ]
+      },
       "SetupItem": {
         "type": "object",
         "description": "One item of the checklist.",
@@ -38042,7 +38760,7 @@
       },
       "UnavailableModel": {
         "type": "object",
-        "description": "A model the room's target can't run, and why, for the model chip to grey it out.",
+        "description": "A model the room's target can't run, and why, for the model chip to grey it out and offer\nto set it up.",
         "required": [
           "model",
           "why"
@@ -38054,7 +38772,58 @@
           },
           "why": {
             "type": "string",
-            "description": "Why not, in one plain line (`The workstation's runner has no ACP agent`)."
+            "description": "Why not, in one plain line (`Gemini isn't set up on Workstation yet`)."
+          },
+          "missingEngine": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SetupEngine",
+                "description": "What the device lacks to run it (`acp`: Gemini's CLI; `claude`: Claude Code or its\nsign-in)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "machine": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MachineId",
+                "description": "The device, as guided setup names it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deviceLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The device's name for people."
+          },
+          "canAutoSetup": {
+            "type": "boolean",
+            "description": "Guided setup can install or sign in what is missing there."
+          },
+          "fallbackMachine": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MachineId",
+                "description": "Another online device that runs the model already."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fallbackLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That device's name for people."
           }
         }
       },

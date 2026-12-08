@@ -3,7 +3,8 @@
 //! other on Claude Code. Both kinds run side by side in one runner; a session on the ACP agent
 //! takes no Claude account.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -17,15 +18,23 @@ pub fn is_acp_model(model: &str, extra: &[String]) -> bool {
     id.starts_with("gemini-") || extra.iter().any(|m| m == model || m == id)
 }
 
-/// The runner's engines: Claude Code, and the ACP agent when one is set up.
+/// The ACP agent and its command, switched on at start or by guided setup.
+#[derive(Debug, Default)]
+struct AcpSlot {
+    engine: Option<Arc<dyn Engine>>,
+    command: Option<String>,
+}
+
+/// The runner's engines: Claude Code, and the ACP agent when one is set up (guided setup may
+/// switch one on while the runner runs; clones share it).
 #[derive(Debug, Clone)]
 pub struct Engines {
     claude: Arc<dyn Engine>,
-    acp: Option<Arc<dyn Engine>>,
+    acp: Arc<RwLock<AcpSlot>>,
     /// Models the ACP agent runs besides Gemini's (configured).
     extra: Vec<String>,
-    /// The ACP agent's command, for saying what it is.
-    command: Option<String>,
+    /// Claude Code's command and the user's home, to say whether it is installed.
+    claude_command: Option<(PathBuf, PathBuf)>,
     /// The models the ACP agent said it has, at its last session's start.
     seen: Arc<Mutex<Vec<String>>>,
 }
@@ -41,11 +50,36 @@ impl Engines {
     ) -> Self {
         Self {
             claude,
-            acp,
+            acp: Arc::new(RwLock::new(AcpSlot {
+                engine: acp,
+                command,
+            })),
             extra,
-            command,
+            claude_command: None,
             seen: Arc::default(),
         }
+    }
+
+    /// Says whether Claude Code is installed by looking for `command` (with `user`'s folders).
+    #[must_use]
+    pub fn with_claude_command(mut self, command: PathBuf, user: PathBuf) -> Self {
+        self.claude_command = Some((command, user));
+        self
+    }
+
+    /// Switches the ACP agent on (guided setup installed it), started as `command`.
+    pub fn enable_acp(&self, engine: Arc<dyn Engine>, command: String) {
+        let mut slot = self.acp.write().unwrap_or_else(PoisonError::into_inner);
+        slot.engine = Some(engine);
+        slot.command = Some(command);
+    }
+
+    fn acp_engine(&self) -> Option<Arc<dyn Engine>> {
+        self.acp
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .engine
+            .clone()
     }
 
     /// Only Claude Code.
@@ -62,8 +96,12 @@ impl Engines {
 
     /// Whether an ACP agent is set up here.
     #[must_use]
-    pub const fn has_acp(&self) -> bool {
-        self.acp.is_some()
+    pub fn has_acp(&self) -> bool {
+        self.acp
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .engine
+            .is_some()
     }
 
     /// Whether `model` is an ACP agent's (whether or not one is set up here).
@@ -89,9 +127,19 @@ impl Engines {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
+        let (available, command) = {
+            let slot = self.acp.read().unwrap_or_else(PoisonError::into_inner);
+            (slot.engine.is_some(), slot.command.clone())
+        };
+        let mut claude = json!({ "kind": "claude", "available": true });
+        if let Some((command, user)) = &self.claude_command {
+            let env = |key: &str| std::env::var(key).ok();
+            claude["installed"] =
+                Value::Bool(crate::config::resolve_existing_command(command, user, &env).is_some());
+        }
         json!([
-            { "kind": "claude", "available": true },
-            { "kind": "acp", "available": self.acp.is_some(), "command": self.command,
+            claude,
+            { "kind": "acp", "available": available, "command": command,
               "models": seen, "extra": self.extra },
         ])
     }
@@ -105,7 +153,7 @@ impl Engine for Engines {
         launch: &Launch,
     ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), EngineError> {
         if self.wants_acp(launch.model.as_deref()) {
-            let Some(acp) = &self.acp else {
+            let Some(acp) = self.acp_engine() else {
                 return Err(EngineError::Start {
                     command: "an ACP agent".to_owned(),
                     source: std::io::Error::other("no ACP agent is set up on this runner"),

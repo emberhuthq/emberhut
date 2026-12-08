@@ -9,8 +9,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::dto::{
-    FocusEdgeCreateRequest, FocusFrameActionRequest, FocusRoomStateResponse, FocusStateQuery,
-    FocusStepMutationRequest, FocusSummaryResponse, FocusSweepResponse,
+    FocusConfigUpdate, FocusConfigView, FocusEdgeCreateRequest, FocusFrameActionRequest,
+    FocusRoomStateResponse, FocusStateQuery, FocusStepMutationRequest, FocusSummaryResponse,
+    FocusSweepResponse, FocusTestResult,
 };
 use crate::service::{FocusOpError, FocusService};
 
@@ -24,6 +25,8 @@ pub(crate) fn router(service: FocusService) -> OpenApiRouter<()> {
         .routes(routes!(post_steps))
         .routes(routes!(post_edges))
         .routes(routes!(post_sweep))
+        .routes(routes!(get_config, put_config))
+        .routes(routes!(post_test))
         .with_state(service)
 }
 
@@ -192,6 +195,91 @@ async fn post_sweep(
     }
     service
         .sweep_room(RoomId::new(id))
+        .await
+        .map(Json)
+        .map_err(map_op_err)
+}
+
+/// How Focus reads messages: the owner's choice (Ember Lite by default, Perceive, a custom
+/// endpoint, or tasks and pins only), whether the hut holds a sign-in for Ember Lite, and
+/// what is in effect now.
+#[utoipa::path(
+    get,
+    path = "/config",
+    tag = "focus",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The reading config and its status", body = FocusConfigView),
+        (status = 401, description = "Sign-in is enforced and there is no session", body = ErrorBody),
+        (status = 404, description = "This hut has no reading settings", body = ErrorBody),
+    )
+)]
+async fn get_config(State(service): State<FocusService>) -> RouteResult<FocusConfigView> {
+    service.reading_config().map(Json).ok_or_else(|| {
+        (
+            StatusCode::NOT_FOUND,
+            Json(ErrorBody::new("this hut has no reading settings")),
+        )
+    })
+}
+
+/// Changes how Focus reads messages. A custom endpoint's key is kept as a secret on the hut
+/// and never sent back.
+#[utoipa::path(
+    put,
+    path = "/config",
+    tag = "focus",
+    security(("bearer" = [])),
+    request_body = FocusConfigUpdate,
+    responses(
+        (status = 200, description = "The saved config and its status", body = FocusConfigView),
+        (status = 400, description = "The config can't be used", body = ErrorBody),
+        (status = 401, description = "No signed-in device", body = ErrorBody),
+        (status = 404, description = "This hut has no reading settings", body = ErrorBody),
+    )
+)]
+async fn put_config(
+    State(service): State<FocusService>,
+    Json(body): Json<FocusConfigUpdate>,
+) -> RouteResult<FocusConfigView> {
+    service
+        .set_reading_config(body)
+        .await
+        .map(Json)
+        .map_err(map_op_err)
+}
+
+/// Reads one sample message with the given (unsaved) config, or the saved one without a body,
+/// and says how it went.
+#[utoipa::path(
+    post,
+    path = "/test",
+    tag = "focus",
+    security(("bearer" = [])),
+    request_body(content = Option<FocusConfigUpdate>, description = "A config to try before saving it"),
+    responses(
+        (status = 200, description = "How the sample reading went", body = FocusTestResult),
+        (status = 400, description = "A body that isn't a config", body = ErrorBody),
+        (status = 401, description = "No signed-in device", body = ErrorBody),
+        (status = 404, description = "This hut has no reading settings", body = ErrorBody),
+    )
+)]
+async fn post_test(
+    State(service): State<FocusService>,
+    body: axum::body::Bytes,
+) -> RouteResult<FocusTestResult> {
+    let update = if body.iter().all(u8::is_ascii_whitespace) {
+        None
+    } else {
+        serde_json::from_slice::<Option<FocusConfigUpdate>>(&body).map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorBody::new("the body must be a Focus config or empty")),
+            )
+        })?
+    };
+    service
+        .test_reading(update)
         .await
         .map(Json)
         .map_err(map_op_err)

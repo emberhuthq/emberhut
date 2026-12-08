@@ -64,6 +64,25 @@ pub fn builtin_plugins_with(
     let perceive = emberhut_plugin_perceive::PerceivePlugin::new();
     let extraction =
         crate::services::focus_extraction::focus_extraction(perceive.focus_feed(), structured);
+    builtin_plugins_around(extraction, perceive)
+}
+
+/// Built-in microkernel plugins, Focus reading turns the way the owner chose through `reader`
+/// (Ember Lite by default), with Perceive's lift as its local tier.
+#[must_use]
+pub fn builtin_plugins_reading(
+    reader: &crate::services::focus_extraction::FocusReader,
+) -> Vec<Arc<dyn EmberhutPlugin>> {
+    let perceive = emberhut_plugin_perceive::PerceivePlugin::new();
+    let extraction =
+        crate::services::focus_extraction::switched_focus_extraction(perceive.focus_feed(), reader);
+    builtin_plugins_around(extraction, perceive)
+}
+
+fn builtin_plugins_around(
+    extraction: emberhut_plugin_focus::semantic::FocusExtraction,
+    perceive: emberhut_plugin_perceive::PerceivePlugin,
+) -> Vec<Arc<dyn EmberhutPlugin>> {
     vec![
         Arc::new(emberhut_plugin_focus::FocusPlugin::with_extraction(
             extraction,

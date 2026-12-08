@@ -168,6 +168,7 @@ async fn junk_turns_create_no_frames_or_candidates_with_a_semantic_model() {
     let extraction = FocusExtraction {
         perceive: None,
         structured: Some(Arc::new(junk_answers(ScriptedExtractor::default()))),
+        switch: None,
     };
     let mut engine = FocusEngine::new(scope());
     let mut meta = HashMap::new();
@@ -188,6 +189,7 @@ async fn junk_turns_never_touch_an_existing_stack() {
     let extraction = FocusExtraction {
         perceive: None,
         structured: Some(Arc::new(junk_answers(ScriptedExtractor::default()))),
+        switch: None,
     };
     let mut engine = FocusEngine::new(scope());
     engine
@@ -255,6 +257,7 @@ async fn junk_turns_create_nothing_with_perceive_alone() {
     let extraction = FocusExtraction {
         perceive: Some(Arc::new(perceive)),
         structured: None,
+        switch: None,
     };
     assert_eq!(extraction.mode(), ExtractionMode::PerceiveLocal);
     let mut engine = FocusEngine::new(scope());
@@ -293,6 +296,7 @@ async fn a_multi_step_goal_routes_into_a_titled_frame_with_dag_steps() {
     let extraction = FocusExtraction {
         perceive: None,
         structured: Some(Arc::new(extractor)),
+        switch: None,
     };
     assert_eq!(extraction.mode(), ExtractionMode::LlmStructured);
     let mut engine = FocusEngine::new(scope());
@@ -347,6 +351,7 @@ async fn a_multi_step_goal_routes_into_a_titled_frame_with_dag_steps() {
                     ),
                 ),
         )),
+        switch: None,
     };
     let route = turn(&extraction, &mut engine, &mut meta, 2, progress)
         .await
@@ -405,6 +410,7 @@ async fn perceive_escalation_falls_through_to_the_structured_model() {
                 "goal_summary":"Set up a staging deploy pipeline with smoke tests.",
                 "steps":["Write pipeline config","Add smoke tests"]}"#,
         ))),
+        switch: None,
     };
     let mut engine = FocusEngine::new(scope());
     let mut meta = HashMap::new();
@@ -421,6 +427,7 @@ async fn perceive_escalation_falls_through_to_the_structured_model() {
     let extraction = FocusExtraction {
         perceive: Some(Arc::new(perceive)),
         structured: Some(Arc::new(ScriptedExtractor::default())),
+        switch: None,
     };
     assert!(
         turn(&extraction, &mut engine, &mut meta, 2, text)

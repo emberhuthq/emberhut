@@ -24,6 +24,7 @@ pub mod report;
 pub mod runner;
 pub mod service;
 pub mod sessions;
+pub mod setup;
 pub mod store;
 pub mod text;
 pub mod wire;

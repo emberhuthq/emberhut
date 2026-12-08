@@ -96,9 +96,13 @@ impl SpeechAct {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ExtractionMode {
+    /// Ember Lite, the hosted model the owner's sign-in reaches, reads every turn.
+    AutoLite,
     /// Perceive's calibrated local lift gates every turn (a structured model may assist).
     PerceiveLocal,
-    /// A structured model endpoint reads every turn.
+    /// The owner's own model endpoint reads every turn.
+    CustomEndpoint,
+    /// A structured model endpoint reads every turn (a host without a reading switch).
     LlmStructured,
     /// No semantic extractor: Focus changes only by hand, agent tools and task plans.
     ManualAndTasksOnly,
@@ -109,11 +113,91 @@ impl ExtractionMode {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::AutoLite => "auto_lite",
             Self::PerceiveLocal => "perceive_local",
+            Self::CustomEndpoint => "custom_endpoint",
             Self::LlmStructured => "llm_structured",
             Self::ManualAndTasksOnly => "manual_and_tasks_only",
         }
     }
+
+    /// The mode in a few plain words, as the apps show it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::AutoLite => "Auto · Ember Lite",
+            Self::PerceiveLocal => "Local · Perceive",
+            Self::CustomEndpoint | Self::LlmStructured => "Custom model",
+            Self::ManualAndTasksOnly => "Tasks & Manual",
+        }
+    }
+}
+
+/// How the owner chose for Focus to read their messages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FocusReadingMode {
+    /// Ember Lite reads each message, with the owner's sign-in (the default).
+    #[default]
+    AutoLite,
+    /// Only Perceive's local model reads messages.
+    PerceiveLocal,
+    /// The owner's own chat completions endpoint reads each message.
+    CustomEndpoint,
+    /// Reading is off: Focus follows task plans, agent tools and pinned frames.
+    ManualAndTasksOnly,
+}
+
+impl FocusReadingMode {
+    /// The extraction mode this choice runs as when everything it needs is there.
+    #[must_use]
+    pub const fn extraction_mode(self) -> ExtractionMode {
+        match self {
+            Self::AutoLite => ExtractionMode::AutoLite,
+            Self::PerceiveLocal => ExtractionMode::PerceiveLocal,
+            Self::CustomEndpoint => ExtractionMode::CustomEndpoint,
+            Self::ManualAndTasksOnly => ExtractionMode::ManualAndTasksOnly,
+        }
+    }
+}
+
+/// What the host's reading switch says right now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReadingState {
+    /// The owner's choice.
+    pub configured: FocusReadingMode,
+    /// Whether the chosen model can read a turn now (Ember Lite: a fresh sign-in is held;
+    /// custom: an endpoint is saved).
+    pub structured_ready: bool,
+    /// Why the choice can't run now, in plain words for the owner.
+    pub hint: Option<String>,
+}
+
+/// The host's switch between reading modes: what the owner chose, whether it can run, and
+/// the config routes' backend. Focus asks it at every turn, so a change applies at once.
+pub trait ReadingSwitch: Send + Sync + fmt::Debug {
+    /// Reads the saved choice, once, when Focus starts.
+    fn load(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+
+    /// The choice and whether it can run now.
+    fn state(&self) -> ReadingState;
+
+    /// The saved config, as `GET /config` answers it (status fields are filled by Focus).
+    fn config(&self) -> crate::dto::FocusConfigView;
+
+    /// Saves `update`; a refusal is a plain sentence.
+    fn set_config(
+        &self,
+        update: crate::dto::FocusConfigUpdate,
+    ) -> BoxFuture<'_, Result<crate::dto::FocusConfigView, String>>;
+
+    /// Reads a sample message with `update` (unsaved) or the saved config.
+    fn test(
+        &self,
+        update: Option<crate::dto::FocusConfigUpdate>,
+    ) -> BoxFuture<'_, crate::dto::FocusTestResult>;
 }
 
 /// One frame as the extractor sees it.
@@ -461,16 +545,65 @@ pub struct FocusExtraction {
     pub perceive: Option<Arc<dyn PerceiveSignalSource>>,
     /// Tier 2.
     pub structured: Option<Arc<dyn StructuredTurnExtractor>>,
+    /// The owner's choice between the tiers; none: every wired tier reads.
+    pub switch: Option<Arc<dyn ReadingSwitch>>,
 }
 
 impl FocusExtraction {
+    fn perceive_ready(&self) -> bool {
+        self.perceive.as_ref().is_some_and(|p| p.is_ready())
+    }
+
+    /// Whether Perceive reads this turn: ready, and not switched off.
+    fn perceive_on(&self, state: Option<&ReadingState>) -> bool {
+        self.perceive_ready()
+            && state.is_none_or(|s| s.configured != FocusReadingMode::ManualAndTasksOnly)
+    }
+
+    /// The structured extractor, when it reads this turn.
+    fn structured_on(
+        &self,
+        state: Option<&ReadingState>,
+    ) -> Option<&Arc<dyn StructuredTurnExtractor>> {
+        self.structured.as_ref().filter(|_| {
+            state.is_none_or(|s| {
+                s.structured_ready
+                    && matches!(
+                        s.configured,
+                        FocusReadingMode::AutoLite | FocusReadingMode::CustomEndpoint
+                    )
+            })
+        })
+    }
+
+    /// The switch's state now, if there is a switch.
+    #[must_use]
+    pub fn reading_state(&self) -> Option<ReadingState> {
+        self.switch.as_ref().map(|s| s.state())
+    }
+
     /// Which mode Focus reads turns in right now.
     #[must_use]
     pub fn mode(&self) -> ExtractionMode {
-        if self.perceive.as_ref().is_some_and(|p| p.is_ready()) {
+        self.mode_in(self.reading_state().as_ref())
+    }
+
+    /// The mode under `state`.
+    #[must_use]
+    pub fn mode_in(&self, state: Option<&ReadingState>) -> ExtractionMode {
+        let Some(state) = state else {
+            return if self.perceive_ready() {
+                ExtractionMode::PerceiveLocal
+            } else if self.structured.is_some() {
+                ExtractionMode::LlmStructured
+            } else {
+                ExtractionMode::ManualAndTasksOnly
+            };
+        };
+        if self.structured_on(Some(state)).is_some() {
+            state.configured.extraction_mode()
+        } else if self.perceive_on(Some(state)) {
             ExtractionMode::PerceiveLocal
-        } else if self.structured.is_some() {
-            ExtractionMode::LlmStructured
         } else {
             ExtractionMode::ManualAndTasksOnly
         }
@@ -484,13 +617,18 @@ impl FocusExtraction {
         input: &ExtractionInput,
         frames: &[FocusFrame],
     ) -> ExtractionOutcome {
+        let state = self.reading_state();
+        let state = state.as_ref();
+        let mode = self.mode_in(state);
         let mut escalated = false;
         let mut lifted_route = None;
-        if let Some(perceive) = self.perceive.as_ref().filter(|p| p.is_ready()) {
+        if self.perceive_on(state)
+            && let Some(perceive) = &self.perceive
+        {
             match perceive.lifted_turn(room, message).await {
                 Some(signal) => match read_lift(&signal, frames) {
                     LiftReading::Abstain(reason) => {
-                        return ExtractionOutcome::abstain(ExtractionMode::PerceiveLocal, reason);
+                        return ExtractionOutcome::abstain(mode, reason);
                     }
                     LiftReading::Route(extraction) => lifted_route = Some(extraction),
                     LiftReading::NeedsStructure => {}
@@ -500,8 +638,7 @@ impl FocusExtraction {
             }
         }
 
-        let Some(structured) = &self.structured else {
-            let mode = self.mode();
+        let Some(structured) = self.structured_on(state) else {
             if let Some(extraction) = lifted_route {
                 return gate(mode, extraction);
             }
@@ -513,11 +650,6 @@ impl FocusExtraction {
                 "no semantic extractor configured"
             };
             return ExtractionOutcome::abstain(mode, reason);
-        };
-        let mode = if self.perceive.as_ref().is_some_and(|p| p.is_ready()) {
-            ExtractionMode::PerceiveLocal
-        } else {
-            ExtractionMode::LlmStructured
         };
         let structured_reading = match structured.extract(input).await {
             Ok(raw) => TurnExtraction::parse_strict(&raw, input),

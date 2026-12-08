@@ -135,6 +135,18 @@ pub fn room_target(id: crate::ids::RoomId) -> String {
     format!("/api/rooms/{id}/target")
 }
 
+/// Guided engine setup on the runner `machine` ([`RUNNER_SETUP_ENGINE`]).
+#[must_use]
+pub fn runner_setup_engine(machine: &str) -> String {
+    format!("/api/runners/{machine}/setup-engine")
+}
+
+/// The guided setup job `job` on `machine` ([`RUNNER_SETUP_ENGINE_JOB`]).
+#[must_use]
+pub fn runner_setup_engine_job(machine: &str, job: &str) -> String {
+    format!("/api/runners/{machine}/setup-engine/{job}")
+}
+
 /// The account route of room `id`.
 #[must_use]
 pub fn room_account(id: crate::ids::RoomId) -> String {
@@ -319,6 +331,14 @@ pub const RUNNER_BRANCHES: &str = "/api/runner/branches";
 /// `GET`: the runners the server knows ([`crate::runner::pairing::RunnersPage`]). One
 /// paired runner is [`runner`].
 pub const RUNNERS: &str = "/api/runners";
+/// `POST`: guided setup of an engine on the runner `machine`
+/// ([`crate::engine_setup::EngineSetupRequest`]), answered with its job.
+pub const RUNNER_SETUP_ENGINE: &str = "/api/runners/{machine}/setup-engine";
+/// `GET`: a guided setup job ([`crate::engine_setup::EngineSetupJob`]).
+pub const RUNNER_SETUP_ENGINE_JOB: &str = "/api/runners/{machine}/setup-engine/{job_id}";
+/// `PUT`: the app's fresh sign-in for Ember Lite, held in memory
+/// ([`crate::engine_setup::LiteTokenRequest`]).
+pub const LITE_TOKEN: &str = "/api/account/lite-token";
 /// `POST`: a one-time code a new runner pairs with
 /// ([`crate::runner::pairing::RunnerCode`]), for a signed-in device.
 pub const RUNNER_CODES: &str = "/api/runners/codes";

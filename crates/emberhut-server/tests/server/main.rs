@@ -21,6 +21,7 @@ mod backup_route;
 )]
 mod common;
 mod ember_name_route;
+mod engine_setup_route;
 mod events_route;
 #[expect(
     dead_code,

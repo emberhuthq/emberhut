@@ -588,7 +588,7 @@ async fn after_turn_routes_sticky_crp_and_streams_sse_plugin_events() {
         "Q4 travel budget review"
     );
     assert_eq!(view.candidates[0].steps.len(), 2);
-    assert_eq!(view.extraction.label, "Semantic model");
+    assert_eq!(view.extraction.label, "Custom model");
 
     // An acknowledgement abstains: nothing on the stack or the candidate list changes.
     state
@@ -1372,5 +1372,291 @@ async fn focus_http_routes_cover_all_documented_openapi_statuses_and_schemas() {
     assert_eq!(st, 404);
     check("POST", "/api/plugins/focus/edges", st, &body);
 
+    // Reading settings: none on a hut without a reading switch, and signed-in only.
+    let config_routes = [
+        (Method::GET, "/api/plugins/focus/config"),
+        (Method::PUT, "/api/plugins/focus/config"),
+        (Method::POST, "/api/plugins/focus/test"),
+    ];
+    let mode = json!({ "mode": "manual_and_tasks_only" });
+    for (method, path) in &config_routes {
+        let body = (*method != Method::GET).then(|| mode.clone());
+        let (st, text) =
+            send_req(&router, request(method, path, Some(&bearer), body.clone())).await;
+        assert_eq!(st, 404, "{method} {path}: {text}");
+        check(method.as_str(), path, st, &text);
+        let (st, text) = send_req(&router, request(method, path, None, body)).await;
+        assert_eq!(st, 401, "{method} {path}: {text}");
+        check(method.as_str(), path, st, &text);
+    }
+    // And on a hut built around one.
+    let reader_dir = tempfile::tempdir().unwrap();
+    let (reader_state, _) = reader_app(
+        &reader_dir,
+        emberhut_server::services::ember_lite::EmberLite::default(),
+    )
+    .await;
+    let reader_bearer = sign_in_bearer(&reader_state).await;
+    let reader_router = emberhut_server::app::router(reader_state, Duration::from_secs(10));
+    let calls = [
+        (Method::GET, "/api/plugins/focus/config", None, 200),
+        (
+            Method::PUT,
+            "/api/plugins/focus/config",
+            Some(mode.clone()),
+            200,
+        ),
+        (
+            Method::PUT,
+            "/api/plugins/focus/config",
+            Some(json!({ "mode": "custom_endpoint", "customUrl": "ftp://nope" })),
+            400,
+        ),
+        (Method::POST, "/api/plugins/focus/test", None, 200),
+        (
+            Method::POST,
+            "/api/plugins/focus/test",
+            Some(json!({ "mode": "sometimes" })),
+            400,
+        ),
+    ];
+    for (method, path, body, want) in calls {
+        let (st, text) = send_req(
+            &reader_router,
+            request(&method, path, Some(&reader_bearer), body),
+        )
+        .await;
+        assert_eq!(st, want, "{method} {path}: {text}");
+        check(method.as_str(), path, st, &text);
+    }
+
     assert_eq!(observed, expected_statuses);
+}
+
+fn request(
+    method: &Method,
+    path: &str,
+    bearer: Option<&str>,
+    body: Option<Value>,
+) -> Request<Body> {
+    let mut builder = Request::builder().method(method.clone()).uri(path);
+    if let Some(bearer) = bearer {
+        builder = builder.header("authorization", bearer);
+    }
+    match body {
+        Some(body) => builder
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+        None => builder.body(Body::empty()).unwrap(),
+    }
+}
+
+/// An app whose Focus reads through a switch, with Ember Lite as `lite`.
+async fn reader_app(
+    dir: &TempDir,
+    lite: emberhut_server::services::ember_lite::EmberLite,
+) -> (AppState, Database) {
+    let reader = emberhut_server::services::focus_extraction::FocusReader::new(
+        &emberhut_server::config::FocusExtractorConfig::default(),
+        &dir.path().join("secrets"),
+        &reqwest::Client::new(),
+        lite.clone(),
+    );
+    let url = DatabaseUrl::from_path(&dir.path().join("emberhut.db")).unwrap();
+    let db = Database::connect(&url).await.unwrap();
+    let deps = Dependencies {
+        clock: Arc::new(ManualClock::new(Timestamp::now())),
+        random: Arc::new(OsRandom),
+        assistant: Arc::new(RecordingAssistant::default()),
+        secrets_dir: dir.path().join("secrets"),
+        home: Some(dir.path().join("home")),
+        plugins: emberhut_server::plugins::builtin_plugins_reading(&reader),
+        ember_lite: lite,
+        focus_reader: Some(reader),
+        ..Dependencies::default()
+    };
+    let state = AppState::new(&db, deps, AuthMode::Enforce);
+    state.plugins().boot().await.unwrap();
+    (state, db)
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a stand-in Ember Lite endpoint for the test, not an API route"
+)]
+async fn stand_in_lite() -> String {
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(
+            |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+                assert_eq!(body["model"], "ember-lite");
+                assert_eq!(headers["x-ember-purpose"], "focus");
+                assert_eq!(headers["authorization"], "Bearer tok-1");
+                let content = json!({
+                    "speech_act": "new_workstream",
+                    "confidence": 0.9,
+                    "synthesized_title": "Nightly photo backups",
+                    "goal_summary": "Back up the photo library every night.",
+                    "steps": ["Pick a backup target"],
+                })
+                .to_string();
+                axum::Json(json!({ "choices": [{ "message": { "content": content } }] }))
+            },
+        ),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("http://{addr}/v1")
+}
+
+async fn put_json(router: &Router, path: &str, bearer: &str, body: Value) -> (u16, String) {
+    send_req(
+        router,
+        Request::builder()
+            .method(Method::PUT)
+            .uri(path)
+            .header("authorization", bearer)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn focus_reads_with_ember_lite_by_default_once_an_app_forwards_its_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let lite = emberhut_server::services::ember_lite::EmberLite::new(
+        reqwest::Client::new(),
+        &stand_in_lite().await,
+    );
+    let (state, db) = reader_app(&dir, lite).await;
+    let bearer = sign_in_bearer(&state).await;
+    let router = emberhut_server::app::router(state.clone(), Duration::from_secs(10));
+
+    // Default: Ember Lite chosen, but nothing reads until an app forwards a sign-in.
+    let (st, body) = get_json(&router, "/api/plugins/focus/config", &bearer).await;
+    assert_eq!(st, 200, "{body}");
+    let config: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(config["mode"], "auto_lite");
+    assert_eq!(config["signedIn"], false);
+    assert_eq!(config["status"]["mode"], "manual_and_tasks_only");
+    assert_eq!(config["status"]["configuredMode"], "auto_lite");
+    assert_eq!(
+        config["status"]["hint"],
+        "Sign in to enable automatic Focus with Ember Lite"
+    );
+    let (_, body) = send_req(
+        &router,
+        request(
+            &Method::POST,
+            "/api/plugins/focus/test",
+            Some(&bearer),
+            None,
+        ),
+    )
+    .await;
+    let test: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(test["ok"], false);
+    assert!(test["message"].as_str().unwrap().starts_with("Sign in"));
+
+    // An app forwards its sign-in: Ember Lite reads, and the room's state says so.
+    let (st, body) = put_json(
+        &router,
+        paths::LITE_TOKEN,
+        &bearer,
+        json!({ "token": "tok-1" }),
+    )
+    .await;
+    assert_eq!(st, 200, "{body}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["signedIn"],
+        true
+    );
+    let (_, body) = get_json(&router, "/api/plugins/focus/state?room=1", &bearer).await;
+    let room: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(room["extraction"]["mode"], "auto_lite");
+    assert_eq!(room["extraction"]["label"], "Auto · Ember Lite");
+    assert!(room["extraction"].get("hint").is_none());
+    let (_, body) = send_req(
+        &router,
+        request(
+            &Method::POST,
+            "/api/plugins/focus/test",
+            Some(&bearer),
+            None,
+        ),
+    )
+    .await;
+    let test: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(test["ok"], true, "{test}");
+    assert!(
+        test["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Ember Lite read a sample message")
+    );
+
+    // A custom endpoint needs its address; its key is saved as a secret and never sent back.
+    let (st, _) = put_json(
+        &router,
+        "/api/plugins/focus/config",
+        &bearer,
+        json!({ "mode": "custom_endpoint" }),
+    )
+    .await;
+    assert_eq!(st, 400);
+    let (st, body) = put_json(
+        &router,
+        "/api/plugins/focus/config",
+        &bearer,
+        json!({
+            "mode": "custom_endpoint",
+            "customUrl": "https://models.example/v1",
+            "customModel": "small",
+            "customKey": "sk-test-key",
+        }),
+    )
+    .await;
+    assert_eq!(st, 200, "{body}");
+    assert!(!body.contains("sk-test-key"));
+    let saved: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(saved["customKeySaved"], true);
+    assert_eq!(saved["status"]["mode"], "custom_endpoint");
+    assert_eq!(saved["status"]["label"], "Custom model");
+
+    // Reading off, and the choice is kept in the settings.
+    let (_, body) = put_json(
+        &router,
+        "/api/plugins/focus/config",
+        &bearer,
+        json!({ "mode": "manual_and_tasks_only", "clearCustomKey": true }),
+    )
+    .await;
+    let off: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(off["status"]["mode"], "manual_and_tasks_only");
+    assert_eq!(off["customKeySaved"], false);
+    let kept = db
+        .settings()
+        .get(&emberhut_db::SettingKey::<Value>::new("focusReading"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept["mode"], "manual_and_tasks_only");
+    assert_eq!(kept["customUrl"], "https://models.example/v1");
+
+    // Signing out forgets the token.
+    let (_, body) = put_json(
+        &router,
+        paths::LITE_TOKEN,
+        &bearer,
+        json!({ "token": null }),
+    )
+    .await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["signedIn"],
+        false
+    );
 }

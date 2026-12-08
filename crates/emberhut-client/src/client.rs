@@ -1042,6 +1042,54 @@ impl Client {
         exchange::json(self.post(&paths::room_target(room), change)?)
     }
 
+    /// Starts guided setup of `engine` on the device `machine`
+    /// (`POST /api/runners/{machine}/setup-engine`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 404 for an unknown device, 409 while a setup runs there;
+    /// [`Error::SignInRequired`], the transport's and decoding errors.
+    pub fn start_engine_setup(
+        &self,
+        machine: &str,
+        engine: emberhut_api::engine_setup::SetupEngine,
+    ) -> Result<emberhut_api::engine_setup::EngineSetupJob, Error> {
+        exchange::json(self.post(
+            &paths::runner_setup_engine(machine),
+            &emberhut_api::engine_setup::EngineSetupRequest { engine },
+        )?)
+    }
+
+    /// A guided setup job (`GET /api/runners/{machine}/setup-engine/{job_id}`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 404 for an unknown job; [`Error::SignInRequired`], the transport's and
+    /// decoding errors.
+    pub fn engine_setup_job(
+        &self,
+        machine: &str,
+        job: &str,
+    ) -> Result<emberhut_api::engine_setup::EngineSetupJob, Error> {
+        exchange::json(self.get(&paths::runner_setup_engine_job(machine, job), "")?)
+    }
+
+    /// Hands the hut this app's fresh sign-in for Ember Lite, or forgets it with none
+    /// (`PUT /api/account/lite-token`); whether the hut holds one now.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], the transport's and decoding errors.
+    pub fn set_lite_token(&self, token: Option<&str>) -> Result<bool, Error> {
+        let reply: emberhut_api::engine_setup::LiteTokenReply = exchange::json(self.put(
+            paths::LITE_TOKEN,
+            &emberhut_api::engine_setup::LiteTokenRequest {
+                token: token.map(str::to_owned),
+            },
+        )?)?;
+        Ok(reply.signed_in)
+    }
+
     /// A room's account override, workspace default, and live usage or provider status
     /// (`GET /api/rooms/{id}/account`).
     ///

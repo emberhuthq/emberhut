@@ -60,6 +60,7 @@ pub mod dark;
 pub mod directory;
 pub mod ember_model;
 pub mod ember_name;
+pub mod engine_setup;
 pub mod environments;
 pub mod error;
 pub mod facts;

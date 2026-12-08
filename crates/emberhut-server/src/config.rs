@@ -759,9 +759,9 @@ pub struct SideModelsConfig {
 /// The structured model the Focus plugin reads owner turns with (tier 2 of its semantic
 /// extraction, after Perceive): a chat completions endpoint that answers one strict JSON
 /// object per turn. A key, when the endpoint needs one, is the file [`FOCUS_EXTRACTOR_KEY`] in
-/// the secrets directory, read at every call. Without an endpoint Focus reads turns with
-/// Perceive alone when it is calibrated, and otherwise changes only by hand, through agent
-/// tools and from task plans.
+/// the secrets directory, read at every call. Without an endpoint Focus reads turns with Ember
+/// Lite when the owner's apps have forwarded a sign-in, and the owner may switch to Perceive
+/// alone, their own endpoint, or tasks and pins only (`PUT /api/plugins/focus/config`).
 #[derive(Clone, Debug, Args)]
 pub struct FocusExtractorConfig {
     /// The endpoint (`https://gateway.example/v1`; `/chat/completions` is added).
@@ -787,6 +787,15 @@ pub struct FocusExtractorConfig {
         value_parser = seconds
     )]
     pub focus_extractor_timeout: Duration,
+    /// Where Ember Lite answers: the small hosted model Focus reads messages with by default
+    /// and guided engine setup asks, reached with the owner's sign-in.
+    #[arg(
+        long = "lite-url",
+        env = "EMBERHUT_LITE_URL",
+        value_name = "URL",
+        default_value = crate::services::ember_lite::DEFAULT_LITE_URL
+    )]
+    pub lite_url: String,
 }
 
 impl Default for FocusExtractorConfig {
@@ -795,6 +804,7 @@ impl Default for FocusExtractorConfig {
             focus_extractor_url: None,
             focus_extractor_model: None,
             focus_extractor_timeout: Duration::from_secs(10),
+            lite_url: crate::services::ember_lite::DEFAULT_LITE_URL.to_owned(),
         }
     }
 }

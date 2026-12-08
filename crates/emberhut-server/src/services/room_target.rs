@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use emberhut_api::ember_model::Provider;
+use emberhut_api::engine_setup::SetupEngine;
 use emberhut_api::room_target::{
     PinnedTarget, RoomTarget, RoomTargetChange, RoomTargetPage, TargetBadge, TargetHut,
     UnavailableModel,
@@ -462,41 +463,84 @@ impl RoomTargetService {
                     why: opt
                         .why
                         .unwrap_or_else(|| "Unavailable on the server".to_owned()),
+                    ..UnavailableModel::default()
                 })
                 .collect(),
             ResolvedTarget::Hut {
-                pinned, hut_label, ..
+                pinned,
+                hut_label,
+                online,
+                ..
             } => {
-                let engines = self.inner.parts.runners.engines(&pinned.machine);
+                let machine = pinned.machine.as_str();
+                let engines = self.inner.parts.runners.engines(machine);
                 options
                     .into_iter()
-                    .filter_map(|opt| match opt.provider {
-                        Provider::Gemini if !engines.acp => Some(UnavailableModel {
-                            model: opt.model,
-                            why: format!("{hut_label}'s runner has no ACP agent"),
-                        }),
-                        Provider::Gemini
-                            if !engines.acp_models.is_empty()
-                                && !engines.acp_models.contains(&opt.model) =>
-                        {
-                            Some(UnavailableModel {
-                                model: opt.model,
-                                why: format!(
-                                    "{hut_label}'s ACP agent does not offer {}",
-                                    opt.label
-                                ),
-                            })
-                        }
-                        Provider::Claude if engines.claude_accounts == Some(false) => {
-                            Some(UnavailableModel {
-                                model: opt.model,
-                                why: format!("{hut_label} has no signed-in Claude account"),
-                            })
-                        }
-                        _ => None,
+                    .filter_map(|opt| {
+                        let (engine, why) = match opt.provider {
+                            Provider::Gemini if !engines.acp => (
+                                SetupEngine::Acp,
+                                format!("Gemini isn't set up on {hut_label} yet"),
+                            ),
+                            Provider::Gemini
+                                if !engines.acp_models.is_empty()
+                                    && !engines.acp_models.contains(&opt.model) =>
+                            {
+                                return Some(UnavailableModel {
+                                    why: format!(
+                                        "{} isn't offered by Gemini on {hut_label}",
+                                        opt.label
+                                    ),
+                                    machine: Some(machine.to_owned().into()),
+                                    device_label: Some(hut_label.clone()),
+                                    ..self.fallback(machine, SetupEngine::Acp, opt.model)
+                                });
+                            }
+                            Provider::Claude if engines.claude_installed == Some(false) => (
+                                SetupEngine::Claude,
+                                format!("Claude isn't set up on {hut_label} yet"),
+                            ),
+                            Provider::Claude if engines.claude_accounts == Some(false) => (
+                                SetupEngine::Claude,
+                                format!("Claude isn't signed in on {hut_label}"),
+                            ),
+                            _ => return None,
+                        };
+                        Some(UnavailableModel {
+                            why,
+                            missing_engine: Some(engine),
+                            machine: Some(machine.to_owned().into()),
+                            device_label: Some(hut_label.clone()),
+                            can_auto_setup: *online,
+                            ..self.fallback(machine, engine, opt.model)
+                        })
                     })
                     .collect()
             }
+        }
+    }
+
+    /// `model` unavailable, with another online device than `machine` that runs `engine`'s
+    /// models already, when there is one.
+    fn fallback(&self, machine: &str, engine: SetupEngine, model: String) -> UnavailableModel {
+        let runners = &self.inner.parts.runners;
+        let ready = runners.machines().into_iter().find(|other| {
+            if other == machine || !self.inner.parts.links.is_connected(other) {
+                return false;
+            }
+            let engines = runners.engines(other);
+            match engine {
+                SetupEngine::Acp => engines.acp,
+                SetupEngine::Claude => {
+                    engines.claude_accounts == Some(true) && engines.claude_installed != Some(false)
+                }
+            }
+        });
+        UnavailableModel {
+            model,
+            fallback_label: ready.as_deref().map(|other| runners.place(other)),
+            fallback_machine: ready.map(Into::into),
+            ..UnavailableModel::default()
         }
     }
 
@@ -832,7 +876,12 @@ mod tests {
             page.unavailable,
             vec![UnavailableModel {
                 model: "gemini-3-pro".to_owned(),
-                why: "workstation's runner has no ACP agent".to_owned(),
+                why: "Gemini isn't set up on workstation yet".to_owned(),
+                missing_engine: Some(SetupEngine::Acp),
+                machine: Some("workstation".to_owned().into()),
+                device_label: Some("workstation".to_owned()),
+                can_auto_setup: true,
+                ..UnavailableModel::default()
             }]
         );
         let history = db

@@ -4,7 +4,7 @@ use garde::Validate;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::semantic::ExtractionMode;
+use crate::semantic::{ExtractionMode, FocusReadingMode};
 
 /// Query parameters for `GET /api/plugins/focus/state`.
 #[derive(Clone, Debug, Default, Deserialize, IntoParams, ToSchema, Validate)]
@@ -199,10 +199,18 @@ pub struct FocusRoomStateResponse {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FocusExtractionStatusView {
-    /// `perceive_local`, `llm_structured` or `manual_and_tasks_only`.
+    /// The mode in effect now: `auto_lite`, `perceive_local`, `custom_endpoint`,
+    /// `llm_structured` or `manual_and_tasks_only`.
     pub mode: ExtractionMode,
-    /// Short label for the mode (`Perceive`, `Semantic model`, `Tasks & Manual`).
+    /// The mode the owner chose (none on a host without a reading switch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configured_mode: Option<FocusReadingMode>,
+    /// Short label for the mode in effect (`Auto · Ember Lite`, `Local · Perceive`,
+    /// `Custom model`, `Tasks & Manual`).
     pub label: String,
+    /// Why the chosen mode isn't the one in effect, in plain words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
     /// Perceive observes turns with a live, calibrated backend.
     pub perceive_ready: bool,
     /// A structured model endpoint is configured.
@@ -421,4 +429,84 @@ pub struct FocusEdgeCreateRequest {
     /// Positive associative/rollup weight (`> 0.0`, defaults to `1.0`).
     #[garde(skip)]
     pub weight: Option<f64>,
+}
+
+/// `GET /api/plugins/focus/config`: how Focus reads messages, as the owner set it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a wire view: each flag is a separate fact the apps show"
+)]
+pub struct FocusConfigView {
+    /// The owner's choice.
+    pub mode: FocusReadingMode,
+    /// Where Ember Lite is reached.
+    pub lite_url: String,
+    /// Whether the hut holds a fresh sign-in for Ember Lite (kept in memory only).
+    pub signed_in: bool,
+    /// The custom endpoint's base address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_url: Option<String>,
+    /// The model asked for at the custom endpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_model: Option<String>,
+    /// Whether a key for the custom endpoint is saved (it is never sent back).
+    pub custom_key_saved: bool,
+    /// Whether the hut was started with an endpoint of its own (`--focus-extractor-url`).
+    pub set_by_server: bool,
+    /// Whether Perceive reads messages with a calibrated local model.
+    pub perceive_ready: bool,
+    /// What is in effect now.
+    pub status: FocusExtractionStatusView,
+}
+
+/// `PUT /api/plugins/focus/config` (and `POST /test`'s optional body).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusConfigUpdate {
+    /// The new choice.
+    pub mode: FocusReadingMode,
+    /// The custom endpoint's base address (`https://host/v1`; `/chat/completions` is added).
+    #[serde(default)]
+    pub custom_url: Option<String>,
+    /// The model to ask for there.
+    #[serde(default)]
+    pub custom_model: Option<String>,
+    /// A key for the custom endpoint, saved as a secret (write-only).
+    #[serde(default)]
+    pub custom_key: Option<String>,
+    /// Forget the saved custom key.
+    #[serde(default)]
+    pub clear_custom_key: bool,
+}
+
+/// `POST /api/plugins/focus/test`: whether the mode reads a sample message.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusTestResult {
+    /// It worked.
+    pub ok: bool,
+    /// The mode tested.
+    pub mode: FocusReadingMode,
+    /// What happened, in one plain sentence.
+    pub message: String,
+    /// How long the reading took.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latency_ms: Option<u64>,
+}
+
+impl Default for FocusExtractionStatusView {
+    fn default() -> Self {
+        Self {
+            mode: ExtractionMode::ManualAndTasksOnly,
+            configured_mode: None,
+            label: ExtractionMode::ManualAndTasksOnly.label().to_owned(),
+            hint: None,
+            perceive_ready: false,
+            structured_configured: false,
+            abstained_turns: 0,
+            last_abstain_reason: None,
+        }
+    }
 }

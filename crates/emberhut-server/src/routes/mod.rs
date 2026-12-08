@@ -38,6 +38,7 @@ mod dark;
 mod document;
 mod ember_model;
 mod ember_name;
+mod engine_setup;
 mod events;
 mod family;
 mod gmail;
@@ -187,6 +188,9 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(ember_name::name, ember_name::set_name))
         .routes(routes!(ember_model::model, ember_model::set_model))
         .routes(routes!(room_target::target, room_target::set_target))
+        .routes(routes!(engine_setup::start))
+        .routes(routes!(engine_setup::job))
+        .routes(routes!(engine_setup::lite_token))
         .routes(routes!(room_account::account, room_account::set_account))
         .routes(routes!(room_notifications::get, room_notifications::patch))
         .routes(routes!(nodes::card, nodes::set_card))

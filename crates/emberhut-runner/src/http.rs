@@ -1,7 +1,7 @@
 //! The runner's HTTP API, which its server calls with the runner's token: open a session, send
 //! it a turn, stop or interrupt it, change its settings, read its transcript or watch it live,
 //! the folders and branches for a new session, the accounts and their use, the background jobs,
-//! files in and out, and the switched-off MCP servers and skills. `/health` answers without the
+//! files in and out, the switched-off MCP servers and skills, and guided engine setup. `/health` answers without the
 //! token. A refusal is a status and `{ "error": "<words for a person>" }`.
 //!
 //! The routes are the runner protocol's (ADR 0017), not the server's documented API, so they
@@ -50,6 +50,8 @@ pub struct Api {
     pub machine: Arc<Mutex<Option<Value>>>,
     /// When the runner started.
     pub started: String,
+    /// Guided engine setup's jobs.
+    pub setup: Arc<crate::setup::EngineSetup>,
 }
 
 /// The API as a router: everything goes to one handler.
@@ -217,6 +219,7 @@ async fn route(
                 &json!({ "ok": true, "removed": gone.is_some(), "accounts": api.accounts.summary() }),
             ))
         }
+        (_, p) if p.starts_with("/engines/") => engines(api, method, p, body).await,
         ("GET", "/jobs") => Ok(ok(&crate::jobs::scan(api.config.job_labels.as_ref()).await)),
         ("POST", "/jobs/stop") => stop_job(&json_body(body).await?).await,
         ("GET", "/files") => send_file(api, q).await,
@@ -248,6 +251,31 @@ async fn route(
             }
             session(api, id, action, method, q, headers, body).await
         }
+    }
+}
+
+/// Guided engine setup: the machine's report, starting a setup, and following one.
+async fn engines(api: &Api, method: &Method, path: &str, body: Body) -> Result<Response, Refused> {
+    match (method.as_str(), path) {
+        ("GET", "/engines/doctor") => Ok(ok(&crate::setup::doctor(
+            &api.config,
+            api.sessions.engines(),
+        )
+        .await)),
+        ("POST", "/engines/setup") => {
+            let parts = crate::setup::SetupParts {
+                config: Arc::clone(&api.config),
+                engines: api.sessions.engines().clone(),
+                accounts: Arc::clone(&api.accounts),
+            };
+            Ok(ok(&api.setup.start(parts, &json_body(body).await?)?))
+        }
+        ("GET", p) if p.starts_with("/engines/setup/") => api
+            .setup
+            .job(&p["/engines/setup/".len()..])
+            .map(|job| ok(&job))
+            .ok_or_else(|| Refused::missing("no such setup")),
+        _ => Err(Refused::missing("not found")),
     }
 }
 

@@ -251,6 +251,9 @@ pub struct RunnerEngines {
     /// Whether `GET /accounts` has been read cleanly: `Some(true)` if at least one enabled,
     /// logged-in Claude account exists, `Some(false)` if none do, `None` if not checked yet.
     pub claude_accounts: Option<bool>,
+    /// Whether Claude Code is installed there (`Some(false)`: the runner looked and didn't
+    /// find it; `None`: it didn't say).
+    pub claude_installed: Option<bool>,
 }
 
 /// Late-bound dependencies for mirroring runner session turns and traces into linked task
@@ -1796,6 +1799,21 @@ impl RunnerService {
         Ok(None)
     }
 
+    /// One request to `machine`'s runner, for guided engine setup.
+    ///
+    /// # Errors
+    ///
+    /// [`RunnerError`].
+    pub async fn runner_call(
+        &self,
+        machine: &str,
+        verb: Verb,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, RunnerError> {
+        self.parts.api.call(machine, verb, path, body).await
+    }
+
     /// Whether the runner on `machine` says it has an ACP agent (`GET /info`'s `engines`).
     async fn runs_acp(&self, machine: &str) -> bool {
         let Ok(info) = self.parts.api.call(machine, Verb::Get, "/info", None).await else {
@@ -2086,8 +2104,12 @@ fn account_of(machine: &str, item: &Value) -> Option<AccountUse> {
 fn parse_engines(answer: &Value, accounts: &[AccountUse]) -> RunnerEngines {
     let mut acp = false;
     let mut acp_models = Vec::new();
+    let mut claude_installed = None;
     if let Some(engines) = answer.get("engines").and_then(Value::as_array) {
         for engine in engines {
+            if engine.get("kind").and_then(Value::as_str) == Some("claude") {
+                claude_installed = engine.get("installed").and_then(Value::as_bool);
+            }
             if engine.get("kind").and_then(Value::as_str) != Some("acp") {
                 continue;
             }
@@ -2112,6 +2134,7 @@ fn parse_engines(answer: &Value, accounts: &[AccountUse]) -> RunnerEngines {
         acp,
         acp_models,
         claude_accounts: Some(has_claude),
+        claude_installed,
     }
 }
 

@@ -481,6 +481,14 @@ async fn dependencies(
         assistant(config, db, &clock, bridge.as_ref())?;
     let zone = time_zone(config.time_zone.as_deref());
     let voice = Arc::new(openai_voice(config, http.clone()));
+    let ember_lite =
+        services::ember_lite::EmberLite::new(http.clone(), &config.focus_extractor.lite_url);
+    let focus_reader = services::focus_extraction::FocusReader::new(
+        &config.focus_extractor,
+        &config.secrets_dir,
+        &http,
+        ember_lite.clone(),
+    );
     Ok(Dependencies {
         ember_models,
         agent_permission_override: permission_override(config),
@@ -590,11 +598,9 @@ async fn dependencies(
                 .map(std::path::PathBuf::from),
         )),
         agent_bridge: bridge,
-        plugins: plugins::builtin_plugins_with(services::focus_extraction::structured_extractor(
-            &config.focus_extractor,
-            &config.secrets_dir,
-            &http,
-        )),
+        plugins: plugins::builtin_plugins_reading(&focus_reader),
+        focus_reader: Some(focus_reader),
+        ember_lite,
         ..Dependencies::default()
     })
 }

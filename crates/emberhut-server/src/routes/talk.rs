@@ -49,8 +49,16 @@ use crate::extract::{Valid, Viewer};
 pub(super) async fn talk(
     State(app): State<AppState>,
     _viewer: Viewer,
+    headers: axum::http::HeaderMap,
     Valid(request): Valid<TalkRequest>,
 ) -> Result<Json<TalkReply>, ApiError> {
+    // An app may forward its fresh sign-in with the turn, for Ember Lite (kept in memory).
+    if let Some(token) = headers
+        .get(crate::services::ember_lite::LITE_TOKEN_HEADER)
+        .and_then(|v| v.to_str().ok())
+    {
+        app.ember_lite().set_token(Some(token));
+    }
     // Only files the server stored are taken; the others are dropped, as on the reference
     // server.
     let files = app.uploads().attachments(&request.files).await?;

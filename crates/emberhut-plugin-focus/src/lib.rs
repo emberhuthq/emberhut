@@ -163,7 +163,11 @@ impl EmberhutPlugin for FocusPlugin {
     }
 
     fn init<'a>(&'a self, ctx: &'a PluginContext) -> BoxFuture<'a, Result<(), PluginError>> {
-        Box::pin(async move { self.service.init(ctx) })
+        Box::pin(async move {
+            self.service.init(ctx)?;
+            self.service.load_reading().await;
+            Ok(())
+        })
     }
 
     fn register_tools(&self, registry: &mut PluginToolRegistrar<'_>) -> Result<(), PluginError> {
