@@ -13,7 +13,7 @@ export interface ListRowProps extends Omit<ButtonHTMLAttributes<HTMLButtonElemen
   ref?: Ref<HTMLButtonElement>;
 }
 
-/** Navigation/list row: r10, flat hover tint, neutral selected tint (no accent bar). */
+/** Navigation/list row: r8; quiet secondary ink at rest, the active row bright and semibold on the focal fill and bar. */
 export function ListRow({
   title,
   subtitle,
@@ -36,7 +36,9 @@ export function ListRow({
         "group relative flex w-full items-center gap-2 rounded-[var(--eh-radius-row)] px-2.5 text-left transition-colors duration-100",
         "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-focus-ring)]",
         compact ? "min-h-[28px] py-1" : "min-h-[32px] py-1",
-        selected ? "eh-nav-active text-[var(--eh-text)] font-medium" : "text-[var(--eh-text)] hover:bg-[var(--eh-nav-hover)]",
+        selected
+          ? "eh-nav-active text-[var(--eh-text)]"
+          : "text-[var(--eh-text-secondary)] hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]",
         "disabled:pointer-events-none disabled:opacity-45",
         className,
       )}
@@ -48,7 +50,7 @@ export function ListRow({
         </span>
       )}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn("truncate text-list", selected ? "font-semibold" : "font-medium")}>{title}</span>
+        <span className={cn("truncate text-list", selected && "font-semibold")}>{title}</span>
         {subtitle && <span className="truncate text-caption text-[var(--eh-text-faint)]">{subtitle}</span>}
       </span>
       {unread && <span aria-label="Unread" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--eh-focal)]" />}

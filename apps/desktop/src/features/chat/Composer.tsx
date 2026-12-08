@@ -19,7 +19,7 @@ export interface ComposerProps {
   isWorking: boolean;
   voiceSupported: boolean;
   onPickFilesRequest?: () => Promise<void>;
-  /** `stacked`: the 104px Ask Home composer. `compact` (default): the 44px single-row thread composer. */
+  /** Both are the 2-zone card: `stacked` gives Ask Home a taller text zone; `compact` (default) is the thread composer. */
   variant?: "stacked" | "compact";
   placeholder?: string;
   inputRef?: Ref<HTMLTextAreaElement>;
@@ -171,7 +171,7 @@ function ComposerAttachmentItem({ attachment, onRemove }: { attachment: Composer
   );
 }
 
-/** The r20 composer (stacked on Ask Home, single-row in threads) supporting integrated quote/attachment strip, auto-grow textarea, inline runtime selector, dictation, and Queue/Interrupt toggle. */
+/** The r20 2-zone card composer (a taller text zone on Ask Home) supporting integrated quote/attachment strip, auto-grow textarea, inline runtime selector, dictation, and Queue/Interrupt toggle. */
 export function Composer({
   roomId,
   roomName,
@@ -582,7 +582,7 @@ export function Composer({
       aria-label={`Message ${roomName}`}
       placeholder={resolvedPlaceholder}
       rows={1}
-      maxRows={60}
+      maxRows={8}
       value={draft}
       onChange={(e) => store.getState().setDraft(roomId, e.target.value)}
       onSubmitEnter={() => {
@@ -592,10 +592,8 @@ export function Composer({
           .catch(() => undefined);
       }}
       className={cn(
-        "min-w-0 flex-1 gap-0 [&_textarea]:max-h-[40vh] [&_textarea]:overflow-y-auto [&_textarea]:rounded-none [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:text-chat [&_textarea]:text-[var(--eh-text-primary)] [&_textarea]:shadow-none [&_textarea]:placeholder:text-[var(--eh-text-tertiary)] [&_textarea]:focus:ring-0 [&_textarea]:focus-visible:outline-none",
-        stacked
-          ? "[&_textarea]:min-h-[56px] [&_textarea]:px-[9px] [&_textarea]:pt-1.5 [&_textarea]:pb-0"
-          : "[&_textarea]:min-h-[32px] [&_textarea]:px-[8px] [&_textarea]:py-[5px] [&_textarea]:leading-[22px]",
+        "eh-composer-input min-w-0 flex-1 gap-0 [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:focus:ring-0",
+        stacked && "eh-composer-tall",
       )}
     />
   );
@@ -628,16 +626,16 @@ export function Composer({
         }}
       />
 
-      {/* Plane 2: r20 shell, 6px padding, a 1px heavy ring, a top highlight and a soft float lift, no focus glow; it grows to 40% of the window, then scrolls. */}
+      {/*
+        Plane 2, a 2-zone card: a roomy auto-growing text zone over a quiet toolbar, a 1px heavy ring that turns
+        focal while you write, a top highlight and a soft float lift. It grows to 8 lines, then scrolls.
+      */}
       <div
         data-testid="composer-shell"
-        className={cn(
-          "mx-auto flex w-full max-w-column flex-col rounded-[var(--eh-radius-composer)] bg-[var(--eh-composer-bg)] p-[6px] eh-composer-plane",
-          stacked ? "min-h-[104px]" : "min-h-[44px]",
-        )}
+        className="eh-composer-plane mx-auto flex w-full max-w-column flex-col rounded-[var(--eh-radius-composer)] bg-[var(--eh-composer-bg)]"
       >
         {replies.length > 0 && (
-          <div data-testid="composer-reply-strip" className="flex items-start gap-2 px-1 pt-1 pb-1.5">
+          <div data-testid="composer-reply-strip" className="flex items-start gap-2 px-3 pt-3 pb-0.5">
             <div
               data-testid="composer-reply-list"
               className="flex min-w-0 flex-1 flex-nowrap items-stretch gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]"
@@ -668,7 +666,7 @@ export function Composer({
         )}
 
         {attachments.length > 0 && (
-          <div data-testid="composer-attachments-strip" className="flex flex-wrap items-center gap-2 px-1.5 pt-1 pb-2">
+          <div data-testid="composer-attachments-strip" className="flex flex-wrap items-center gap-2 px-3.5 pt-2.5 pb-1">
             {attachments.map((att) => (
               <ComposerAttachmentItem key={att.id} attachment={att} onRemove={() => store.getState().removeAttachment(roomId, att.id)} />
             ))}
@@ -676,7 +674,7 @@ export function Composer({
         )}
 
         {recording ? (
-          <div data-testid="dictation-recording-bar" className="flex min-h-9 items-center justify-between gap-3 px-1">
+          <div data-testid="dictation-recording-bar" className="flex items-center justify-between gap-3 px-4 py-3.5">
             <IconButton
               size="sm"
               variant="ghost"
@@ -695,10 +693,12 @@ export function Composer({
               Transcribe
             </Button>
           </div>
-        ) : stacked ? (
+        ) : (
           <>
+            {/* Zone 1: the roomy text zone. */}
             {input}
-            <div className="mt-1 flex items-center gap-1">
+            {/* Zone 2: attach and templates on the left; model, context, queue mode, dictation and the action on the right. */}
+            <div className="flex items-center gap-1 px-2.5 pt-1 pb-2.5">
               {attachButton}
               {templatesButton}
               <span className="flex-1" />
@@ -709,18 +709,6 @@ export function Composer({
               {primaryAction}
             </div>
           </>
-        ) : (
-          <div className="flex items-end gap-1">
-            {attachButton}
-            {input}
-            <div className="flex shrink-0 items-center gap-1">
-              <RuntimeCapsule roomId={roomId} isMac={isMac} variant="inline" popoverSide="top" />
-              <ContextIndicator roomId={roomId} />
-              {busyToggle}
-              {dictateButton}
-              {primaryAction}
-            </div>
-          </div>
         )}
       </div>
     </div>

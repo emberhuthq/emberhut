@@ -852,7 +852,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
           )}
         >
           <div className="flex items-center gap-2">
-            <h1 className="text-body font-semibold tracking-[-0.015em] text-[var(--eh-text)]">Needs you</h1>
+            <h1 className="text-body font-bold tracking-[-0.02em] text-[var(--eh-text)]">Needs you</h1>
             {isCompletelyEmpty ? (
               <Badge tone="success" dot data-testid="header-urgent-count">
                 All clear

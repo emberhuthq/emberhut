@@ -257,10 +257,11 @@ describe("Theme tokens and WCAG AA contrast", () => {
     expect(light["--eh-agent-hue-6"]).toBe("hsl(200 65% 48%)");
 
     const warm = tokensToCssVars(monochromeDark, "dark", { preset: "monochrome" });
-    expect(warm["--eh-bg"]).toBe("#111317");
+    expect(warm["--eh-bg"]).toBe("#0B0C0F");
+    expect(warm["--eh-sidebar-bg"]).toBe("#12141A");
     expect(warm["--eh-surface"]).toBe(warm["--eh-desktop-content"]);
     expect(warm["--eh-brand"]).toBe("#ECEEF2");
-    expect(warm["--eh-surface-l4"]).toBe("#2B313D");
+    expect(warm["--eh-surface-l4"]).toBe("#292F3E");
     // The earlier ink names follow the quiet tiers, and high contrast lifts tertiary to secondary.
     expect(warm["--eh-text"]).toBe(QUIET_PALETTES["warm-dark"].textPrimary);
     expect(warm["--eh-text-muted"]).toBe(QUIET_PALETTES["warm-dark"].textSecondary);
@@ -312,9 +313,10 @@ describe("Theme tokens and WCAG AA contrast", () => {
         expect(oklchLightness(p.textSecondary) - oklchLightness(p.textTertiary), `${id} secondary to tertiary`).toBeGreaterThanOrEqual(
           0.07,
         );
-        // A deep floor: the canvas lifts off the sidebar and the ladder climbs from it in order.
+        // Focus polarity: the reading canvas is the deepest ground, framed by a lighter sidebar, and the ladder climbs
+        // from it in order.
         const steps = [text.panel, text.l1, text.l2, text.l3, selected.l4].map((g) => oklchLightness(hex(g)));
-        expect(steps[0]! - oklchLightness(hex(text.sidebar)), `${id} canvas above sidebar`).toBeGreaterThanOrEqual(0.025);
+        expect(oklchLightness(hex(text.sidebar)) - steps[0]!, `${id} canvas below sidebar`).toBeGreaterThanOrEqual(0.025);
         for (let i = 1; i < steps.length; i += 1) {
           expect(steps[i]! - steps[i - 1]!, `${id} ladder step ${i}`).toBeGreaterThanOrEqual(0.02);
         }

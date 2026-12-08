@@ -280,7 +280,7 @@ export function SessionDetailPage({ sessionId, agentId, transcript, isMac, onOpe
               {linkedTask != null ? "Task" : "Tasks"}
             </Button>
 
-            <h1 className="truncate text-chat font-semibold tracking-[-0.015em] text-[var(--eh-text)]">{head?.title ?? sessionId}</h1>
+            <h1 className="truncate text-chat font-bold tracking-[-0.02em] text-[var(--eh-text)]">{head?.title ?? sessionId}</h1>
 
             <Badge tone={isRunning ? "info" : "neutral"} dot={isRunning}>
               {head?.status ?? "idle"}

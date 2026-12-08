@@ -217,7 +217,7 @@ export function ScheduledPage({ embedded = false }: ScheduledPageProps = {}) {
     <div className={cn("flex flex-col", embedded ? "gap-4" : "mx-auto w-full max-w-[920px] gap-5")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          {!embedded && <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Scheduled</h1>}
+          {!embedded && <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Scheduled</h1>}
           <p className="text-caption text-[var(--eh-text-muted)]">
             Every room’s watches, check-ins, and recurring routines, soonest first.
           </p>

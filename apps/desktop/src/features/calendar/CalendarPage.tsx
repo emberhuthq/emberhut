@@ -257,7 +257,7 @@ export function CalendarPage() {
               onClick={() => stepRange(1)}
             />
           </div>
-          <h1 className="text-chat font-semibold tracking-[-0.015em] text-[var(--eh-text)]">{range.title}</h1>
+          <h1 className="text-chat font-bold tracking-[-0.02em] text-[var(--eh-text)]">{range.title}</h1>
           <Badge tone="neutral" variant="outline">
             {timezoneLabel}
           </Badge>

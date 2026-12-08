@@ -65,12 +65,12 @@ export const Markdown = memo(function Markdown({
 });
 
 /**
- * A heading in the chat voice steps above its 14.5/22 prose: 19/26 (#), 16/22 (##), then 14.5/22 semibold. Elsewhere a
- * heading is its variant's size in semibold.
+ * A heading in the chat voice steps above its 14.5/22 prose: 19/26 bold (#), 16/22 semibold (##), then 14.5/22
+ * semibold. Elsewhere a heading is its variant's size in semibold.
  */
 export function headingStyle(variant: TypeVariant, level: number): TextStyle {
   if (variant !== "chat") return { fontWeight: "600" };
-  if (level <= 1) return { fontWeight: "600", fontSize: 19, lineHeight: 26, letterSpacing: -0.3 };
+  if (level <= 1) return { fontWeight: "700", fontSize: 19, lineHeight: 26, letterSpacing: -0.38 };
   if (level === 2) return { fontWeight: "600", fontSize: 16, lineHeight: 22, letterSpacing: -0.2 };
   return { fontWeight: "600", fontSize: 14.5, lineHeight: 22, letterSpacing: -0.1 };
 }
@@ -251,7 +251,7 @@ function SpanText({
   onLink: (url: string) => void;
 }) {
   const style: TextStyle = {
-    ...(span.bold ? { fontWeight: "600" } : {}),
+    ...(span.bold ? { fontWeight: "700" } : {}),
     ...(span.italic ? { fontStyle: "italic" } : {}),
     ...(span.code ? { fontFamily: monoFont, backgroundColor: codeFill } : {}),
     ...(span.link ? { color: linkColor, textDecorationLine: "underline" } : {}),

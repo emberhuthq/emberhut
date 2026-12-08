@@ -103,8 +103,9 @@ const DARK_AGENT_HUES = [
 /*
  * Perceptual contract (theme.test.ts holds every theme to it, in APCA Lc and OKLCH lightness L):
  * - Dark themes: primary ink |Lc| 90-102 (fluent, no halation), secondary 48-66 and at least 0.21 L below primary,
- *   tertiary 35-48 and at least 0.07 L below secondary, on every ground from the sidebar to L4. The canvas sits at
- *   least 0.025 L above the sidebar and L1 < L2 < L3 < L4 climb in near-even steps.
+ *   tertiary 35-48 and at least 0.07 L below secondary, on every ground from the sidebar to L4. The reading canvas
+ *   is the deepest ground, at least 0.025 L below the framing sidebar, and L1 < L2 < L3 < L4 climb from it in
+ *   near-even steps.
  * - Light: primary Lc 98+ on the reading grounds, secondary 65-82 (0.22 L above primary), tertiary 50-66 (0.07 L
  *   above secondary) on every ground; the sidebar is tinted below the white canvas.
  * Grounds are cool-neutral slate (OKLCH hue ~265, chroma under 0.025), never warm grey.
@@ -165,16 +166,16 @@ const light: QuietPalette = {
   desktopRaisedHigh: "#FFFFFF",
 };
 
-/** The default dark theme: ink on deep cool obsidian. */
+/** The default dark theme: ink on a deep obsidian reading canvas, framed by a lighter slate sidebar. */
 const warmDark: QuietPalette = {
-  bgPrimary: "#111317",
-  bgSecondary: "#0B0C0F",
-  bgTertiary: "#171A20",
+  bgPrimary: "#0B0C0F",
+  bgSecondary: "#12141A",
+  bgTertiary: "#14161D",
   bgScrim: "rgba(5, 6, 8, 0.8)",
-  surfaceL1: "#171A20",
-  surfaceL2: "#1D2129",
-  surfaceL3: "#242933",
-  surfaceL4: "#2B313D",
+  surfaceL1: "#14161D",
+  surfaceL2: "#1B1E27",
+  surfaceL3: "#222632",
+  surfaceL4: "#292F3E",
   borderLight: "rgba(210, 220, 240, 0.07)",
   borderDefault: "rgba(210, 220, 240, 0.12)",
   borderHeavy: "rgba(210, 220, 240, 0.22)",
@@ -192,16 +193,16 @@ const warmDark: QuietPalette = {
   cta: "#5B5CE6",
   ctaHover: "#6B6CF0",
   ctaFg: "#FFFFFF",
-  controlRest: "#1D2129",
-  controlFill: "#1D2129",
-  controlFillHover: "#242933",
-  controlActive: "#2B313D",
+  controlRest: "#1B1E27",
+  controlFill: "#1B1E27",
+  controlFillHover: "#222632",
+  controlActive: "#292F3E",
   controlEdge: "rgba(210, 220, 240, 0.18)",
   controlOff: "rgba(210, 220, 240, 0.32)",
   navHover: "rgba(210, 220, 240, 0.06)",
-  popoverBg: "#1A1D24",
-  toastBg: "#1A1D24",
-  inputBg: "#0D0F12",
+  popoverBg: "#181B22",
+  toastBg: "#181B22",
+  inputBg: "#08090B",
   statusSuccess: "hsl(140 40% 62%)",
   statusWarning: "hsl(40 72% 62%)",
   statusError: "hsl(0 85% 70%)",
@@ -215,24 +216,24 @@ const warmDark: QuietPalette = {
   statusErrorText: "hsl(2 90% 81%)",
   statusInfoText: "hsl(213 85% 80%)",
   agentHues: DARK_AGENT_HUES,
-  desktopChrome: "#0B0C0F",
-  desktopSidebar: "#0B0C0F",
-  desktopContent: "#111317",
-  desktopRaised: "#171A20",
-  desktopRaisedHigh: "#1D2129",
+  desktopChrome: "#12141A",
+  desktopSidebar: "#12141A",
+  desktopContent: "#0B0C0F",
+  desktopRaised: "#14161D",
+  desktopRaisedHigh: "#1B1E27",
 };
 
-/** True OLED black chrome with an off-white (anti-halation) ink. */
+/** True OLED black where you read, framed by a charcoal sidebar, with an off-white (anti-halation) ink. */
 const pureBlack: QuietPalette = {
   ...warmDark,
   bgPrimary: "#000000",
-  bgSecondary: "#000000",
-  bgTertiary: "#121317",
+  bgSecondary: "#0D0E12",
+  bgTertiary: "#0E1015",
   bgScrim: "rgba(0, 0, 0, 0.8)",
-  surfaceL1: "#121317",
-  surfaceL2: "#1A1C21",
-  surfaceL3: "#22252C",
-  surfaceL4: "#2B2F38",
+  surfaceL1: "#0E1015",
+  surfaceL2: "#161921",
+  surfaceL3: "#1E222C",
+  surfaceL4: "#272C38",
   borderLight: "rgba(255, 255, 255, 0.07)",
   borderDefault: "rgba(255, 255, 255, 0.13)",
   borderHeavy: "rgba(255, 255, 255, 0.22)",
@@ -244,15 +245,15 @@ const pureBlack: QuietPalette = {
   brandFg: "#0A0B0D",
   brandAccent: "#8B9099",
   brandAccentBg: "rgba(255, 255, 255, 0.09)",
-  controlRest: "#1A1C21",
-  controlFill: "#1A1C21",
-  controlFillHover: "#22252C",
-  controlActive: "#2B2F38",
+  controlRest: "#161921",
+  controlFill: "#161921",
+  controlFillHover: "#1E222C",
+  controlActive: "#272C38",
   controlEdge: "rgba(255, 255, 255, 0.18)",
   controlOff: "rgba(255, 255, 255, 0.32)",
   navHover: "rgba(255, 255, 255, 0.06)",
-  popoverBg: "#15161A",
-  toastBg: "#15161A",
+  popoverBg: "#121419",
+  toastBg: "#121419",
   inputBg: "#050608",
   statusSuccess: "hsl(146 30% 59%)",
   statusWarning: "hsl(37 55% 60%)",
@@ -265,18 +266,18 @@ const pureBlack: QuietPalette = {
   statusWarningText: "hsl(37 62% 70%)",
   statusErrorText: "hsl(0 70% 80%)",
   statusInfoText: "hsl(213 80% 78%)",
-  desktopChrome: "#000000",
-  desktopSidebar: "#000000",
-  desktopContent: "#090A0D",
-  desktopRaised: "#121317",
-  desktopRaisedHigh: "#1A1C21",
+  desktopChrome: "#0D0E12",
+  desktopSidebar: "#0D0E12",
+  desktopContent: "#000000",
+  desktopRaised: "#0E1015",
+  desktopRaisedHigh: "#161921",
 };
 
-/** Cool deep translucent slate panes over the ambient field; toasts and the brand action stay opaque. */
+/** A deep translucent reading pane beside a lighter frosted sidebar over the ambient field; toasts and actions stay opaque. */
 const liquidGlass: QuietPalette = {
   ...warmDark,
-  bgPrimary: "rgba(24, 27, 33, 0.78)",
-  bgSecondary: "rgba(8, 9, 12, 0.75)",
+  bgPrimary: "rgba(8, 9, 12, 0.86)",
+  bgSecondary: "rgba(30, 34, 42, 0.72)",
   bgTertiary: "rgba(220, 228, 245, 0.08)",
   bgScrim: "rgba(4, 5, 8, 0.7)",
   surfaceL1: "rgba(33, 37, 46, 0.82)",
@@ -290,6 +291,8 @@ const liquidGlass: QuietPalette = {
   textSecondary: "#A6ACB9",
   textTertiary: "#8B92A1",
   brandAccentBg: "rgba(220, 228, 245, 0.12)",
+  // A touch lighter so the active-row icon still reads on the frosted sidebar under the brightest glow.
+  focal: "#8B95F9",
   controlRest: "rgba(220, 228, 245, 0.06)",
   controlFill: "rgba(220, 228, 245, 0.06)",
   controlFillHover: "rgba(220, 228, 245, 0.1)",
@@ -299,9 +302,9 @@ const liquidGlass: QuietPalette = {
   popoverBg: "rgba(22, 25, 31, 0.66)",
   toastBg: "#16181E",
   inputBg: "rgba(0, 0, 0, 0.22)",
-  desktopChrome: "rgba(8, 9, 12, 0.75)",
-  desktopSidebar: "rgba(8, 9, 12, 0.75)",
-  desktopContent: "rgba(24, 27, 33, 0.78)",
+  desktopChrome: "rgba(30, 34, 42, 0.72)",
+  desktopSidebar: "rgba(30, 34, 42, 0.72)",
+  desktopContent: "rgba(8, 9, 12, 0.86)",
   desktopRaised: "rgba(33, 37, 46, 0.82)",
   desktopRaisedHigh: "rgba(40, 45, 55, 0.84)",
 };

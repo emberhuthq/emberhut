@@ -456,7 +456,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
             <EmberMark variant="compact" size={36} state={localSetup === "starting" ? "working" : "idle"} />
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-section-title font-semibold tracking-tight text-[var(--eh-text)]">Welcome to Emberhut</h1>
+                <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Welcome to Emberhut</h1>
                 <Badge
                   data-testid="onboarding-local-status"
                   tone={localSetup === "ready" ? "success" : localSetup === "error" ? "warn" : "info"}

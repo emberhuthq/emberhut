@@ -182,7 +182,7 @@ export function ApprovalsPage() {
       {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-6 py-3">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-chat font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Approvals</h1>
+          <h1 className="text-chat font-bold tracking-[-0.02em] text-[var(--eh-text)]">Approvals</h1>
           <Badge tone={counts.pending > 0 ? "danger" : "neutral"} dot={counts.pending > 0}>
             {counts.pending} pending
           </Badge>

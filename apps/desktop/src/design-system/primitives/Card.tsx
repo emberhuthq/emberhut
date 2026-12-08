@@ -33,7 +33,7 @@ export function CardHeader({ className, ...rest }: HTMLAttributes<HTMLDivElement
 }
 
 export function CardTitle({ className, ...rest }: HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn("text-body font-semibold text-[var(--eh-text)]", className)} {...rest} />;
+  return <h3 className={cn("text-body font-semibold tracking-[-0.015em] text-[var(--eh-text)]", className)} {...rest} />;
 }
 
 export function CardDescription({ className, ...rest }: HTMLAttributes<HTMLParagraphElement>) {

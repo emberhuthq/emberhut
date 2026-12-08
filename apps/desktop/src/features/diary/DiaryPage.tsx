@@ -210,7 +210,7 @@ export function DiaryPage() {
       <div className="mx-auto flex w-full max-w-column flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Diary</h1>
+            <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Diary</h1>
             <p className="text-caption text-[var(--eh-text-muted)]">Daily quick notes stream with offline-first outbox sync.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

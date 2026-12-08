@@ -97,7 +97,7 @@ export function Dialog({ open, onOpenChange, title, description, size = "md", ch
           <div className="flex items-start justify-between gap-4 px-6 pt-6 pb-2">
             <div className="flex min-w-0 flex-col gap-1">
               {title && (
-                <h2 id={titleId} className="text-section-title font-semibold text-[var(--eh-text)]">
+                <h2 id={titleId} className="text-section-title font-semibold tracking-[-0.015em] text-[var(--eh-text)]">
                   {title}
                 </h2>
               )}

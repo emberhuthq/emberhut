@@ -212,9 +212,9 @@ export function SettingsPage({
                       aria-current={isActive ? "page" : undefined}
                       onClick={() => selectPane(item.id)}
                       className={cn(
-                        "relative flex h-[32px] items-center gap-2.5 rounded-[var(--eh-radius-row)] px-2.5 text-left text-list font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]",
+                        "relative flex h-[32px] items-center gap-2.5 rounded-[var(--eh-radius-row)] px-2.5 text-left text-list transition-colors focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]",
                         isActive
-                          ? "eh-nav-active text-[var(--eh-text)]"
+                          ? "eh-nav-active font-semibold text-[var(--eh-text)]"
                           : "text-[var(--eh-text-secondary)] hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]",
                       )}
                     >
@@ -239,7 +239,7 @@ export function SettingsPage({
           className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[16px] border border-[var(--eh-border-light)] bg-[var(--eh-surface)] shadow-xl"
         >
           <header className="eh-drag-region flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-[var(--eh-border-light)] px-6">
-            <h1 className="truncate text-body font-semibold text-[var(--eh-text)]">{active.label}</h1>
+            <h1 className="truncate text-body font-bold tracking-[-0.02em] text-[var(--eh-text)]">{active.label}</h1>
             <IconButton
               className="eh-no-drag"
               variant="ghost"

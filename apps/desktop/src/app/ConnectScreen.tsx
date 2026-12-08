@@ -238,7 +238,7 @@ export function ConnectScreen({
         <div className="flex flex-col items-center gap-3 text-center">
           <EmberMark variant="welcome" size={56} state={hutBusy || effectiveStatus?.running ? "working" : "idle"} alt="Emberhut" />
           <div>
-            <h1 className="text-page-title font-semibold tracking-[-0.025em] text-[var(--eh-text)]">Ready on this computer</h1>
+            <h1 className="text-page-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Ready on this computer</h1>
             <p className="mt-1 text-list text-[var(--eh-text-muted)]">
               Your private assistant workspace runs locally with zero setup required.
             </p>

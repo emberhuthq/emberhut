@@ -180,7 +180,7 @@ function renderInline(tokens: readonly Token[], keyPrefix: string, ctx: InlineRe
       case "strong": {
         const t = token as Tokens.Strong;
         return (
-          <strong key={key} className="font-semibold">
+          <strong key={key} className="font-bold">
             {renderInline(t.tokens, key, ctx)}
           </strong>
         );
@@ -286,7 +286,7 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, ctx: InlineRe
         const content = renderInline(t.tokens, key, ctx);
         const headingClass =
           t.depth === 1
-            ? "mt-4 mb-1.5 text-page-title font-semibold tracking-[-0.02em] first:mt-0"
+            ? "mt-4 mb-1.5 text-page-title font-bold tracking-[-0.02em] first:mt-0"
             : t.depth === 2
               ? "mt-3.5 mb-1.5 text-section-title font-semibold tracking-[-0.015em] first:mt-0"
               : "mt-3 mb-1 text-body font-semibold tracking-[-0.01em] first:mt-0";

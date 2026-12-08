@@ -133,7 +133,7 @@ export function GoalsPage() {
       <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Goals</h1>
+            <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Goals</h1>
             <p className="text-caption text-[var(--eh-text-muted)]">
               Ranked weekly targets, progress rings, live status lines, and aligned projects.
             </p>

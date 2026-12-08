@@ -3,7 +3,8 @@
 /*
  * Type roles (the only font sizes features may use): page title, section title, body, list,
  * caption, micro (the 11px floor), and the 14/22 chat prose voice. Headings always sit above the
- * prose they head (20 > 15.5 > 14). Weights stop at 600. Every role is in px against a true 16px
+ * prose they head (20 > 15.5 > 14). Weights: 400 prose, 600 subheads and labels, 700 for H1, page titles and
+ * strong emphasis only. Every role is in px against a true 16px
  * root, so Tailwind's rem spacing and these sizes stay in one proportion.
  */
 @theme {
@@ -646,6 +647,32 @@
   .eh-recessed {
     box-shadow: var(--eh-shadow-inset);
   }
+}
+
+/* The composer's text zone: roomy padding, the 14/22 chat voice, up to 40% of the window before it scrolls. */
+.eh-composer-input textarea {
+  min-height: 46px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 14px 16px 6px;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  font-size: var(--text-chat);
+  line-height: 22px;
+  color: var(--eh-text-primary);
+}
+
+.eh-composer-input textarea::placeholder {
+  color: var(--eh-text-tertiary);
+}
+
+.eh-composer-tall textarea {
+  min-height: 64px;
+}
+
+.eh-composer-plane:focus-within {
+  --eh-composer-border: var(--eh-focus-ring);
 }
 
 /* The active nav row: the soft focal fill, a 2px focal bar on its left edge, and its icon in the accent. */

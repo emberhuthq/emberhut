@@ -341,7 +341,7 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
       <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Activity</h1>
+            <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Activity</h1>
             <p className="text-caption text-[var(--eh-text-muted)]">
               Live sessions, workers, background processes, and schedules across your machines · {runningCount} running
               {failedCount > 0 ? ` · ${failedCount} failed` : ""}

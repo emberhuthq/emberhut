@@ -68,7 +68,7 @@ export function Button({
       disabled={isDisabled}
       aria-busy={loading || undefined}
       className={cn(
-        "inline-flex select-none items-center justify-center font-medium tracking-[-0.01em] shadow-none transition-[background-color,border-color,color,filter] duration-120 ease-out",
+        "inline-flex select-none items-center justify-center font-medium tracking-[-0.01em] transition-[background-color,border-color,color,filter] duration-120 ease-out",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--eh-focus-ring)]",
         "disabled:pointer-events-none disabled:opacity-45",
         VARIANT_CLASSES[variant],

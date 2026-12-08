@@ -194,7 +194,7 @@ export function QuickNoteView() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Icon name="sticky-note" className="h-5 w-5 text-[var(--eh-accent)]" />
-            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Quick Note</h1>
+            <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Quick Note</h1>
           </div>
           <Button size="sm" variant="secondary" onClick={() => store.getState().navigate({ kind: "diary" })}>
             Open full Diary

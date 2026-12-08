@@ -48,10 +48,10 @@ export function radiusFor(style: ThemeRadius = "balanced"): RadiusScale {
   return radiusByStyle[style];
 }
 
-/** The type scale, in the system font, as iOS sizes it (body 17). Weights stop at 600, as on the desktop. */
+/** The type scale, in the system font, as iOS sizes it (body 17). 700 for screen titles and strong emphasis, as on the desktop. */
 export const type = {
-  largeTitle: { fontSize: 30, lineHeight: 36, fontWeight: "600" },
-  title: { fontSize: 22, lineHeight: 28, fontWeight: "600" },
+  largeTitle: { fontSize: 30, lineHeight: 36, fontWeight: "700" },
+  title: { fontSize: 22, lineHeight: 28, fontWeight: "700" },
   headline: { fontSize: 17, lineHeight: 22, fontWeight: "600" },
   body: { fontSize: 17, lineHeight: 22, fontWeight: "400" },
   callout: { fontSize: 15, lineHeight: 20, fontWeight: "400" },

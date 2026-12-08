@@ -108,7 +108,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
             <span>Connections</span>
           </button>
           <div className="flex items-center justify-between gap-2">
-            <h1 className="text-body font-semibold text-[var(--eh-text)]">Connection Diagnostics</h1>
+            <h1 className="text-body font-bold tracking-[-0.02em] text-[var(--eh-text)]">Connection Diagnostics</h1>
             {page && (
               <Badge tone={page.summary.down > 0 ? "danger" : page.summary.warn > 0 ? "warn" : "success"}>{page.summary.ok} ok</Badge>
             )}

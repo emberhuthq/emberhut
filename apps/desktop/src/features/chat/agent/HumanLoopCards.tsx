@@ -76,7 +76,7 @@ export function NeedsYouCard({
           data-testid="needs-you-reject"
           disabled={busy}
           onClick={onReject}
-          className="inline-flex h-[var(--eh-control-h-md)] items-center gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-heavy)] px-3.5 text-list font-semibold text-[var(--eh-text-primary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)] disabled:opacity-50"
+          className="eh-plane-1 inline-flex h-[var(--eh-control-h-md)] items-center gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-heavy)] bg-[var(--eh-control-fill)] px-3.5 text-list font-semibold text-[var(--eh-text-primary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)] disabled:opacity-50"
         >
           Reject <kbd className={KBD}>Esc</kbd>
         </button>

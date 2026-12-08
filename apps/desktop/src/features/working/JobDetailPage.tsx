@@ -104,9 +104,7 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--eh-border-subtle)] pb-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">
-                {job.title ?? job.name ?? job.id}
-              </h1>
+              <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">{job.title ?? job.name ?? job.id}</h1>
               <Badge tone={effectiveState === "failed" ? "danger" : effectiveState === "running" ? "info" : "neutral"}>
                 {gone ? "Ended" : effectiveState}
               </Badge>

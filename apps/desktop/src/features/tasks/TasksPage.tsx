@@ -722,7 +722,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
           {ownerFilter === "assistant" && (
             <Icon name="flame" weight="duotone" className="h-4.5 w-4.5 text-[var(--eh-warn)]" aria-hidden="true" />
           )}
-          <h1 className="text-chat font-semibold tracking-[-0.02em] text-[var(--eh-text)]">{pageTitle}</h1>
+          <h1 className="text-chat font-bold tracking-[-0.02em] text-[var(--eh-text)]">{pageTitle}</h1>
           <Badge tone={ownerFilter === "assistant" && runningCount > 0 ? "warn" : "neutral"}>
             {ownerFilter === "assistant"
               ? runningCount > 0

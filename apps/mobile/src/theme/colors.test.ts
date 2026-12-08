@@ -223,8 +223,8 @@ describe("palette from the theme's tokens", () => {
     const warm = paletteFrom(mono.dark, "dark", "standard", "monochrome");
     expect(warm).toMatchObject({
       brand: QUIET_TONES["warm-dark"].cta,
-      background: "#111317",
-      surfaceL4: "#2B313D",
+      background: "#0B0C0F",
+      surfaceL4: "#292F3E",
       selected: QUIET_TONES["warm-dark"].brandAccentBg,
       onBubbleMine: QUIET_TONES["warm-dark"].text,
     });
@@ -314,6 +314,8 @@ describe("palette from the theme's tokens", () => {
       const d = paletteFrom(preset.dark, "dark", "standard", id);
       const steps = [d.background, d.surfaceL1, d.surfaceL2, d.surfaceL3, d.surfaceL4].map(oklchLightness);
       expect(steps[0]!, `${id} floor`).toBeLessThanOrEqual(0.215);
+      // Focus polarity: the reading ground is the deepest, every raised step at least 0.025 L above it.
+      expect(steps[1]! - steps[0]!, `${id} reading ground below cards`).toBeGreaterThanOrEqual(0.025);
       for (let i = 1; i < steps.length; i += 1) {
         expect(steps[i]! - steps[i - 1]!, `${id} dark ladder step ${i}`).toBeGreaterThanOrEqual(0.02);
       }

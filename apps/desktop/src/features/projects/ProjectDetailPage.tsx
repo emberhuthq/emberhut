@@ -202,7 +202,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">{project.name}</h1>
+                <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">{project.name}</h1>
                 <Badge tone={project.status === "active" ? "success" : project.status === "paused" ? "warn" : "neutral"} variant="soft">
                   {project.status}
                 </Badge>

@@ -175,7 +175,7 @@ export function ProjectsPage() {
       <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Projects</h1>
+            <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Projects</h1>
             <p className="text-caption text-[var(--eh-text-muted)]">
               Track project health, priorities, hard/soft deadlines, areas, and open verification findings.
             </p>

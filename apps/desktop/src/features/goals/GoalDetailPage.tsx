@@ -105,7 +105,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
             label={`${goal.title}: ${doneCount} of ${totalCount} done`}
           />
           <div className="min-w-0 flex-1">
-            <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">{goal.title}</h1>
+            <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">{goal.title}</h1>
             <div className="mt-0.5 text-list text-[var(--eh-text-muted)]">
               {totalCount === 0 ? "No tasks yet" : `${doneCount} of ${totalCount} done this week`} · {goal.week.owner} by you ·{" "}
               {goal.week.assistant} by Ember

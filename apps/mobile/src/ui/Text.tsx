@@ -6,7 +6,8 @@ export type TextTone = "primary" | "secondary" | "tertiary" | "accent" | "danger
 export interface TextProps extends NativeTextProps {
   variant?: TypeVariant;
   tone?: TextTone;
-  weight?: "400" | "500" | "600";
+  /** 700 is kept for screen titles and strong emphasis. */
+  weight?: "400" | "500" | "600" | "700";
   align?: "left" | "center" | "right";
 }
 
