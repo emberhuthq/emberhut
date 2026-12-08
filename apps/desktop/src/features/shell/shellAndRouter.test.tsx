@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseDeepLink, PHASE_ROUTE_META, routeKey, routeTitle } from "@/app/routes.ts";
+import { parseDeepLink, PHASE_ROUTE_META, routeKey, routeTitle, type DesktopRoute } from "@/app/routes.ts";
 import { WorkspaceShell } from "@/app/WorkspaceShell.tsx";
 import { builtInTheme, ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
@@ -97,6 +97,29 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
       fireEvent.change(screen.getByLabelText("Search rooms, commands, tasks, projects, and views"), { target: { value: query } });
       fireEvent.keyDown(screen.getByTestId("spotlight-dialog"), { key: "Enter" });
       expect(store.getState().route).toEqual({ kind: "settings", pane });
+      cleanup();
+    }
+  });
+
+  it("keeps the Weekly Report and Goals in Spotlight now they are out of the sidebar", () => {
+    const cases: Array<[string, DesktopRoute]> = [
+      ["Weekly Report", { kind: "report" }],
+      ["Goals ultimate concern", { kind: "goals" }],
+    ];
+    for (const [query, route] of cases) {
+      const store = createWorkspaceStore({ demoMode: "spotlight" });
+      render(
+        <ThemeProvider>
+          <ToastProvider>
+            <WorkspaceStoreProvider value={store}>
+              <SpotlightDialog isMac={false} />
+            </WorkspaceStoreProvider>
+          </ToastProvider>
+        </ThemeProvider>,
+      );
+      fireEvent.change(screen.getByLabelText("Search rooms, commands, tasks, projects, and views"), { target: { value: query } });
+      fireEvent.keyDown(screen.getByTestId("spotlight-dialog"), { key: "Enter" });
+      expect(store.getState().route).toEqual(route);
       cleanup();
     }
   });
@@ -423,13 +446,13 @@ describe("WorkspaceSidebar external agent separation", () => {
       within(screen.getByTestId("sidebar-work-group"))
         .getAllByRole("button")
         .map((b) => b.textContent?.replace(/\d+$/, "")),
-    ).toEqual(["Work", "Projects", "People", "Weekly Report"]);
+    ).toEqual(["Work", "Projects", "People"]);
     expect(
       within(screen.getByTestId("sidebar-tools-group"))
         .getAllByRole("button")
         .map((b) => b.textContent?.replace(/\d+$/, "")),
     ).toEqual(["Tools", "Calendar", "Diary", "Quick Note", "Live Browser"]);
-    for (const gone of ["Memory", "Connections", "Agents", "Devices", "Activity", "Approvals", "Goals"]) {
+    for (const gone of ["Memory", "Connections", "Agents", "Devices", "Activity", "Approvals", "Goals", "Weekly Report"]) {
       expect(within(sidebar).queryByText(gone)).not.toBeInTheDocument();
     }
     expect(within(sidebar).queryByText(/^With /)).not.toBeInTheDocument();
@@ -442,13 +465,12 @@ describe("WorkspaceSidebar external agent separation", () => {
     store.getState().setShowAllSidebarSections(true);
     expect(await screen.findByTestId("sidebar-nav-tasks")).toHaveTextContent("Tasks");
     expect(within(sidebar).queryByText("Sessions")).not.toBeInTheDocument();
-    for (const gone of ["Approvals", "Goals", "Memory", "Devices", "Activity"]) {
+    for (const gone of ["Approvals", "Goals", "Weekly Report", "Memory", "Devices", "Activity"]) {
       expect(within(sidebar).queryByText(gone)).not.toBeInTheDocument();
     }
     store.getState().setShowAllSidebarSections(false);
 
-    fireEvent.click(screen.getByTestId("sidebar-nav-report"));
-    expect(store.getState().route).toEqual({ kind: "report" });
+    expect(screen.queryByTestId("sidebar-nav-report")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("sidebar-nav-projects"));
     expect(store.getState().route).toEqual({ kind: "projects" });
   });
