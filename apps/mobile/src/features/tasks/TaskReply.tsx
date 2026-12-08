@@ -14,7 +14,18 @@ import { exchange, replyNote } from "./taskPage";
  * Your reply on the task's own page: it goes where an answer goes (its worker, the session of its latest run, or the ember in
  * the task's room), never to Main. Above the box, your last message on the task and what came back since.
  */
-export function TaskReply({ task, history, onSent }: { task: Issue; history: TaskMoment[]; onSent: () => void }) {
+export function TaskReply({
+  task,
+  history,
+  onSent,
+  placeholder,
+}: {
+  task: Issue;
+  history: TaskMoment[];
+  onSent: () => void;
+  /** The box's invitation; by default an answer while it waits, else a message. */
+  placeholder?: string;
+}) {
   const { colors, spacing } = useTheme();
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
@@ -39,7 +50,7 @@ export function TaskReply({ task, history, onSent }: { task: Issue; history: Tas
           value={text}
           onChangeText={setText}
           multiline
-          placeholder={task.status === "waiting" ? "Answer in your own words…" : `Message ${called} about this task…`}
+          placeholder={placeholder ?? (task.status === "waiting" ? "Answer in your own words…" : `Message ${called} about this task…`)}
           accessibilityLabel="Your reply on the task"
           style={{ flex: 1 }}
         />

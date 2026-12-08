@@ -207,9 +207,11 @@ describe("a task's page", () => {
       target: 1,
       primary: { kind: "answer", choice: "Ship" },
       others: ["Wait", "No"],
-      notNow: true,
+      // Your ember's work is never snoozed; your own is.
+      notNow: false,
       archive: true,
     });
+    expect(taskActions(issue(6, { owner: "owner", status: "todo" }), [], false).notNow).toBe(true);
     expect(taskActions(ask, [ask], true)).toMatchObject({ primary: null, others: [] });
     const todo = issue(2, { status: "waiting", action: "Call the bank" });
     expect(taskActions(todo, [todo], false).primary).toEqual({ kind: "didIt" });

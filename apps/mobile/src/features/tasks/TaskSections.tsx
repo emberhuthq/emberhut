@@ -1,21 +1,21 @@
 import { useState, type ReactNode } from "react";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 import { OWNER, taskKey, type Issue, type EmberhutState, type TaskMoment } from "@/api";
 import { parseDay, parseInstant, shortDate } from "@/format/time";
 import { openTask, resolveThreadRoom } from "@/navigation/openTask";
 import type { RootScreenProps } from "@/navigation/types";
 import { prefsStore } from "@/services";
 import { taskModelLine } from "@/features/ember/tasksModel";
-import { useApplySettings, useTasksModel } from "@/state/queries";
+import { useTasksModel } from "@/state/queries";
 import { useTheme } from "@/theme";
-import { Button, Collapsible, FoldRow, ListRow, ProgressBar, Section, Text } from "@/ui";
+import { FoldRow, ListRow, ProgressBar, Section, Text } from "@/ui";
 import { countText, fraction, isMine, rollupSummary } from "./model";
 import { LinkRow, TaskLinkRow } from "./TaskProgress";
 import { TaskModelSheet } from "./TaskModelSheet";
 import { Moment } from "./TaskReply";
 
 // The parts of a task's page under its first card: subtasks, findings, what came since you were asked, details,
-// the brief, history, and stopping its worker.
+// and history.
 
 /** What backs a decision (reports, logs, research), folded under the answers, never above them. */
 export function Folded({ title, children }: { title: string; children: ReactNode }) {
@@ -172,33 +172,6 @@ export function Details({
   );
 }
 
-/** Your notes on your task, or the brief Emberhut's worker works from (folded: it's the worker's, not yours to read). */
-export function Brief({ task }: { task: Issue }) {
-  const { spacing } = useTheme();
-  const [open, setOpen] = useState(false);
-  const body = task.body?.trim();
-  if (!body) return null;
-  if (isMine(task)) {
-    return (
-      <Section title="Description">
-        <View key="body" style={{ padding: spacing.lg }}>
-          <Collapsible text={body} lines={8} />
-        </View>
-      </Section>
-    );
-  }
-  return (
-    <Section>
-      <FoldRow key="fold" title="The brief Emberhut's worker works from" open={open} onToggle={() => setOpen(!open)} />
-      {open ? (
-        <View key="body" style={{ padding: spacing.lg }}>
-          <Collapsible text={body} lines={12} />
-        </View>
-      ) : null}
-    </Section>
-  );
-}
-
 /** Every step, folded; the latest first. */
 export function History({ history }: { history: TaskMoment[] }) {
   const [open, setOpen] = useState(false);
@@ -219,25 +192,5 @@ function MomentList({ moments }: { moments: TaskMoment[] }) {
         <Moment key={`${m.at}-${i}`} moment={m} />
       ))}
     </View>
-  );
-}
-
-/** Stops the worker's current run where it is, asked first. */
-export function StopWorker({ task }: { task: Issue }) {
-  const apply = useApplySettings();
-  const confirm = () =>
-    Alert.alert(`Stop Emberhut's worker on ${task.key}?`, "Its current run ends where it is.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Stop worker", style: "destructive", onPress: () => apply.mutate({ taskStop: task.id }) },
-    ]);
-  return (
-    <Button
-      label={apply.isSuccess ? "Worker stopped" : "Stop Emberhut's worker"}
-      icon="stop-circle-outline"
-      variant="destructive"
-      onPress={confirm}
-      loading={apply.isPending}
-      disabled={apply.isSuccess}
-    />
   );
 }

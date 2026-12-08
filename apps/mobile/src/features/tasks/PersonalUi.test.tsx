@@ -43,6 +43,20 @@ vi.mock("react-native", () => ({
   AccessibilityInfo: { isReduceMotionEnabled: async () => true },
 }));
 
+vi.mock("react-native-svg", () => {
+  const pass = (props: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(props).filter(([k]) => k.startsWith("data-") || k === "stroke" || k === "strokeDashoffset"));
+  return {
+    default: ({ children, testID, ...rest }: { children?: ReactNode; testID?: string } & Record<string, unknown>) => (
+      <svg data-testid={testID} {...pass(rest)}>
+        {children}
+      </svg>
+    ),
+    Circle: ({ testID, ...rest }: { testID?: string } & Record<string, unknown>) => <circle data-testid={testID} {...pass(rest)} />,
+    Path: ({ testID }: { testID?: string }) => <path data-testid={testID} />,
+  };
+});
+
 vi.mock("@/log", () => ({ inBackground: vi.fn() }));
 
 vi.mock("@/theme", () => ({

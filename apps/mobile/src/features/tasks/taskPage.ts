@@ -93,15 +93,14 @@ export function exchange(history: readonly TaskMoment[]): TaskMoment[] {
     .slice(0, 4);
 }
 
-/** Where your reply on a task went, in a line. */
+/** What happens to your reply on a task, in a plain line (no talk of workers, runs or sessions). */
 export function replyNote(result: { to?: string; queued?: boolean }): string {
   switch (result.to) {
     case "worker":
-      return result.queued ? "Sent. Emberhut's worker reads it when this run ends." : "Sent. Emberhut's worker picks it up now.";
     case "session":
-      return result.queued ? "Sent. The session takes it after the turn it's on." : "Sent to the task's session as its next run.";
+      return result.queued ? "Sent. It's taken in after the step it's on." : "Sent. It's taken into the work now.";
     default:
-      return "Sent. Emberhut answers here on the task.";
+      return "Sent. The answer comes here on the task.";
   }
 }
 
@@ -134,7 +133,8 @@ export function taskActions(task: Issue, issues: readonly Issue[], answersInPage
     target,
     primary: null,
     others: options.slice(1),
-    notNow: task.status === "todo" || task.status === "waiting",
+    // Not now is for your own list; your ember's work is stopped or answered, not snoozed.
+    notNow: isMine(task) && (task.status === "todo" || task.status === "waiting"),
     archive: isOpen(task),
   };
   const xReply = (task.artifacts ?? []).some((a) => a.x != null);

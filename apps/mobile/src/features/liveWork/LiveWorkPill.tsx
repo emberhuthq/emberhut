@@ -1,11 +1,11 @@
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { LiveDot } from "@/features/sessions/StatusMark";
+import { CircularProgressRing } from "@/features/tasks/CircularProgressRing";
 import { minTap, useTheme } from "@/theme";
 import { Icon, Sheet, Text } from "@/ui";
 import { liveWorkLabel, liveWorkLine, type LiveWorkItem } from "./liveWork";
 
 /**
- * The header's live pill: a breathing dot and "2 working" while your ember runs work anywhere. With nothing running it
+ * The header's live pill: a breathing progress ring and "2 working" while your ember runs work anywhere. With nothing running it
  * draws nothing at all.
  */
 export function LiveWorkPill({ items, onPress }: { items: readonly LiveWorkItem[]; onPress: () => void }) {
@@ -31,7 +31,7 @@ export function LiveWorkPill({ items, onPress }: { items: readonly LiveWorkItem[
         },
       ]}
     >
-      <LiveDot color={colors.accent} />
+      <CircularProgressRing done={items[0]?.planDone ?? 0} total={items[0]?.planTotal ?? 0} state="running" size={16} />
       <Text variant="footnote" weight="600" numberOfLines={1} style={styles.label}>
         {label}
       </Text>
@@ -87,7 +87,7 @@ export function LiveWorkSheet({ visible, items, onClose, onOpen, onAllActivity, 
               { gap: spacing.md, paddingVertical: spacing.sm, backgroundColor: pressed ? colors.surfaceRaised : "transparent" },
             ]}
           >
-            <Icon name={item.kind === "session" ? "laptop-outline" : "chatbubbles-outline"} size={18} color={colors.textSecondary} />
+            <CircularProgressRing done={item.planDone ?? 0} total={item.planTotal ?? 0} state="running" size={18} />
             <View style={styles.text}>
               {item.roomName ? (
                 <Text variant="caption" tone="tertiary" numberOfLines={1}>
@@ -110,7 +110,7 @@ export function LiveWorkSheet({ visible, items, onClose, onOpen, onAllActivity, 
 }
 
 const styles = StyleSheet.create({
-  pill: { flexDirection: "row", alignItems: "center", gap: 2, minHeight: 28, borderWidth: StyleSheet.hairlineWidth, maxWidth: 200 },
+  pill: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: 28, borderWidth: StyleSheet.hairlineWidth, maxWidth: 200 },
   label: { flexShrink: 1 },
   row: { minHeight: minTap, flexDirection: "row", alignItems: "center" },
   text: { flex: 1, gap: 1 },

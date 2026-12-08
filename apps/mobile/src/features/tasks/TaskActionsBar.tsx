@@ -6,14 +6,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Decision, Issue } from "@/api";
 import { answerLabel } from "@/features/needsYou/model";
 import { useLiftToast } from "@/features/needsYou/UndoToast";
-import { openChat } from "@/navigation/openChat";
 import type { RootStackParamList } from "@/navigation/types";
 import { actionsStore } from "@/services";
 import { useActions } from "@/state/hooks";
 import { useTheme } from "@/theme";
-import { ActionSheet, Button } from "@/ui";
+import { ActionSheet, Button, type IconName } from "@/ui";
 import { copyDraftFor } from "./copyDraft";
 import { taskActions } from "./taskPage";
+import type { ThreadState } from "./threadState";
 
 /** After a tap the page goes back to the list, where the task leaves under the toast's Undo; a beat first, to see it. */
 const leaveMs = 350;
@@ -24,21 +24,26 @@ export function leaveSoon(navigation: Pick<NavigationProp<ParamListBase>, "canGo
 }
 
 /**
- * The task's answers and actions, pinned under the page: the first answer as the main button, the rest beside it, then
- * Not now (next week), Archive (put away for good) and Talk (its room). Your own task: Mark done; an archived one: Unarchive.
+ * The task's one main action, pinned under the page and chosen by its one state: Stop while it runs, the first answer (the
+ * rest beside it) or Mark done while it waits, Mark done when it's ready, Reopen once done, Unarchive when archived. The rest
+ * (Not now on your own, Archive, Edit brief, Run on device, Talk) sits behind "…".
  */
 export function TaskActionsBar({
   task,
   issues,
   decision,
   answersInPage,
-  room,
+  state,
+  onStop,
+  onMore,
 }: {
   task: Issue;
   issues: Issue[];
   decision: Decision | null;
   answersInPage: boolean;
-  room: number | null;
+  state: ThreadState;
+  onStop: () => void;
+  onMore: () => void;
 }) {
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
@@ -58,26 +63,28 @@ export function TaskActionsBar({
       copyDraftFor(choice, decision);
       actionsStore.getState().decide(plan.target, choice);
     });
-  const primary = ((): { label: string; run: () => void } | null => {
-    const p = plan.primary;
-    switch (p?.kind) {
-      case "answer":
-        return { label: answerLabel(p.choice), run: () => answer(p.choice) };
-      case "didIt":
-        return { label: "I did it", run: () => act(() => actionsStore.getState().decide(plan.target, "Done")) };
-      case "markDone":
+  const primary = ((): { label: string; icon?: IconName; run: () => void; quiet?: boolean } | null => {
+    if (task.status === "canceled") return { label: "Unarchive", run: () => act(() => actionsStore.getState().unarchive(task.id)) };
+    switch (state) {
+      case "running":
+        return { label: "Stop", icon: "stop-circle-outline", run: onStop, quiet: true };
+      case "done":
+        return { label: "Reopen", run: () => act(() => actionsStore.getState().markDone(task.id, false)), quiet: true };
+      case "waiting": {
+        const p = plan.primary;
+        if (p?.kind === "answer") return { label: answerLabel(p.choice), run: () => answer(p.choice) };
+        if (p?.kind === "didIt") return { label: "I did it", run: () => act(() => actionsStore.getState().decide(plan.target, "Done")) };
+        if (answersInPage) return null;
         return { label: "Mark done", run: () => act(() => actionsStore.getState().markDone(task.id)) };
-      case "unarchive":
-        return { label: "Unarchive", run: () => act(() => actionsStore.getState().unarchive(task.id)) };
+      }
       default:
-        return null;
+        return { label: "Mark done", run: () => act(() => actionsStore.getState().markDone(task.id)) };
     }
   })();
-  // As in the reference client: the box starts with what it's about, your words to follow.
-  const draft = `About ${task.key} "${task.title}": `;
-  const talk = () => openChat(navigation, room === null ? { draft } : { room, draft });
+  const others = state === "waiting" ? plan.others : [];
   return (
     <View
+      testID="thread-actions"
       onLayout={(e) => lift(e.nativeEvent.layout.height)}
       style={[
         styles.bar,
@@ -90,70 +97,44 @@ export function TaskActionsBar({
         },
       ]}
     >
-      {primary || plan.others.length > 0 ? (
-        <View style={[styles.row, { gap: spacing.sm }]}>
-          {primary ? (
-            <View style={styles.wide}>
-              <Button label={primary.label} onPress={primary.run} loading={sending} disabled={tapped} block />
-            </View>
-          ) : null}
-          {plan.others.length === 1 ? (
-            <Grow>
-              <Button
-                label={answerLabel(plan.others[0]!)}
-                variant="secondary"
-                onPress={() => answer(plan.others[0]!)}
-                disabled={tapped}
-                block
-              />
-            </Grow>
-          ) : plan.others.length > 1 ? (
-            <Grow>
-              <Button
-                label="More"
-                variant="secondary"
-                onPress={() => setMore(true)}
-                disabled={tapped}
-                accessibilityLabel="Other answers"
-                block
-              />
-            </Grow>
-          ) : null}
-        </View>
-      ) : null}
       <View style={[styles.row, { gap: spacing.sm }]}>
-        {plan.notNow ? (
+        {primary ? (
+          <View style={styles.wide}>
+            <Button
+              label={primary.label}
+              icon={primary.icon}
+              variant={primary.quiet ? "secondary" : "primary"}
+              onPress={primary.run}
+              loading={sending}
+              disabled={tapped}
+              block
+            />
+          </View>
+        ) : (
+          <View style={styles.wide} />
+        )}
+        {others.length === 1 ? (
+          <Grow>
+            <Button label={answerLabel(others[0]!)} variant="secondary" onPress={() => answer(others[0]!)} disabled={tapped} block />
+          </Grow>
+        ) : others.length > 1 ? (
           <Grow>
             <Button
-              label="Not now"
+              label="More"
               variant="secondary"
-              onPress={() => act(() => actionsStore.getState().later(task.id))}
+              onPress={() => setMore(true)}
               disabled={tapped}
-              accessibilityLabel="Not now, next week"
+              accessibilityLabel="Other answers"
               block
             />
           </Grow>
         ) : null}
-        {plan.archive ? (
-          <Grow>
-            <Button
-              label="Archive"
-              variant="secondary"
-              onPress={() => act(() => actionsStore.getState().archive(task.id))}
-              disabled={tapped}
-              accessibilityLabel="Archive, put it away for good"
-              block
-            />
-          </Grow>
-        ) : null}
-        <Grow>
-          <Button label="Talk" variant="secondary" onPress={talk} accessibilityLabel="Talk to Emberhut about this" block />
-        </Grow>
+        <Button label="…" variant="secondary" onPress={onMore} accessibilityLabel="More actions" />
       </View>
       <ActionSheet
         visible={more}
         title="Other answers"
-        actions={plan.others.map((choice) => ({ label: answerLabel(choice), onPress: () => answer(choice) }))}
+        actions={others.map((choice) => ({ label: answerLabel(choice), onPress: () => answer(choice) }))}
         onClose={() => setMore(false)}
       />
     </View>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { LayoutAnimation, Pressable, StyleSheet, View } from "react-native";
 import { LiveDot } from "@/features/sessions/StatusMark";
+import { CircularProgressRing, type RingState } from "@/features/tasks/CircularProgressRing";
 import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
 import { roomIslandTone, roomThreadStep, type RoomThread } from "./roomThreads";
@@ -24,17 +25,11 @@ function Dot({ tone }: { tone: "waiting" | "working" | "idle" }) {
   return <LiveDot color={tone === "waiting" ? colors.statusWarning : colors.focal} />;
 }
 
-function Hairline({ done, total, width }: { done: number; total: number; width?: number }) {
-  const { colors } = useTheme();
-  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
-  return (
-    <View style={[styles.track, { backgroundColor: colors.borderDefault, width: width ?? "100%" }]}>
-      <View style={[styles.fill, { backgroundColor: colors.focal, width: `${pct}%` }]} />
-    </View>
-  );
+/** A thread's ring: its steps done, amber while it waits on you. */
+function ThreadRing({ thread, state, size = 18 }: { thread: RoomThread; state?: RingState; size?: number }) {
+  const own: RingState = thread.waiting ? "waiting" : thread.running ? "running" : thread.status === "done" ? "done" : "idle";
+  return <CircularProgressRing done={thread.planDone ?? 0} total={thread.planTotal ?? 0} state={state ?? own} size={size} />;
 }
-
-const threadTone = (t: RoomThread) => (t.waiting ? "waiting" : t.running ? "working" : "idle");
 
 /**
  * A room's own agent work as a Dynamic Island: a small centered pill floating under the room's header (the lead thread,
@@ -103,7 +98,7 @@ export function RoomIsland({ threads, roomName, onOpen, initiallyOpen = false }:
                   style={({ pressed }) => [styles.row, { gap: spacing.sm, paddingHorizontal: spacing.md, opacity: pressed ? 0.7 : 1 }]}
                 >
                   <View style={styles.rowDot}>
-                    <Dot tone={threadTone(t)} />
+                    <ThreadRing thread={t} />
                   </View>
                   <View style={[styles.flex, { gap: 3 }]}>
                     <Text variant="callout" numberOfLines={1}>
@@ -112,7 +107,6 @@ export function RoomIsland({ threads, roomName, onOpen, initiallyOpen = false }:
                     <Text variant="caption" tone="secondary" numberOfLines={1}>
                       {roomThreadStep(t)}
                     </Text>
-                    {t.planTotal ? <Hairline done={t.planDone ?? 0} total={t.planTotal} /> : null}
                   </View>
                   <Icon name="chevron-forward" size={14} color={colors.textTertiary} />
                 </Pressable>
@@ -128,7 +122,7 @@ export function RoomIsland({ threads, roomName, onOpen, initiallyOpen = false }:
             accessibilityLabel={`Active in ${roomName}: ${lead.title}${more > 0 ? `, and ${more} more` : ""}`}
             style={[styles.pill, lift, { gap: spacing.sm }]}
           >
-            <Dot tone={tone} />
+            <ThreadRing thread={lead} state={tone === "waiting" ? "waiting" : undefined} />
             <Text variant="footnote" weight="500" numberOfLines={1} style={styles.shrink}>
               {lead.title}
             </Text>
@@ -137,7 +131,6 @@ export function RoomIsland({ threads, roomName, onOpen, initiallyOpen = false }:
                 <Text variant="caption" weight="600" tone="secondary" style={styles.count}>
                   {lead.planDone ?? 0}/{lead.planTotal}
                 </Text>
-                <Hairline done={lead.planDone ?? 0} total={lead.planTotal} width={24} />
               </View>
             ) : null}
             {more > 0 ? (
@@ -183,10 +176,8 @@ const styles = StyleSheet.create({
   head: { minHeight: 44, flexDirection: "row", alignItems: "center" },
   list: { borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 4 },
   row: { minHeight: 56, paddingVertical: 8, flexDirection: "row", alignItems: "center" },
-  rowDot: { alignSelf: "flex-start", paddingTop: 4 },
+  rowDot: { alignSelf: "flex-start", paddingTop: 2 },
   dot: { width: 8, height: 8, margin: 3, borderRadius: 4 },
-  track: { height: 2, borderRadius: 1, overflow: "hidden" },
-  fill: { height: 2, borderRadius: 1 },
   progress: { flexDirection: "row", alignItems: "center", gap: 6 },
   more: { borderRadius: 999, paddingHorizontal: 6 },
   flex: { flex: 1 },

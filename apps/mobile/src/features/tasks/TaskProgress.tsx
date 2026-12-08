@@ -1,74 +1,13 @@
 import { useNavigation } from "@react-navigation/native";
 import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { TASK_KEY_PREFIX, type Issue, type RunInfo, type TaskArtifact, type TaskLink } from "@/api";
+import { type Issue, type TaskArtifact, type TaskLink } from "@/api";
 import { ServerImage } from "@/features/files/ServerImage";
-import { parseInstant, relative, span, weekdayClock } from "@/format/time";
+import { parseInstant, weekdayClock } from "@/format/time";
 import { useTheme, type Palette } from "@/theme";
-import { Chip, Icon, ListRow, Section, Text, type ChipTone, type IconName } from "@/ui";
-import { liveLine, stateTone, statusName, taskState, type StateTone } from "./model";
+import { Icon, ListRow, Section, Text, type ChipTone, type IconName } from "@/ui";
+import { statusName } from "./model";
 import type { RunStatusKind } from "./taskPage";
 import { TaskStateMark } from "./StateMark";
-
-/** The task key a check-in's reason starts with, and the marks around it. */
-const leadingKey = new RegExp(`^\\W*${TASK_KEY_PREFIX}\\d+\\W*`);
-
-const chipTones: Record<StateTone, ChipTone> = {
-  needsYou: "needsYou",
-  working: "working",
-  done: "done",
-  warning: "warning",
-  danger: "danger",
-  muted: "muted",
-};
-
-/** Right now: its state and since when, the ETA, what you should do or what runs, where, and when the last run ended. */
-export function LiveCard({ task, runs }: { task: Issue; runs: RunInfo[] }) {
-  const { spacing } = useTheme();
-  const since = parseInstant(task.live?.since);
-  const open = runs.find((r) => r.ended == null);
-  const last = runs.find((r) => r.ended != null);
-  const lastEnd = parseInstant(last?.ended);
-  const lastStart = parseInstant(last?.started);
-  const run = task.live?.run;
-  const state = taskState(task);
-  const facts: [string, string][] = [];
-  const where = liveLine(task);
-  if (where) facts.push([state === "scheduled" ? "When" : "Where", where]);
-  const waitsOn = task.live?.watch?.title ?? task.live?.checkin?.why.replace(leadingKey, "");
-  if (state === "scheduled" && waitsOn) facts.push(["Waits on", waitsOn]);
-  if (open?.asked) facts.push(["Asked", open.asked]);
-  if (lastEnd) facts.push(["Last run", `Ended ${relative(lastEnd)}${lastStart ? `, after ${span(lastStart, lastEnd)}` : ""}`]);
-  return (
-    <View style={{ gap: spacing.sm }}>
-      <View style={styles.line}>
-        <Chip label={[statusName(task), since ? relative(since) : null].filter(Boolean).join(" · ")} tone={chipTones[stateTone(task)]} />
-        <View style={{ flex: 1 }} />
-        {task.eta && task.status !== "done" && task.status !== "canceled" ? (
-          <Text variant="footnote" tone="secondary">
-            ETA {task.eta}
-          </Text>
-        ) : null}
-      </View>
-      {task.status === "waiting" && task.action ? (
-        <Text variant="headline">{task.action}</Text>
-      ) : run && (state === "running" || state === "queued") && (run.worker || run.title) ? (
-        <Text variant="headline">
-          {run.worker ? "Emberhut's worker is on it" : `${state === "queued" ? "Waiting to start on" : "Working on"} “${run.title}”`}
-        </Text>
-      ) : null}
-      {facts.map(([label, value]) => (
-        <View key={label} style={[styles.line, { gap: spacing.md, alignItems: "flex-start" }]}>
-          <Text variant="footnote" tone="secondary" style={styles.label}>
-            {label}
-          </Text>
-          <Text variant="footnote" style={{ flex: 1 }} numberOfLines={label === "When" ? 4 : 2}>
-            {value}
-          </Text>
-        </View>
-      ))}
-    </View>
-  );
-}
 
 /** A run's STATUS as a chip and a mark: done, working, blocked, needs you. */
 export const runTones: Record<RunStatusKind, ChipTone & keyof Palette> = {

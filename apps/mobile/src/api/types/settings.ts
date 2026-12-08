@@ -55,6 +55,7 @@ export interface SettingsChange {
   /** Keep a lesson on trial now, as a standing rule, instead of waiting for the weekly review. */
   trialKeep?: number;
   /** Stop a task's worker. */
+  taskStart?: number;
   taskStop?: number;
   /** A new task's title, with `goal` or `project`, and who does it, its effort and its day. */
   taskCreate?: string;

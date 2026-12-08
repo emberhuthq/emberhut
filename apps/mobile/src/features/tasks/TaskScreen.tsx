@@ -1,48 +1,72 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View, type ScrollViewInstance } from "react-native";
+import { Alert, Linking, Pressable, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { type Issue, type Plan, type RoomRow, type TaskArtifact } from "@/api";
-import { allSessions } from "@/features/sessions/sessionList";
 import { mainRoom } from "@/config";
 import { inBackground } from "@/log";
+import { openChat } from "@/navigation/openChat";
 import { openRoom, resolveThreadRoom } from "@/navigation/openTask";
 import type { RootScreenProps } from "@/navigation/types";
 import { actionsStore, prefsStore } from "@/services";
-import { useEmberhutState, useTask } from "@/state/queries";
+import { useApplySettings, useEmberhutState, useTask } from "@/state/queries";
 import { useTheme } from "@/theme";
-import { ActionSheet, Button, Card, Collapsible, EmptyState, Icon, Loading, Screen, SectionHeading, Text, usePullRefresh } from "@/ui";
+import {
+  ActionSheet,
+  Button,
+  Card,
+  Collapsible,
+  EmptyState,
+  FoldRow,
+  Icon,
+  Loading,
+  Screen,
+  Section,
+  SectionHeading,
+  Text,
+  TextField,
+  usePullRefresh,
+  type SheetAction,
+} from "@/ui";
+import { parseInstant } from "@/format/time";
 import { Activity } from "./Activity";
 import { taskCrumbs } from "./breadcrumb";
 import { copyDraftFor } from "./copyDraft";
 import { HandOffSheet } from "./HandOffSheet";
 import { agentDisplayName, isOwnerTask } from "./owner";
-import { isTaskLiveRunning, pagePlan, pageStamp, stepLink } from "./plan";
+import { pagePlan, pageStamp, stepLink } from "./plan";
 import { PlanChecklist } from "./PlanChecklist";
-import { PlanHeader } from "./PlanHeader";
-import { noOneOnIt } from "./runList";
-import { stepResults } from "./planView";
+import { planCounts, stepResults } from "./planView";
 import { DecisionBlock, DecisionContext } from "./Decision";
 import { standing, timeline } from "./taskPage";
-import { leaveSoon, TaskActionsBar } from "./TaskActionsBar";
-import { LiveCard, Results } from "./TaskProgress";
+import { TaskActionsBar } from "./TaskActionsBar";
+import { Results } from "./TaskProgress";
 import { TaskRuns } from "./TaskRuns";
 import { TaskReply } from "./TaskReply";
 import { useTaskPlans } from "./useTaskPlans";
-
-import { Brief, Details, Finding, Findings, Folded, History, SinceAsked, StopWorker, Subtasks } from "./TaskSections";
+import { CompletedJourneyPill, LiveActivityCard, ResultCard, ThreadBadge } from "./ThreadHero";
+import {
+  composerPlaceholder,
+  elapsedWords,
+  journeyStops,
+  planComplete,
+  resultCallouts,
+  resultText,
+  stepMeta,
+  threadState,
+  threadStateLabel,
+} from "./threadState";
+import { useMinute } from "./useMinute";
+import { Details, Finding, Findings, Folded, History, SinceAsked, Subtasks } from "./TaskSections";
 /**
- * A task's page, laid out as the reference client's: what you have to do first (the action, what to know, the draft, the answers and
- * your own reply), then the work itself (where it stands, what it made, its subtasks, its runs and sessions), then the rest
- * folded (details, the brief, history). The answers and actions stay pinned at the bottom.
+ * A task's page as one Task Thread with one honest state (threadState): the badge, the one main action and the hero all
+ * read it, so a run is never "Starting…" with every step done.
  *
- * While the server keeps task plans: under the title what's done, now, next and what needs you (PlanHeader), the plan as
- * a checklist its agent ticks, then what needs you, your reply, the files and results (each step's first), then one
- * activity feed (turns, history, files, with the sessions one tap away) and every run under Sessions (each opening its
- * transcript or its sheet) instead of where it stands, the runs, the sessions and the history.
+ * Running: a Live Activity card (the ring, the step it's on, the journey from Start to the deliverable, every step on
+ * demand). Waiting on you: the same card in amber, holding the decision. Ready or done: a one-line finished journey (its
+ * steps and the execution trace behind it), then the result first: what it came to, what to confirm, its files.
+ * Then the conversation and your reply; the brief folded; the system's bookkeeping in the execution trace.
  *
- * Above the title, where it sits (Room › Parent › Task), and Run on device, which starts a run attached to it (ADR 0038).
- * Its runs live in the Task Thread feed, never on a Sessions page of their own.
- *
- * The header's menu has Rename, which opens the title in a field of its own (RenameTaskScreen).
+ * Above the title, where it sits (Room › Parent › Task). The rest of what you can do (Rename, Edit brief, Run on device,
+ * Talk, Not now on your own, Archive) is in the "…" menu.
  */
 export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
   const { id } = route.params;
@@ -75,6 +99,9 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
   const title = task?.title;
   const [menuOpen, setMenuOpen] = useState(false);
   const [handingOff, setHandingOff] = useState(false);
+  const [editingBrief, setEditingBrief] = useState(false);
+  const apply = useApplySettings();
+  const minute = useMinute();
   // Back reads where the task lives: your own go back to Tasks, your ember's to their room.
   const backTo = task ? backLabel(task, state.data?.rooms ?? [], full?.thread?.parent ?? null) : undefined;
   useLayoutEffect(() => {
@@ -105,7 +132,7 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
   const answer = (choice: string) => {
     copyDraftFor(choice, decision);
     actionsStore.getState().decide(task.id, choice);
-    leaveSoon(navigation);
+    setTimeout(() => navigation.canGoBack() && navigation.goBack(), 350);
   };
   const room = state.data?.rooms?.find((r) => r.project != null && r.project === task.pid)?.id ?? mainRoom;
   const threadRoom = resolveThreadRoom(state.data, id, full?.thread?.room ?? task.threadRoom);
@@ -118,6 +145,17 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
   const summary = plans ? (plan?.summary ?? task.plan ?? null) : null;
   const shown: Plan | null = summary ? (plan ?? { steps: [], summary }) : null;
   const sessions = full?.sessions ?? [];
+  // One state for the whole page: the badge, the hero and the one main action all read it.
+  const live = threadState({ ...task, plan: summary ?? task.plan });
+  const label = threadStateLabel({ ...task, plan: summary ?? task.plan });
+  const counts = shown && shown.steps.length > 0 ? planCounts(shown) : { done: summary?.done ?? 0, total: summary?.total ?? 0 };
+  const stops = shown ? journeyStops(shown, live) : [];
+  const since = parseInstant(task.live?.since ?? task.live?.run?.started ?? null);
+  const elapsed = live === "running" ? elapsedWords(since, minute) : null;
+  const headline =
+    live === "waiting"
+      ? (task.action ?? decision?.question ?? summary?.current?.title ?? "Waiting on you")
+      : (summary?.current?.title ?? task.live?.run?.title ?? "Working on it");
   // Room › Parent › Task: where it sits in the conversation tree.
   const crumbs = taskCrumbs({ ...task, thread: full?.thread }, state.data?.issues ?? [], state.data?.rooms ?? []);
   const openCrumb = (i: number) => {
@@ -141,6 +179,69 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
       },
     ];
   });
+  const files = [...fromSteps, ...results];
+  const openFile = (a: TaskArtifact) => {
+    if (a.kind === "link" || /^https?:\/\//.test(a.url)) void Linking.openURL(a.url).catch(() => undefined);
+    else navigation.navigate("File", { path: a.url, name: a.name, kind: a.kind === "video" ? "video" : a.thumb ? "image" : "file" });
+  };
+  const result = resultText(task, history);
+  const stop = () =>
+    Alert.alert(`Stop work on "${task.title}"?`, "It ends where it is; you can start it again later.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Stop", style: "destructive", onPress: () => apply.mutate({ taskStop: task.id }) },
+    ]);
+  const open = task.status !== "done" && task.status !== "canceled";
+  const menu: SheetAction[] = [
+    { label: "Rename", icon: "create-outline", onPress: () => navigation.navigate("RenameTask", { id: task.id, title: task.title }) },
+    { label: "Edit brief", icon: "document-text-outline", onPress: () => setEditingBrief(true) },
+    // A stalled or failed assistant task can be started again from here.
+    ...(!isOwnerTask(task) && ((live === "ready" && !planComplete({ plan: summary ?? task.plan })) || live === "failed")
+      ? [{ label: "Start now", icon: "play-circle-outline" as const, onPress: () => apply.mutate({ taskStart: task.id }) }]
+      : []),
+    ...(!isOwnerTask(task) && open
+      ? [
+          {
+            label: "Run on device",
+            icon: "laptop-outline" as const,
+            onPress: () => navigation.navigate("RunOnDevice", { task: task.id, title: task.title }),
+          },
+        ]
+      : []),
+    {
+      label: "Talk about it",
+      icon: "chatbubble-outline",
+      onPress: () => openChat(navigation, { room, draft: `About ${task.key} "${task.title}": ` }),
+    },
+    ...(isOwnerTask(task) && open && (task.status === "todo" || task.status === "waiting")
+      ? [{ label: "Not now", icon: "time-outline" as const, onPress: () => actionsStore.getState().later(task.id) }]
+      : []),
+    ...(open ? [{ label: "Archive", icon: "archive-outline" as const, onPress: () => actionsStore.getState().archive(task.id) }] : []),
+  ];
+  // Everything the system did on its own: the full feed, the runs, the details and the history, folded.
+  const trace = (
+    <>
+      {where && !plans ? (
+        <Card>
+          <Collapsible text={where.line} lines={4} />
+        </Card>
+      ) : null}
+      <Activity runs={runs} sessions={sessions} history={history} artifacts={files} subtasks={full?.subtasks ?? []} />
+      <View onLayout={(e) => (sessionsAt.current = e.nativeEvent.layout.y)}>
+        <TaskRuns task={task} runs={runs} sessions={sessions} />
+      </View>
+      {decision ? <SinceAsked history={history} asked={decision.asked} question={decision.question} /> : null}
+      <Details task={task} full={full} state={state.data} navigate={navigation} />
+      {plans ? null : <History history={history} />}
+    </>
+  );
+  const checklist = shown ? <PlanChecklist plan={shown} running={live === "running"} onAnswer={toAsk} /> : null;
+  const decisionCard = decision ? (
+    <View style={{ gap: spacing.md }} onLayout={(e) => (askAt.current = e.nativeEvent.layout.y)}>
+      <DecisionContext decision={decision} decideBy={task.decideBy} />
+      <DecisionBlock decision={decision} updated={task.updated} artifacts={task.artifacts ?? []} onAnswer={answer} />
+    </View>
+  ) : null;
+  const finished = live === "ready" || live === "done" || live === "failed";
   return (
     <View style={{ flex: 1 }}>
       <Screen scroll {...pull} scrollRef={scroll}>
@@ -162,126 +263,85 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
             {task.title}
           </Text>
           <View style={[styles.crumbs, { gap: spacing.sm }]}>
+            <ThreadBadge state={live} label={label} />
             {threadRoom != null ? (
               <Button
                 label="Open thread"
                 icon="chatbubbles-outline"
-                variant="secondary"
+                variant="plain"
                 onPress={() => openRoom(navigation, prefsStore.getState().setRoom, threadRoom)}
               />
             ) : null}
-            {isOwnerTask(task) && task.status !== "done" && task.status !== "canceled" ? (
+            {isOwnerTask(task) && open ? (
               <Button
                 label={`Hand off to ${agentDisplayName(state.data)}`}
                 icon="flame-outline"
-                variant="secondary"
+                variant="plain"
                 onPress={() => setHandingOff(true)}
               />
             ) : null}
-            {!isOwnerTask(task) && task.status !== "done" && task.status !== "canceled" ? (
-              <Button
-                label="Run on device"
-                icon="laptop-outline"
-                variant="secondary"
-                onPress={() => navigation.navigate("RunOnDevice", { task: task.id, title: task.title })}
-              />
-            ) : null}
           </View>
-          {shown ? (
-            <PlanHeader
-              task={task}
-              plan={shown}
-              sessions={sessions}
-              runs={runs}
-              watched={[...sessions, ...allSessions(state.data)]}
-              agentName={agentDisplayName(state.data)}
-              onAsk={toAsk}
-              onSessions={() => scroll.current?.scrollTo({ y: Math.max(sessionsAt.current - spacing.md, 0), animated: true })}
-            />
-          ) : (
-            <LiveCard task={task} runs={runs} />
-          )}
-          {decision && !shown ? <DecisionContext decision={decision} decideBy={task.decideBy} /> : null}
         </View>
-        {shown ? <PlanChecklist plan={shown} running={isTaskLiveRunning(task)} onAnswer={toAsk} /> : null}
-        {decision && shown ? (
-          <View style={{ gap: spacing.md }} onLayout={(e) => (askAt.current = e.nativeEvent.layout.y)}>
-            <View style={{ paddingHorizontal: spacing.xs }}>
-              <DecisionContext decision={decision} decideBy={task.decideBy} />
-            </View>
-            <DecisionBlock decision={decision} updated={task.updated} artifacts={task.artifacts ?? []} onAnswer={answer} />
-          </View>
-        ) : decision ? (
-          <DecisionBlock decision={decision} updated={task.updated} artifacts={task.artifacts ?? []} onAnswer={answer} />
-        ) : null}
+        {live === "running" || live === "waiting" ? (
+          <LiveActivityCard
+            state={live}
+            done={counts.done}
+            total={counts.total}
+            headline={headline}
+            meta={stepMeta(counts.done, counts.total, elapsed, live)}
+            stops={stops}
+            steps={checklist}
+          >
+            {live === "waiting" ? decisionCard : null}
+          </LiveActivityCard>
+        ) : (
+          <>
+            <CompletedJourneyPill done={counts.done} total={counts.total} state={live}>
+              {checklist}
+              {trace}
+            </CompletedJourneyPill>
+            <ResultCard text={result} callouts={resultCallouts(result)} files={files} onOpenFile={openFile} />
+          </>
+        )}
         {task.status !== "canceled" ? (
           <View style={{ gap: spacing.sm }}>
-            <SectionHeading>
-              {!decision ? "Message" : decision.options.length === 0 ? "Your answer" : "Or answer in your own words"}
-            </SectionHeading>
+            <SectionHeading>{live === "waiting" && decision ? "Or answer in your own words" : "Conversation"}</SectionHeading>
             <TaskReply
               task={task}
               history={history}
+              placeholder={composerPlaceholder(live)}
               onSent={() => setTimeout(() => inBackground(page.refetch(), "TaskScreen: refetch"), 1_000)}
             />
           </View>
         ) : null}
-        {shown ? <Results items={[...fromSteps, ...results]} title="Files and results" /> : null}
-        {!shown && decision && results.length > 0 ? (
-          <Folded title={`Files and results · ${results.length}`}>
-            <Results items={results} title="Files and results" />
+        {!finished && files.length > 0 ? (
+          <Folded title={`Files so far · ${files.length}`}>
+            <Results items={files} title="Files so far" />
           </Folded>
         ) : null}
-        {where && !plans ? (
-          <View style={{ gap: spacing.sm }}>
-            <SectionHeading>Where it stands</SectionHeading>
-            <Card>
-              <Collapsible text={where.line} lines={4} />
-              {where.left ? (
-                <Text>
-                  <Text tone="secondary">Left: </Text>
-                  {where.left}
-                </Text>
-              ) : null}
-            </Card>
-          </View>
-        ) : null}
-        {!shown && !decision ? <Results items={results} /> : null}
         <Subtasks task={task} full={full} navigate={openRelatedTask} />
         <Finding task={full ?? task} navigate={openRelatedTask} />
         <Findings full={full} navigate={openRelatedTask} />
-        {/* One Task Thread: turns, runs, history, files and subtasks together; then every run on a device. */}
-        <Activity
-          runs={runs}
-          sessions={sessions}
-          history={history}
-          artifacts={[...fromSteps, ...results]}
-          subtasks={full?.subtasks ?? []}
+        <BriefFold
+          body={task.body ?? null}
+          editing={editingBrief}
+          saving={apply.isPending}
+          onEdit={() => setEditingBrief(true)}
+          onCancel={() => setEditingBrief(false)}
+          onSave={(body) => apply.mutate({ taskSet: { id: task.id, body } }, { onSuccess: () => setEditingBrief(false) })}
         />
-        <View onLayout={(e) => (sessionsAt.current = e.nativeEvent.layout.y)}>
-          <TaskRuns task={task} runs={runs} sessions={sessions} />
-        </View>
-        {decision ? <SinceAsked history={history} asked={decision.asked} question={decision.question} /> : null}
-        <Details task={task} full={full} state={state.data} navigate={navigation} />
-        <Brief task={task} />
-        {plans ? null : <History history={history} />}
-        {task.status === "working" && !(plans && noOneOnIt(task)) ? <StopWorker task={task} /> : null}
+        {finished ? null : <Folded title="Execution trace">{trace}</Folded>}
       </Screen>
-      <TaskActionsBar task={task} issues={state.data?.issues ?? []} decision={decision} answersInPage={answersInPage} room={room} />
-      {menuOpen ? (
-        <ActionSheet
-          visible
-          title={task.key}
-          actions={[
-            {
-              label: "Rename",
-              icon: "create-outline",
-              onPress: () => navigation.navigate("RenameTask", { id: task.id, title: task.title }),
-            },
-          ]}
-          onClose={() => setMenuOpen(false)}
-        />
-      ) : null}
+      <TaskActionsBar
+        task={task}
+        issues={state.data?.issues ?? []}
+        decision={decision}
+        answersInPage={answersInPage}
+        state={live}
+        onStop={stop}
+        onMore={() => setMenuOpen(true)}
+      />
+      {menuOpen ? <ActionSheet visible title={task.title} actions={menu} onClose={() => setMenuOpen(false)} /> : null}
       <HandOffSheet
         task={handingOff ? task : null}
         rooms={state.data?.rooms}
@@ -290,6 +350,44 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
         onHandedOff={(to) => openRoom(navigation, prefsStore.getState().setRoom, to)}
       />
     </View>
+  );
+}
+
+/** The brief, folded by default: read it, or edit it in place. */
+export function BriefFold({
+  body,
+  editing,
+  saving,
+  onEdit,
+  onCancel,
+  onSave,
+}: {
+  body: string | null;
+  editing: boolean;
+  saving: boolean;
+  onEdit: () => void;
+  onCancel: () => void;
+  onSave: (body: string) => void;
+}) {
+  const { spacing } = useTheme();
+  const [open, setOpen] = useState(false);
+  const shown = open || editing;
+  return (
+    <Section>
+      <FoldRow key="fold" title="Brief" open={shown} onToggle={() => (editing ? onCancel() : setOpen(!open))} />
+      {shown ? (
+        <View key="body" testID="thread-brief" style={{ padding: spacing.lg, gap: spacing.sm }}>
+          {editing ? (
+            <BriefEditor body={body} saving={saving} onCancel={onCancel} onSave={onSave} />
+          ) : (
+            <>
+              {body?.trim() ? <Collapsible text={body.trim()} lines={12} /> : <Text tone="tertiary">No brief yet.</Text>}
+              <Button label="Edit" icon="create-outline" variant="plain" onPress={onEdit} />
+            </>
+          )}
+        </View>
+      ) : null}
+    </Section>
   );
 }
 
@@ -304,6 +402,31 @@ export function backLabel(task: Issue, rooms: readonly RoomRow[], threadParent: 
     rooms.find((r) => r.project != null && r.project === task.pid && r.task == null) ??
     byId(mainRoom);
   return home?.name ?? "Main";
+}
+
+/** Editing the brief: a fresh copy of it each time editing starts. */
+function BriefEditor({
+  body,
+  saving,
+  onCancel,
+  onSave,
+}: {
+  body: string | null;
+  saving: boolean;
+  onCancel: () => void;
+  onSave: (body: string) => void;
+}) {
+  const { spacing } = useTheme();
+  const [draft, setDraft] = useState(body ?? "");
+  return (
+    <>
+      <TextField value={draft} onChangeText={setDraft} multiline accessibilityLabel="The brief" placeholder="What done looks like…" />
+      <View style={[styles.crumbs, { gap: spacing.sm }]}>
+        <Button label="Save" onPress={() => onSave(draft.trim())} loading={saving} />
+        <Button label="Cancel" variant="plain" onPress={onCancel} />
+      </View>
+    </>
+  );
 }
 
 const styles = StyleSheet.create({
