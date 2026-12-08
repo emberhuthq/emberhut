@@ -5,7 +5,6 @@ import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 
 const BrowserPage = lazy(() => import("./browser/BrowserPage.tsx").then((m) => ({ default: m.BrowserPage })));
 const CalendarPage = lazy(() => import("./calendar/CalendarPage.tsx").then((m) => ({ default: m.CalendarPage })));
-const DarkRoomPage = lazy(() => import("./darkRoom/DarkRoomPage.tsx").then((m) => ({ default: m.DarkRoomPage })));
 const DiaryPage = lazy(() => import("./diary/DiaryPage.tsx").then((m) => ({ default: m.DiaryPage })));
 const GoalDetailPage = lazy(() => import("./goals/GoalDetailPage.tsx").then((m) => ({ default: m.GoalDetailPage })));
 const GoalsPage = lazy(() => import("./goals/GoalsPage.tsx").then((m) => ({ default: m.GoalsPage })));
@@ -79,8 +78,6 @@ export function renderPhase4Route(route: DesktopRoute, ctx: Phase4RouteContext):
       return <DiaryPage />;
     case "note":
       return <QuickNoteView />;
-    case "dark":
-      return <DarkRoomPage />;
     case "browser":
       return <BrowserPage />;
     case "onboarding":

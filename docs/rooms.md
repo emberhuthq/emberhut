@@ -59,10 +59,12 @@ days.
 
 The Dark room is a plain chat with a model, off the record: your ember never sees it, and it isn't
 part of what your ember remembers. It's kept in its own file beside the hut's database and left
-out of backups. It opens in a window of its own from the last row of the sidebar's Rooms.
+out of backups.
 
-It needs a model configured on the hut (`--dark-model-url`). To delete everything said there,
-use **Clear history** in its window, or **Settings › Privacy › Dark room history**.
+The desktop and mobile apps don't show the Dark room for now: it isn't in the sidebar, the
+command palette or Settings, and an `emberhut://dark` link opens Main chat. The hut still keeps
+it, and its routes under `/api/dark` answer as before. It needs a model configured on the hut
+(`--dark-model-url`); `DELETE /api/dark` deletes everything said there.
 
 ## Coming later
 

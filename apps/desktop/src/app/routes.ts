@@ -42,7 +42,6 @@ export type DesktopRoute =
   | { kind: "calendar" }
   | { kind: "diary" }
   | { kind: "note" }
-  | { kind: "dark" }
   | { kind: "browser" }
   | { kind: "onboarding" }
   | { kind: "connect" }
@@ -134,7 +133,6 @@ export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
   calendar: { kind: "calendar", label: "Calendar", phase: 4, summary: "Day, week, and month view of calendar events and task deadlines." },
   diary: { kind: "diary", label: "Diary", phase: 4, summary: "Daily notes and assistant journal entries." },
   note: { kind: "note", label: "Quick Note", phase: 4, summary: "Fast distraction-free note capture saved directly to the diary." },
-  dark: { kind: "dark", label: "Dark Room", phase: 4, summary: "Private ephemeral conversation excluded from long-term memory." },
   browser: {
     kind: "browser",
     label: "Live Browser",
@@ -357,7 +355,8 @@ export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
       return id ? { route: { kind: "session", sessionId: decodeURIComponent(id) } } : { route: { kind: "tasks" } };
     }
     case "dark":
-      return { route: { kind: "dark" } };
+      // The Dark room isn't shown in the app; old links land in Main chat.
+      return { route: { kind: "room", roomId: 1 } };
     case "diary":
       return { route: { kind: "diary" } };
     case "note":

@@ -656,7 +656,7 @@ export function AgentPermissionsCard() {
   );
 }
 
-/** Settings pane: Agent Permissions, Privacy controls, Quiet Hours, Notification test, archived rooms, and Dark Room clear. */
+/** Settings pane: Agent Permissions, Privacy controls, Quiet Hours, Notification test, and archived rooms. */
 export function SettingsPrivacyPane() {
   const store = useWorkspaceStoreApi();
   const bridge = useMemo(() => getDesktopBridge(), []);
@@ -745,7 +745,7 @@ export function SettingsPrivacyPane() {
       <div>
         <h2 className="text-chat font-semibold text-[var(--eh-text)]">Privacy &amp; Notifications</h2>
         <p className="text-caption text-[var(--eh-text-muted)]">
-          Agent tool permissions, quiet hours schedule, desktop notification tests, and off-the-record isolation.
+          Agent tool permissions, app lock, quiet hours schedule, desktop notification tests, and archived rooms.
         </p>
       </div>
 
@@ -865,36 +865,6 @@ export function SettingsPrivacyPane() {
 
       {/* Per-room notification preferences overview */}
       <RoomNotificationsOverviewCard />
-
-      {/* Dark room */}
-      <Card>
-        <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <Icon name="moon" className="h-4 w-4 text-[var(--eh-text-muted)]" />
-            <div>
-              <div className="text-list font-semibold text-[var(--eh-text)]">Dark Room isolation</div>
-              <div className="text-caption text-[var(--eh-text-muted)]">Clear scratch off-the-record Dark Room conversation history.</div>
-            </div>
-          </div>
-          <Button
-            size="sm"
-            variant="danger"
-            onClick={() => {
-              const client = store.getState().getClient();
-              if (client && connectionMode !== "preview") {
-                client
-                  .clearDarkRoom()
-                  .then(() => pushToast({ title: "Cleared Dark Room history", tone: "info" }))
-                  .catch(() => undefined);
-              } else {
-                pushToast({ title: "Cleared Dark Room history (preview)", tone: "info" });
-              }
-            }}
-          >
-            Clear Dark Room
-          </Button>
-        </CardBody>
-      </Card>
 
       {/* Inactive/paused rooms */}
       <Card>

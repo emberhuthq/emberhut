@@ -285,7 +285,6 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
       { kind: "calendar", route: { kind: "calendar" } },
       { kind: "diary", route: { kind: "diary" } },
       { kind: "note", route: { kind: "note" } },
-      { kind: "dark", route: { kind: "dark" } },
       { kind: "browser", route: { kind: "browser" } },
       { kind: "onboarding", route: { kind: "onboarding" } },
       { kind: "settings", route: { kind: "settings" } },

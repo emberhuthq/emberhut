@@ -132,11 +132,17 @@ describe("search", () => {
   });
 
   it("ranks title matches first and marks them", () => {
-    const { rows } = search("dar", nothingKnown);
-    expect(rows.slice(0, 2).map((r) => r.entry.id)).toEqual(["appearance-mode", "dark-room"]);
+    const { rows } = search("age", nothingKnown);
+    expect(rows.slice(0, 2).map((r) => r.entry.id)).toEqual(["agents", "show-agents"]);
     expect(rows[0]?.marks).toEqual([[0, 3]]);
     expect(rows[1]?.icon).not.toBe(rows[0]?.icon);
     expect(first("ROOMS archived")).toBe("archived-rooms");
+  });
+
+  it("doesn't offer the Dark room", () => {
+    expect(entries.some((e) => /dark room/i.test(e.title))).toBe(false);
+    expect(search("dark room", nothingKnown).rows.some((r) => /dark room/i.test(r.entry.title))).toBe(false);
+    expect(search("off the record", nothingKnown).rows.some((r) => /dark room/i.test(r.entry.title))).toBe(false);
   });
 
   it("offers the closest few when nothing matches", () => {

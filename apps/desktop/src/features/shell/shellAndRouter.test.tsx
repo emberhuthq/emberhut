@@ -36,7 +36,7 @@ describe("Desktop router & emberhut:// deep links", () => {
     expect(routeTitle({ kind: "tasks", owner: "owner" }, null)).toBe("My Tasks");
   });
 
-  it("parses deep links across chat, tasks, approvals, sessions, calendar, diary, dark, browser", () => {
+  it("parses deep links across chat, tasks, approvals, sessions, calendar, diary, browser, and sends dark to Main chat", () => {
     expect(parseDeepLink("emberhut://chat?room=3&text=hello%20world")).toEqual({
       route: { kind: "room", roomId: 3 },
       draftText: "hello world",
@@ -45,7 +45,7 @@ describe("Desktop router & emberhut:// deep links", () => {
     expect(parseDeepLink("emberhut://approval/9")).toEqual({ route: { kind: "approval", approvalId: 9 } });
     expect(parseDeepLink("emberhut://sessions")).toEqual({ route: { kind: "tasks" } });
     expect(parseDeepLink("emberhut://session/r-1")).toEqual({ route: { kind: "session", sessionId: "r-1" } });
-    expect(parseDeepLink("emberhut://dark")).toEqual({ route: { kind: "dark" } });
+    expect(parseDeepLink("emberhut://dark")).toEqual({ route: { kind: "room", roomId: 1 } });
     expect(parseDeepLink("emberhut://with-agent")).toEqual({ route: { kind: "tasks", owner: "assistant" } });
     expect(parseDeepLink("emberhut://my-tasks")).toEqual({ route: { kind: "tasks", owner: "owner" } });
     expect(parseDeepLink("emberhut://tasks?owner=assistant")).toEqual({ route: { kind: "tasks", owner: "assistant" } });
@@ -115,6 +115,8 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
     fireEvent.click(screen.getByTestId("sidebar-nav-tasks"));
     expect(store.getState().route).toEqual({ kind: "tasks", owner: "owner" });
     expect(await screen.findByTestId("tasks-page")).toHaveAttribute("data-owner-scope", "owner");
+    // Every section is out, and none of them offers the Dark room.
+    expect(screen.queryByText(/Dark Room/i)).not.toBeInTheDocument();
     localStorage.clear();
   });
 
@@ -132,6 +134,10 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
     expect(screen.queryByText("Open Design System Gallery")).not.toBeInTheDocument();
     expect(screen.getByText("8 shown")).toBeInTheDocument();
     expect(screen.getByText("New Task")).toBeInTheDocument();
+    const search = screen.getByLabelText("Search rooms, commands, tasks, projects, and views");
+    fireEvent.change(search, { target: { value: "dark" } });
+    expect(screen.queryByText(/Dark Room/i)).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "" } });
     fireEvent.click(screen.getByText("Run Task on Device"));
     expect(storeHidden.getState().taskLauncher).toEqual({ mode: "run" });
     expect(screen.queryByText(/New Session/i)).not.toBeInTheDocument();

@@ -586,12 +586,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             onClick={() => navigateTo({ kind: "note" })}
           />
           <NavRow
-            title={PHASE_ROUTE_META.dark.label}
-            selected={route.kind === "dark"}
-            leading={<Icon name="moon-star" className={ICON} />}
-            onClick={() => navigateTo({ kind: "dark" })}
-          />
-          <NavRow
             title={PHASE_ROUTE_META.browser.label}
             selected={route.kind === "browser"}
             leading={<Icon name="globe" className={ICON} />}

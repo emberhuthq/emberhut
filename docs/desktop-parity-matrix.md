@@ -26,7 +26,7 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `browser/*` | `WindowKind::Browser` live remote browser + Take over / Give back (`Cmd/Ctrl+Esc`) | Single-window `BrowserRoute` | Phase 4 |
 | `calendar/*` | `WindowKind::Calendar` Day/Week/Month read-only events & deadlines | Single-window `CalendarRoute` | Phase 4 |
 | `diary/*` | `WindowKind::Diary` & `WindowKind::QuickNote` daily notes + quick capture modal | `DiaryRoute` & `QuickNoteDialog` | Phase 4 |
-| `dark/*` | `WindowKind::Dark` off-the-record room | `DarkRoomRoute` | Phase 4 |
+| `dark/*` | `WindowKind::Dark` off-the-record room | Hidden for now (`DarkRoomPage` kept, not routed) | Phase 4 |
 | `viewer/*`, `inline_video/*`, `heic.rs` | Image zoom (`Cmd+`/`-`/`0`), HEIC/HEIF conversion, multi-page PDF viewer, inline chat video player, download to disk | `FileViewerModal`, `InlineVideoPlayer`, `electron/heic.ts`, `heicClient.ts` | Phase 4 -> Phase 6 |
 | `pause.rs`, `branch_task.rs`, `move_to_task.rs`, `x_reply.rs`, `update_dialog.rs`, `update_bar.rs`, `lock.rs`, `toast.rs`, `fallback_bar.rs` | Modal sheets, Branch as task modal, X reply cards, update bar/dialog, Touch ID app lock cover, toast stack, fallback banner | `BranchTaskDialog`, `XReplyCard`, `LockScreen`, `electron/lock.ts`, Design System `Dialog` / `Toast` | Phase 1–6 |
 
@@ -103,7 +103,7 @@ Native macOS menu bar items (`apps/desktop/electron/main.ts`):
 - **Deep links (`apps/desktop/electron/main.ts`):**
   - `emberhut://chat`, `emberhut://chat?room=N`, `emberhut://chat?text=...` (pre-fills composer up to `10_000` chars)
   - `emberhut://task/N`, `emberhut://needs`, `emberhut://tasks`, `emberhut://machines`, `emberhut://settings`, `emberhut://scheduled`, `emberhut://approvals`, `emberhut://approval/N`
-  - `emberhut://browser`, `emberhut://calendar`, `emberhut://sessions`, `emberhut://dark`, `emberhut://diary`, `emberhut://note`
+  - `emberhut://browser`, `emberhut://calendar`, `emberhut://sessions`, `emberhut://dark` (opens Main chat; the Dark room is hidden), `emberhut://diary`, `emberhut://note`
 - **Native capabilities:**
   - Local `emberhut-server` sidecar lifecycle (spawn, port scan `18990..19010`, `/api/connect/probe` verification, `pair --json`, `hut.json`, `SIGTERM` drain, launchd/systemd Keep Lit management).
   - Encrypted device & cloud account vaults via Electron `safeStorage` (owner-only `0600` backing files, multi-account OIDC PKCE & device-grant sign-in, directory lookup).

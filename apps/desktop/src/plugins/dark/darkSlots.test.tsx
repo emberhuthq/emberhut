@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmberhutApiClient } from "@/api/client.ts";
 import type { DarkConfigView, DarkSummaryResponse, PluginDescriptor } from "@/api/types.ts";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
-import { clearPluginSlotRegistry, registerBuiltInPluginSlots } from "@/plugins/registry.ts";
+import { clearPluginSlotRegistry, registerBuiltInPluginSlots, registerPluginSlotComponent } from "@/plugins/registry.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { resetDarkSummaryCache } from "./darkSummaryCache.ts";
@@ -82,6 +82,8 @@ let errorSpy: ReturnType<typeof vi.spyOn> | null = null;
 beforeEach(() => {
   clearPluginSlotRegistry();
   registerBuiltInPluginSlots();
+  // The app doesn't show this panel; the tests mount it on their own.
+  registerPluginSlotComponent("dark", "dark-settings", () => import("./DarkSettingsPanel.tsx"));
   resetDarkSummaryCache();
   errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -145,5 +147,21 @@ describe("Dark Desktop plugin UI slots", () => {
     );
 
     expect(container.firstChild).toBeNull();
+  });
+
+  it("isn't shown in Settings by the built-in slots", () => {
+    clearPluginSlotRegistry();
+    registerBuiltInPluginSlots();
+    const getDarkPluginSummary = vi.fn().mockResolvedValue(makeSummary());
+    const store = createConnectedStore({ getDarkPluginSummary }, true);
+
+    const { container } = render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="settings.panel" context={{ pane: "connections" }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    expect(container.firstChild).toBeNull();
+    expect(getDarkPluginSummary).not.toHaveBeenCalled();
   });
 });

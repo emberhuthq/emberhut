@@ -94,7 +94,7 @@ const SETTINGS_NAV: readonly NavMeta[] = [
     group: "Safety & Memory",
     label: "Privacy & Notifications",
     keywords:
-      "agent permissions bypass websearch webfetch strict tools quiet hours alerts test dark room archived notifications rooms mute sound preview badge icon custom title",
+      "agent permissions bypass websearch webfetch strict tools quiet hours alerts test archived notifications rooms mute sound preview badge icon custom title",
     icon: <Icon name="shield" className="h-4 w-4" />,
   },
   {

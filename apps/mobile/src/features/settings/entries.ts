@@ -477,15 +477,6 @@ export const entries: readonly Entry[] = [
     icon: "archive-outline",
   },
   {
-    id: "dark-room",
-    title: "Dark room history",
-    line: "Clear everything said off the record",
-    group: "privacy",
-    synonyms: ["off the record", "clear history", "delete", "incognito"],
-    to: { group: "privacy" },
-    icon: "lock-closed-outline",
-  },
-  {
     id: "data-flow",
     title: "Where your data goes",
     line: "What goes to the model you picked, and what stays with you",

@@ -126,6 +126,7 @@ describe("LockScreen & Settings Privacy App Lock controls", () => {
 
     renderWithApp(<SettingsPrivacyPane />);
     await waitFor(() => expect(screen.getByTestId("settings-app-lock-card")).toBeInTheDocument());
+    expect(screen.queryByText(/Dark Room/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("switch", { name: /Require unlock at launch/i }));
     await waitFor(() => expect(updatePrefs).toHaveBeenCalledWith({ enabled: true }));
