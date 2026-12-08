@@ -10,7 +10,7 @@ import type {
   ThemeTokens,
 } from "@/api";
 
-// The Monochrome preset as the server resolves it (version 3), the server's default (Light and Warm Dark), with
+// The Monochrome preset as the server resolves it (version 3), the server's default (Light and Dark), with
 // Pure Black and Liquid Glass beside it and the earlier accent presets after them. What the app shows before
 // Emberhut has ever answered, so the first launch and offline theme switches match server theme v3 verbatim.
 

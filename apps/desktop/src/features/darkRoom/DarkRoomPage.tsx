@@ -47,8 +47,8 @@ export function DarkRoomPage() {
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
-  // Always dark: a dark theme already is, so the room keeps it (Warm Dark, Pure Black or Liquid Glass);
-  // over Light it scopes Warm Dark (or the accent preset's own dark) with the person's shape and type.
+  // Always dark: a dark theme already is, so the room keeps it (Dark, Pure Black or Liquid Glass);
+  // over Light it scopes Dark (or the accent preset's own dark) with the person's shape and type.
   const theme = useTheme();
   const darkVars = useMemo(() => {
     if (theme.scheme === "dark") return undefined;

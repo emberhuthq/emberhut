@@ -18,7 +18,7 @@ export const monochromeLight: ThemeTokens = {
   info: "#1655A2",
 };
 
-/** Monochrome dark tokens (the Warm Dark theme) matching `emberhut-core` theme resolution. */
+/** Monochrome dark tokens (the default Dark theme) matching `emberhut-core` theme resolution. */
 export const monochromeDark: ThemeTokens = {
   accent: "#D6D2C7",
   accentSoft: "#4E4D49",

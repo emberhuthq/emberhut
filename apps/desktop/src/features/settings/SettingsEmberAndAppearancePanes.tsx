@@ -618,7 +618,7 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
         <div>
           <h2 className="text-chat font-semibold text-[var(--eh-text)]">Appearance Studio</h2>
           <p className="text-caption text-[var(--eh-text-muted)]">
-            Synced across desktop, mobile, and `/api/theme` with WCAG AA contrast checks.
+            Synced across desktop, mobile, and `/api/theme`, with APCA-tuned contrast.
           </p>
         </div>
         {saving && <Badge tone="neutral">Syncing…</Badge>}

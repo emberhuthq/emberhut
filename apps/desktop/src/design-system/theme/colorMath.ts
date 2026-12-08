@@ -30,6 +30,42 @@ export function relativeLuminance(hex: string): number {
   return r! * 0.2126 + g! * 0.7152 + b! * 0.0722;
 }
 
+/** APCA screen luminance (Y) for one sRGB colour: a simple 2.4 power curve, no linear toe. */
+function apcaLuminance(hex: string): number {
+  const [r, g, b] = rgbChannels(hex).map((c) => (c / 255) ** 2.4);
+  return 0.2126729 * r! + 0.7151522 * g! + 0.072175 * b!;
+}
+
+/**
+ * APCA (W3 0.0.98G-4g) lightness contrast of text on a ground, as a signed Lc: positive for dark text on a light
+ * ground, negative for light text on a dark ground. |Lc| 90 is fluent body text, 60 the floor for body text, 45 for
+ * large text, 30 for spot text; near 108 on pure black, light text starts to halate.
+ */
+export function apcaContrast(fgHex: string, bgHex: string): number {
+  const clamp = (y: number) => (y < 0.022 ? y + (0.022 - y) ** 1.414 : y);
+  const txt = clamp(apcaLuminance(fgHex));
+  const bg = clamp(apcaLuminance(bgHex));
+  if (Math.abs(bg - txt) < 0.0005) return 0;
+  if (bg > txt) {
+    const sapc = (bg ** 0.56 - txt ** 0.57) * 1.14;
+    return sapc < 0.1 ? 0 : (sapc - 0.027) * 100;
+  }
+  const sapc = (bg ** 0.65 - txt ** 0.62) * 1.14;
+  return sapc > -0.1 ? 0 : (sapc + 0.027) * 100;
+}
+
+/** OKLCH (OKLab) perceptual lightness in `[0, 1]`: equal steps of it look like equal steps of light. */
+export function oklchLightness(hex: string): number {
+  const [r, g, b] = rgbChannels(hex).map((c) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  const l = Math.cbrt(0.4122214708 * r! + 0.5363325363 * g! + 0.0514459929 * b!);
+  const m = Math.cbrt(0.2119034982 * r! + 0.6806995451 * g! + 0.1073969566 * b!);
+  const s = Math.cbrt(0.0883024619 * r! + 0.2817188376 * g! + 0.6299787005 * b!);
+  return 0.2104542553 * l + 0.793617785 * m - 0.0040720453 * s;
+}
+
 /** WCAG 2.1 contrast ratio in `[1, 21]`. */
 export function contrastRatio(a: string, b: string): number {
   const lumA = relativeLuminance(a);

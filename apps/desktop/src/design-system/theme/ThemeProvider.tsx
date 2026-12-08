@@ -23,7 +23,7 @@ export interface ThemeContextValue {
   choice: ThemeChoice;
   tokens: ThemeTokens;
   scheme: ColorScheme;
-  /** The quiet theme on screen (Light, Warm Dark, Pure Black, Liquid Glass), or null for an earlier accent preset. */
+  /** The quiet theme on screen (Light, Dark, Pure Black, Liquid Glass), or null for an earlier accent preset. */
   quietTheme: QuietThemeId | null;
   presets: readonly ThemePreset[];
   tints: readonly EmberTint[];

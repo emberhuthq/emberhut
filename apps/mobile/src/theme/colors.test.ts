@@ -2,7 +2,43 @@ import { describe, expect, it } from "vitest";
 import type { ThemeTokens } from "@/api";
 import { builtInTheme } from "./builtIn";
 import { applyHighContrastTokens, contrast as ratio, mix, paletteFrom, THEIRS_APART } from "./colors";
-import { QUIET_TONES } from "./quiet";
+import { QUIET_PRESET_IDS, QUIET_TONES } from "./quiet";
+
+/**
+ * APCA (W3 0.0.98G-4g) lightness contrast of text on a ground as a signed Lc (positive: dark on light), and OKLCH
+ * lightness: the perceptual measures the quiet tones are tuned to (same maths as the desktop's colorMath).
+ */
+function channels(hex: string): [number, number, number] {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+function apcaContrast(fg: string, bg: string): number {
+  const y = (hex: string) => {
+    const [r, g, b] = channels(hex).map((c) => c ** 2.4);
+    const v = 0.2126729 * r! + 0.7151522 * g! + 0.072175 * b!;
+    return v < 0.022 ? v + (0.022 - v) ** 1.414 : v;
+  };
+  const txt = y(fg);
+  const ground = y(bg);
+  if (Math.abs(ground - txt) < 0.0005) return 0;
+  if (ground > txt) {
+    const sapc = (ground ** 0.56 - txt ** 0.57) * 1.14;
+    return sapc < 0.1 ? 0 : (sapc - 0.027) * 100;
+  }
+  const sapc = (ground ** 0.65 - txt ** 0.62) * 1.14;
+  return sapc > -0.1 ? 0 : (sapc + 0.027) * 100;
+}
+
+function oklchLightness(hex: string): number {
+  const [r, g, b] = channels(hex).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  const l = Math.cbrt(0.4122214708 * r! + 0.5363325363 * g! + 0.0514459929 * b!);
+  const m = Math.cbrt(0.2119034982 * r! + 0.6806995451 * g! + 0.1073969566 * b!);
+  const s = Math.cbrt(0.0883024619 * r! + 0.2817188376 * g! + 0.6299787005 * b!);
+  return 0.2104542553 * l + 0.793617785 * m - 0.0040720453 * s;
+}
+
+const lc = (ink: string, ground: string) => Math.abs(apcaContrast(ink, ground));
 
 describe("palette from the theme's tokens", () => {
   // The earlier accent formulae, on the Linear preset (still offered, so a saved choice keeps its colours).
@@ -106,8 +142,10 @@ describe("palette from the theme's tokens", () => {
     for (const preset of builtInTheme.presets) {
       for (const scheme of ["light", "dark"] as const) {
         const p = paletteFrom(preset[scheme], scheme, "standard", preset.id);
+        // The quiet presets' tertiary ink is tuned to APCA bands instead (see the APCA test below).
+        const tertiary = QUIET_PRESET_IDS.includes(preset.id) ? [] : [p.textTertiary];
         for (const ground of [p.background, p.surface, p.surfaceRaised]) {
-          for (const ink of [p.text, p.textSecondary, p.textTertiary, p.working, p.running, p.done, p.warning, p.danger]) {
+          for (const ink of [p.text, p.textSecondary, ...tertiary, p.working, p.running, p.done, p.warning, p.danger]) {
             expect(ratio(ink, ground), `${preset.id} ${scheme} ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
           }
         }
@@ -152,7 +190,8 @@ describe("palette from the theme's tokens", () => {
         // Its fill or its edge shows where it ends.
         const apart = Math.max(ratio(p.bubbleTheirs, p.background), ratio(p.bubbleTheirsEdge, p.background));
         expect(apart, where).toBeGreaterThanOrEqual(THEIRS_APART);
-        for (const ink of [p.text, p.textSecondary, p.textTertiary, p.accent]) {
+        const tertiary = QUIET_PRESET_IDS.includes(preset.id) ? [] : [p.textTertiary];
+        for (const ink of [p.text, p.textSecondary, ...tertiary, p.accent]) {
           expect(ratio(ink, p.bubbleTheirs), `${where} ${ink}`).toBeGreaterThanOrEqual(4.5);
         }
       }
@@ -166,7 +205,7 @@ describe("palette from the theme's tokens", () => {
     expect(ratio(p.bubbleTheirs, p.background)).toBeGreaterThanOrEqual(THEIRS_APART);
   });
 
-  it("swaps in the quiet monochrome tones for Light, Warm Dark, Pure Black and Liquid Glass", () => {
+  it("swaps in the quiet monochrome tones for Light, Dark, Pure Black and Liquid Glass", () => {
     const mono = builtInTheme.presets[0]!;
     const lightP = paletteFrom(mono.light, "light", "standard", "monochrome");
     expect(lightP).toMatchObject({
@@ -182,8 +221,8 @@ describe("palette from the theme's tokens", () => {
     const warm = paletteFrom(mono.dark, "dark", "standard", "monochrome");
     expect(warm).toMatchObject({
       brand: QUIET_TONES["warm-dark"].brand,
-      background: "#1E1E1C",
-      surfaceL4: "#484744",
+      background: "#111317",
+      surfaceL4: "#2B313D",
       selected: QUIET_TONES["warm-dark"].brandAccentBg,
       onBubbleMine: QUIET_TONES["warm-dark"].text,
     });
@@ -201,49 +240,69 @@ describe("palette from the theme's tokens", () => {
     }
   });
 
-  it("holds the quiet three-tier ink contract on every ground and ladder step", () => {
+  it("computes APCA Lc and OKLCH lightness as the published references do", () => {
+    expect(apcaContrast("#888888", "#FFFFFF")).toBeCloseTo(63.06, 1);
+    expect(apcaContrast("#FFFFFF", "#000000")).toBeCloseTo(-107.88, 1);
+    expect(oklchLightness("#808080")).toBeCloseTo(0.5999, 3);
+  });
+
+  it("holds the quiet inks to their APCA bands and OKLCH tier gaps on every ground and ladder step", () => {
     for (const id of ["monochrome", "pure-black", "liquid-glass"]) {
       const preset = builtInTheme.presets.find((p) => p.id === id)!;
       for (const scheme of ["light", "dark"] as const) {
         const p = paletteFrom(preset[scheme], scheme, "standard", id);
-        const textGrounds = [p.background, p.surface, p.surfaceL1, p.surfaceL2, p.surfaceL3, p.track];
-        const selectedGrounds = [p.surfaceL4, p.raised];
-        for (const ground of [...textGrounds, ...selectedGrounds]) {
-          expect(ratio(p.text, ground), `${id} ${scheme} primary on ${ground}`).toBeGreaterThanOrEqual(7);
-          expect(ratio(p.textSecondary, ground), `${id} ${scheme} secondary on ${ground}`).toBeGreaterThanOrEqual(4.5);
+        const grounds = [p.background, p.surface, p.surfaceL1, p.surfaceL2, p.surfaceL3, p.surfaceL4, p.track, p.raised, p.bubbleTheirs];
+        const dark = scheme === "dark";
+        const [secLo, secHi, terLo, terHi] = dark ? [48, 66, 35, 48] : [65, 82, 50, 66];
+        for (const ground of grounds) {
+          expect(lc(p.text, ground), `${id} ${scheme} primary on ${ground}`).toBeGreaterThanOrEqual(90);
+          if (dark) expect(lc(p.text, ground), `${id} primary halation on ${ground}`).toBeLessThanOrEqual(102);
+          expect(lc(p.textSecondary, ground), `${id} ${scheme} secondary on ${ground}`).toBeGreaterThanOrEqual(secLo);
+          expect(lc(p.textSecondary, ground), `${id} ${scheme} secondary on ${ground}`).toBeLessThanOrEqual(secHi);
+          expect(lc(p.textTertiary, ground), `${id} ${scheme} tertiary on ${ground}`).toBeGreaterThanOrEqual(terLo);
+          expect(lc(p.textTertiary, ground), `${id} ${scheme} tertiary on ${ground}`).toBeLessThanOrEqual(terHi);
         }
-        for (const ground of textGrounds) {
-          expect(ratio(p.textTertiary, ground), `${id} ${scheme} tertiary on ${ground}`).toBeGreaterThanOrEqual(4.5);
+        if (!dark) {
+          for (const ground of [p.background, p.surface, p.surfaceL2]) {
+            expect(lc(p.text, ground), `light primary on ${ground}`).toBeGreaterThanOrEqual(98);
+          }
         }
-        // L4 is the selected fill: it carries primary ink, and tertiary still reads at the 3:1 large-text floor.
-        for (const ground of selectedGrounds) {
-          expect(ratio(p.textTertiary, ground), `${id} ${scheme} tertiary on selected ${ground}`).toBeGreaterThanOrEqual(3);
-        }
+        // Each tier sits clearly apart from the one above it.
+        const [l1, l2, l3] = [p.text, p.textSecondary, p.textTertiary].map(oklchLightness);
+        expect(Math.abs(l1! - l2!), `${id} ${scheme} primary to secondary`).toBeGreaterThanOrEqual(dark ? 0.21 : 0.22);
+        expect(Math.abs(l2! - l3!), `${id} ${scheme} secondary to tertiary`).toBeGreaterThanOrEqual(0.07);
+        // High contrast lifts tertiary to secondary, which keeps its band.
         const high = paletteFrom(preset[scheme], scheme, "high", id);
-        for (const ground of [...textGrounds, ...selectedGrounds]) {
-          expect(ratio(high.textTertiary, ground), `${id} ${scheme} high tertiary on ${ground}`).toBeGreaterThanOrEqual(4.5);
+        for (const ground of grounds) expect(lc(high.textTertiary, ground)).toBeGreaterThanOrEqual(secLo);
+        // The brand action and the status pills read.
+        expect(lc(p.onBrand, p.brand), `${id} ${scheme} brand`).toBeGreaterThanOrEqual(90);
+        for (const [ink, fill] of [
+          [p.statusSuccessText, p.statusSuccessBg],
+          [p.statusWarningText, p.statusWarningBg],
+          [p.statusErrorText, p.statusErrorBg],
+          [p.statusInfoText, p.statusInfoBg],
+        ] as const) {
+          expect(lc(ink, fill), `${id} ${scheme} pill ${ink} on ${fill}`).toBeGreaterThanOrEqual(60);
         }
       }
     }
   });
 
-  it("keeps the three ink tiers and the tonal ladder visibly apart", () => {
+  it("climbs an even OKLCH ladder from a deep dark floor, and tints Light's cards below white", () => {
     for (const id of ["monochrome", "pure-black", "liquid-glass"]) {
       const preset = builtInTheme.presets.find((p) => p.id === id)!;
-      for (const scheme of ["light", "dark"] as const) {
-        const p = paletteFrom(preset[scheme], scheme, "standard", id);
-        const primary = ratio(p.text, p.background);
-        const secondary = ratio(p.textSecondary, p.background);
-        const tertiary = ratio(p.textTertiary, p.background);
-        expect(primary / secondary, `${id} ${scheme} primary vs secondary`).toBeGreaterThanOrEqual(1.5);
-        expect(secondary / tertiary, `${id} ${scheme} secondary vs tertiary`).toBeGreaterThanOrEqual(1.2);
-        // Cards sit off the screen ground, and your bubble and the selected fill off the card.
-        expect(ratio(p.surface, p.background), `${id} ${scheme} surface vs ground`).toBeGreaterThanOrEqual(1.05);
-        expect(ratio(p.surfaceL3, p.background), `${id} ${scheme} L3 vs ground`).toBeGreaterThanOrEqual(1.15);
-        expect(ratio(p.surfaceL4, p.surfaceL3), `${id} ${scheme} L4 vs L3`).toBeGreaterThanOrEqual(1.1);
-        // Hairlines are visible against the card they sit on.
-        expect(ratio(p.borderDefault, p.surfaceL1), `${id} ${scheme} hairline`).toBeGreaterThanOrEqual(1.25);
+      const d = paletteFrom(preset.dark, "dark", "standard", id);
+      const steps = [d.background, d.surfaceL1, d.surfaceL2, d.surfaceL3, d.surfaceL4].map(oklchLightness);
+      expect(steps[0]!, `${id} floor`).toBeLessThanOrEqual(0.215);
+      for (let i = 1; i < steps.length; i += 1) {
+        expect(steps[i]! - steps[i - 1]!, `${id} dark ladder step ${i}`).toBeGreaterThanOrEqual(0.02);
       }
+      expect(ratio(d.borderDefault, d.surfaceL1), `${id} dark hairline`).toBeGreaterThanOrEqual(1.25);
+      const l = paletteFrom(preset.light, "light", "standard", id);
+      expect(oklchLightness(l.background) - oklchLightness(l.surface), `${id} light card tint`).toBeGreaterThanOrEqual(0.015);
+      expect(oklchLightness(l.surfaceL3), `${id} light bubble`).toBeLessThan(oklchLightness(l.surface));
+      expect(oklchLightness(l.surfaceL4), `${id} light selected`).toBeLessThan(oklchLightness(l.surfaceL3));
+      expect(ratio(l.borderDefault, l.surfaceL1), `${id} light hairline`).toBeGreaterThanOrEqual(1.25);
     }
   });
 });

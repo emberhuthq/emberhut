@@ -15,9 +15,11 @@ import {
 } from "./builtIn.ts";
 import { QUIET_PALETTES, quietThemeFor, type QuietPalette, type QuietThemeId } from "./quietThemes.ts";
 import {
+  apcaContrast,
   applyHighContrastTokens,
   contrastRatio,
   normalizeHex,
+  oklchLightness,
   readableOn,
   THEIRS_MIN_CONTRAST,
   theirsBubbleFill,
@@ -34,6 +36,8 @@ function parseColor(value: string): Rgba {
     const n = Number.parseInt(hex[1]!, 16);
     return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 1];
   }
+  const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(value);
+  if (rgba) return [Number(rgba[1]) / 255, Number(rgba[2]) / 255, Number(rgba[3]) / 255, Number(rgba[4])];
   const m = /^hsl\(([\d.]+) ([\d.]+)% ([\d.]+)%(?: \/ ([\d.]+))?\)$/.exec(value);
   if (!m) throw new Error(`unparsed colour ${value}`);
   const h = Number(m[1]) / 360;
@@ -68,6 +72,22 @@ function ratio(a: Rgba, b: Rgba): number {
   const la = luminance(a);
   const lb = luminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** An opaque composite as `#RRGGBB`, for the colorMath APCA and OKLCH helpers. */
+function hex(c: Rgba): string {
+  return `#${[c[0], c[1], c[2]]
+    .map((v) =>
+      Math.round(v * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
+/** APCA Lc magnitude of an ink painted on a composited ground. */
+function lc(ink: string, ground: Rgba): number {
+  return Math.abs(apcaContrast(hex(over(ink, ground)), hex(ground)));
 }
 
 /**
@@ -225,18 +245,18 @@ describe("Theme tokens and WCAG AA contrast", () => {
 
   it("swaps in the quiet monochrome palettes for the four themes and leaves earlier presets alone", () => {
     const light = tokensToCssVars(monochromeLight, "light", { preset: "monochrome" });
-    expect(light["--eh-brand"]).toBe("hsl(220 16% 8%)");
-    expect(light["--eh-border-default"]).toBe("hsl(220 15% 10% / 0.14)");
-    expect(light["--eh-surface"]).toBe("hsl(0 0% 100%)");
-    expect(light["--eh-sidebar-bg"]).toBe("hsl(220 14% 96.5%)");
+    expect(light["--eh-brand"]).toBe("#111318");
+    expect(light["--eh-border-default"]).toBe("rgba(15, 20, 30, 0.14)");
+    expect(light["--eh-surface"]).toBe("#FFFFFF");
+    expect(light["--eh-sidebar-bg"]).toBe("#F4F5F8");
     expect(light["--eh-shadow-sm"]).toBe("none");
     expect(light["--eh-agent-hue-6"]).toBe("hsl(200 65% 48%)");
 
     const warm = tokensToCssVars(monochromeDark, "dark", { preset: "monochrome" });
-    expect(warm["--eh-bg"]).toBe("hsl(40 4% 11.5%)");
+    expect(warm["--eh-bg"]).toBe("#111317");
     expect(warm["--eh-surface"]).toBe(warm["--eh-desktop-content"]);
-    expect(warm["--eh-brand"]).toBe("hsl(42 20% 92%)");
-    expect(warm["--eh-surface-l4"]).toBe("hsl(40 3% 27.5%)");
+    expect(warm["--eh-brand"]).toBe("#ECEEF2");
+    expect(warm["--eh-surface-l4"]).toBe("#2B313D");
     // The earlier ink names follow the quiet tiers, and high contrast lifts tertiary to secondary.
     expect(warm["--eh-text"]).toBe(QUIET_PALETTES["warm-dark"].textPrimary);
     expect(warm["--eh-text-muted"]).toBe(QUIET_PALETTES["warm-dark"].textSecondary);
@@ -245,10 +265,10 @@ describe("Theme tokens and WCAG AA contrast", () => {
       QUIET_PALETTES["warm-dark"].textSecondary,
     );
 
-    expect(tokensToCssVars(pureBlackDark, "dark", { preset: "pure-black" })["--eh-bg"]).toBe("hsl(0 0% 0%)");
+    expect(tokensToCssVars(pureBlackDark, "dark", { preset: "pure-black" })["--eh-bg"]).toBe("#000000");
     const glass = tokensToCssVars(liquidGlassDark, "dark", { preset: "liquid-glass" });
-    expect(glass["--eh-popover-bg"]).toBe("hsl(240 5% 11% / 0.62)");
-    expect(glass["--eh-toast-bg"]).toBe("hsl(240 5% 11%)");
+    expect(glass["--eh-popover-bg"]).toBe("rgba(22, 25, 31, 0.66)");
+    expect(glass["--eh-toast-bg"]).toBe("#16181E");
     expect(quietThemeFor("liquid-glass", "light")).toBe("light");
     expect(quietThemeFor("linear", "dark")).toBeNull();
 
@@ -258,38 +278,85 @@ describe("Theme tokens and WCAG AA contrast", () => {
     expect(linear["--eh-shadow-sm"]).not.toBe("none");
   });
 
-  it("holds every quiet theme to the three-tier ink contract on each ground it paints", () => {
-    for (const id of Object.keys(QUIET_PALETTES) as QuietThemeId[]) {
+  it("computes APCA Lc and OKLCH lightness as the published references do", () => {
+    expect(apcaContrast("#888888", "#FFFFFF")).toBeCloseTo(63.06, 1);
+    expect(apcaContrast("#FFFFFF", "#000000")).toBeCloseTo(-107.88, 1);
+    expect(apcaContrast("#000000", "#FFFFFF")).toBeCloseTo(106.04, 1);
+    expect(apcaContrast("#777777", "#777777")).toBe(0);
+    expect(oklchLightness("#FFFFFF")).toBeCloseTo(1, 3);
+    expect(oklchLightness("#000000")).toBeCloseTo(0, 3);
+    expect(oklchLightness("#808080")).toBeCloseTo(0.5999, 3);
+  });
+
+  it("holds the dark quiet themes to the APCA ink bands and OKLCH tier gaps on every ground", () => {
+    for (const id of ["warm-dark", "pure-black", "liquid-glass"] as const) {
       const p = QUIET_PALETTES[id];
       for (const windowGround of windowGroundsFor(id)) {
         const { text, selected } = quietGrounds(p, windowGround);
         for (const [name, ground] of [...Object.entries(text), ...Object.entries(selected)]) {
-          expect(ratio(over(p.textPrimary, ground), ground), `${id} primary on ${name}`).toBeGreaterThanOrEqual(7);
-          expect(ratio(over(p.textSecondary, ground), ground), `${id} secondary on ${name}`).toBeGreaterThanOrEqual(4.5);
+          const primary = lc(p.textPrimary, ground);
+          expect(primary, `${id} primary on ${name}`).toBeGreaterThanOrEqual(90);
+          expect(primary, `${id} primary halation on ${name}`).toBeLessThanOrEqual(102);
+          expect(lc(p.textSecondary, ground), `${id} secondary on ${name}`).toBeGreaterThanOrEqual(48);
+          expect(lc(p.textSecondary, ground), `${id} secondary on ${name}`).toBeLessThanOrEqual(66);
+          expect(lc(p.textTertiary, ground), `${id} tertiary on ${name}`).toBeGreaterThanOrEqual(35);
+          expect(lc(p.textTertiary, ground), `${id} tertiary on ${name}`).toBeLessThanOrEqual(48);
+          expect(lc(p.textTertiary, ground), `${id} tertiary quieter than secondary on ${name}`).toBeLessThan(lc(p.textSecondary, ground));
         }
-        for (const [name, ground] of Object.entries(text)) {
-          expect(ratio(over(p.textTertiary, ground), ground), `${id} tertiary on ${name}`).toBeGreaterThanOrEqual(4.5);
+        // Each tier sits clearly darker than the one above it.
+        expect(oklchLightness(p.textPrimary) - oklchLightness(p.textSecondary), `${id} primary to secondary`).toBeGreaterThanOrEqual(0.21);
+        expect(oklchLightness(p.textSecondary) - oklchLightness(p.textTertiary), `${id} secondary to tertiary`).toBeGreaterThanOrEqual(
+          0.07,
+        );
+        // A deep floor: the canvas lifts off the sidebar and the ladder climbs from it in order.
+        const steps = [text.panel, text.l1, text.l2, text.l3, selected.l4].map((g) => oklchLightness(hex(g)));
+        expect(steps[0]! - oklchLightness(hex(text.sidebar)), `${id} canvas above sidebar`).toBeGreaterThanOrEqual(0.025);
+        for (let i = 1; i < steps.length; i += 1) {
+          expect(steps[i]! - steps[i - 1]!, `${id} ladder step ${i}`).toBeGreaterThanOrEqual(0.02);
         }
-        // L4 and the active control are the selected fill: primary ink sits there; tertiary keeps the 3:1 floor.
-        for (const [name, ground] of Object.entries(selected)) {
-          expect(ratio(over(p.textTertiary, ground), ground), `${id} tertiary on ${name}`).toBeGreaterThanOrEqual(3);
-        }
-        expect(ratio(over(p.brandFg, over(p.brand, text.panel)), over(p.brand, text.panel)), `${id} brand`).toBeGreaterThanOrEqual(7);
+        // Glass takes on its ambient glow, so under the brightest spot its canvas may sit a little higher.
+        const stageCap = windowGround === GLASS_GLOW ? 0.24 : 0.215;
+        expect(steps[0]!, `${id} canvas stays a deep stage`).toBeLessThanOrEqual(stageCap);
+        expect(lc(p.brandFg, over(p.brand, text.panel)), `${id} brand action`).toBeGreaterThanOrEqual(90);
       }
     }
   });
 
-  it("keeps the ink tiers, the sidebar and the panel, and the hairlines visibly apart in every quiet theme", () => {
+  it("holds Light to the APCA ink bands and OKLCH tier gaps on every ground", () => {
+    const p = QUIET_PALETTES.light;
+    const { text, selected } = quietGrounds(p, OPAQUE_WHITE);
+    const reading = { panel: text.panel, sidebar: text.sidebar, l1: text.l1, l2: text.l2, popover: text.popover, input: text.input };
+    for (const [name, ground] of Object.entries(reading)) {
+      expect(lc(p.textPrimary, ground), `light primary on ${name}`).toBeGreaterThanOrEqual(98);
+    }
+    for (const [name, ground] of [...Object.entries(text), ...Object.entries(selected)]) {
+      expect(lc(p.textPrimary, ground), `light primary on ${name}`).toBeGreaterThanOrEqual(90);
+      expect(lc(p.textSecondary, ground), `light secondary on ${name}`).toBeGreaterThanOrEqual(65);
+      expect(lc(p.textSecondary, ground), `light secondary on ${name}`).toBeLessThanOrEqual(82);
+      expect(lc(p.textTertiary, ground), `light tertiary on ${name}`).toBeGreaterThanOrEqual(50);
+      expect(lc(p.textTertiary, ground), `light tertiary on ${name}`).toBeLessThanOrEqual(66);
+    }
+    expect(oklchLightness(p.textSecondary) - oklchLightness(p.textPrimary)).toBeGreaterThanOrEqual(0.22);
+    expect(oklchLightness(p.textTertiary) - oklchLightness(p.textSecondary)).toBeGreaterThanOrEqual(0.07);
+    // The sidebar and chrome are tinted below the white canvas, the chrome a step further.
+    expect(oklchLightness(hex(text.panel)) - oklchLightness(hex(text.sidebar))).toBeGreaterThanOrEqual(0.025);
+    expect(oklchLightness(hex(text.sidebar)) - oklchLightness(hex(text.chrome))).toBeGreaterThanOrEqual(0.015);
+    expect(lc(p.brandFg, over(p.brand, text.panel))).toBeGreaterThanOrEqual(90);
+  });
+
+  it("keeps every quiet status pill readable and the hairlines and user bubble visible", () => {
     for (const id of Object.keys(QUIET_PALETTES) as QuietThemeId[]) {
       const p = QUIET_PALETTES[id];
       for (const windowGround of windowGroundsFor(id)) {
         const { text } = quietGrounds(p, windowGround);
-        const primary = ratio(over(p.textPrimary, text.panel), text.panel);
-        const secondary = ratio(over(p.textSecondary, text.panel), text.panel);
-        const tertiary = ratio(over(p.textTertiary, text.panel), text.panel);
-        expect(primary / secondary, `${id} primary vs secondary`).toBeGreaterThanOrEqual(1.5);
-        expect(secondary / tertiary, `${id} secondary vs tertiary`).toBeGreaterThanOrEqual(1.2);
-        expect(ratio(text.sidebar, text.panel), `${id} sidebar vs panel`).toBeGreaterThanOrEqual(1.05);
+        for (const [ink, fill] of [
+          [p.statusSuccessText, p.statusSuccessBg],
+          [p.statusWarningText, p.statusWarningBg],
+          [p.statusErrorText, p.statusErrorBg],
+          [p.statusInfoText, p.statusInfoBg],
+        ] as const) {
+          expect(lc(ink, over(fill, text.panel)), `${id} pill ${ink} on ${fill}`).toBeGreaterThanOrEqual(60);
+        }
         expect(ratio(text.l3, text.panel), `${id} user bubble vs panel`).toBeGreaterThanOrEqual(1.1);
         expect(ratio(over(p.borderDefault, text.panel), text.panel), `${id} hairline on panel`).toBeGreaterThanOrEqual(1.25);
         expect(ratio(over(p.borderHeavy, text.panel), text.panel), `${id} heavy edge on panel`).toBeGreaterThanOrEqual(1.5);
