@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { RoomIsland } from "@/features/chat/RoomIsland.tsx";
+import { islandVisible, resetIslands } from "@/features/chat/roomIslandStore.ts";
 import { TaskDetailPage } from "@/features/tasks/TaskDetailPage.tsx";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
@@ -14,6 +15,7 @@ import { WorkspaceSidebar } from "./WorkspaceSidebar.tsx";
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  resetIslands();
 });
 
 function renderWith(ui: ReactNode, store = createWorkspaceStore({ demoMode: null })) {
@@ -99,28 +101,33 @@ describe("Tasks badge", () => {
 });
 
 describe("Room-scoped agent work", () => {
-  it("floats a compact island with the lead thread, its progress and +N, opening into every thread", () => {
+  it("floats a compact island of live work only, opening into rows with their own Stop and Review", () => {
     const store = renderWith(<RoomIsland roomId={3} roomName="Design System" />);
     const pill = screen.getByTestId("room-island-pill");
-    // The running thread leads; one of the others waits on you, so the dot is amber.
     expect(pill).toHaveTextContent("Ship the onboarding checklist redesign");
     expect(pill).toHaveTextContent("3/7");
     // The lead's ring runs at 3/7; another thread waits on you, so the +N carries an amber dot.
     expect(pill.querySelector("[data-ring-state]")).toHaveAttribute("data-ring-state", "running");
     expect(pill.querySelector("[data-ring-state]")).toHaveAttribute("data-ring-fraction", "0.43");
-    expect(screen.getByTestId("room-island-more")).toHaveTextContent("+3");
+    expect(screen.getByTestId("room-island-more")).toHaveTextContent("+2");
     expect(screen.getByTestId("room-island-more").querySelector("[data-tone]")).toHaveAttribute("data-tone", "waiting");
 
     fireEvent.click(pill);
     const island = screen.getByTestId("room-island");
     expect(island).toHaveAttribute("data-open", "true");
-    expect(island).toHaveTextContent("Active in Design System");
+    expect(island).toHaveTextContent("Live in Design System");
     expect(within(island).getByTestId("room-thread-301")).toHaveTextContent("3/7 · Write component tests");
     expect(within(island).getByTestId("room-thread-302")).toHaveTextContent("2/4 · Waiting on you");
-    expect(within(island).getByTestId("room-thread-303")).toHaveTextContent("0/4 · Not started");
-    // A run whose steps are all done reads as ready for review, with a closed ring — never as working.
+    // A finished run reads ready for review with a closed ring; the unstarted backlog never floats here.
     expect(within(island).getByTestId("room-thread-304")).toHaveTextContent("5/5 · Ready for review");
     expect(within(island).getByTestId("room-thread-304").querySelector("[data-ring-state]")).toHaveAttribute("data-ring-state", "done");
+    expect(within(island).queryByTestId("room-thread-303")).not.toBeInTheDocument();
+    expect(island).not.toHaveTextContent("Not started");
+
+    // Inline controls: Stop asks once more; Review opens the thread.
+    fireEvent.click(screen.getByTestId("room-thread-stop-301"));
+    expect(screen.getByTestId("room-thread-stop-301")).toHaveTextContent("Stop?");
+    expect(within(island).queryByTestId("room-thread-stop-302")).not.toBeInTheDocument();
 
     // Escape and a click outside fold it back.
     fireEvent.keyDown(document, { key: "Escape" });
@@ -130,8 +137,49 @@ describe("Room-scoped agent work", () => {
     expect(screen.getByTestId("room-island")).toHaveAttribute("data-open", "false");
 
     fireEvent.click(screen.getByTestId("room-island-pill"));
-    fireEvent.click(screen.getByTestId("room-thread-301"));
-    expect(store.getState().route).toEqual({ kind: "task", taskId: 301 });
+    fireEvent.click(screen.getByTestId("room-thread-review-302"));
+    expect(store.getState().route).toEqual({ kind: "task", taskId: 302 });
+  });
+
+  it("hides into the room header on Hide, comes back from there, and resurfaces when something new waits on you", () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    store.getState().selectRoom(3);
+    renderWith(
+      <>
+        <WorkspaceHeader isMac={false} />
+        <RoomIsland roomId={3} roomName="Design System" />
+      </>,
+      store,
+    );
+    expect(screen.queryByTestId("room-island-restore")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("room-island-pill"));
+    fireEvent.click(screen.getByTestId("room-island-hide"));
+    expect(screen.queryByTestId("room-island")).not.toBeInTheDocument();
+    // Live work is still there, tucked into one ring in the header.
+    expect(screen.getByTestId("room-island-restore")).toHaveAccessibleName("Show live work (2)");
+    fireEvent.click(screen.getByTestId("room-island-restore"));
+    expect(screen.getByTestId("room-island-pill")).toBeInTheDocument();
+    // The finished thread was cleared with it and stays cleared.
+    fireEvent.click(screen.getByTestId("room-island-pill"));
+    expect(screen.queryByTestId("room-thread-304")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("room-island-hide"));
+    expect(screen.queryByTestId("room-island")).not.toBeInTheDocument();
+    // A thread that starts waiting on you brings the island back by itself.
+    const base = store.getState().state!;
+    act(() => {
+      store.setState({
+        state: { ...base, issues: (base.issues ?? []).map((i) => (i.id === 303 ? { ...i, status: "waiting" as const } : i)) },
+      });
+    });
+    expect(screen.getByTestId("room-island-pill")).toBeInTheDocument();
+  });
+
+  it("decides when an island shows again from what was live when it was hidden", () => {
+    expect(islandVisible(["r:1"], undefined)).toBe(true);
+    expect(islandVisible(["r:1", "w:2"], new Set(["r:1", "w:2"]))).toBe(false);
+    expect(islandVisible(["r:1", "w:3"], new Set(["r:1", "w:2"]))).toBe(true);
+    expect(islandVisible([], new Set())).toBe(false);
   });
 
   it("draws nothing in a room with no agent threads", () => {

@@ -38,7 +38,12 @@ export interface RoomAgentThread {
   planTotal: number | null;
   step: string | null;
   updated: string;
+  /** Just finished (ready for review, or done a moment ago): shown until cleared. */
+  finished: boolean;
 }
+
+/** How long a finished thread stays on the island. */
+export const FINISHED_SHOWN_MS = 30 * 60_000;
 
 export interface LiveWorkInput {
   issues: readonly Issue[];
@@ -149,30 +154,39 @@ export function collectLiveAgentWork(input: LiveWorkInput): LiveAgentWorkItem[] 
 }
 
 /** The open assistant threads that belong to a room, running ones first, newest next. */
-export function collectRoomAgentThreads(roomId: number, input: LiveWorkInput, limit = 12): RoomAgentThread[] {
+/**
+ * A room's live agent threads, for its island: running, waiting on you, or just finished — never the backlog of
+ * unstarted or paused work. Running first, then waiting, then finished; newest first within each.
+ */
+export function collectRoomAgentThreads(roomId: number, input: LiveWorkInput, limit = 12, nowMs = Date.now()): RoomAgentThread[] {
   const { rooms, taskThreads, taskLiveById = {} } = input;
   const out: RoomAgentThread[] = [];
   for (const raw of input.issues) {
     if (raw.owner !== "assistant" || raw.parent) continue;
     const issue = applyTaskLiveOverlay(raw, taskLiveById[raw.id]);
-    if (!isOpen(issue)) continue;
+    const { state, complete } = threadState(issue);
+    const doneAt = Date.parse(issue.doneAt ?? issue.updated);
+    const finished =
+      (state === "ready" && complete) || (issue.status === "done" && Number.isFinite(doneAt) && nowMs - doneAt < FINISHED_SHOWN_MS);
+    if (state !== "running" && state !== "waiting" && !finished) continue;
     if (agentTaskRoomId(issue, rooms, taskThreads) !== roomId) continue;
     const thread = taskThreads?.find((t) => t.task === issue.id);
     const planTotal = issue.plan?.total ?? thread?.planTotal ?? null;
-    const planDone = issue.plan?.done ?? thread?.planDone ?? null;
     out.push({
       taskId: issue.id,
       key: issue.key,
       title: issue.title,
-      running: threadState(issue).state === "running",
-      waiting: issue.status === "waiting",
-      planDone: planTotal ? planDone : null,
+      running: state === "running",
+      waiting: state === "waiting",
+      finished,
+      planDone: planTotal ? (issue.plan?.done ?? thread?.planDone ?? null) : null,
       planTotal: planTotal || null,
       step: issue.plan?.current?.title?.trim() || issue.live?.doing?.trim() || null,
       updated: issue.updated,
     });
   }
-  out.sort((a, b) => Number(b.running) - Number(a.running) || Number(b.waiting) - Number(a.waiting) || b.updated.localeCompare(a.updated));
+  const rank = (t: RoomAgentThread) => (t.running ? 0 : t.waiting ? 1 : 2);
+  out.sort((a, b) => rank(a) - rank(b) || b.updated.localeCompare(a.updated));
   return out.slice(0, limit);
 }
 

@@ -45,17 +45,9 @@ export function previewPersonalTasks(base = new Date()): Issue[] {
     personal(314, "Prepare the December investor update", { size: "M", deadline: day(1) }, base),
     personal(315, "Book flights for the design offsite", { size: "S", deadline: day(3) }, base),
     personal(316, "Record the desktop walkthrough video", { pid: 13, project: "Release Pipeline", size: "L", deadline: day(5) }, base),
-    personal(317, "Dentist check-up", { size: "S", deadline: day(9) }, base),
     personal(318, "Read the local-first sync paper", { size: "M" }, base),
     personal(319, "Try the tablet layout on a real device", { pid: 10, project: "Desktop Shell", size: "M" }, base),
-    personal(320, "Tidy the shared drive folders", { size: "S", priority: 3 }, base),
     personal(321, "Pick the beta tester list", { size: "S", status: "done", section: "done", doneAt: at(3) }, base),
-    personal(
-      322,
-      "Approve the new app icon",
-      { pid: 11, project: "Design System", size: "S", status: "done", section: "done", doneAt: at(26) },
-      base,
-    ),
   ];
 }
 
@@ -148,17 +140,7 @@ export function previewAgentThreads(base = new Date(), idle = false): TaskPage[]
           ].join("\n"),
         },
       ],
-      artifacts: [
-        { id: 3401, kind: "file", name: "beta-invite.md", caption: "Final draft", url: "/uploads/beta-invite.md", at: at(6) },
-        {
-          id: 3402,
-          kind: "file",
-          name: "beta-invite-plain.txt",
-          caption: "Plain-text version for the mail tool",
-          url: "/uploads/beta-invite-plain.txt",
-          at: at(6),
-        },
-      ],
+      artifacts: [{ id: 3401, kind: "file", name: "beta-invite.md", caption: "Final draft", url: "/uploads/beta-invite.md", at: at(6) }],
     },
     {
       id: 302,

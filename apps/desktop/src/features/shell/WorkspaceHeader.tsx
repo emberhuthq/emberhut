@@ -3,6 +3,8 @@ import type { PinnedMessage } from "@/api/types.ts";
 import { routeTitle } from "@/app/routes.ts";
 import { Badge, DropdownMenu, IconButton, cn, Icon } from "@/design-system/index.ts";
 import { PinnedMessagesBar } from "@/features/chat/PinnedMessagesBar.tsx";
+import { ThreadRing } from "@/features/chat/RoomIsland.tsx";
+import { showIsland, useRoomIsland } from "@/features/chat/roomIslandStore.ts";
 import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
 import { RoomNotificationModal } from "@/features/notifications/RoomNotificationModal.tsx";
 import type { PlatformInfo } from "@/shared/ipc.ts";
@@ -49,6 +51,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
         ? "Notifications: Important only"
         : "Notifications: All messages";
   const isWorking = Boolean(liveTurn || (state?.room === activeRoom && state.busy));
+  const island = useRoomIsland(activeRoom);
   const titleText = isRoom ? (room?.name ?? `Room #${activeRoom}`) : routeTitle(route, state);
 
   const isWin = Boolean(platform?.isElectron && platform.platform === "win32");
@@ -99,6 +102,21 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
         )}
 
         <h2 className="truncate text-body font-semibold tracking-[-0.012em] text-[var(--eh-text)]">{titleText}</h2>
+
+        {/* Live work tucked away with Hide: one quiet ring in the header brings the island back. */}
+        {isRoom && island.tucked && island.threads[0] && (
+          <button
+            type="button"
+            data-testid="room-island-restore"
+            aria-label={`Show live work (${island.threads.length})`}
+            title="Show live work"
+            onClick={() => showIsland(activeRoom)}
+            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2 text-caption text-[var(--eh-text-muted)] hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]"
+          >
+            <ThreadRing thread={island.threads[0]} />
+            {island.threads.length > 1 && <span className="tabular-nums">{island.threads.length}</span>}
+          </button>
+        )}
 
         {isRoom && pinned.length > 0 && (
           <PinnedMessagesBar

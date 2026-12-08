@@ -28,8 +28,6 @@ export interface TaskThreadPanelProps {
   history: readonly TaskMoment[];
   artifacts: readonly TaskArtifact[];
   subtasks: readonly Issue[];
-  /** The brief, first in the thread (left out when the page shows it on its own). */
-  brief?: ReactNode;
   renderArtifact: (artifact: TaskArtifact) => ReactNode;
   onTaskRefresh: () => void;
   onContextLoaded?: (card: NodeCard | null, links: NodeLink[]) => void;
@@ -315,7 +313,6 @@ export function TaskThreadPanel({
   history,
   artifacts,
   subtasks,
-  brief,
   renderArtifact,
   onTaskRefresh,
   onContextLoaded,
@@ -453,8 +450,6 @@ export function TaskThreadPanel({
           <span className="text-list font-semibold text-[var(--eh-text)]">Conversation</span>
           {threadSse && <Badge tone="success">Live</Badge>}
         </div>
-
-        {brief}
 
         {earlier && (
           <div className="flex justify-center">

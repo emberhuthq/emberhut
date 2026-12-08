@@ -115,10 +115,10 @@ function LiveWorkPopoverBody({ items, close }: { items: readonly LiveAgentWorkIt
 }
 
 /**
- * The sidebar's ambient pill, right above Settings: nothing at all while the assistant is idle; a breathing dot and
- * "2 working" while it runs, opening the list of what runs where.
+ * The sidebar's ambient pill, right above Settings (or, on the 52px rail, a breathing dot with its count): nothing at all
+ * while the assistant is idle; while it runs, it opens the list of what runs where.
  */
-export function LiveAgentPill() {
+function LiveAgent({ rail }: { rail?: boolean }) {
   const items = useLiveAgentWork();
   if (items.length === 0) return null;
   const label = livePillLabel(items);
@@ -127,55 +127,36 @@ export function LiveAgentPill() {
       side="top"
       align="start"
       className="w-[320px] p-0"
-      trigger={({ toggle, ...aria }) => (
-        <button
-          type="button"
-          data-testid="live-agent-pill"
-          aria-label={`Agent work: ${label}`}
-          onClick={toggle}
-          className="mb-1 flex h-[30px] w-full min-w-0 items-center gap-2 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-control-fill)] px-3 text-left text-caption text-[var(--eh-text-secondary)] transition-colors hover:bg-[var(--eh-control-fill-hover)] hover:text-[var(--eh-text)] focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]"
-          {...aria}
-        >
-          <LiveRing items={items} />
-          <span className="truncate font-medium">{label}</span>
-          <Icon name="chevron-up" aria-hidden="true" className="ml-auto h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" />
-        </button>
-      )}
+      trigger={({ toggle, ...aria }) => {
+        const props = { type: "button" as const, "aria-label": `Agent work: ${label}`, onClick: toggle, ...aria };
+        return rail ? (
+          <Tooltip content={label} side="right" delayMs={300}>
+            <button
+              data-testid="rail-live-agent"
+              className="relative flex h-[36px] w-[36px] items-center justify-center rounded-[var(--eh-radius-row)] hover:bg-[var(--eh-nav-hover)]"
+              {...props}
+            >
+              <BreathingDot className="h-2.5 w-2.5" />
+              <span className="absolute right-1 bottom-1 text-micro font-semibold text-[var(--eh-text-tertiary)]">{items.length}</span>
+            </button>
+          </Tooltip>
+        ) : (
+          <button
+            data-testid="live-agent-pill"
+            className="mb-1 flex h-[30px] w-full min-w-0 items-center gap-2 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-control-fill)] px-3 text-left text-caption text-[var(--eh-text-secondary)] hover:bg-[var(--eh-control-fill-hover)] hover:text-[var(--eh-text)]"
+            {...props}
+          >
+            <LiveRing items={items} />
+            <span className="truncate font-medium">{label}</span>
+            <Icon name="chevron-up" aria-hidden="true" className="ml-auto h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" />
+          </button>
+        );
+      }}
     >
       {(close) => <LiveWorkPopoverBody items={items} close={close} />}
     </Popover>
   );
 }
 
-/** The 52px rail's quiet version: a breathing dot with the count in its tooltip, hidden while nothing runs. */
-export function LiveAgentRailDot() {
-  const items = useLiveAgentWork();
-  if (items.length === 0) return null;
-  const label = livePillLabel(items);
-  return (
-    <Popover
-      side="top"
-      align="start"
-      className="w-[320px] p-0"
-      trigger={({ toggle, ...aria }) => (
-        <Tooltip content={label} side="right" delayMs={300}>
-          <button
-            type="button"
-            data-testid="rail-live-agent"
-            aria-label={`Agent work: ${label}`}
-            onClick={toggle}
-            className="relative flex h-[36px] w-[36px] items-center justify-center rounded-[var(--eh-radius-row)] text-[var(--eh-text-muted)] transition-colors duration-100 hover:bg-[var(--eh-nav-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-focus-ring)]"
-            {...aria}
-          >
-            <BreathingDot className="h-2.5 w-2.5" />
-            <span className="absolute right-1 bottom-1 text-micro font-semibold tabular-nums text-[var(--eh-text-tertiary)]">
-              {items.length}
-            </span>
-          </button>
-        </Tooltip>
-      )}
-    >
-      {(close) => <LiveWorkPopoverBody items={items} close={close} />}
-    </Popover>
-  );
-}
+export const LiveAgentPill = () => <LiveAgent />;
+export const LiveAgentRailDot = () => <LiveAgent rail />;

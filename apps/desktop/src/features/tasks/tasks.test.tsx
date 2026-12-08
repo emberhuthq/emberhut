@@ -830,22 +830,40 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
     expect(collectLiveAgentWork({ issues: [], sessions: [stoppedRun], rooms })).toEqual([]);
   });
 
-  it("finds a room's own agent threads by thread room, then project room, then the main room", () => {
+  it("lists a room's live threads only — running, waiting or just finished — by thread room, project room, then main", () => {
+    const now = Date.parse("2026-12-09T12:00:00Z");
     const rooms = [
       ...(buildPreviewState(1).rooms ?? []),
       { id: 40, name: "E-401 thread", unread: 0, needs: 0, busy: false, active: true, parent: 4, task: 401 },
     ];
-    const base = { ...PREVIEW_ISSUES[0]!, owner: "assistant", status: "todo" as const, live: null, plan: null, threadRoom: null };
-    const inThread = { ...base, id: 401, pid: 11, threadRoom: 40 };
-    const byProject = { ...base, id: 402, pid: 11 };
-    const loose = { ...base, id: 403, pid: null };
-    const finished = { ...base, id: 404, pid: 11, status: "done" as const };
-    const input = { issues: [inThread, byProject, loose, finished], sessions: [], rooms };
+    const base = {
+      ...PREVIEW_ISSUES[0]!,
+      owner: "assistant",
+      status: "todo" as const,
+      section: null,
+      live: null,
+      plan: null,
+      threadRoom: null,
+    };
+    const running = { status: "working" as const, live: { state: "running", alarm: false } };
+    const issues = [
+      { ...base, id: 401, pid: 11, threadRoom: 40, ...running },
+      { ...base, id: 402, pid: 11, status: "waiting" as const },
+      { ...base, id: 403, pid: null, ...running },
+      { ...base, id: 404, pid: 11, status: "done" as const, doneAt: "2026-12-09T11:50:00Z" },
+      { ...base, id: 405, pid: 11, status: "done" as const, doneAt: "2026-12-09T09:00:00Z" },
+      { ...base, id: 406, pid: 11, plan: { done: 0, total: 4 } },
+      { ...base, id: 407, pid: 11, status: "working" as const, plan: { done: 3, total: 3 } },
+    ];
+    const input = { issues, sessions: [], rooms };
 
-    expect(agentTaskRoomId(inThread, rooms)).toBe(4);
-    expect(collectRoomAgentThreads(3, input).map((t) => t.taskId)).toEqual([402]);
-    expect(collectRoomAgentThreads(4, input).map((t) => t.taskId)).toEqual([401]);
-    expect(collectRoomAgentThreads(1, input).map((t) => t.taskId)).toEqual([403]);
+    expect(agentTaskRoomId(issues[0]!, rooms)).toBe(4);
+    // Waiting, then the just-finished ones; never the unstarted backlog (406) or work finished long ago (405).
+    const room3 = collectRoomAgentThreads(3, input, 12, now);
+    expect(room3.map((t) => t.taskId)).toEqual([402, 404, 407]);
+    expect(room3.map((t) => t.finished)).toEqual([false, true, true]);
+    expect(collectRoomAgentThreads(4, input, 12, now).map((t) => t.taskId)).toEqual([401]);
+    expect(collectRoomAgentThreads(1, input, 12, now).map((t) => t.taskId)).toEqual([403]);
   });
 
   it("sorts personal tasks into Today, Upcoming, Anytime and Done", () => {

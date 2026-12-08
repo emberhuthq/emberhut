@@ -870,15 +870,6 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                     setEditingBody(true);
                   },
                 },
-                {
-                  id: "rename",
-                  label: "Rename",
-                  icon: <Icon name="square-pen" className="h-3.5 w-3.5" />,
-                  onSelect: () => {
-                    setTitleDraft(task.title);
-                    setRenaming(true);
-                  },
-                },
                 ...(isPersonal
                   ? [
                       {
@@ -897,16 +888,6 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                         onSelect: () => store.getState().openTaskLauncher({ mode: "run", taskId: task.id, title: task.title }),
                       },
                     ]),
-                ...(status.state !== "done" && status.state !== "ready"
-                  ? [
-                      {
-                        id: "mark-done",
-                        label: "Mark done",
-                        icon: <Icon name="check-circle" className="h-3.5 w-3.5" />,
-                        onSelect: () => fireAndForget(handleToggleDone()),
-                      },
-                    ]
-                  : []),
                 { kind: "separator" as const, id: "sep" },
                 {
                   id: "archive",

@@ -257,17 +257,6 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
           close();
         },
       },
-      {
-        id: "view-upcoming",
-        section: "Views",
-        label: "Upcoming",
-        subtitle: "Your tasks with a day ahead",
-        icon: <Icon name="calendar" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
-        run: () => {
-          store.getState().navigate({ kind: "tasks", viewId: "upcoming" });
-          close();
-        },
-      },
     );
 
     // Settings panes that used to sit in the sidebar: each opens straight to its pane.
