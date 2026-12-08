@@ -11,7 +11,7 @@ import { api } from "@/services";
 import { useTheme } from "@/theme";
 import { Chip, Icon, Text, type TextTone } from "@/ui";
 import { betweenWords, runningLine, stalledWords, type LiveWords } from "./liveWords";
-import { isOwnerTask, ownerPillLabel } from "./locus";
+import { isOwnerTask, ownerPillLabel } from "./owner";
 import { statusName } from "./model";
 import { isPlanless, isTaskLiveRunning, planFraction } from "./plan";
 import { countLine, currentPath, isBlocked, nextSteps, planCounts, planSegments, quietMinutes, quietText } from "./planView";

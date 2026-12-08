@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, View, type ScrollViewInstance } from "react-native";
-import { type Issue, type Plan, type TaskArtifact } from "@/api";
+import { type Issue, type Plan, type RoomRow, type TaskArtifact } from "@/api";
 import { allSessions } from "@/features/sessions/sessionList";
 import { mainRoom } from "@/config";
 import { inBackground } from "@/log";
@@ -13,7 +13,8 @@ import { ActionSheet, Button, Card, Collapsible, EmptyState, Icon, Loading, Scre
 import { Activity } from "./Activity";
 import { taskCrumbs } from "./breadcrumb";
 import { copyDraftFor } from "./copyDraft";
-import { agentDisplayName } from "./locus";
+import { HandOffSheet } from "./HandOffSheet";
+import { agentDisplayName, isOwnerTask } from "./owner";
 import { isTaskLiveRunning, pagePlan, pageStamp, stepLink } from "./plan";
 import { PlanChecklist } from "./PlanChecklist";
 import { PlanHeader } from "./PlanHeader";
@@ -73,9 +74,13 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
   const key = task?.key;
   const title = task?.title;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [handingOff, setHandingOff] = useState(false);
+  // Back reads where the task lives: your own go back to Tasks, your ember's to their room.
+  const backTo = task ? backLabel(task, state.data?.rooms ?? [], full?.thread?.parent ?? null) : undefined;
   useLayoutEffect(() => {
     navigation.setOptions({
       ...(key ? { title: key } : {}),
+      ...(backTo ? { headerBackTitle: backTo } : {}),
       headerRight: title
         ? () => (
             <Pressable onPress={() => setMenuOpen(true)} accessibilityRole="button" accessibilityLabel="Task menu" hitSlop={8}>
@@ -84,7 +89,7 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
           )
         : undefined,
     });
-  }, [navigation, key, title, colors.accent]);
+  }, [navigation, key, title, colors.accent, backTo]);
 
   if (!task) {
     if (page.isError) return <EmptyState icon="document-text-outline" title="Task not found" message={page.error.message} />;
@@ -165,7 +170,15 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
                 onPress={() => openRoom(navigation, prefsStore.getState().setRoom, threadRoom)}
               />
             ) : null}
-            {task.status !== "done" && task.status !== "canceled" ? (
+            {isOwnerTask(task) && task.status !== "done" && task.status !== "canceled" ? (
+              <Button
+                label={`Hand off to ${agentDisplayName(state.data)}`}
+                icon="flame-outline"
+                variant="secondary"
+                onPress={() => setHandingOff(true)}
+              />
+            ) : null}
+            {!isOwnerTask(task) && task.status !== "done" && task.status !== "canceled" ? (
               <Button
                 label="Run on device"
                 icon="laptop-outline"
@@ -269,8 +282,28 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
           onClose={() => setMenuOpen(false)}
         />
       ) : null}
+      <HandOffSheet
+        task={handingOff ? task : null}
+        rooms={state.data?.rooms}
+        ember={agentDisplayName(state.data)}
+        onClose={() => setHandingOff(false)}
+        onHandedOff={(to) => openRoom(navigation, prefsStore.getState().setRoom, to)}
+      />
     </View>
   );
+}
+
+/** Where back goes, as its label says: Tasks for your own task; your ember's task, its room (a thread's parent, its project's room, else Main). */
+export function backLabel(task: Issue, rooms: readonly RoomRow[], threadParent: number | null): string {
+  if (isOwnerTask(task)) return "Tasks";
+  const byId = (id: number | null | undefined) => (id == null ? undefined : rooms.find((r) => r.id === id));
+  const thread = byId(task.threadRoom);
+  const home =
+    byId(threadParent) ??
+    (thread?.parent != null ? byId(thread.parent) : thread) ??
+    rooms.find((r) => r.project != null && r.project === task.pid && r.task == null) ??
+    byId(mainRoom);
+  return home?.name ?? "Main";
 }
 
 const styles = StyleSheet.create({

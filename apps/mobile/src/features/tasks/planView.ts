@@ -1,6 +1,4 @@
 import {
-  ASSISTANT,
-  OWNER,
   PLAN_HISTORY_OPENINGS,
   STEP_STATE,
   type EmberhutState,
@@ -16,7 +14,6 @@ import {
 } from "@/api";
 import { isRunning } from "@/features/sessions/sessionList";
 import { parseInstant } from "@/format/time";
-import type { TaskLocus } from "./locus";
 import { flatTasks } from "./model";
 import { activity, isRunningTask, stepState, type ActivityItem, type PlanRow } from "./plan";
 
@@ -97,14 +94,13 @@ export function sectionLists(tasks: readonly Issue[], closed = false): PlanLists
  * The open tasks of the board (what needs you first, then Today's, then the rest in their projects' order), in sections;
  * a subtask at work shows under Running too, after them, so Running holds everything at work.
  */
-export function planLists(state: EmberhutState | undefined, gone: ReadonlySet<number>, locus: TaskLocus = "all"): PlanLists {
-  const { needs, today, rest } = flatTasks(state, gone, locus);
+export function planLists(state: EmberhutState | undefined, gone: ReadonlySet<number>): PlanLists {
+  const { needs, today, rest } = flatTasks(state, gone);
   const active = (state?.projects ?? []).filter((p) => p.status === "active").map((p) => p.id);
   const working = (state?.issues ?? []).filter(
     (t) =>
       t.parent != null &&
       !gone.has(t.id) &&
-      (locus === "all" || (locus === "mine" ? t.owner === OWNER : t.owner === ASSISTANT)) &&
       (t.pid == null || active.includes(t.pid)) &&
       t.status !== "done" &&
       t.status !== "canceled" &&

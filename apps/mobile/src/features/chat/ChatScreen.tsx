@@ -49,6 +49,9 @@ import { ErrorState, Icon, Loading, Screen, Text, useBarInsets, useSeeThrough } 
 import { isDefaultRoomNotificationPrefs, isRoomMuted } from "@/features/notifications/model";
 import { ConnectionPill, useConnectionStatus } from "@/features/connection/ConnectionPill";
 import { EmberLiteView, LiteRepliesTray } from "@/features/lite/EmberLiteView";
+import { liveWork, type LiveWorkItem } from "@/features/liveWork/liveWork";
+import { LiveWorkPill, LiveWorkSheet } from "@/features/liveWork/LiveWorkPill";
+import { openTask, resolveThreadRoom } from "@/navigation/openTask";
 import { HandoffBanner, PausedBanner } from "./Banners";
 import { roomApprovalAsk } from "./agentSurfaces";
 import { BranchSheet } from "./BranchSheet";
@@ -71,6 +74,8 @@ import { QueuedTray } from "./QueuedTray";
 import { QuoteSelectionSheet } from "./QuoteSelectionSheet";
 import { appendChatQuote, removeChatQuote } from "./quoteSelection";
 import { quoteExcerptOf, quoteOf } from "./rows";
+import { roomThreads, type RoomThread } from "./roomThreads";
+import { RoomThreadsStrip } from "./RoomThreadsStrip";
 import { emberhutStatus } from "./status";
 import { TaskThreadBar } from "./TaskThreadBar";
 import { useSeen } from "./useSeen";
@@ -179,6 +184,27 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     },
     [navigation],
   );
+  // Your ember's work running anywhere (the header's live pill), and this room's own agent threads (the strip on top).
+  const liveItems = useMemo(() => liveWork(data), [data]);
+  const [liveOpen, setLiveOpen] = useState(false);
+  const openLive = useCallback(() => setLiveOpen(true), []);
+  const threads = useMemo(() => (thread || !here ? [] : roomThreads(data, room)), [thread, here, data, room]);
+  const runOnDevice = useCallback(
+    () => navigation.navigate("RunOnDevice", thread ? { task: thread.task, title: threadIssue?.title } : undefined),
+    [navigation, thread, threadIssue?.title],
+  );
+  const openLiveItem = useCallback(
+    (item: LiveWorkItem) => {
+      setLiveOpen(false);
+      if (item.task != null) {
+        openTask(navigation, prefsStore.getState().setRoom, item.task, item.threadRoom ?? resolveThreadRoom(data, item.task));
+      } else if (item.session) {
+        navigation.navigate("Session", { id: item.session, title: item.title });
+      }
+    },
+    [navigation, data],
+  );
+  const openRoomThread = useCallback((t: RoomThread) => navigation.navigate("Task", { id: t.task }), [navigation]);
   useChatHeader(
     navigation,
     name,
@@ -191,6 +217,9 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     roomNotifMuted,
     roomNotifCustomized,
     unreadOtherRooms,
+    liveItems,
+    openLive,
+    runOnDevice,
     thread,
     thread ? () => openRoom(thread.parent) : undefined,
     thread ? () => navigation.navigate("Task", { id: thread.task, details: true }) : undefined,
@@ -292,6 +321,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const [connectionPillHeight, setConnectionPillHeight] = useState(40);
   const [runtimeBarHeight, setRuntimeBarHeight] = useState(36);
   const [threadBarHeight, setThreadBarHeight] = useState(0);
+  const [stripHeight, setStripHeight] = useState(0);
   const [pinnedRoom, setPinnedRoom] = useState(room);
   const [pinnedBarHeight, setPinnedBarHeight] = useState(36);
   const [pinnedSheetOpen, setPinnedSheetOpen] = useState(false);
@@ -333,8 +363,8 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     connectionPillHeight,
     hasRuntimeBar,
     runtimeBarHeight,
-    hasThreadBar: Boolean(thread),
-    threadBarHeight,
+    hasThreadBar: Boolean(thread) || threads.length > 0,
+    threadBarHeight: thread ? threadBarHeight : stripHeight,
     pinnedCount: pinned.length,
     pinnedBarHeight,
   });
@@ -450,6 +480,11 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           />
         </View>
       ) : null}
+      {!thread && threads.length > 0 ? (
+        <View style={{ position: "absolute", left: 0, right: 0, top: threadBarTop }}>
+          <RoomThreadsStrip key={room} threads={threads} onOpen={openRoomThread} onHeightChange={setStripHeight} />
+        </View>
+      ) : null}
       {pinned.length > 0 ? (
         <View style={{ position: "absolute", left: 0, right: 0, top: pinnedBarTop }}>
           <PinnedMessagesBar
@@ -545,6 +580,16 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         onClose={() => setNodeDetailsOpen(false)}
         onOpenRoom={openRoom}
       />
+      <LiveWorkSheet
+        visible={liveOpen && liveItems.length > 0}
+        items={liveItems}
+        onClose={() => setLiveOpen(false)}
+        onOpen={openLiveItem}
+        onAllActivity={() => {
+          setLiveOpen(false);
+          navigation.navigate("Machines");
+        }}
+      />
       <BranchSheet message={branchMsg} onClose={() => setBranchMsg(null)} onBranched={openRoom} />
       <QuoteSelectionSheet
         message={quoteMsg}
@@ -587,31 +632,28 @@ function useChatHeader(
   roomNotifMuted: boolean,
   roomNotifCustomized: boolean,
   unreadOtherRooms: number,
+  liveItems: readonly LiveWorkItem[],
+  onOpenLive: () => void,
+  onRunOnDevice: () => void,
   thread: ThreadMeta | null,
   onBackToParent?: () => void,
   onOpenThreadTask?: () => void,
 ) {
   const { colors, radius, spacing } = useTheme();
-  const running = runningNow(data);
   const waiting = agent ? agentWaitingOnYou(data, agent.id) : 0;
-  // The work running now opens Tasks: a run on a device is always part of its task (ADR 0038).
+  // Your ember's running work sits in the live pill (gone at rest); a run on a device starts from the room it belongs to.
   useLayoutEffect(() => {
-    const sessions = (
+    const livePill = <LiveWorkPill items={liveItems} onPress={onOpenLive} />;
+    const runDevice = (
       <Pressable
-        onPress={() => navigation.navigate("Tasks")}
+        onPress={onRunOnDevice}
+        testID="room-run-on-device"
         accessibilityRole="button"
-        accessibilityLabel={`Tasks, ${running} running`}
+        accessibilityLabel="Run on device"
         hitSlop={ios ? 8 : undefined}
         style={ios ? { marginRight: spacing.lg } : styles.action}
       >
-        <Icon name="checkbox-outline" size={ios ? undefined : 24} color={colors.text} weight={running > 0 ? "duotone" : "regular"} />
-        {running > 0 && (
-          <View style={[ios ? styles.badge : styles.actionBadge, { backgroundColor: colors.done, borderColor: colors.surface }]}>
-            <Text variant="caption" weight="600" style={[!ios && styles.badgeText, { color: colors.background }]}>
-              {running}
-            </Text>
-          </View>
-        )}
+        <Icon name="laptop-outline" size={ios ? undefined : 24} color={colors.text} />
       </Pressable>
     );
     const approvals = agent ? (
@@ -768,24 +810,24 @@ function useChatHeader(
                     badge: { color: colors.onAccent, background: colors.accent },
                   },
                   {
-                    id: "running",
-                    symbol: "checklist" as const,
-                    label: `Tasks, ${running} running`,
-                    onPress: () => navigation.navigate("Tasks"),
-                    count: running,
-                    badge: { color: colors.background, background: colors.done },
+                    id: "run-on-device",
+                    symbol: "laptopcomputer" as const,
+                    label: "Run on device",
+                    onPress: onRunOnDevice,
                   },
                 ],
                 colors.text,
+                liveItems.length > 0 ? livePill : undefined,
               ),
           }
         : {
             headerRight: () => (
               <View style={styles.actions}>
+                {livePill}
                 {approvals}
                 {roomNotifications}
                 {nodeDetails}
-                {sessions}
+                {runDevice}
               </View>
             ),
           }),
@@ -794,7 +836,9 @@ function useChatHeader(
     navigation,
     name,
     status,
-    running,
+    liveItems,
+    onOpenLive,
+    onRunOnDevice,
     colors,
     radius,
     spacing,
@@ -810,15 +854,6 @@ function useChatHeader(
     onBackToParent,
     onOpenThreadTask,
   ]);
-}
-
-/** What runs now: each agent, the sessions with no agent row of their own, external threads still running. */
-function runningNow(data: EmberhutState | undefined): number {
-  const agents = data?.agentsNow ?? [];
-  const leads = new Set(agents.flatMap((a) => (a.lead && a.viewer ? [a.viewer] : [])));
-  const sessions = (data?.sessions ?? []).filter((s) => (s.status === "running" || s.status === "queued") && !leads.has(s.id)).length;
-  const external = (data?.t3Running ?? []).filter((t) => t.status === "running").length;
-  return agents.length + sessions + external;
 }
 
 const ios = Platform.OS === "ios";

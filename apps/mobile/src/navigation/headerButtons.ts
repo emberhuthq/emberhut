@@ -1,4 +1,5 @@
-import type { NativeStackHeaderItemButton } from "@react-navigation/native-stack";
+import type { NativeStackHeaderItem, NativeStackHeaderItemButton } from "@react-navigation/native-stack";
+import type { ReactElement } from "react";
 
 type SFSymbol = Extract<NonNullable<NativeStackHeaderItemButton["icon"]>, { type: "sfSymbol" }>["name"];
 
@@ -22,8 +23,11 @@ export interface HeaderButton {
  * margins and an absolutely placed badge set the glass circle's size, so the circle sat off the title's centre, hung
  * below the bar and clipped the badge.
  */
-export function headerItems(buttons: readonly HeaderButton[], tint: string): NativeStackHeaderItemButton[] {
-  return buttons.map(({ id, symbol, label, onPress, count = 0, badge }) => ({
+export function headerItems(buttons: readonly HeaderButton[], tint: string): NativeStackHeaderItemButton[];
+/** With `lead`: a view of its own (the live pill) first, on no glass of its own. */
+export function headerItems(buttons: readonly HeaderButton[], tint: string, lead: ReactElement | undefined): NativeStackHeaderItem[];
+export function headerItems(buttons: readonly HeaderButton[], tint: string, lead?: ReactElement): NativeStackHeaderItem[] {
+  const items = buttons.map(({ id, symbol, label, onPress, count = 0, badge }): NativeStackHeaderItemButton => ({
     type: "button",
     identifier: id,
     icon: { type: "sfSymbol", name: symbol },
@@ -35,4 +39,5 @@ export function headerItems(buttons: readonly HeaderButton[], tint: string): Nat
       ? { badge: { value: count > 99 ? "99+" : String(count), style: { color: badge.color, backgroundColor: badge.background } } }
       : {}),
   }));
+  return lead ? [{ type: "custom", element: lead, hidesSharedBackground: true }, ...items] : items;
 }

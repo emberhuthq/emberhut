@@ -16,7 +16,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import type { Approval } from "@/api";
 import { approvalGroups, approvalsSummary } from "@/features/approvals/model";
 import { ConnectionPill } from "@/features/connection/ConnectionPill";
-import { agentDisplayName } from "@/features/tasks/locus";
+import { agentDisplayName } from "@/features/tasks/owner";
 import { inBackground } from "@/log";
 import { openTask, resolveThreadRoom } from "@/navigation/openTask";
 import { needsUiStore, prefsStore } from "@/services";

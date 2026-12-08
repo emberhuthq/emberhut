@@ -1,4 +1,5 @@
 import type { BusySendMode } from "./chat";
+import type { Author } from "../wire";
 import type { Day, Instant } from "./common";
 import type { AssistantAccount, UsageRow } from "./state";
 
@@ -55,8 +56,11 @@ export interface SettingsChange {
   trialKeep?: number;
   /** Stop a task's worker. */
   taskStop?: number;
-  /** A new task's title, with `goal` or `project`. */
+  /** A new task's title, with `goal` or `project`, and who does it, its effort and its day. */
   taskCreate?: string;
+  owner?: Author;
+  size?: string;
+  deadline?: Day;
   goal?: number;
   project?: number;
   projectSet?: {
@@ -79,6 +83,8 @@ export interface SettingsChange {
     ultra?: boolean;
     /** The model its sessions run on; empty: the tasks' default. */
     model?: string;
+    /** Who does it: handing your own task to your ember sets ASSISTANT. */
+    owner?: Author;
   };
   /** Set what sending a message does while a room is busy. */
   busySendMode?: BusySendMode;

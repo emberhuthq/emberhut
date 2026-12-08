@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { StateStorage } from "zustand/middleware";
 import { taskKey } from "@/api";
 import { createActionsStore, selectActionGone, selectActionSending, selectActionToast } from "@/state/actions";
-import { createPrefsStore, selectNeedsGrouping, selectSetNeedsGrouping, selectSetTaskLocus, selectTaskLocus } from "@/state/prefs";
+import { createPrefsStore, selectNeedsGrouping, selectSetNeedsGrouping } from "@/state/prefs";
 import { fakeApi, json } from "@/test/fakes";
 import {
   createNeedsUiStore,
@@ -171,12 +171,9 @@ describe("React 19 / Zustand Object.is selector stability regressions", () => {
     const p0 = prefs.getState();
     expect(Object.is(selectNeedsGrouping(p0), selectNeedsGrouping(p0))).toBe(true);
     expect(Object.is(selectSetNeedsGrouping(p0), selectSetNeedsGrouping(p0))).toBe(true);
-    expect(Object.is(selectTaskLocus(p0), selectTaskLocus(p0))).toBe(true);
-    expect(Object.is(selectSetTaskLocus(p0), selectSetTaskLocus(p0))).toBe(true);
 
-    prefs.getState().setTaskLocus("agent");
+    prefs.getState().setNeedsGrouping("when");
     const p1 = prefs.getState();
-    expect(Object.is(selectSetTaskLocus(p0), selectSetTaskLocus(p1))).toBe(true);
     expect(Object.is(selectSetNeedsGrouping(p0), selectSetNeedsGrouping(p1))).toBe(true);
 
     const barState = { bars: new Map<string, number>([["bar-1", 84]]) };
