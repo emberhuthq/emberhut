@@ -1405,23 +1405,25 @@ export function resolvePreviewTaskPage(taskId: number, issues: readonly Issue[],
     ...base,
     subtasks: issues.filter((t) => t.parent === taskId),
     findings: [],
-    artifacts: [],
+    artifacts: base.artifacts ?? [],
     runs: [],
     sessions: linkedSessions,
-    history: [{ at: base.updated, who: base.owner, text: `Task ${base.key} opened.` }],
-    fullPlan: base.decision
-      ? {
-          summary: {
-            done: 1,
-            total: 2,
-            current: { id: 2, title: "Waiting on user decision", state: "blocked" },
-            blocker: base.action ?? base.decision.question,
-          },
-          steps: [
-            { id: 1, title: "Prepare context & options", state: "done", updated: base.updated },
-            { id: 2, title: "Resolve open decision", state: "blocked", note: base.decision.question, updated: base.updated },
-          ],
-        }
-      : undefined,
+    history: base.history ?? [{ at: base.updated, who: base.owner, text: `Task ${base.key} opened.` }],
+    fullPlan: (base as TaskPage).fullPlan
+      ? (base as TaskPage).fullPlan
+      : base.decision
+        ? {
+            summary: {
+              done: 1,
+              total: 2,
+              current: { id: 2, title: "Waiting on user decision", state: "blocked" },
+              blocker: base.action ?? base.decision.question,
+            },
+            steps: [
+              { id: 1, title: "Prepare context & options", state: "done", updated: base.updated },
+              { id: 2, title: "Resolve open decision", state: "blocked", note: base.decision.question, updated: base.updated },
+            ],
+          }
+        : undefined,
   };
 }

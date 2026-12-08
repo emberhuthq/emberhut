@@ -5,6 +5,8 @@ import type { Author } from "@/api/wire.ts";
 import {
   Badge,
   Button,
+  DropdownMenu,
+  IconButton,
   Card,
   CardBody,
   EmptyState,
@@ -18,6 +20,7 @@ import {
   Textarea,
   useToast,
   Icon,
+  type IconName,
 } from "@/design-system/index.ts";
 import { XReplyCard } from "@/features/chat/XReplyCard.tsx";
 import { DecisionCard } from "@/features/needsYou/DecisionCard.tsx";
@@ -37,14 +40,14 @@ import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { agentTaskRoomId } from "@/features/shell/liveAgentWork.ts";
 import { HandoffDialog } from "./HandoffDialog.tsx";
 import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
+import { CompletedJourneyPill, Disclosure, ExecutionTrace, LiveActivityCard, ResultCard, WaitingHero } from "./ThreadHero.tsx";
+import { isTraceMoment, journeySteps, threadState } from "./threadState.ts";
 import { TaskThreadPanel } from "./TaskThreadPanel.tsx";
 import {
   applyTaskLiveOverlay,
   deriveTaskIdleDiagnostic,
   taskBreadcrumb,
   getTaskLiveActivityLine,
-  isTaskLiveRunning,
-  isTaskStarting,
   type TaskIdleActionKind,
 } from "./taskHierarchy.ts";
 
@@ -76,15 +79,6 @@ function landedTone(landed?: string | null): "success" | "warn" | "danger" | "ne
     default:
       return "neutral";
   }
-}
-
-function formatTaskStatusLabel(task: TaskPage, isLiveRunning: boolean, starting: boolean): string {
-  if (isLiveRunning) return starting ? "Starting…" : "Working";
-  if (task.status === "waiting") return "Needs you";
-  if (task.status === "working") return "Not running";
-  if (task.status === "done") return "Done";
-  if (task.status === "canceled") return "Archived";
-  return "To do";
 }
 
 /**
@@ -123,6 +117,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   const [bodyDraft, setBodyDraft] = useState("");
   const [confirmStop, setConfirmStop] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
+  const [latestReply, setLatestReply] = useState<ChatMsg | null>(null);
 
   const [replyText, setReplyText] = useState("");
   const [replyFiles, setReplyFiles] = useState<ChatFile[]>([]);
@@ -376,11 +371,26 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     );
   }
 
-  const isLiveRunning = isTaskLiveRunning(task);
-  const isRunning = task.status === "working" || isLiveRunning;
-  const isStarting = isTaskStarting(task);
-  const activityLine = getTaskLiveActivityLine(task);
-  const idleDiagnostic = !isLiveRunning ? deriveTaskIdleDiagnostic(task, emberName) : null;
+  // One honest state for the whole page: never "Starting…" or a Stop button beside a finished plan.
+  const status = threadState(task);
+  const isLiveRunning = status.state === "running";
+  const activityLine = isLiveRunning ? getTaskLiveActivityLine(task) : null;
+  const idleDiagnostic =
+    status.state === "failed" || (status.state === "ready" && !status.complete) ? deriveTaskIdleDiagnostic(task, emberName) : null;
+  const steps = journeySteps(task.fullPlan?.steps);
+  const stepTitle =
+    task.plan?.current?.title ??
+    task.fullPlan?.summary.current?.title ??
+    steps[status.planDone]?.title ??
+    (activityLine && !/^starting\b/i.test(activityLine) ? activityLine : null);
+  const dialogueMoments = (task.history ?? []).filter((m) => !isTraceMoment(m));
+  const traceMoments = (task.history ?? []).filter((m) => isTraceMoment(m));
+  // The result: the assistant's latest word, from the thread or the task's own record.
+  const latestMoment = [...dialogueMoments].reverse().find((m) => m.who !== "owner") ?? null;
+  const resultText = latestReply?.text ?? latestMoment?.text ?? task.last ?? null;
+  const resultAt = latestReply?.at ?? latestMoment?.at ?? null;
+  const resultFirst = status.state === "ready" || status.state === "done";
+  const shownDialogue = resultFirst && !latestReply && latestMoment ? dialogueMoments.filter((m) => m !== latestMoment) : dialogueMoments;
   const modLabel = isMac ? "⌘" : "Ctrl+";
 
   const handleSaveRename = async () => {
@@ -560,7 +570,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             { id: -Date.now(), mine: true, text, time: "Just now", at: new Date().toISOString(), files: replyFiles },
           ]);
         }
-        pushToast({ tone: "success", title: `Sent to the run on ${sendRun.place || sendRun.machine}` });
+        pushToast({ tone: "success", title: "Sent", description: task.key });
       } else if (threadRoomId !== null) {
         let msgId = -Date.now();
         if (client) {
@@ -571,7 +581,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
           ...prev,
           { id: msgId, mine: true, text, time: "Just now", at: new Date().toISOString(), files: replyFiles },
         ]);
-        pushToast({ tone: "success", title: "Steered task thread", description: task.key });
+        pushToast({ tone: "success", title: "Sent", description: task.key });
       } else {
         if (client) {
           await client.messageTask(task.id, { text, files: replyFiles });
@@ -579,7 +589,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
         patchLocalTask({
           history: [...(task.history ?? []), { at: new Date().toISOString(), who: "owner", text }],
         });
-        pushToast({ tone: "success", title: "Message sent to task", description: task.key });
+        pushToast({ tone: "success", title: "Sent", description: task.key });
       }
       setReplyText("");
       setReplyFiles([]);
@@ -613,7 +623,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
       className="rounded-[10px] border border-[var(--eh-border-subtle)] px-3.5 py-2.5"
     >
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Brief</span>
+        <span />
         {!editingBody && (
           <Button
             size="sm"
@@ -684,6 +694,38 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     );
   };
 
+  // The one action the state calls for (Stop, while running, is drawn on its own with a confirm).
+  const primary: { label: string; icon: IconName; variant: "primary" | "secondary"; shortcut?: string; run: () => void } =
+    status.state === "waiting" && task.decision
+      ? {
+          label: "Decide",
+          icon: "hand",
+          variant: "primary",
+          run: () => document.getElementById(`task-decision-${task.id}`)?.scrollIntoView?.({ behavior: "smooth", block: "center" }),
+        }
+      : status.state === "failed"
+        ? { label: "Run again", icon: "refresh", variant: "primary", run: () => fireAndForget(handleStartWorker()) }
+        : {
+            label: status.state === "done" ? "Reopen" : "Mark done",
+            icon: status.state === "done" ? "play" : "check-circle",
+            variant: status.state === "done" ? "secondary" : "primary",
+            shortcut: `${modLabel}D`,
+            run: () => fireAndForget(handleToggleDone()),
+          };
+  const checklist = (
+    <TaskPlanChecklist
+      plan={task.fullPlan}
+      summary={task.plan ?? task.fullPlan?.summary}
+      isRunning={isLiveRunning}
+      onOpenExternal={onOpenExternal}
+    />
+  );
+  const openArtifact = (art: TaskArtifact) => {
+    const isWeb = /^https?:\/\//i.test(art.url) && !art.url.includes("/uploads/");
+    if (isWeb) onOpenExternal(art.url);
+    else store.getState().openFileViewer({ name: art.name, url: art.url, kind: "file", path: art.url }, "modal");
+  };
+
   // Personal tasks live in Tasks; the assistant's threads live in their Room, so Back goes where the work lives.
   const isPersonal = task.owner === "owner";
   const backRoomId = isPersonal ? null : (task.thread?.parent ?? agentTaskRoomId(task, storeRooms, storeTaskThreads));
@@ -744,104 +786,147 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             </nav>
 
             <Badge
+              data-testid="task-status-badge"
+              data-state={status.state}
               tone={
-                task.status === "done"
+                status.state === "done"
                   ? "success"
-                  : isLiveRunning
+                  : status.state === "running"
                     ? "info"
-                    : idleDiagnostic &&
-                        (idleDiagnostic.code === "no_brief" ||
-                          idleDiagnostic.code === "no_agent" ||
-                          idleDiagnostic.code === "provider_not_ready")
+                    : status.state === "waiting"
                       ? "warn"
-                      : task.status === "waiting"
-                        ? "accent"
-                        : "neutral"
+                      : status.state === "failed"
+                        ? "danger"
+                        : status.complete
+                          ? "focal"
+                          : "neutral"
               }
-              dot={isLiveRunning}
+              dot={status.state === "running"}
             >
-              {formatTaskStatusLabel(task, isLiveRunning, isStarting)}
+              {status.label}
             </Badge>
             <PluginSlot slot="task.badge" inline context={{ taskId: task.id, task }} />
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {isPersonal ? (
-              task.status !== "done" && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  data-testid="task-handoff"
-                  iconLeft={<Icon name="send" className="h-3.5 w-3.5" aria-hidden="true" />}
-                  onClick={() => setHandoffOpen(true)}
-                >
-                  Hand off to {emberName}
-                </Button>
-              )
-            ) : (
+            {isPersonal && status.state !== "done" && (
               <Button
                 size="sm"
                 variant="secondary"
-                data-testid="task-run-on-device"
-                iconLeft={<Icon name="laptop" className="h-3.5 w-3.5" aria-hidden="true" />}
-                onClick={() => store.getState().openTaskLauncher({ mode: "run", taskId: task.id, title: task.title })}
+                data-testid="task-handoff"
+                iconLeft={<Icon name="send" className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => setHandoffOpen(true)}
               >
-                Run on device
+                Hand off to {emberName}
               </Button>
             )}
 
-            {isRunning &&
-              (confirmStop ? (
-                <div className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)] px-2 py-1">
-                  <span className="text-caption font-medium text-[var(--eh-danger-text)]">Stop worker?</span>
-                  <Button size="sm" variant="danger" onClick={() => fireAndForget(handleStopWorker())}>
+            {/* One action, the one this state calls for. */}
+            {status.state === "running" ? (
+              confirmStop ? (
+                <div className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-default)] bg-[var(--eh-control-fill)] px-2 py-1">
+                  <span className="text-caption font-medium text-[var(--eh-text)]">Stop this run?</span>
+                  <Button size="sm" variant="danger" data-testid="task-stop-confirm" onClick={() => fireAndForget(handleStopWorker())}>
                     Stop
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setConfirmStop(false)}>
-                    Cancel
+                    Keep going
                   </Button>
                 </div>
               ) : (
                 <Button
                   size="sm"
-                  variant="danger"
+                  variant="secondary"
+                  data-testid="task-primary-action"
                   iconLeft={<Icon name="square" className="h-3 w-3" aria-hidden="true" />}
                   onClick={() => setConfirmStop(true)}
                 >
-                  Stop worker
+                  Stop
                 </Button>
-              ))}
+              )
+            ) : (
+              <Button
+                size="sm"
+                variant={primary.variant}
+                data-testid="task-primary-action"
+                shortcut={primary.shortcut}
+                iconLeft={<Icon name={primary.icon} className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={primary.run}
+              >
+                {primary.label}
+              </Button>
+            )}
 
-            <Button
-              size="sm"
-              variant={task.status === "done" ? "secondary" : "primary"}
-              shortcut={`${modLabel}D`}
-              iconLeft={
-                task.status === "done" ? <Icon name="play" className="h-3.5 w-3.5" /> : <Icon name="check-circle" className="h-3.5 w-3.5" />
-              }
-              onClick={() => fireAndForget(handleToggleDone())}
-            >
-              {task.status === "done" ? "Reopen" : "Done"}
-            </Button>
-
-            <Button
-              size="sm"
-              variant="secondary"
-              shortcut={`${modLabel}L`}
-              iconLeft={<Icon name="pause-circle" className="h-3.5 w-3.5" />}
-              onClick={() => fireAndForget(handlePark())}
-            >
-              Not now
-            </Button>
-
-            <Button
-              size="sm"
-              variant="ghost"
-              iconLeft={<Icon name="archive" className="h-3.5 w-3.5" />}
-              onClick={() => fireAndForget(handleArchive())}
-            >
-              Archive
-            </Button>
+            <DropdownMenu
+              align="end"
+              aria-label="More task actions"
+              items={[
+                {
+                  id: "edit-brief",
+                  label: "Edit brief",
+                  icon: <Icon name="edit" className="h-3.5 w-3.5" />,
+                  onSelect: () => {
+                    setBodyDraft(task.body ?? "");
+                    setEditingBody(true);
+                  },
+                },
+                {
+                  id: "rename",
+                  label: "Rename",
+                  icon: <Icon name="square-pen" className="h-3.5 w-3.5" />,
+                  onSelect: () => {
+                    setTitleDraft(task.title);
+                    setRenaming(true);
+                  },
+                },
+                ...(isPersonal
+                  ? [
+                      {
+                        id: "not-now",
+                        label: "Not now",
+                        shortcut: `${modLabel}L`,
+                        icon: <Icon name="pause-circle" className="h-3.5 w-3.5" />,
+                        onSelect: () => fireAndForget(handlePark()),
+                      },
+                    ]
+                  : [
+                      {
+                        id: "run-on-device",
+                        label: "Run on device…",
+                        icon: <Icon name="laptop" className="h-3.5 w-3.5" />,
+                        onSelect: () => store.getState().openTaskLauncher({ mode: "run", taskId: task.id, title: task.title }),
+                      },
+                    ]),
+                ...(status.state !== "done" && status.state !== "ready"
+                  ? [
+                      {
+                        id: "mark-done",
+                        label: "Mark done",
+                        icon: <Icon name="check-circle" className="h-3.5 w-3.5" />,
+                        onSelect: () => fireAndForget(handleToggleDone()),
+                      },
+                    ]
+                  : []),
+                { kind: "separator" as const, id: "sep" },
+                {
+                  id: "archive",
+                  label: "Archive",
+                  icon: <Icon name="archive" className="h-3.5 w-3.5" />,
+                  onSelect: () => fireAndForget(handleArchive()),
+                },
+              ]}
+              trigger={({ toggle, ...aria }) => (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  data-testid="task-more-actions"
+                  aria-label="More task actions"
+                  icon={<Icon name="more-horizontal" className="h-3.5 w-3.5" />}
+                  onClick={toggle}
+                  {...aria}
+                />
+              )}
+            />
           </div>
         </div>
 
@@ -891,36 +976,70 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
       {/* Scrollable Case File */}
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="mx-auto flex max-w-[960px] flex-col gap-5">
-          {/* Live Working Status Banner */}
-          {isLiveRunning && (
-            <Card data-testid="task-live-working-banner" elevated>
-              <CardBody className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <Icon name="loader" className="mt-0.5 h-4.5 w-4.5 shrink-0 animate-spin text-[var(--eh-accent)]" aria-hidden="true" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-list font-semibold text-[var(--eh-text)]">
-                        {isStarting ? `Starting ${emberName}…` : `${emberName} is working`}
-                      </span>
-                      {(task.live?.since || task.live?.run?.started) && (
-                        <span className="text-caption text-[var(--eh-text-muted)]">
-                          started {formatRelativeTime(task.live?.since ?? task.live?.run?.started)}
-                        </span>
-                      )}
-                    </div>
-                    {(activityLine || task.plan?.current?.title) && (
-                      <p className="mt-0.5 truncate text-caption text-[var(--eh-text-muted)]">
-                        {activityLine ?? task.plan?.current?.title}
-                        {task.plan?.current?.title && activityLine && task.plan.current.title !== activityLine
-                          ? ` · Step: ${task.plan.current.title}`
-                          : ""}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </CardBody>
-            </Card>
+          {/* The hero: what is true about this task right now. */}
+          {status.state === "running" && (
+            <LiveActivityCard
+              status={status}
+              stepTitle={stepTitle}
+              steps={steps}
+              since={task.live?.since ?? task.live?.run?.started ?? null}
+              emberName={emberName}
+              checklist={checklist}
+            />
           )}
+          {status.state === "waiting" && (
+            <WaitingHero
+              status={status}
+              stepTitle={stepTitle}
+              steps={steps}
+              ask={task.action ?? task.plan?.blocker ?? null}
+              checklist={checklist}
+            >
+              <div id={`task-decision-${task.id}`}>
+                {task.decision && (
+                  <DecisionCard
+                    taskId={task.id}
+                    taskKey={task.key}
+                    title={task.title}
+                    projectName={task.project}
+                    goalId={task.goal}
+                    decideBy={task.decideBy}
+                    hardBy={task.hardDeadline}
+                    decision={task.decision}
+                    artifacts={task.artifacts}
+                    submitting={submittingDecision}
+                    onOpenExternal={onOpenExternal}
+                    onOpenFile={(file) =>
+                      store.getState().openFileViewer({ name: file.name, url: file.url, kind: "file", path: file.url }, "modal")
+                    }
+                    onSubmitChoice={handleSubmitDecision}
+                    onMarkXPosted={handleMarkXPosted}
+                  />
+                )}
+              </div>
+            </WaitingHero>
+          )}
+          {resultFirst || status.state === "failed" ? (
+            <>
+              <CompletedJourneyPill status={status}>
+                {checklist}
+                <Disclosure label="Execution trace" count={traceMoments.length} testId="task-trace-in-pill" defaultOpen>
+                  <ExecutionTrace moments={traceMoments} />
+                </Disclosure>
+              </CompletedJourneyPill>
+              {(resultFirst || resultText) && (
+                <ResultCard
+                  status={status}
+                  text={resultText}
+                  at={resultAt}
+                  artifacts={(task.artifacts ?? []).filter((a) => !a.x)}
+                  onOpenArtifact={openArtifact}
+                  onOpenExternal={onOpenExternal}
+                  onCopied={(name) => pushToast({ tone: "success", title: "Copied", description: name })}
+                />
+              )}
+            </>
+          ) : null}
 
           {/* Idle / Blocked Diagnostic Banner */}
           {idleDiagnostic && (
@@ -959,35 +1078,10 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             </Card>
           )}
 
-          {/* Active Decision Card */}
-          {task.decision && task.status === "waiting" && (
-            <DecisionCard
-              taskId={task.id}
-              taskKey={task.key}
-              title={task.title}
-              projectName={task.project}
-              goalId={task.goal}
-              decideBy={task.decideBy}
-              hardBy={task.hardDeadline}
-              decision={task.decision}
-              artifacts={task.artifacts}
-              submitting={submittingDecision}
-              onOpenExternal={onOpenExternal}
-              onOpenFile={(file) =>
-                store.getState().openFileViewer({ name: file.name, url: file.url, kind: "file", path: file.url }, "modal")
-              }
-              onSubmitChoice={handleSubmitDecision}
-              onMarkXPosted={handleMarkXPosted}
-            />
-          )}
-
-          {/* Interactive Plan Checklist (compact on top) */}
-          <TaskPlanChecklist
-            plan={task.fullPlan}
-            summary={task.plan ?? task.fullPlan?.summary}
-            isRunning={isLiveRunning}
-            onOpenExternal={onOpenExternal}
-          />
+          {/* The brief, folded until wanted. */}
+          <Disclosure label="Brief" testId="task-brief-fold" defaultOpen={editingBody} key={editingBody ? "editing" : "reading"}>
+            {briefBlock}
+          </Disclosure>
 
           {/* Active Ultra Swarm Banner */}
           {task.ultraRun?.on && (
@@ -1034,7 +1128,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             </Card>
           )}
 
-          {/* The Task Thread: brief, conversation, runs on devices, files, subtasks — one timeline */}
+          {/* The conversation: people and the assistant, runs on devices, files, subtasks — bookkeeping lives in the trace. */}
           <TaskThreadPanel
             taskKey={task.key}
             threadRoomId={threadRoomId}
@@ -1042,15 +1136,21 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             replyTo={replyRun?.id ?? null}
             onReplyTo={setReplyTo}
             localThreadMessages={localThreadMsgs}
-            history={task.history ?? []}
-            artifacts={task.artifacts ?? []}
+            history={shownDialogue}
+            artifacts={resultFirst ? (task.artifacts ?? []).filter((a) => a.x) : (task.artifacts ?? [])}
             subtasks={task.subtasks ?? []}
-            brief={briefBlock}
             renderArtifact={renderArtifact}
             onTaskRefresh={refreshTaskAndSessions}
             onContextLoaded={(card, links) => setNodeContextSeed({ card, links })}
+            onLatestReply={setLatestReply}
             onOpenExternal={onOpenExternal}
           />
+
+          {!resultFirst && status.state !== "failed" && (
+            <Disclosure label="Execution trace" count={traceMoments.length} testId="task-trace">
+              <ExecutionTrace moments={traceMoments} />
+            </Disclosure>
+          )}
 
           {/* Details: settings, the node's card and links, findings, other runs */}
           <Section title="Details" collapsible defaultExpanded={false}>
@@ -1202,11 +1302,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
       <CompactComposerBar
         ariaLabel="Message or steer task"
         attachAriaLabel="Attach file"
-        placeholder={
-          sendRun
-            ? `Message the run on ${sendRun.place || sendRun.machine} (Enter to send)…`
-            : `Message ${task.key} (Enter to send, Shift+Enter for newline)…`
-        }
+        placeholder={status.state === "running" ? "Steer this task..." : "Ask for a revision or follow up..."}
         text={replyText}
         onTextChange={setReplyText}
         files={replyFiles}
@@ -1214,13 +1310,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
         onAttachFiles={handleAttachFiles}
         sending={sendingReply}
         onSend={handleSendReply}
-        hint={
-          replyRun
-            ? `Replying to the run on ${replyRun.place || replyRun.machine}`
-            : sendRun
-              ? "Sends to its run"
-              : "Sends to the task thread"
-        }
+        hint={replyRun ? "Replying to a run" : null}
       />
       {isPersonal && (
         <HandoffDialog

@@ -111,7 +111,6 @@ import type {
   NewAgentRequest,
   NewSessionRequest,
   NewSessionResult,
-  NewTaskView,
   NodeCard,
   NodeCardResponse,
   NodeLinksResponse,
@@ -120,7 +119,6 @@ import type {
   NotesPage,
   PairRequest,
   PairingCode,
-  ParsedFilter,
   PerceiveConfigUpdateRequest,
   PerceiveConfigView,
   PerceiveSummaryResponse,
@@ -166,11 +164,6 @@ import type {
   TaskMessageRequest,
   TaskMessageResult,
   TaskPage,
-  TaskQueryAnswer,
-  TaskQueryRequest,
-  TaskView,
-  TaskViewPatch,
-  TaskViews,
   TasksModel,
   TasksModelChange,
   TasksPage,
@@ -1050,31 +1043,6 @@ export class EmberhutApiClient {
       { text: request.text, files: request.files.map(fileForSend) },
       { timeoutMs: 30_000 },
     );
-  }
-
-  queryTasks(request: TaskQueryRequest, signal?: AbortSignal): Promise<TaskQueryAnswer> {
-    return this.post<TaskQueryAnswer>("/api/tasks/query", request, { signal });
-  }
-
-  parseTaskFilter(text: string, quick: boolean, signal?: AbortSignal): Promise<ParsedFilter> {
-    return this.post<ParsedFilter>("/api/tasks/parse", { text, quick }, { signal, timeoutMs: quick ? 10_000 : 30_000 });
-  }
-
-  async listTaskViews(signal?: AbortSignal): Promise<TaskView[]> {
-    const page = await this.get<TaskViews>("/api/task-views", undefined, { signal });
-    return page.views;
-  }
-
-  saveTaskView(view: NewTaskView): Promise<TaskView> {
-    return this.post<TaskView>("/api/task-views", view);
-  }
-
-  updateTaskView(id: string, patch: TaskViewPatch): Promise<TaskView> {
-    return this.patch<TaskView>(`/api/task-views/${encodeURIComponent(id)}`, patch);
-  }
-
-  async deleteTaskView(id: string): Promise<void> {
-    await this.del<Reply>(`/api/task-views/${encodeURIComponent(id)}`);
   }
 
   // ---------------------------------------------------------------------------

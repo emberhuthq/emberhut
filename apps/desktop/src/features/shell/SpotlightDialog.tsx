@@ -83,7 +83,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         id: "cmd-new-task",
         section: "Commands",
         label: "New Task",
-        subtitle: "Create a task in a room, optionally run it on a device",
+        subtitle: "Add a task to your own list",
         icon: <Icon name="plus" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />,
         run: () => {
           close();

@@ -46,6 +46,14 @@ export function DarkRoomPage() {
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  // The preview's simulated reply lands on a timer; leaving the page cancels it, so it never updates an unmounted page.
+  const replyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (replyTimer.current) clearTimeout(replyTimer.current);
+    },
+    [],
+  );
 
   // Always dark: a dark theme already is, so the room keeps it (Dark, Pure Black or Liquid Glass);
   // over Light it scopes Dark (or the accent preset's own dark) with the person's shape and type.
@@ -112,7 +120,7 @@ export function DarkRoomPage() {
       setThinking(true);
       setWriting("");
       const simulated = `Off-the-record note on "${clean}": kept isolated from long-term memory, tools, and Recall.`;
-      setTimeout(() => {
+      replyTimer.current = setTimeout(() => {
         setThinking(false);
         setWriting(null);
         setRoom((prev) => ({

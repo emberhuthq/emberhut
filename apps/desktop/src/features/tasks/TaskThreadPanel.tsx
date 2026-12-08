@@ -28,11 +28,13 @@ export interface TaskThreadPanelProps {
   history: readonly TaskMoment[];
   artifacts: readonly TaskArtifact[];
   subtasks: readonly Issue[];
-  /** The brief, first in the thread. */
-  brief: ReactNode;
+  /** The brief, first in the thread (left out when the page shows it on its own). */
+  brief?: ReactNode;
   renderArtifact: (artifact: TaskArtifact) => ReactNode;
   onTaskRefresh: () => void;
   onContextLoaded?: (card: NodeCard | null, links: NodeLink[]) => void;
+  /** The assistant's latest message in the thread, for the page's result card. */
+  onLatestReply?: (message: ChatMsg | null) => void;
   onOpenExternal: (url: string) => void;
 }
 
@@ -317,6 +319,7 @@ export function TaskThreadPanel({
   renderArtifact,
   onTaskRefresh,
   onContextLoaded,
+  onLatestReply,
   onOpenExternal,
 }: TaskThreadPanelProps) {
   const store = useWorkspaceStoreApi();
@@ -429,6 +432,11 @@ export function TaskThreadPanel({
   };
 
   const mergedMessages = useMemo(() => mergeById(messages, localThreadMessages), [messages, localThreadMessages]);
+  useEffect(() => {
+    if (!onLatestReply) return;
+    const latest = [...mergedMessages].reverse().find((m) => !m.mine && m.text.trim()) ?? null;
+    onLatestReply(latest);
+  }, [mergedMessages, onLatestReply]);
   const timeline = useMemo(
     () => buildTaskTimeline(mergedMessages, linkedSessions, history, artifacts, subtasks),
     [artifacts, history, linkedSessions, mergedMessages, subtasks],
@@ -442,7 +450,7 @@ export function TaskThreadPanel({
       <CardBody className="flex flex-col gap-3 p-4">
         <div className="flex flex-wrap items-center gap-2 border-b border-[var(--eh-border-subtle)] pb-2.5">
           <Icon name="message" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
-          <span className="text-list font-semibold text-[var(--eh-text)]">Task Thread · {taskKey}</span>
+          <span className="text-list font-semibold text-[var(--eh-text)]">Conversation</span>
           {threadSse && <Badge tone="success">Live</Badge>}
         </div>
 

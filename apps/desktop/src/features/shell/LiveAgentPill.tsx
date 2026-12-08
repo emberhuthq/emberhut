@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Icon, Popover, Tooltip, cn } from "@/design-system/index.ts";
+import { CircularProgressRing, Icon, Popover, Tooltip, cn } from "@/design-system/index.ts";
 import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { livePillLabel, useLiveAgentWork, type LiveAgentWorkItem } from "./liveAgentWork.ts";
@@ -27,6 +27,13 @@ function BreathingDot({ className }: { className?: string }) {
   );
 }
 
+/** One ring for several pieces of work: their steps added up (a sliver while none has a plan yet). */
+function LiveRing({ items, size = 16 }: { items: readonly LiveAgentWorkItem[]; size?: number }) {
+  const done = items.reduce((n, i) => n + (i.planTotal ? (i.planDone ?? 0) : 0), 0);
+  const total = items.reduce((n, i) => n + (i.planTotal ?? 0), 0);
+  return <CircularProgressRing done={done} total={total} state="running" size={size} />;
+}
+
 function LiveWorkRow({ item, nowMs, onOpen }: { item: LiveAgentWorkItem; nowMs: number; onOpen: () => void }) {
   const icon = useWorkspace(
     (s) => (s.roomNotificationsByRoom[item.roomId] ?? s.state?.rooms?.find((r) => r.id === item.roomId)?.notifications)?.icon,
@@ -48,7 +55,7 @@ function LiveWorkRow({ item, nowMs, onOpen }: { item: LiveAgentWorkItem; nowMs: 
       <span className="truncate text-list font-medium text-[var(--eh-text)]">{item.title}</span>
       {(plan || item.step) && (
         <span className="flex min-w-0 items-center gap-1.5 text-caption text-[var(--eh-text-muted)]">
-          <BreathingDot />
+          <LiveRing items={[item]} />
           {plan && <span className="shrink-0 font-medium tabular-nums text-[var(--eh-text-secondary)]">{plan}</span>}
           {item.step && <span className="truncate">{item.step}</span>}
           <Icon
@@ -129,7 +136,7 @@ export function LiveAgentPill() {
           className="mb-1 flex h-[30px] w-full min-w-0 items-center gap-2 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-control-fill)] px-3 text-left text-caption text-[var(--eh-text-secondary)] transition-colors hover:bg-[var(--eh-control-fill-hover)] hover:text-[var(--eh-text)] focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]"
           {...aria}
         >
-          <BreathingDot />
+          <LiveRing items={items} />
           <span className="truncate font-medium">{label}</span>
           <Icon name="chevron-up" aria-hidden="true" className="ml-auto h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" />
         </button>

@@ -12,6 +12,7 @@ export * from "./primitives/Badge.tsx";
 export * from "./primitives/Button.tsx";
 export * from "./primitives/Card.tsx";
 export * from "./primitives/Checkbox.tsx";
+export * from "./primitives/CircularProgressRing.tsx";
 export * from "./primitives/Chip.tsx";
 export * from "./primitives/CodeBlock.tsx";
 export * from "./primitives/ContextMenu.tsx";

@@ -105,8 +105,11 @@ describe("Room-scoped agent work", () => {
     // The running thread leads; one of the others waits on you, so the dot is amber.
     expect(pill).toHaveTextContent("Ship the onboarding checklist redesign");
     expect(pill).toHaveTextContent("3/7");
-    expect(screen.getByTestId("room-island-more")).toHaveTextContent("+2");
-    expect(pill.querySelector("[data-tone]")).toHaveAttribute("data-tone", "waiting");
+    // The lead's ring runs at 3/7; another thread waits on you, so the +N carries an amber dot.
+    expect(pill.querySelector("[data-ring-state]")).toHaveAttribute("data-ring-state", "running");
+    expect(pill.querySelector("[data-ring-state]")).toHaveAttribute("data-ring-fraction", "0.43");
+    expect(screen.getByTestId("room-island-more")).toHaveTextContent("+3");
+    expect(screen.getByTestId("room-island-more").querySelector("[data-tone]")).toHaveAttribute("data-tone", "waiting");
 
     fireEvent.click(pill);
     const island = screen.getByTestId("room-island");
@@ -115,6 +118,9 @@ describe("Room-scoped agent work", () => {
     expect(within(island).getByTestId("room-thread-301")).toHaveTextContent("3/7 · Write component tests");
     expect(within(island).getByTestId("room-thread-302")).toHaveTextContent("2/4 · Waiting on you");
     expect(within(island).getByTestId("room-thread-303")).toHaveTextContent("0/4 · Not started");
+    // A run whose steps are all done reads as ready for review, with a closed ring — never as working.
+    expect(within(island).getByTestId("room-thread-304")).toHaveTextContent("5/5 · Ready for review");
+    expect(within(island).getByTestId("room-thread-304").querySelector("[data-ring-state]")).toHaveAttribute("data-ring-state", "done");
 
     // Escape and a click outside fold it back.
     fireEvent.keyDown(document, { key: "Escape" });

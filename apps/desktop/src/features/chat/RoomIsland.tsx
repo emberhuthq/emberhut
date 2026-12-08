@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Icon, IconButton, cn } from "@/design-system/index.ts";
+import { CircularProgressRing, Icon, IconButton, cn, type RingState } from "@/design-system/index.ts";
 import { useRoomAgentThreads, type RoomAgentThread } from "@/features/shell/liveAgentWork.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -12,10 +12,6 @@ function toneOf(threads: readonly RoomAgentThread[]): Tone {
   if (threads.some((t) => t.waiting)) return "waiting";
   if (threads.some((t) => t.running)) return "working";
   return "idle";
-}
-
-function threadTone(thread: RoomAgentThread): Tone {
-  return thread.waiting ? "waiting" : thread.running ? "working" : "idle";
 }
 
 /** The island's status dot: breathing focal indigo while working, warm amber when a thread waits on you. */
@@ -34,23 +30,26 @@ function IslandDot({ tone }: { tone: Tone }) {
   );
 }
 
-/** A hairline of plan progress. */
-function Hairline({ done, total, width }: { done: number; total: number; width?: number }) {
-  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
-  return (
-    <span
-      aria-hidden="true"
-      className="block shrink-0 overflow-hidden rounded-full"
-      style={{ height: 2, width: width ?? "100%", backgroundColor: "var(--eh-border-default)" }}
-    >
-      <span className="block h-full rounded-full bg-[var(--eh-focal)]" style={{ width: `${pct}%` }} />
-    </span>
-  );
+/** A thread's ring: its share of steps, amber while it waits on you, a check once its steps are all done. */
+function ThreadRing({ thread, size = 16 }: { thread: RoomAgentThread; size?: number }) {
+  const total = thread.planTotal ?? 0;
+  const done = thread.planDone ?? 0;
+  const state: RingState = thread.waiting ? "waiting" : total > 0 && done >= total ? "done" : thread.running ? "running" : "idle";
+  return <CircularProgressRing done={done} total={total} state={state} size={size} />;
 }
 
 function stepLine(thread: RoomAgentThread): string {
   const plan = thread.planTotal ? `${thread.planDone ?? 0}/${thread.planTotal}` : null;
-  const words = thread.waiting ? "Waiting on you" : thread.running ? (thread.step ?? "Working") : "Not started";
+  const complete = Boolean(thread.planTotal) && (thread.planDone ?? 0) >= (thread.planTotal ?? 0);
+  const words = thread.waiting
+    ? "Waiting on you"
+    : thread.running
+      ? (thread.step ?? "Working")
+      : complete
+        ? "Ready for review"
+        : (thread.planDone ?? 0) > 0
+          ? "Paused"
+          : "Not started";
   return plan ? `${plan} · ${words}` : words;
 }
 
@@ -89,6 +88,7 @@ export function RoomIsland({ roomId, roomName }: { roomId: number; roomName: str
   const lead = threads[0]!;
   const more = threads.length - 1;
   const tone = toneOf(threads);
+  const waitingElsewhere = threads.slice(1).some((t) => t.waiting);
   const openThread = (thread: RoomAgentThread) => {
     setOpen(false);
     store.getState().navigate({ kind: "task", taskId: thread.taskId });
@@ -126,13 +126,12 @@ export function RoomIsland({ roomId, roomName }: { roomId: number; roomName: str
                   onClick={() => openThread(thread)}
                   className="group flex w-full items-start gap-2.5 rounded-[var(--eh-radius-md)] px-2.5 py-2 text-left transition-colors hover:bg-[var(--eh-nav-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]"
                 >
-                  <span className="pt-1.5">
-                    <IslandDot tone={threadTone(thread)} />
+                  <span className="pt-0.5">
+                    <ThreadRing thread={thread} size={18} />
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="truncate text-list font-medium text-[var(--eh-text)]">{thread.title}</span>
                     <span className="truncate text-caption text-[var(--eh-text-muted)]">{stepLine(thread)}</span>
-                    {thread.planTotal ? <Hairline done={thread.planDone ?? 0} total={thread.planTotal} /> : null}
                   </span>
                   <Icon
                     name="arrow-right"
@@ -153,22 +152,20 @@ export function RoomIsland({ roomId, roomName }: { roomId: number; roomName: str
             className="eh-overlay-surface flex w-full min-w-0 items-center gap-2 rounded-full border border-[var(--eh-border-default)] bg-[var(--eh-popover-bg)] pr-2.5 pl-3.5 text-left shadow-[var(--eh-shadow-md)] transition-colors hover:border-[var(--eh-border-heavy)] focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]"
             style={{ height: 34, maxWidth: 440, width: "auto" }}
           >
-            <IslandDot tone={tone} />
+            <ThreadRing thread={lead} />
             <span className="min-w-0 truncate text-caption font-medium text-[var(--eh-text)]">{lead.title}</span>
             {lead.planTotal ? (
-              <span className="flex shrink-0 items-center gap-1.5">
-                <span className="text-caption font-semibold tabular-nums text-[var(--eh-text-secondary)]">
-                  {lead.planDone ?? 0}/{lead.planTotal}
-                </span>
-                <Hairline done={lead.planDone ?? 0} total={lead.planTotal} width={28} />
+              <span className="shrink-0 text-caption font-semibold tabular-nums text-[var(--eh-text-secondary)]">
+                {lead.planDone ?? 0}/{lead.planTotal}
               </span>
             ) : null}
             {more > 0 && (
               <span
                 data-testid="room-island-more"
-                className="shrink-0 rounded-full bg-[var(--eh-control-fill)] px-1.5 text-micro font-semibold tabular-nums text-[var(--eh-text-secondary)]"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--eh-control-fill)] px-1.5 text-micro font-semibold tabular-nums text-[var(--eh-text-secondary)]"
               >
-                +{more}
+                {/* Another thread waits on you: an amber dot by the count. */}
+                {waitingElsewhere && <IslandDot tone="waiting" />}+{more}
               </span>
             )}
             <Icon name="chevron-down" aria-hidden="true" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" />

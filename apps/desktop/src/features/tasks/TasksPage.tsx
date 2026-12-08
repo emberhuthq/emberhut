@@ -77,6 +77,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
   const storeIssues = useWorkspace((s) => s.state?.issues ?? EMPTY_ISSUES);
   const storeProjects = useWorkspace((s) => s.state?.projects ?? EMPTY_PROJECTS);
   const taskLiveById = useWorkspace((s) => s.taskLiveById);
+  const creating = useWorkspace((s) => s.taskLauncher?.mode === "create");
   const isPreview = connectionMode === "preview";
 
   const [view, setView] = useState<PersonalView>(() => viewFromId(initialViewId) ?? "today");
@@ -88,6 +89,14 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
   const [handoffTask, setHandoffTask] = useState<Issue | null>(null);
   const quickAddRef = useRef<HTMLInputElement | null>(null);
   const today = todayIsoDay();
+
+  // "New task" (from the command palette) lands here with the quick-add line focused.
+  useEffect(() => {
+    if (!creating) return;
+    setView((v) => (v === "done" ? "today" : v));
+    requestAnimationFrame(() => quickAddRef.current?.focus());
+    store.getState().openTaskLauncher(null);
+  }, [creating, store]);
 
   useEffect(() => {
     const next = viewFromId(initialViewId);

@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Plan, TaskPage } from "@/api/types.ts";
-import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
+import { CircularProgressRing, ThemeProvider, ToastProvider, ringFraction } from "@/design-system/index.ts";
 import { PREVIEW_AREAS, PREVIEW_ISSUES, PREVIEW_TASK_PAGES, PREVIEW_TASK_VIEWS } from "@/features/phase3Data.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
@@ -13,7 +13,7 @@ import { TasksPage } from "./TasksPage.tsx";
 import { LiveAgentPill } from "@/features/shell/LiveAgentPill.tsx";
 import { agentTaskRoomId, collectLiveAgentWork, collectRoomAgentThreads, livePillLabel } from "@/features/shell/liveAgentWork.ts";
 import { bucketPersonalTasks, deadlineLabel, deadlineTone, effortOf, nextMonday, openPersonalTasks } from "./personalTasks.ts";
-import { CreateTaskDialog } from "./CreateTaskDialog.tsx";
+import { TaskLauncherHost } from "./TaskLauncherHost.tsx";
 import {
   buildProjectAreaHierarchy,
   computePlanBreakdown,
@@ -22,6 +22,7 @@ import {
   taskBreadcrumb,
 } from "./taskHierarchy.ts";
 import { buildTaskTimeline } from "./TaskThreadPanel.tsx";
+import { isTraceMoment, threadState } from "./threadState.ts";
 
 afterEach(() => {
   cleanup();
@@ -175,6 +176,9 @@ describe("TasksPage & TaskDetailPage UI", () => {
     const store = createWorkspaceStore({ demoMode: null });
     const { container } = renderWithProviders(<TaskDetailPage taskId={204} isMac={false} onOpenExternal={() => undefined} />, store);
 
+    // Running: the Live Activity card leads, with the full step list one click away.
+    expect(screen.getByTestId("task-live-activity")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Show all \d+ steps/ }));
     const checklist = screen.getByTestId("task-plan-checklist");
     expect(checklist).toBeInTheDocument();
     expect(screen.getByTestId("plan-step-41")).toBeInTheDocument();
@@ -350,6 +354,8 @@ describe("TasksPage against a live hut", () => {
 
       renderWithProviders(<TaskDetailPage taskId={910} isMac={false} onOpenExternal={() => undefined} />, store);
 
+      // The steps sit one click away, under the hero (waiting) or the folded journey (done, idle).
+      fireEvent.click(await screen.findByRole("button", { name: /Show (all \d+ steps|steps & trace)/ }));
       const checklist = await screen.findByTestId("task-plan-checklist");
       expect(screen.getByText(/1 of 2 done$/i)).toBeInTheDocument();
       expect(checklist.querySelector(".animate-spin")).toBeNull();
@@ -378,148 +384,19 @@ describe("TasksPage against a live hut", () => {
 });
 
 describe("Task creation assignment, immediate kickoff, live Working SSE & idle diagnostics", () => {
-  it("CreateTaskDialog renders explicit assignment, brief guidance, and submits single payload for immediate assistant kickoff", async () => {
+  it("New Task from the command palette opens Tasks with the quick-add line ready", async () => {
     const store = createWorkspaceStore({ demoMode: null });
-    const baseState = store.getState().state!;
-    store.setState({ connectionMode: "live", activeUrl: "http://localhost:8787" });
-
-    const createdIssue = {
-      ...PREVIEW_ISSUES.find((i) => i.id === 204)!,
-      id: 951,
-      key: "E-951",
-      title: "Generate release notes",
-      owner: "assistant" as const,
-      status: "working" as const,
-      body: "Summarize commits since last release.",
-      live: { state: "running", alarm: false, doing: "Starting worker…" },
-      updated: "2026-12-06T00:00:00Z",
-    };
-
-    const settingsPayloads: unknown[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-        if (url.pathname === "/api/settings") {
-          settingsPayloads.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
-          return Promise.resolve(
-            new Response(JSON.stringify({ ok: true, ...baseState, issues: [createdIssue] }), {
-              status: 200,
-              headers: { "content-type": "application/json" },
-            }),
-          );
-        }
-        if (url.pathname === "/api/state") {
-          return Promise.resolve(
-            new Response(JSON.stringify({ ...baseState, issues: [createdIssue] }), {
-              status: 200,
-              headers: { "content-type": "application/json" },
-            }),
-          );
-        }
-        return Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
-      }),
-    );
-
-    const onCreated = vi.fn();
     renderWithProviders(
-      <CreateTaskDialog
-        open
-        onOpenChange={() => undefined}
-        projects={baseState.projects ?? []}
-        goals={baseState.goals ?? []}
-        onCreated={onCreated}
-      />,
+      <>
+        <TaskLauncherHost />
+        <TasksPage />
+      </>,
       store,
     );
-
-    expect(screen.getByTestId("create-task-owner-assistant")).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByTestId("create-task-owner-owner")).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByTestId("create-task-brief-hint")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Create task$/ })).toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Generate release notes" } });
-    fireEvent.change(screen.getByLabelText("Brief"), { target: { value: "Summarize commits since last release." } });
-
-    expect(screen.queryByTestId("create-task-brief-hint")).not.toBeInTheDocument();
-    const submitBtn = screen.getByRole("button", { name: /^Create & start$/ });
-    fireEvent.click(submitBtn);
-
-    await waitFor(() => {
-      expect(settingsPayloads).toHaveLength(1);
-      expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 951, status: "working" }));
-    });
-    expect(settingsPayloads[0]).toEqual({
-      taskCreate: "Generate release notes",
-      owner: "assistant",
-      body: "Summarize commits since last release.",
-    });
-    expect(await screen.findByText("Task created & started")).toBeInTheDocument();
-  });
-
-  it("CreateTaskDialog submits owner='owner' when Me is selected", async () => {
-    const store = createWorkspaceStore({ demoMode: null });
-    const baseState = store.getState().state!;
-    store.setState({ connectionMode: "live", activeUrl: "http://localhost:8787" });
-
-    const createdOwner = {
-      ...PREVIEW_ISSUES.find((i) => i.id === 205)!,
-      id: 952,
-      key: "E-952",
-      title: "Renew passport",
-      owner: "owner" as const,
-      status: "todo" as const,
-      body: null,
-      live: { state: "todo", alarm: false },
-      updated: "2026-12-06T00:00:00Z",
-    };
-
-    const settingsPayloads: unknown[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-        if (url.pathname === "/api/settings") {
-          settingsPayloads.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
-          return Promise.resolve(
-            new Response(JSON.stringify({ ok: true, ...baseState, issues: [createdOwner] }), {
-              status: 200,
-              headers: { "content-type": "application/json" },
-            }),
-          );
-        }
-        return Promise.resolve(
-          new Response(JSON.stringify({ ...baseState, issues: [createdOwner] }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          }),
-        );
-      }),
-    );
-
-    renderWithProviders(
-      <CreateTaskDialog
-        open
-        onOpenChange={() => undefined}
-        projects={baseState.projects ?? []}
-        goals={baseState.goals ?? []}
-        onCreated={() => undefined}
-      />,
-      store,
-    );
-
-    fireEvent.click(screen.getByTestId("create-task-owner-owner"));
-    expect(screen.queryByTestId("create-task-brief-hint")).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renew passport" } });
-    fireEvent.click(screen.getByRole("button", { name: /^Create task$/ }));
-
-    await waitFor(() => {
-      expect(settingsPayloads).toHaveLength(1);
-    });
-    expect(settingsPayloads[0]).toEqual({
-      taskCreate: "Renew passport",
-      owner: "owner",
-    });
+    store.getState().openTaskLauncher({ mode: "create" });
+    await waitFor(() => expect(store.getState().route).toEqual({ kind: "tasks" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Add a personal task")));
+    expect(store.getState().taskLauncher).toBeNull();
   });
 
   it("keeps the assistant's tasks out of Tasks even as they start, while the live pill picks them up", async () => {
@@ -625,10 +502,12 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
       updatedAt: "2026-12-06T00:03:00Z",
     });
 
-    const workingBanner = await screen.findByTestId("task-live-working-banner");
-    expect(workingBanner).toHaveTextContent("Ember is working");
-    expect(workingBanner).toHaveTextContent("Drafting guide sections");
-    expect(workingBanner).toHaveTextContent("Step: Write overview");
+    // The Live Activity card takes over, headed by the step under way; the one action is Stop.
+    const liveCard = await screen.findByTestId("task-live-activity");
+    expect(liveCard).toHaveTextContent("Ember is working");
+    expect(liveCard).toHaveTextContent(/Write overview|Drafting guide sections/);
+    expect(screen.getByTestId("task-primary-action")).toHaveTextContent("Stop");
+    expect(screen.getByTestId("task-status-badge")).toHaveTextContent("Working");
     expect(screen.queryByTestId("task-idle-diagnostic")).not.toBeInTheDocument();
   });
 
@@ -1033,5 +912,100 @@ describe("Task Thread hierarchy (ADR 0038)", () => {
       [{ ...PREVIEW_ISSUES[0]!, id: 20, updated: at(0) }],
     );
     expect(items.map((i) => i.kind)).toEqual(["subtask", "msg", "msg", "moment", "run", "artifact"]);
+  });
+});
+
+describe("Task Thread: one honest state, live activity and result first", () => {
+  it("derives one state, and a run whose steps are all done is ready for review, never running", () => {
+    const running = { status: "working" as const, live: { state: "running", alarm: false }, plan: { done: 3, total: 5 } };
+    expect(threadState(running)).toMatchObject({ state: "running", label: "Working" });
+    expect(threadState({ ...running, plan: { done: 5, total: 5 } })).toMatchObject({
+      state: "ready",
+      label: "Ready for review",
+      complete: true,
+    });
+    expect(threadState({ ...running, status: "waiting" as const })).toMatchObject({ state: "waiting", label: "Needs you" });
+    expect(threadState({ ...running, status: "done" as const })).toMatchObject({ state: "done", label: "Done" });
+    expect(threadState({ ...running, live: { state: "failed", alarm: true } })).toMatchObject({ state: "failed" });
+    expect(threadState({ status: "todo" as const, live: null, plan: null })).toMatchObject({ state: "ready", label: "Not running" });
+    expect(isTraceMoment({ who: "system", text: "Created by assistant" })).toBe(true);
+    expect(isTraceMoment({ who: "assistant", text: "Ticked: Write the first draft" })).toBe(true);
+    expect(isTraceMoment({ who: "owner", text: "Keep it warm." })).toBe(false);
+  });
+
+  it("draws a determinate ring: a live sliver at 0/N, amber while waiting, a check once complete", () => {
+    expect(ringFraction(0, 5, "running")).toBeCloseTo(0.12);
+    expect(ringFraction(3, 5, "running")).toBeCloseTo(0.6);
+    expect(ringFraction(0, 5, "idle")).toBe(0);
+    expect(ringFraction(2, 5, "done")).toBe(1);
+    const { container } = render(
+      <>
+        <CircularProgressRing done={2} total={4} state="waiting" />
+        <CircularProgressRing done={5} total={5} state="done" size={40} />
+      </>,
+    );
+    const [waiting, done] = Array.from(container.querySelectorAll("[data-ring-state]"));
+    expect(waiting).toHaveAttribute("data-ring-state", "waiting");
+    expect(waiting).toHaveAccessibleName("2 of 4 steps");
+    expect(waiting!.querySelectorAll("circle")[1]).toHaveAttribute("stroke", "var(--eh-status-warning)");
+    expect(done!.querySelector("path")).not.toBeNull();
+  });
+
+  it("shows a running thread as a Live Activity: ring, the step in plain words, the journey, one Stop", () => {
+    renderWithProviders(<TaskDetailPage taskId={301} isMac={false} onOpenExternal={() => undefined} />);
+    const card = screen.getByTestId("task-live-activity");
+    expect(card).toHaveTextContent("Write component tests");
+    expect(card).toHaveTextContent("Step 4 of 7");
+    expect(card.querySelector("[data-ring-state='running']")).not.toBeNull();
+    const nodes = Array.from(screen.getByTestId("task-journey").querySelectorAll("[data-node-state]"));
+    expect(nodes.map((n) => n.getAttribute("data-node-state"))).toEqual(["done", "done", "done", "active", "todo", "todo", "todo"]);
+    expect(screen.getByTestId("task-primary-action")).toHaveTextContent(/^Stop$/);
+    expect(screen.queryByText(/Starting/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Message or steer task")).toHaveAttribute("placeholder", "Steer this task...");
+    // Bookkeeping stays out of the dialogue, folded in the trace.
+    expect(screen.getByTestId("task-unified-thread")).not.toHaveTextContent("Created by assistant");
+    expect(screen.getByTestId("task-unified-thread")).toHaveTextContent("Keep the checklist to five items");
+    expect(screen.getByTestId("task-trace")).toHaveAttribute("data-open", "false");
+  });
+
+  it("puts the result first when every step is done, even if the run never said it stopped", () => {
+    renderWithProviders(<TaskDetailPage taskId={304} isMac={false} onOpenExternal={() => undefined} />);
+    expect(screen.getByTestId("task-status-badge")).toHaveTextContent("Ready for review");
+    expect(screen.queryByText(/Starting/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Stop/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("task-live-activity")).not.toBeInTheDocument();
+    expect(screen.getByTestId("task-primary-action")).toHaveTextContent("Mark done");
+
+    const pill = screen.getByTestId("task-journey-pill");
+    expect(pill).toHaveTextContent("✓ 5/5 steps completed");
+    expect(pill).toHaveAttribute("data-open", "false");
+
+    const result = screen.getByTestId("task-result");
+    expect(result).toHaveTextContent("The invite is ready: 138 words");
+    expect(screen.getAllByTestId("task-result-callout")).toHaveLength(2);
+    expect(screen.getByTestId("task-result-file-3401")).toHaveTextContent("beta-invite.md");
+    expect(within(screen.getByTestId("task-result-file-3401")).getByRole("button", { name: "Open" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("task-result-file-3401")).getByRole("button", { name: "Copy" })).toBeInTheDocument();
+
+    expect(screen.getByTestId("task-brief-fold")).toHaveAttribute("data-open", "false");
+    expect(screen.getByLabelText("Message or steer task")).toHaveAttribute("placeholder", "Ask for a revision or follow up...");
+    expect(screen.queryByText(/Sends to its run|Message the run on/)).not.toBeInTheDocument();
+
+    // The steps and the trace open from the pill.
+    fireEvent.click(within(pill).getByRole("button", { name: /Show steps & trace/ }));
+    expect(screen.getByTestId("task-plan-checklist")).toBeInTheDocument();
+    expect(screen.getByTestId("task-execution-trace")).toHaveTextContent("Created by assistant");
+  });
+
+  it("keeps secondary actions in the overflow, with no snooze on an assistant's thread", () => {
+    renderWithProviders(<TaskDetailPage taskId={304} isMac={false} onOpenExternal={() => undefined} />);
+    expect(screen.queryByRole("button", { name: /Not now/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Archive$/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("task-more-actions"));
+    const names = screen.getAllByRole("menuitem").map((m) => m.textContent);
+    expect(names.join("|")).toMatch(/Edit brief/);
+    expect(names.join("|")).toMatch(/Run on device/);
+    expect(names.join("|")).toMatch(/Archive/);
+    expect(names.join("|")).not.toMatch(/Not now/);
   });
 });

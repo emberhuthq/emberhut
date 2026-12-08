@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { AnchorThread, Issue, RoomRow, RunnerSession, TaskLiveEvent } from "@/api/types.ts";
-import { applyTaskLiveOverlay, isTaskLiveRunning } from "@/features/tasks/taskHierarchy.ts";
+import { applyTaskLiveOverlay } from "@/features/tasks/taskHierarchy.ts";
+import { threadState } from "@/features/tasks/threadState.ts";
 import { useWorkspace } from "@/state/WorkspaceContext.tsx";
 
 const EMPTY_ISSUES: readonly Issue[] = [];
@@ -105,7 +106,8 @@ export function collectLiveAgentWork(input: LiveWorkInput): LiveAgentWorkItem[] 
   for (const raw of input.issues) {
     if (raw.owner !== "assistant") continue;
     const issue = applyTaskLiveOverlay(raw, taskLiveById[raw.id]);
-    if (!isOpen(issue) || !isTaskLiveRunning(issue)) continue;
+    // One rule with the Task Thread: a run whose steps are all done is ready for review, not working.
+    if (!isOpen(issue) || threadState(issue).state !== "running") continue;
     covered.add(issue.id);
     const roomId = agentTaskRoomId(issue, rooms, taskThreads);
     items.push({
@@ -162,7 +164,7 @@ export function collectRoomAgentThreads(roomId: number, input: LiveWorkInput, li
       taskId: issue.id,
       key: issue.key,
       title: issue.title,
-      running: isTaskLiveRunning(issue),
+      running: threadState(issue).state === "running",
       waiting: issue.status === "waiting",
       planDone: planTotal ? planDone : null,
       planTotal: planTotal || null,
