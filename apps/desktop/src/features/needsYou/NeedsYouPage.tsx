@@ -77,7 +77,7 @@ const SECTION_HEAD_CLS =
 const PARKED_ROW_CLS =
   "flex w-full items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] px-2 py-1.5 text-left text-caption transition-colors hover:bg-[var(--eh-hover)]";
 const GOAL_DOT_CLS = "h-2 w-2 shrink-0 rounded-[2px]";
-const BAR_CLS = "flex items-center justify-between border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]";
+const BAR_CLS = "flex items-center justify-between border-b border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)]";
 const PROG_FILL_CLS = "h-full rounded-full bg-[var(--eh-accent)] transition-[width] duration-200";
 
 /** Redesigned Needs you Split-Queue with Project Focus Mode, Focus Sweep, 4 Decision Gates, and 3 Risk Tiers. */
@@ -1131,7 +1131,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
         {showLeftQueueAside && (
           <aside
             aria-label="Project-blocked decision queue"
-            className="flex h-full w-[320px] shrink-0 flex-col gap-3.5 overflow-y-auto border-r border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-2.5 py-3 md:w-[344px]"
+            className="flex h-full w-[320px] shrink-0 flex-col gap-3.5 overflow-y-auto border-r border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)] px-2.5 py-3 md:w-[344px]"
           >
             {/* Blocking Now group (in All view) */}
             {!activeSingleProjectKey && splitSections.blockingItems.length > 0 && (
@@ -1205,7 +1205,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
 
             {/* Folded Later Accordion */}
             {!isFocused && splitSections.laterItems.length > 0 && (
-              <div className="overflow-hidden rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]">
+              <div className="overflow-hidden rounded-[var(--eh-radius-md)] border border-[var(--eh-border-default)] bg-[var(--eh-card-bg)]">
                 <button
                   type="button"
                   data-testid="later-accordion"
@@ -1224,7 +1224,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                 {laterOpen && (
                   <div
                     data-testid="later-body"
-                    className="flex flex-col gap-1 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] p-1.5"
+                    className="flex flex-col gap-1 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-inset-bg)] p-1.5"
                   >
                     {splitSections.laterItems.map(renderQueueRow)}
                   </div>

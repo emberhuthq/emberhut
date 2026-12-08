@@ -111,6 +111,8 @@ function derivedPalette(tokens: ThemeTokens, dark: boolean): QuietPalette {
     desktopContent: tokens.surface,
     desktopRaised: tokens.surface,
     desktopRaisedHigh: tokens.surfaceRaised,
+    paneRail: tokens.background,
+    insetBg: tokens.background,
   };
 }
 
@@ -175,6 +177,8 @@ function quietVars(p: QuietPalette): CssTokenMap {
     "--eh-desktop-content": p.desktopContent,
     "--eh-desktop-raised": p.desktopRaised,
     "--eh-desktop-raised-high": p.desktopRaisedHigh,
+    "--eh-pane-rail": p.paneRail,
+    "--eh-inset-bg": p.insetBg,
   };
 }
 
@@ -239,7 +243,7 @@ function quietOverrides(p: QuietPalette, highContrast: boolean, dark: boolean): 
       : "0 24px 56px -16px rgba(60, 48, 30, 0.2), 0 6px 16px rgba(60, 48, 30, 0.07)",
     "--eh-shadow-inset": dark ? "inset 0 1px 2px rgba(0, 0, 0, 0.35)" : "inset 0 1px 2px rgba(60, 48, 30, 0.06)",
     // Recessed wells, inputs and code sit below the canvas in Light and on the first raised step in the dark.
-    "--eh-surface-subtle": dark ? p.surfaceL1 : p.inputBg,
+    "--eh-surface-subtle": p.insetBg,
     "--eh-code-bg": dark ? p.surfaceL1 : p.inputBg,
     "--eh-code-header": dark ? p.surfaceL2 : p.bgSecondary,
     "--eh-shadow-composer": `0 0 0 1px ${p.borderHeavy}, inset 0 1px 0 ${dark ? "rgba(255, 255, 255, 0.05)" : "rgba(255, 255, 255, 0.9)"}`,

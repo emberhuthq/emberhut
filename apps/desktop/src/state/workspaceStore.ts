@@ -60,6 +60,7 @@ import {
 } from "./roomNotifications.ts";
 import { createLiveStore, reconcilePolledState, type LiveState } from "./liveStore.ts";
 import {
+  PREVIEW_FOCUS_PLUGIN,
   PREVIEW_LIVE_TURN,
   PREVIEW_MESSAGES_BY_ROOM,
   PREVIEW_MODELS,
@@ -880,7 +881,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       liveTurn: options.demoMode === "live" || options.demoMode === "queue" ? PREVIEW_LIVE_TURN : null,
       taskLiveById: {},
       taskLiveSeq: 0,
-      plugins: [],
+      plugins: options.demoMode === "focus" ? [PREVIEW_FOCUS_PLUGIN] : [],
       pluginsLoaded: false,
       pluginEvents: [],
       deepLinkSeq: 0,

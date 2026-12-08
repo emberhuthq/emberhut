@@ -74,6 +74,12 @@ export interface QuietPalette {
   statusInfoText: string;
   /** Helper identity hues (never status). */
   agentHues: readonly [string, string, string, string, string, string];
+  /**
+   * Inner panes beside the reading stage (master queues, list panes, the focus rail): a step off the stage so adjacent
+   * panes never share a ground. `insetBg` is a recessed well inside a card (previews, callouts).
+   */
+  paneRail: string;
+  insetBg: string;
   /** Desktop window ladder: chrome, sidebar, content, raised, raised-high. */
   desktopChrome: string;
   desktopSidebar: string;
@@ -113,21 +119,21 @@ const DARK_AGENT_HUES = [
  */
 const light: QuietPalette = {
   // Warm stone-paper daylight: a #F5F4F0 reading canvas (never peak white) framed by a #EAE8E2 stone sidebar,
-  // with cards, the composer and popovers softly lifted to #FAF9F6 and fields recessed to #EEEDE7.
+  // inner panes on #ECEAE3, cards, the composer and popovers softly lifted to #FCFBF8, fields and wells at #EEEDE7.
   bgPrimary: "#F5F4F0",
   bgSecondary: "#EAE8E2",
-  bgTertiary: "#FAF9F6",
+  bgTertiary: "#FCFBF8",
   bgScrim: "rgba(31, 32, 36, 0.4)",
-  surfaceL1: "#FAF9F6",
-  surfaceL2: "#FAF9F6",
+  surfaceL1: "#FCFBF8",
+  surfaceL2: "#FCFBF8",
   surfaceL3: "#EAE8E1",
   surfaceL4: "#E4E2DB",
   borderLight: "rgba(31, 32, 36, 0.06)",
   borderDefault: "rgba(31, 32, 36, 0.09)",
   borderHeavy: "rgba(31, 32, 36, 0.16)",
   textPrimary: "#1F2024",
-  textSecondary: "#676970",
-  textTertiary: "#93959C",
+  textSecondary: "#6A6C73",
+  textTertiary: "#94969D",
   brand: "#1F2024",
   brandHover: "#3A3B40",
   brandFg: "#FFFFFF",
@@ -139,15 +145,15 @@ const light: QuietPalette = {
   cta: "#4F46E5",
   ctaHover: "#4338CA",
   ctaFg: "#FFFFFF",
-  controlRest: "#FAF9F6",
+  controlRest: "#FCFBF8",
   controlFill: "rgba(31, 32, 36, 0.045)",
   controlFillHover: "rgba(31, 32, 36, 0.07)",
-  controlActive: "#FAF9F6",
+  controlActive: "#FCFBF8",
   controlEdge: "rgba(31, 32, 36, 0.14)",
   controlOff: "rgba(118, 120, 128, 0.8)",
   navHover: "rgba(31, 32, 36, 0.05)",
-  popoverBg: "#FAF9F6",
-  toastBg: "#FAF9F6",
+  popoverBg: "#FCFBF8",
+  toastBg: "#FCFBF8",
   inputBg: "#EEEDE7",
   statusSuccess: "hsl(152 60% 38%)",
   statusWarning: "hsl(36 90% 46%)",
@@ -165,8 +171,10 @@ const light: QuietPalette = {
   desktopChrome: "#EAE8E2",
   desktopSidebar: "#EAE8E2",
   desktopContent: "#F5F4F0",
-  desktopRaised: "#FAF9F6",
-  desktopRaisedHigh: "#FAF9F6",
+  desktopRaised: "#FCFBF8",
+  desktopRaisedHigh: "#FCFBF8",
+  paneRail: "#ECEAE3",
+  insetBg: "#EEEDE7",
 };
 
 /** The default dark theme: ink on a deep obsidian reading canvas, framed by a lighter slate sidebar. */
@@ -222,8 +230,10 @@ const warmDark: QuietPalette = {
   desktopChrome: "#12141A",
   desktopSidebar: "#12141A",
   desktopContent: "#0B0C0F",
-  desktopRaised: "#14161D",
+  desktopRaised: "#161922",
   desktopRaisedHigh: "#1B1E27",
+  paneRail: "#13161D",
+  insetBg: "#0E1016",
 };
 
 /** True OLED black where you read, framed by a charcoal sidebar, with an off-white (anti-halation) ink. */
@@ -272,8 +282,10 @@ const pureBlack: QuietPalette = {
   desktopChrome: "#0D0E12",
   desktopSidebar: "#0D0E12",
   desktopContent: "#000000",
-  desktopRaised: "#0E1015",
+  desktopRaised: "#12141B",
   desktopRaisedHigh: "#161921",
+  paneRail: "#0D0E13",
+  insetBg: "#08090C",
 };
 
 /** A deep translucent reading pane beside a lighter frosted sidebar over the ambient field; toasts and actions stay opaque. */
@@ -310,6 +322,8 @@ const liquidGlass: QuietPalette = {
   desktopContent: "rgba(8, 9, 12, 0.86)",
   desktopRaised: "rgba(33, 37, 46, 0.82)",
   desktopRaisedHigh: "rgba(40, 45, 55, 0.84)",
+  paneRail: "rgba(26, 29, 37, 0.86)",
+  insetBg: "rgba(0, 0, 0, 0.22)",
 };
 
 /** The quiet palettes by theme id. */

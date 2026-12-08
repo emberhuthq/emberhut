@@ -123,7 +123,7 @@ export function ReportSplitPane({ onOpenExternal, children }: ReportSplitPanePro
   );
 
   const panelBody = (
-    <div data-testid="report-panel" className="flex h-full flex-col bg-[var(--eh-surface)]">
+    <div data-testid="report-panel" className="flex h-full flex-col border-l border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)]">
       {panelHeader}
       <div className="min-h-0 flex-1 overflow-hidden bg-[var(--eh-surface)]">
         {report.loading ? (
@@ -160,7 +160,7 @@ export function ReportSplitPane({ onOpenExternal, children }: ReportSplitPanePro
             role="dialog"
             aria-modal="true"
             aria-label={report.title}
-            className="relative flex h-full w-[90%] max-w-[448px] flex-col border-l border-[var(--eh-border-light)] bg-[var(--eh-surface)] shadow-lg"
+            className="relative flex h-full w-[90%] max-w-[448px] flex-col border-l border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)] shadow-lg"
           >
             {panelBody}
           </div>

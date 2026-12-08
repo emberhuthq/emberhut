@@ -219,7 +219,7 @@ export function ApprovalsPage() {
         minOtherPx={420}
         paneLabel="Resize approvals list"
         className="min-h-0 flex-1"
-        paneClassName="border-r border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/30"
+        paneClassName="border-r border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)]"
         pane={
           <div className="flex h-full flex-col overflow-hidden">
             <div className="flex flex-col gap-2 border-b border-[var(--eh-border-subtle)] p-3">

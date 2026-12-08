@@ -700,7 +700,7 @@ export function DesignSystemGallery() {
                 defaultPx={220}
                 minOtherPx={260}
                 paneLabel="Resize gallery preview pane"
-                paneClassName="bg-[var(--eh-sidebar-bg)] p-3"
+                paneClassName="border-r border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)] p-3"
                 contentClassName="bg-[var(--eh-surface)]"
                 pane={
                   <div className="flex flex-col gap-1">

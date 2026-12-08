@@ -96,7 +96,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
   return (
     <div data-testid="environment-detail-page" className="flex min-h-0 flex-1 overflow-hidden bg-[var(--eh-surface)]">
       {/* Left List */}
-      <div className="flex w-[260px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] p-3">
+      <div className="flex w-[260px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)] p-3">
         <div className="flex flex-col gap-1.5 px-1">
           <button
             type="button"

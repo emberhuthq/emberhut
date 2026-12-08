@@ -199,7 +199,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
   return (
     <div data-testid="people-page" className="flex min-h-0 flex-1 overflow-hidden bg-[var(--eh-surface)]">
       {/* Directory Column */}
-      <div className="flex w-[280px] shrink-0 flex-col border-r border-[var(--eh-border-subtle)] bg-[var(--eh-bg)]">
+      <div className="flex w-[280px] shrink-0 flex-col border-r border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)]">
         <div className="flex flex-col gap-2.5 border-b border-[var(--eh-border-subtle)] p-3.5">
           <div className="flex items-center justify-between">
             <h1 className="text-body font-bold tracking-[-0.02em] text-[var(--eh-text)]">People</h1>

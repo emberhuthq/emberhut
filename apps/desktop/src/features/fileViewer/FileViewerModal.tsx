@@ -490,10 +490,10 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
       role={fileViewer.mode === "modal" ? "dialog" : undefined}
       aria-label={`File viewer: ${file.name}`}
       className={cn(
-        "flex flex-col overflow-hidden bg-[var(--eh-surface)] text-[var(--eh-text)]",
+        "flex flex-col overflow-hidden text-[var(--eh-text)]",
         fileViewer.mode === "modal"
-          ? "h-[85vh] w-[min(92vw,1120px)] rounded-[var(--eh-radius-card)] border border-[var(--eh-border)] shadow-[var(--eh-shadow-lg)]"
-          : "h-full w-full",
+          ? "h-[85vh] w-[min(92vw,1120px)] rounded-[var(--eh-radius-card)] border border-[var(--eh-border)] bg-[var(--eh-surface)] shadow-[var(--eh-shadow-lg)]"
+          : "h-full w-full border-l border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)]",
       )}
     >
       {/* Header Toolbar */}

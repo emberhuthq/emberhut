@@ -262,7 +262,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
         data-testid="focus-right-rail"
         data-collapsed="true"
         aria-label="Focus Stack Rail (Collapsed)"
-        className="flex h-full min-h-0 w-10 shrink-0 flex-col items-center gap-2 border-l border-[var(--eh-border-default)] bg-[var(--eh-pane-rail,var(--eh-desktop-sidebar))] py-2.5"
+        className="flex h-full min-h-0 w-10 shrink-0 flex-col items-center gap-2 border-l border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)] py-2.5"
       >
         <IconButton
           aria-label="Expand Focus Stack"
@@ -297,7 +297,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
       data-testid="focus-right-rail"
       data-collapsed="false"
       aria-label="Focus Stack Rail"
-      className="flex h-full min-h-0 w-[300px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--eh-border-default)] bg-[var(--eh-pane-rail,var(--eh-desktop-sidebar))] p-3 text-[var(--eh-text)]"
+      className="flex h-full min-h-0 w-[300px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)] p-3 text-[var(--eh-text)]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -397,7 +397,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
       {showCreateForm && (
         <form
           onSubmit={handleCreateFrame}
-          className="flex flex-col gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] p-2.5"
+          className="flex flex-col gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-default)] bg-[var(--eh-card-bg)] p-2.5"
         >
           <Input
             inputSize="sm"
@@ -443,7 +443,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
       )}
 
       {activeFrame && (
-        <section className="flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] p-3">
+        <section className="flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border border-[var(--eh-border-default)] bg-[var(--eh-card-bg)] p-3">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">

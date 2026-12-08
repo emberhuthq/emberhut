@@ -26,17 +26,17 @@ export interface DecisionEvidenceData {
 
 const CAPS_LABEL_CLS = "text-micro font-semibold uppercase tracking-[0.045em] text-[var(--eh-text-faint)]";
 const SUB_HEAD_CLS = "text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]";
-const SURFACE_BOX_CLS = "flex flex-col gap-2 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3";
+const SURFACE_BOX_CLS = "flex flex-col gap-2 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-inset-bg)] p-3";
 const CONSEQUENCE_CLS =
-  "flex items-center gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-3 py-2 text-caption text-[var(--eh-text-muted)]";
+  "flex items-center gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-inset-bg)] px-3 py-2 text-caption text-[var(--eh-text-muted)]";
 const ACTIONS_ROW_CLS = "flex flex-wrap items-center justify-between gap-2 pt-0.5";
 const CHOICE_SELECTED_CLS = "border-[var(--eh-focal)] bg-[var(--eh-focal-soft)]";
-const CHOICE_IDLE_CLS = "border-[var(--eh-border)] bg-[var(--eh-surface)] hover:border-[var(--eh-outline)] hover:bg-[var(--eh-hover)]/45";
+const CHOICE_IDLE_CLS = "border-[var(--eh-border)] bg-[var(--eh-inset-bg)] hover:border-[var(--eh-outline)] hover:bg-[var(--eh-hover)]/45";
 const TITLE_CLS = "text-body font-semibold leading-snug tracking-[-0.015em] text-[var(--eh-text)]";
 
 function EvidenceSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3">
+    <div className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-inset-bg)] p-3">
       <div className={CAPS_LABEL_CLS}>{title}</div>
       {children}
     </div>
@@ -329,7 +329,7 @@ export function DecisionCard({
 
     return (
       <div className="flex flex-col gap-3">
-        <div className="overflow-hidden rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]">
+        <div className="overflow-hidden rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-inset-bg)]">
           {rows.map((r) => (
             <div
               key={r.k}
@@ -350,7 +350,7 @@ export function DecisionCard({
         </div>
 
         {approval?.text && (
-          <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-3 py-2 text-caption leading-relaxed text-[var(--eh-text-muted)]">
+          <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-inset-bg)] px-3 py-2 text-caption leading-relaxed text-[var(--eh-text-muted)]">
             {approval.text}
           </div>
         )}
@@ -555,7 +555,7 @@ export function DecisionCard({
                     {choice.summary && <p className="text-caption leading-relaxed text-[var(--eh-text-muted)]">{choice.summary}</p>}
 
                     {choice.fields && choice.fields.length > 0 && (
-                      <dl className="grid grid-cols-1 gap-1 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60 px-2.5 py-2 text-caption">
+                      <dl className="grid grid-cols-1 gap-1 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-inset-bg)] px-2.5 py-2 text-caption">
                         {choice.fields.slice(0, 4).map((field, fIdx) => (
                           <div key={`${itemKey}-c-${idx}-f-${fIdx}`} className="flex items-baseline justify-between gap-2">
                             <dt className="shrink-0 text-[var(--eh-text-faint)]">{field.k}</dt>
@@ -758,7 +758,7 @@ export function DecisionCard({
         </div>
 
         {previewBody && (
-          <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3 text-caption leading-relaxed whitespace-pre-wrap text-[var(--eh-text)]">
+          <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-inset-bg)] p-3 text-caption leading-relaxed whitespace-pre-wrap text-[var(--eh-text)]">
             {previewBody}
           </div>
         )}
@@ -905,7 +905,7 @@ export function DecisionCard({
         </div>
 
         {/* Question + Context + Brief bullets */}
-        <div className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2.5">
+        <div className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-inset-bg)] px-3 py-2.5">
           <p className="text-list font-medium leading-relaxed text-[var(--eh-text)]">{decision.question}</p>
           {decision.context && <p className="text-caption leading-relaxed text-[var(--eh-text-muted)]">{decision.context}</p>}
           {resolvedGate !== "handoff" && decision.brief && decision.brief.length > 0 && (
@@ -966,7 +966,7 @@ export function DecisionCard({
             data-testid={`evidence-toggle-${approval ? `approval-${approval.id}` : taskId}`}
             aria-expanded={evidenceOpen}
             onClick={() => setEvidenceOpen((prev) => !prev)}
-            className="flex w-full items-center justify-between border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-4.5 py-2.5 text-left text-caption font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+            className="flex w-full items-center justify-between border-t border-[var(--eh-border-subtle)] px-4.5 py-2.5 text-left text-caption font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
           >
             <span>
               {evidenceOpen ? "Hide" : "Show"} evidence &amp; history{evidenceCount > 0 ? ` (${evidenceCount})` : ""}
@@ -977,7 +977,7 @@ export function DecisionCard({
           {evidenceOpen && (
             <div
               data-testid={`evidence-drawer-${approval ? `approval-${approval.id}` : taskId}`}
-              className="flex flex-col gap-3 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-4.5 py-3.5 text-caption"
+              className="flex flex-col gap-3 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-inset-bg)] px-4.5 py-3.5 text-caption"
             >
               {evidence?.body && (
                 <EvidenceSection title="Task details">
@@ -986,7 +986,7 @@ export function DecisionCard({
               )}
 
               {approval?.payloadHash && (
-                <div className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2">
+                <div className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-inset-bg)] px-3 py-2">
                   <div className="flex min-w-0 items-center gap-2 text-[var(--eh-text-muted)]">
                     <Icon name="lock" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
                     <span className="shrink-0">Bound SHA-256:</span>

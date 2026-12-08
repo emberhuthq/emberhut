@@ -375,6 +375,30 @@ describe("Theme tokens and WCAG AA contrast", () => {
     }
   });
 
+  it("never lets adjacent panes share a ground: rail, stage, card and inset well step apart in every quiet theme", () => {
+    for (const id of Object.keys(QUIET_PALETTES) as QuietThemeId[]) {
+      const p = QUIET_PALETTES[id];
+      for (const windowGround of windowGroundsFor(id)) {
+        const stage = over(p.desktopContent, windowGround);
+        const rail = over(p.paneRail, windowGround);
+        const card = over(p.desktopRaised, stage);
+        const inset = over(p.insetBg, card);
+        const L = (c: Rgba) => oklchLightness(hex(c));
+        expect(Math.abs(L(rail) - L(stage)), `${id} pane rail vs stage`).toBeGreaterThanOrEqual(0.025);
+        expect(Math.abs(L(card) - L(stage)), `${id} card vs stage`).toBeGreaterThanOrEqual(0.02);
+        expect(L(card) - L(inset), `${id} inset well below its card`).toBeGreaterThanOrEqual(0.02);
+        // Every ink stays in band on the rail and in the well.
+        for (const [name, ground] of [
+          ["rail", rail],
+          ["inset", inset],
+        ] as const) {
+          expect(lc(p.textPrimary, ground), `${id} primary on ${name}`).toBeGreaterThanOrEqual(85);
+          expect(lc(p.textTertiary, ground), `${id} tertiary on ${name}`).toBeGreaterThanOrEqual(35);
+        }
+      }
+    }
+  });
+
   it("keeps every quiet status pill readable and the hairlines and user bubble visible", () => {
     for (const id of Object.keys(QUIET_PALETTES) as QuietThemeId[]) {
       const p = QUIET_PALETTES[id];

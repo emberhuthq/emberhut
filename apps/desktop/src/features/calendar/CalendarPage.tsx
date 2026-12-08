@@ -597,7 +597,7 @@ export function CalendarPage() {
 
         {/* Reminders & Upcoming Deadlines Rail */}
         {remindersOpen && (
-          <div className="flex w-[270px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] p-3.5">
+          <div className="flex w-[270px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)] p-3.5">
             <div className="flex items-center justify-between">
               <div className="text-list font-semibold text-[var(--eh-text)]">Reminders &amp; Check-ins</div>
               <Button

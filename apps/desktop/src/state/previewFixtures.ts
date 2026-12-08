@@ -1,3 +1,4 @@
+import type { PluginDescriptor } from "@/api/types/plugins.ts";
 import type {
   Approval,
   ChatMsg,
@@ -662,3 +663,19 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
     ],
   };
 }
+
+/** `?demo=focus`: the built-in Focus plugin, enabled, so the chat's Focus rail can open in Preview Mode. */
+export const PREVIEW_FOCUS_PLUGIN: PluginDescriptor = {
+  id: "focus",
+  name: "Focus",
+  version: "1.0.0",
+  description: "A stack of what you are focused on, beside the chat.",
+  source: "builtin",
+  enabled: true,
+  defaultEnabled: true,
+  capabilities: [],
+  hooks: [],
+  migrations: [],
+  uiSlots: [{ slot: "chat.rightRail", slotId: "focus-stack-rail", title: "Focus Stack", priority: 10 }],
+  health: { status: "healthy", consecutiveFailures: 0, totalFailures: 0 },
+};
