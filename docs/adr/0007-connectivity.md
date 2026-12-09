@@ -597,6 +597,14 @@ Clerk in one module.
   The session is called through `objc2-authentication-services`. Its calls are unsafe, so they
   sit in one small module with an `#[expect(unsafe_code, reason = …)]`, as ADR 0005 does for
   its one system call. Linux and Windows builds will use the device grant too.
+  - Amended when the Electron app took the desktop's place: it signs in with PKCE on every system,
+    at the same one registered redirect, and has no associated domain to receive it. So
+    `https://emberhut.com/oauth/callback` is a page (`site/oauth/callback/`) that hands the answer,
+    unchanged, to `emberhut://oauth/callback`, which the app claims. Another app claiming that
+    scheme could see a code, but not use it: the token exchange needs the PKCE verifier, which
+    never leaves the app that started the sign-in (RFC 8252, section 8.1). The device grant stays
+    beside it. Official builds carry the issuer, client id, directory and relay domain from the
+    repository's variables, baked in at build time; the app's own environment still overrides them.
 
   **Associated domains need a provisioning profile.** The HTTPS callback and the pairing
   universal link both rest on the Associated Domains entitlement for emberhut.com. On macOS that

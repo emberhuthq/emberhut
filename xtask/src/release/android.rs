@@ -691,6 +691,7 @@ pub(crate) fn execute(plan: &AndroidPlan, workspace: &Workspace) -> anyhow::Resu
     }
 
     let mobile = mobile_dir(workspace.root());
+    super::account::warn_mobile(&mobile);
     ensure!(
         mobile.is_dir(),
         "mobile app directory {} is missing",

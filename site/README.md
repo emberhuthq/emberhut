@@ -15,6 +15,8 @@ download/               the download page: the same download card as the home pa
                         the Windows steps while the installer is unsigned, and checking a download
 pair/                   for a pairing link opened in a browser: shows the code after the "#", which never
                         reaches a server
+oauth/callback/         where a desktop sign-in comes back from the account's provider: hands the answer on to
+                        emberhut://oauth/callback, which the app claims
 404.html                served by Pages for any unknown path
 site.css, site.js       the pages' own styles and the home page's script
 shared/
@@ -25,6 +27,7 @@ shared/
   ember.css, ember.js   the living ember: its layers are in ember/, and it glows, blinks, hops and talks
   reveal.js, copy.js    sections that fade in, copy buttons
   doc.js, pair.js       the inner pages' script, and reading a pairing link's code
+  oauth.js              passing a desktop sign-in's answer on to the app
   download.js           the download buttons and card: pick this visitor's installer from `/releases/v1/index.json`
   fonts/                Instrument Serif and Instrument Sans (Latin subsets) for the pages, each with its
                         licence; Baloo 2 and Figtree come with the shared base styles and aren't used here

@@ -19,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { IPC_CHANNELS, type MenuAction, type MenuSyncState } from "../src/shared/ipc.ts";
 import { APP_CONTENT_SECURITY_POLICY, HTML_PREVIEW_SCHEME, isAppRequestAllowed, isHtmlPreviewUrl } from "../src/shared/netPolicy.ts";
-import { AccountAuthManager, AccountVault, resolveAccountConfigFromEnv } from "./accountAuth.ts";
+import { AccountAuthManager, AccountVault, resolveAccountConfig } from "./accountAuth.ts";
 import { createRequire } from "node:module";
 import { CredentialStore } from "./credentials.ts";
 import { detectLocalClaudeBinary, resolveUserShellPath } from "./claudeCli.ts";
@@ -761,7 +761,7 @@ if (!gotSingleInstance) {
       };
       const accountManager = new AccountAuthManager({
         vault: new AccountVault(path.join(app.getPath("userData"), "accounts.vault.json"), cipherBackend),
-        defaultConfig: resolveAccountConfigFromEnv(process.env),
+        defaultConfig: resolveAccountConfig(process.env),
         openExternal: async (targetUrl) => {
           const safe = normalizeExternalUrl(targetUrl);
           if (!safe) return false;

@@ -14,7 +14,8 @@ import type {
 } from "../src/shared/ipc.ts";
 import type { CipherBackend } from "./credentials.ts";
 
-export const OIDC_SCOPES = "openid offline_access";
+/** `email` and `profile` put the address and name in the ID token, so the app can show who is signed in. */
+export const OIDC_SCOPES = "openid offline_access email profile";
 export const UNIVERSAL_CALLBACK_URL = "https://emberhut.com/oauth/callback";
 export const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
 const RENEW_BEFORE_SEC = 60;
@@ -55,6 +56,21 @@ export function normalizeRelayDomain(raw: string): string | null {
     .replace(/\/+$/, "");
   if (!trimmed || /[\s/@?#]/.test(trimmed)) return null;
   return trimmed;
+}
+
+/** The account variables `scripts/build-electron.ts` baked in (official builds); undefined under tests and dev. */
+declare const __EMBERHUT_BUILD_ACCOUNT_ENV__: Record<string, string | undefined> | undefined;
+
+/** The hosted account's settings this build carries; empty in builds from source. */
+export const BUILD_ACCOUNT_ENV: Record<string, string | undefined> =
+  typeof __EMBERHUT_BUILD_ACCOUNT_ENV__ === "object" && __EMBERHUT_BUILD_ACCOUNT_ENV__ ? __EMBERHUT_BUILD_ACCOUNT_ENV__ : {};
+
+/** The default provider: the app's own environment when it names a whole one (self-hosters, dev, tests), else the build's. */
+export function resolveAccountConfig(
+  runtimeEnv: Record<string, string | undefined>,
+  buildEnv: Record<string, string | undefined> = BUILD_ACCOUNT_ENV,
+): AccountProviderConfig | null {
+  return resolveAccountConfigFromEnv(runtimeEnv) ?? resolveAccountConfigFromEnv(buildEnv);
 }
 
 /** Reads optional build/runtime hosted-account configuration from environment variables. */

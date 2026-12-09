@@ -36,3 +36,9 @@
 /pair/*
   X-Robots-Tag: noindex
   Referrer-Policy: no-referrer
+
+# A desktop sign-in's answer comes back here (shared/oauth.js); it never goes on in a Referer or into a cache.
+/oauth/*
+  X-Robots-Tag: noindex
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store

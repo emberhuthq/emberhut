@@ -42,7 +42,9 @@ on:
       - xtask/**
       - apps/desktop/electron-builder.yml
       - apps/desktop/build/**
+      - apps/desktop/scripts/accountBuildEnv.ts
       - apps/desktop/scripts/after-pack.cjs
+      - apps/desktop/scripts/build-electron.ts
       - apps/desktop/scripts/sign-windows.cjs
       - apps/extension/scripts/**
       - crates/emberhut-api/src/releases.rs
@@ -254,11 +256,29 @@ jobs:
     env:
       EMBERHUT_VERSION: ${{ needs.plan.outputs.version }}
       EMBERHUT_BUILD: ${{ needs.plan.outputs.build }}
+      # The hosted account's public settings, baked into the app by apps/desktop/scripts/build-electron.ts.
+      EMBERHUT_ACCOUNT_ISSUER: ${{ vars.EMBERHUT_ACCOUNT_ISSUER }}
+      EMBERHUT_ACCOUNT_CLIENT_ID: ${{ vars.EMBERHUT_ACCOUNT_CLIENT_ID }}
+      EMBERHUT_DIRECTORY_URL: ${{ vars.EMBERHUT_DIRECTORY_URL }}
+      EMBERHUT_RELAY_DOMAIN: ${{ vars.EMBERHUT_RELAY_DOMAIN }}
+      EMBERHUT_ASSOCIATED_DOMAIN: ${{ vars.EMBERHUT_ASSOCIATED_DOMAIN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.ref }}
           persist-credentials: false
+      - name: The account settings are set (a release fails without them, a dry run warns)
+        env:
+          STAGE: ${{ needs.plan.outputs.stage }}
+        run: |
+          missing=()
+          for name in EMBERHUT_ACCOUNT_ISSUER EMBERHUT_ACCOUNT_CLIENT_ID EMBERHUT_DIRECTORY_URL EMBERHUT_RELAY_DOMAIN EMBERHUT_ASSOCIATED_DOMAIN; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            message="repository variables unset: ${missing[*]}; this app would have no sign-in"
+            if [ "$STAGE" = dry-run ]; then echo "::warning::$message"; else echo "::error::$message"; exit 1; fi
+          fi
       - run: cargo build --profile dist -p emberhut-server --locked
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -365,11 +385,29 @@ jobs:
       EMBERHUT_VERSION: ${{ needs.plan.outputs.version }}
       EMBERHUT_BUILD: ${{ needs.plan.outputs.build }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      # The hosted account's public settings, baked into the app by apps/desktop/scripts/build-electron.ts.
+      EMBERHUT_ACCOUNT_ISSUER: ${{ vars.EMBERHUT_ACCOUNT_ISSUER }}
+      EMBERHUT_ACCOUNT_CLIENT_ID: ${{ vars.EMBERHUT_ACCOUNT_CLIENT_ID }}
+      EMBERHUT_DIRECTORY_URL: ${{ vars.EMBERHUT_DIRECTORY_URL }}
+      EMBERHUT_RELAY_DOMAIN: ${{ vars.EMBERHUT_RELAY_DOMAIN }}
+      EMBERHUT_ASSOCIATED_DOMAIN: ${{ vars.EMBERHUT_ASSOCIATED_DOMAIN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.ref }}
           persist-credentials: false
+      - name: The account settings are set (a release fails without them, a dry run warns)
+        env:
+          STAGE: ${{ needs.plan.outputs.stage }}
+        run: |
+          missing=()
+          for name in EMBERHUT_ACCOUNT_ISSUER EMBERHUT_ACCOUNT_CLIENT_ID EMBERHUT_DIRECTORY_URL EMBERHUT_RELAY_DOMAIN EMBERHUT_ASSOCIATED_DOMAIN; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            message="repository variables unset: ${missing[*]}; this app would have no sign-in"
+            if [ "$STAGE" = dry-run ]; then echo "::warning::$message"; else echo "::error::$message"; exit 1; fi
+          fi
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Build emberhut-server for both macOS architectures
         run: |

@@ -29,8 +29,10 @@ export interface AccountSignInPanelProps {
   onSkip?: () => void;
 }
 
+// The Provider form's starting values, for an app built without account settings. A build that has them (or a
+// whole EMBERHUT_ACCOUNT_* set in the app's environment) reports a defaultConfig, which replaces these.
 const DEFAULT_CUSTOM_CONFIG: AccountProviderConfig = {
-  issuer: "https://emberhut.com",
+  issuer: "https://clerk.emberhut.com",
   clientId: "",
   directoryUrl: "https://relay.emberhut.com",
   relayDomain: "relay.emberhut.com",
@@ -158,13 +160,19 @@ export function AccountSignInPanel({
     return providerDraft;
   };
 
+  // True when the app has a provider (built in, from its environment, or a saved account's); otherwise opens the
+  // Provider form. Asks main when the status hasn't arrived yet, so a quick click never opens the form by mistake.
+  const providerReady = async (): Promise<boolean> => {
+    const known = auth ?? (await cloudAccountApi.getStatus().catch(() => null));
+    if (known?.configured) return true;
+    setConfigOpen(true);
+    pushToast({ title: "Enter your cloud provider issuer, client ID, directory, and relay domain", tone: "info" });
+    return false;
+  };
+
   const startDeviceSignIn = async () => {
     const cfg = effectiveConfig();
-    if (!cfg && !auth?.configured) {
-      setConfigOpen(true);
-      pushToast({ title: "Enter your cloud provider issuer, client ID, directory, and relay domain", tone: "info" });
-      return;
-    }
+    if (!cfg && !(await providerReady())) return;
     const next = await cloudAccountApi.startDeviceGrant(cfg);
     updateAuth(next);
     setAddingAnother(false);
@@ -172,11 +180,7 @@ export function AccountSignInPanel({
 
   const startPkceSignIn = async (provider?: AccountSignInProvider) => {
     const cfg = effectiveConfig();
-    if (!cfg && !auth?.configured) {
-      setConfigOpen(true);
-      pushToast({ title: "Enter your cloud provider issuer, client ID, directory, and relay domain", tone: "info" });
-      return;
-    }
+    if (!cfg && !(await providerReady())) return;
     const next = await cloudAccountApi.startPkce(cfg, provider);
     updateAuth(next);
     setAddingAnother(false);
@@ -288,7 +292,7 @@ export function AccountSignInPanel({
               label="OIDC Issuer"
               value={providerDraft.issuer}
               onChange={(e) => setProviderDraft((p) => ({ ...p, issuer: e.target.value }))}
-              placeholder="https://emberhut.com"
+              placeholder="https://clerk.emberhut.com"
             />
             <Input
               label="OAuth Client ID"

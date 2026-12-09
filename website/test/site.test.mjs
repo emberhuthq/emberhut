@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { filterPlugins } from "../../site/shared/plugins.js";
 
@@ -149,4 +150,52 @@ test("site HTML enforces strict CSP, valid structure, and consistent ?v= hashes"
 
   const pluginsJs = fs.readFileSync(path.join(SITE_DIR, "shared/plugins.js"), "utf8");
   assert.ok(!pluginsJs.includes("emberhut://connect"));
+});
+
+// Runs site/shared/oauth.js against a page at `search`, with just the DOM it touches.
+function runOauthPage(search) {
+  const el = () => ({ hidden: true, href: "#" });
+  const okEls = [el(), el(), el()];
+  const openLink = el();
+  const none = el();
+  const replaced = [];
+  const history = [];
+  const document = {
+    querySelectorAll: (sel) => (sel === "[data-oauth-ok]" ? okEls : sel === "[data-oauth-open]" ? [openLink] : []),
+    querySelector: (sel) => (sel === "[data-oauth-none]" ? none : null),
+  };
+  const location = { search, pathname: "/oauth/callback/", replace: (url) => replaced.push(url) };
+  const source = fs.readFileSync(path.join(SITE_DIR, "shared/oauth.js"), "utf8");
+  vm.runInNewContext(source, {
+    URLSearchParams,
+    document,
+    location,
+    history: { replaceState: (_s, _t, url) => history.push(url) },
+  });
+  return { okEls, openLink, none, replaced, history };
+}
+
+test("/oauth/callback hands a desktop sign-in's answer on to the app, unchanged, and drops it from the address bar", () => {
+  const page = runOauthPage("?code=example-code&state=example-state&iss=https%3A%2F%2Fclerk.emberhut.com");
+  const target = "emberhut://oauth/callback?code=example-code&state=example-state&iss=https%3A%2F%2Fclerk.emberhut.com";
+  assert.deepEqual(page.replaced, [target]);
+  assert.equal(page.openLink.href, target);
+  assert.ok(page.okEls.every((e) => e.hidden === false));
+  assert.equal(page.none.hidden, true);
+  assert.deepEqual(page.history, ["/oauth/callback/"]);
+
+  assert.deepEqual(runOauthPage("?error=access_denied&state=example-state").replaced, [
+    "emberhut://oauth/callback?error=access_denied&state=example-state",
+  ]);
+
+  for (const search of ["", "?code=example-code", "?state=only"]) {
+    const stray = runOauthPage(search);
+    assert.deepEqual(stray.replaced, [], `no hand-off for ${JSON.stringify(search)}`);
+    assert.equal(stray.none.hidden, false);
+  }
+
+  const headers = fs.readFileSync(path.join(SITE_DIR, "_headers"), "utf8");
+  const block = headers.split(/\n(?=\S)/).find((b) => b.startsWith("/oauth/*"));
+  assert.ok(block?.includes("Referrer-Policy: no-referrer"));
+  assert.ok(block?.includes("Cache-Control: no-store"));
 });

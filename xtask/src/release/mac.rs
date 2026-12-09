@@ -9,7 +9,8 @@
 //!    hardened runtime and a timestamp, notarized (as a zip), and packed into
 //!    `emberhut-server-<version>-macos-universal.tar.gz`;
 //! 3. `apps/desktop` packaged per architecture (`arm64` and `x64`) with `electron-builder`,
-//!    each bundling its architecture-matched `emberhut-server` sidecar, Developer ID signed,
+//!    each bundling its architecture-matched `emberhut-server` sidecar and the hosted account's
+//!    settings (`release::account`: the environment's, else the repository variables), Developer ID signed,
 //!    notarized and stapled, producing `Emberhut-<version>-macos-arm64.dmg` and
 //!    `Emberhut-<version>-macos-x64.dmg`, and Gatekeeper-verified;
 //! 4. both disk images and the universal server archive uploaded to the draft;
@@ -302,7 +303,7 @@ pub(crate) fn electron_csc_name(identity: &str) -> &str {
 }
 
 /// The `pnpm` command that packages and Developer ID signs the Electron app for `arch` (`arm64`
-/// or `x64`), staging `server_bin` inside the `.app` bundle.
+/// or `x64`), staging `server_bin` inside the `.app` bundle and baking in the `account` settings.
 #[must_use]
 pub(crate) fn electron_pack_command(
     root: &Path,
@@ -310,6 +311,7 @@ pub(crate) fn electron_pack_command(
     arch: &str,
     signing_identity: &str,
     server_bin: &Path,
+    account: &[(&str, String)],
 ) -> Command {
     let script = if arch == "arm64" {
         "pack:mac:arm64"
@@ -325,7 +327,8 @@ pub(crate) fn electron_pack_command(
         .env("EMBERHUT_SERVER_BIN", server_bin)
         .env("CSC_NAME", electron_csc_name(signing_identity))
         .env("EMBERHUT_VERSION", tag.version())
-        .env("EMBERHUT_BUILD", tag.build().to_string());
+        .env("EMBERHUT_BUILD", tag.build().to_string())
+        .envs(account.iter().map(|(name, value)| (name, value)));
     command
 }
 
@@ -344,6 +347,7 @@ pub(crate) fn run(args: &MacArgs) -> anyhow::Result<()> {
         .context("release mac requires notarization credentials")?;
     let layout = Layout::new(Workspace::discover()?);
     check(&tag, layout.root())?;
+    let account = super::account::desktop()?;
 
     say("Building emberhut-server (--profile dist) for arm64 and x86_64");
     let messages = cmd::stdout(&mut server_build_command(
@@ -382,6 +386,7 @@ pub(crate) fn run(args: &MacArgs) -> anyhow::Result<()> {
             arch,
             plan.signing.codesign_identity(),
             &staged_server,
+            &account,
         ))?;
         let dmg_path = release_dir.join(dmg_name(&tag.version(), arch));
         ensure!(
@@ -627,6 +632,13 @@ mod tests {
             "arm64",
             "Developer ID Application: Example",
             Path::new("/work/t/aarch64-apple-darwin/dist/emberhut-server"),
+            &[
+                (
+                    "EMBERHUT_ACCOUNT_ISSUER",
+                    "https://auth.example.com".to_owned(),
+                ),
+                ("EMBERHUT_ACCOUNT_CLIENT_ID", "example-client".to_owned()),
+            ],
         );
         assert_eq!(
             describe(&pack),
@@ -634,6 +646,14 @@ mod tests {
              -c.extraMetadata.version=0.1.0-alpha.1 -c.extraMetadata.emberhutBuild=10001"
         );
         assert_eq!(env_value(&pack, "CSC_NAME"), Some("Example"));
+        assert_eq!(
+            env_value(&pack, "EMBERHUT_ACCOUNT_ISSUER"),
+            Some("https://auth.example.com")
+        );
+        assert_eq!(
+            env_value(&pack, "EMBERHUT_ACCOUNT_CLIENT_ID"),
+            Some("example-client")
+        );
     }
 
     fn env_value<'a>(command: &'a Command, name: &str) -> Option<&'a str> {
@@ -678,11 +698,12 @@ mod tests {
             "arm64",
             "Developer ID Application: Example (TEAM)",
             server_bin,
+            &[],
         );
         assert_eq!(env_value(&with_prefix, "CSC_NAME"), Some("Example (TEAM)"));
 
         let stripped =
-            electron_pack_command(layout.root(), &t, "x64", "Example (TEAM)", server_bin);
+            electron_pack_command(layout.root(), &t, "x64", "Example (TEAM)", server_bin, &[]);
         assert_eq!(env_value(&stripped, "CSC_NAME"), Some("Example (TEAM)"));
 
         let sha1 = electron_pack_command(
@@ -691,6 +712,7 @@ mod tests {
             "arm64",
             "0123456789ABCDEF0123456789ABCDEF01234567",
             server_bin,
+            &[],
         );
         assert_eq!(
             env_value(&sha1, "CSC_NAME"),
@@ -727,6 +749,7 @@ mod tests {
             "x64",
             "Developer ID Application: Example (TEAM)",
             &x64,
+            &[],
         );
         assert_eq!(env_value(&pack, "EMBERHUT_SERVER_BIN"), x64.to_str());
     }

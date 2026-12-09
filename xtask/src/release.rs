@@ -11,6 +11,7 @@
 //! - `android`, `ios` and `mobile` build synced phone releases (`Emberhut-<version>-android.aab`
 //!   and `Emberhut-<version>-ios.ipa`) from a clean checkout of the release tag.
 
+mod account;
 mod android;
 pub(crate) mod feed;
 mod git;

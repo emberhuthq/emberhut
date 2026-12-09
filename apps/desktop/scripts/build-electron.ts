@@ -1,6 +1,7 @@
 import { build } from "esbuild";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { accountBuildEnv } from "./accountBuildEnv.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const outMain = `${root}dist/main`;
@@ -11,10 +12,20 @@ rmSync(outPreload, { recursive: true, force: true });
 mkdirSync(outMain, { recursive: true });
 mkdirSync(outPreload, { recursive: true });
 
+// The hosted account's settings, from this build's environment, baked into the main bundle (see accountBuildEnv.ts).
+// The app's own environment still wins when it names a whole provider.
+const account = accountBuildEnv(process.env);
+if (account.missing.length > 0) {
+  process.stderr.write(
+    `[build-electron] the account settings are incomplete, so this build has no default provider: ${account.missing.join(", ")} unset\n`,
+  );
+}
+
 await build({
   absWorkingDir: root,
   entryPoints: { index: "electron/main.ts" },
   outdir: "dist/main",
+  define: { __EMBERHUT_BUILD_ACCOUNT_ENV__: JSON.stringify(account.values) },
   bundle: true,
   platform: "node",
   target: "node22",
