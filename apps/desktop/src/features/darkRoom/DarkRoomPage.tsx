@@ -100,6 +100,13 @@ export function DarkRoomPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [zenMode]);
 
+  // The "Copied" mark clears on a timer that leaving the page cancels too.
+  useEffect(() => {
+    if (copiedId === null) return undefined;
+    const timer = setTimeout(() => setCopiedId(null), 1500);
+    return () => clearTimeout(timer);
+  }, [copiedId]);
+
   const send = async () => {
     const clean = draft.trim();
     if (!clean || room.busy || writing !== null) return;
@@ -255,7 +262,6 @@ export function DarkRoomPage() {
                         onClick={() => {
                           navigator.clipboard?.writeText(msg.text).catch(() => undefined);
                           setCopiedId(msg.id);
-                          setTimeout(() => setCopiedId(null), 1500);
                         }}
                       />
                     </div>
