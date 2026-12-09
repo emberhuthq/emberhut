@@ -362,6 +362,39 @@ impl Accounts {
             .collect()
     }
 
+    /// Takes an account off the list and forgets its use. Its agent folder (and the login in it)
+    /// stays on disk. Returns the account taken off, or `None` when it wasn't listed.
+    ///
+    /// # Errors
+    /// The id isn't an account id, or the list can't be read or written.
+    pub async fn remove(&self, id: &str) -> Result<Option<Account>, AccountsError> {
+        if !list::is_account_id(id) {
+            return Err(AccountsError(
+                "an account id is letters, digits, - and _".to_owned(),
+            ));
+        }
+        let mut accounts = self.try_list()?;
+        let gone = accounts
+            .iter()
+            .position(|a| a.id == id)
+            .map(|at| accounts.remove(at));
+        if gone.is_some() {
+            list::write_accounts(&self.file, &accounts)?;
+        }
+        if let Ok(mut m) = self.uses.lock() {
+            m.remove(id);
+        }
+        let stmt = Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "delete from usage where id = ?",
+            [id.into()],
+        );
+        if let Err(e) = self.db.execute_raw(stmt).await {
+            tracing::warn!(account = %id, "cannot forget its use: {e}");
+        }
+        Ok(gone)
+    }
+
     /// Its use as last seen.
     #[must_use]
     pub fn use_of(&self, id: &str) -> Option<Use> {
@@ -934,6 +967,40 @@ mod tests {
             view.iter().find(|v| v.id == "k").unwrap().scope,
             "groups:client"
         );
+    }
+
+    #[tokio::test]
+    async fn removing_an_account_forgets_its_use_and_keeps_its_folder() {
+        let (d, a) = accounts(LIST).await;
+        a.save(
+            "a",
+            UseChange {
+                used5h: Some(40.0),
+                ..UseChange::default()
+            },
+        )
+        .await;
+        let gone = a.remove("a").await.unwrap().unwrap();
+        assert_eq!(gone.id, "a");
+        assert!(a.get(Some("a")).is_none());
+        assert!(a.use_of("a").is_none());
+        assert!(a.summary().iter().all(|v| v.id != "a"));
+        assert_eq!(a.list().len(), 3);
+        assert!(d.path().join(".agent-a/.credentials.json").exists());
+        let left = Use::find_by_statement(Statement::from_string(
+            DbBackend::Sqlite,
+            "select * from usage where id = 'a'",
+        ))
+        .all(&a.db)
+        .await
+        .unwrap();
+        assert_eq!(left, Vec::<Use>::new());
+        assert!(
+            a.remove("a").await.unwrap().is_none(),
+            "a second time is a no-op"
+        );
+        assert!(a.remove("../x").await.is_err());
+        assert_eq!(a.list().len(), 3);
     }
 
     #[tokio::test]

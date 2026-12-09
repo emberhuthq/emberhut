@@ -834,6 +834,50 @@ async fn only_the_token_gets_in_and_refusals_are_words() {
 }
 
 #[tokio::test]
+async fn removing_an_account_takes_it_off_the_list_and_keeps_its_folder() {
+    let h = hut(false).await;
+    let r = h
+        .http
+        .delete(format!("{}/accounts/a", h.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 401, "the token is needed");
+    let (status, refused) = h.call("DELETE", "/accounts/a%2F..", None).await;
+    assert_eq!(status, 400, "{refused}");
+    let (status, removed) = h.call("DELETE", "/accounts/a", None).await;
+    assert_eq!(status, 200, "{removed}");
+    assert_eq!(
+        (removed["ok"].as_bool(), removed["removed"].as_bool()),
+        (Some(true), Some(true))
+    );
+    let ids: Vec<&str> = removed["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|a| a["id"].as_str())
+        .collect();
+    assert_eq!(ids, ["b"]);
+    let (_, listed) = h.call("GET", "/accounts", None).await;
+    assert_eq!(listed["accounts"].as_array().unwrap().len(), 1);
+    assert!(
+        h.work
+            .parent()
+            .unwrap()
+            .join("agent-a/.credentials.json")
+            .exists(),
+        "its folder and login stay"
+    );
+    let (status, again) = h.call("DELETE", "/accounts/a", None).await;
+    assert_eq!(
+        (status, again["ok"].as_bool(), again["removed"].as_bool()),
+        (200, Some(true), Some(false)),
+        "{again}"
+    );
+    h.close().await;
+}
+
+#[tokio::test]
 #[expect(
     clippy::too_many_lines,
     reason = "one ACP session's whole life, checked step by step"

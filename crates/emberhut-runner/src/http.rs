@@ -203,6 +203,20 @@ async fn route(
             api.accounts.probe_all().await;
             Ok(ok(&json!({ "accounts": api.accounts.summary() })))
         }
+        ("DELETE", p) if p.starts_with("/accounts/") => {
+            let id = &p["/accounts/".len()..];
+            if !crate::accounts::list::is_account_id(id) {
+                return Err(Refused::bad("an account id is letters, digits, - and _"));
+            }
+            let gone = api
+                .accounts
+                .remove(id)
+                .await
+                .map_err(|e| Refused::new(500, e.0))?;
+            Ok(ok(
+                &json!({ "ok": true, "removed": gone.is_some(), "accounts": api.accounts.summary() }),
+            ))
+        }
         ("GET", "/jobs") => Ok(ok(&crate::jobs::scan(api.config.job_labels.as_ref()).await)),
         ("POST", "/jobs/stop") => stop_job(&json_body(body).await?).await,
         ("GET", "/files") => send_file(api, q).await,

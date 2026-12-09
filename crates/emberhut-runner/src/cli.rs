@@ -348,12 +348,9 @@ async fn accounts_command(c: &Config, action: Option<AccountsCommand>) -> Result
             login(c, &a, &acc).await?;
         }
         AccountsCommand::Remove { id } => {
-            let mut list = a.try_list().map_err(CliError::of)?;
-            let Some(at) = list.iter().position(|x| x.id == id) else {
+            let Some(gone) = a.remove(&id).await.map_err(CliError::of)? else {
                 return Err(CliError(format!("no account {id}")));
             };
-            let gone = list.remove(at);
-            crate::accounts::list::write_accounts(&c.accounts_file, &list).map_err(CliError::of)?;
             let folder = gone.config_dir.as_deref().map_or_else(String::new, |d| {
                 format!(" Its folder {d} and its login stay there.")
             });
