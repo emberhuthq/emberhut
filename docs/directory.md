@@ -86,7 +86,8 @@ The account's machines. 200:
       "relayUrl": "wss://<relay domain>/v1/sealed/<machine id>",
       "connected": true,
       "lastSeen": 1795561073000,
-      "linkedAt": 1795000000000
+      "linkedAt": 1795000000000,
+      "role": "home"
     }
   ]
 }
@@ -94,6 +95,11 @@ The account's machines. 200:
 
 `connected` says whether the machine's uplink is up now. `lastSeen` is when it last was (now,
 while it is connected), or `null` if never. Machines are listed oldest link first.
+
+`role` is `home` or `device`. A **Home** keeps the account's chats and tasks; a **Device** is
+another computer of the same account that joined one Home, named by `homeMachineId` (absent
+for a Home, and for a Device whose Home was unlinked). Every machine linked before roles is a
+Home, and a reader that finds no `role` reads `home`.
 
 ## POST /v1/machines
 
@@ -107,26 +113,35 @@ Links a machine to the token's account. The body is the machine's `SignedLink`, 
   "account": "<user id>",
   "relayDomain": "<relay domain>",
   "time": 1795561073000,
-  "signature": "<base64url>"
+  "signature": "<base64url>",
+  "role": "device",
+  "homeMachineId": "<the Home's machine id>"
 }
 ```
 
-The signature covers `emberhut link v1` over `account`, `relayDomain`, `name` and `time`. The
-directory derives the id from `publicKey`, and checks:
+The signature covers `emberhut link v1` over `account`, `relayDomain`, `name` and `time`.
+`role` and `homeMachineId` are optional and not signed: they are the account's choice, which
+its token stands for, and the app sets them on the machine's statement. Left out, the machine
+is a Home. The directory derives the id from `publicKey`, and checks:
 
 - that `account` is the token's `sub`;
 - that `relayDomain` is its own (400 `bad-request` otherwise);
 - that `time` is fresh and the statement not seen before;
 - that the id isn't linked to another account;
 - that the account has fewer machines than its cap (ADR 0007's open question 5). The sixth is
-  refused with 409 `account-full`.
+  refused with 409 `account-full`;
+- for a Device that names a Home, that the Home is a Home of the same account, and not the
+  machine itself (400 `bad-request`, the same answer whether the id is another account's or
+  not linked at all); a Home never names one, and `role` is one of the two (400 `bad-request`);
+- that a Home some Devices joined stays a Home while they are joined (400 `bad-request`).
 
 `name` is the machine's name (api.md's rule, signed); one not trimmed or over 60 characters
 is 400 `bad-request`. The relay's 4429 for machines connected per account is the second check,
 for a cap lowered after machines were linked.
 
 200 with the machine, in the form `GET /v1/machines` lists it. Linking a machine already in
-this account again only updates its name.
+this account again updates its name and role. Unlinking a Home leaves its Devices linked,
+naming no Home.
 
 ## DELETE /v1/machines/{id}
 

@@ -77,7 +77,12 @@ How a runner is set up:
   line per runner. A new line works without a restart, and deleting a line revokes it.
 - The path between them has to be one you trust: HTTPS with a certificate that is checked, or a
   network that already limits who connects, such as loopback, a VPN or a private network. A
-  runner never goes through the relay.
+  runner with a code never goes through the relay.
+- A computer signed in to the same emberhut.com account can join your Home as a **Device** with
+  no code: the app links it to the account as a Device of that Home, and its runner joins
+  (`emberhut-runner join`). The Home asks the account directory whether that computer is one of
+  its Devices, and the runner then reaches it only through the relay, in sealed sessions
+  (sealed.md, "POST /api/auth/pair/sealed/account").
 
 The runner program is [`emberhut-runner`](../crates/emberhut-runner/README.md): one binary per
 platform that drives Claude Code (and optionally an ACP agent such as `agy`) through its command line and runs as a service on its machine.
@@ -97,8 +102,9 @@ minute, and **Settings › Your ember › Claude usage** shows how much of each 
 used and which one your ember runs on. You can pin your ember to one account there.
 
 Some builds also have an optional emberhut.com account, under **Settings › Account**. It lists
-your machines on every device you sign in on, and is how machines will use the relay. It never
-lets anyone into a hut: devices still get in only by pairing.
+your machines on every device you sign in on, each a Home or a Device of one, and is how
+machines use the relay. Signing in on a second computer offers to join your Home as a Device,
+or to start a separate Home. Phones and other apps still get into a Home only by pairing.
 
 ## See also
 

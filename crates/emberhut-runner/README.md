@@ -70,6 +70,20 @@ emberhut-runner service status     # what the service manager says (its log is r
 On Windows the service runs as `LocalSystem`, so the Claude Code logins it uses are that account's: sign them in with
 `emberhut-runner accounts login <id>` from a shell running as that account, or use an `api` or `bedrock` account.
 
+### Joining a Home through your account
+
+On a computer signed in to your emberhut.com account, the desktop app does this for you: once
+the computer is linked to the account as a Device of your Home, it runs
+
+```sh
+emberhut-runner join --relay-url wss://<relay domain>/v1/sealed/<home id> --home-key <home key> --machine-key <this computer's machine key file>
+```
+
+with the account token on standard input (or in `EMBERHUT_ACCOUNT_TOKEN`). The Home checks with
+the account directory that this computer is one of its Devices, and pairs the runner with no
+code; the runner then reaches the Home only through the relay. `install --pair` and `pair
+--code` stay for machines without the app.
+
 ## Accounts and limits
 
 A runner runs sessions on **accounts**, listed in `accounts.json` in its home. A new runner lists one: `default`,
@@ -243,7 +257,8 @@ dry run, and so does a weekly schedule; `gh workflow run runner-release.yml` sta
 
 | Path                                       | What it is                                                                     |
 | ------------------------------------------ | ------------------------------------------------------------------------------ |
-| `src/cli.rs`, `src/main.rs`                | The command line: `run`, `install`, `pair`, `service`, `accounts`, `status`.   |
+| `src/cli.rs`, `src/main.rs`                | The command line: `run`, `install`, `pair`, `join`, `service`, `accounts`, `status`. |
+| `src/relay.rs`                             | Joining a Home through the relay, and the loopback tunnel to it.               |
 | `src/runner.rs`                            | One runner, put together.                                                      |
 | `src/http.rs`                              | The API the server calls.                                                      |
 | `src/link.rs`                              | The runner's own connection to the server, which the API is reached over.      |
