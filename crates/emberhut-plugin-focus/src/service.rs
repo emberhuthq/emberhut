@@ -12,12 +12,15 @@ use bunyan_focus::{
     Timestamp as FocusTimestamp, TurnRecord, TurnScorer as _, estimate_tokens,
 };
 use emberhut_core::RoomId;
+use emberhut_core::execution::task_room;
 use emberhut_core::task::Status as CoreTaskStatus;
 use emberhut_core::task::plan::StepState;
+use emberhut_core::task::{ProjectId, TaskId};
+use emberhut_core::tree::{RoomTree, TreeNode};
 use emberhut_plugin_sdk::{
-    ContextFrame, PluginContext, PluginError, PluginHealth, SignalEvent, TaskLifecycleEvent,
-    TaskLifecycleKind, TaskPlanStepSummary, TaskSummary, TurnCompletedEvent, TurnContextInput,
-    TurnMessageSummary, TurnOutcome,
+    ContextFrame, PluginContext, PluginError, PluginHealth, RoomSummary, SignalEvent,
+    TaskLifecycleEvent, TaskLifecycleKind, TaskPlanStepSummary, TaskSummary, TurnCompletedEvent,
+    TurnContextInput, TurnMessageSummary, TurnOutcome,
 };
 use jiff::Timestamp as JiffTimestamp;
 use serde_json::{Value, json};
@@ -1024,9 +1027,10 @@ impl FocusService {
         Ok(())
     }
 
-    /// `on_task_event`: grounds Focus in task plans. Rooms linked to the task get a task frame
-    /// whose steps mirror the plan (created once the plan has steps, so no empty
-    /// placeholders); the main room only keeps a task frame it already holds up to date.
+    /// `on_task_event`: grounds Focus in task plans. The task's thread rooms and the room its
+    /// work belongs to (its project's room, [`task_sync_rooms`]) get a task frame whose steps
+    /// mirror the plan (created once the plan has steps, so no empty placeholders); the main
+    /// room only keeps a task frame it already holds up to date.
     pub(crate) async fn on_task_event(
         &self,
         event: &TaskLifecycleEvent,
@@ -1042,14 +1046,11 @@ impl FocusService {
         let plan = ctx.task_reader()?.task_plan(event.task_id).await?;
         let frame_id = task_frame_id(event.task_id.get());
         let rooms = ctx.room_reader()?.list_rooms().await?;
-        let mut target_rooms: Vec<RoomId> = rooms
-            .iter()
-            .filter(|r| r.task == Some(event.task_id) && !r.archived)
-            .map(|r| r.id)
-            .collect();
-        if !target_rooms.contains(&RoomId::MAIN) {
-            target_rooms.push(RoomId::MAIN);
-        }
+        let project = task_summary
+            .as_ref()
+            .and_then(|t| t.project)
+            .or_else(|| parent_summary.as_ref().and_then(|t| t.project));
+        let target_rooms = task_sync_rooms(&rooms, event.task_id, project);
 
         let ts = to_focus_ts(event.occurred_at);
         for room in target_rooms {
@@ -1624,6 +1625,50 @@ fn task_frame_id(task: i64) -> FrameId {
 
 fn task_step_id(task: i64, step: u32) -> StepId {
     StepId::new(format!("task-{task}-step-{step}"))
+}
+
+/// The rooms a task's plan syncs into, Main last: each live thread room of the task, then the
+/// room its work belongs to by ADR 0044's rule ([`task_room`]): the top room its thread sits
+/// in, else its project's room, else Main. A thread under a project's room syncs there too,
+/// so the project room's Focus shows the work and never collapses into Main.
+pub(crate) fn task_sync_rooms(
+    rooms: &[RoomSummary],
+    task: TaskId,
+    project: Option<ProjectId>,
+) -> Vec<RoomId> {
+    let threads: Vec<&RoomSummary> = rooms.iter().filter(|r| r.task == Some(task)).collect();
+    let thread = threads
+        .iter()
+        .find(|r| !r.archived)
+        .or_else(|| threads.first())
+        .map(|r| r.id);
+    let project_room = project.and_then(|p| {
+        rooms
+            .iter()
+            .find(|r| {
+                r.task.is_none() && r.id != RoomId::MAIN && !r.archived && r.project == Some(p)
+            })
+            .map(|r| r.id)
+    });
+    let tree = RoomTree::new(rooms.iter().map(|r| TreeNode {
+        id: r.id,
+        parent: r.parent,
+        task: r.task,
+        anchor: None,
+    }));
+    let owner = task_room(&tree, thread, project_room);
+    let live = |id: RoomId| rooms.iter().any(|r| r.id == id && !r.archived);
+    let mut out: Vec<RoomId> = threads
+        .iter()
+        .filter(|r| !r.archived)
+        .map(|r| r.id)
+        .collect();
+    if owner != RoomId::MAIN && live(owner) && !out.contains(&owner) {
+        out.push(owner);
+    }
+    out.retain(|id| *id != RoomId::MAIN);
+    out.push(RoomId::MAIN);
+    out
 }
 
 fn sync_task_into_engine(

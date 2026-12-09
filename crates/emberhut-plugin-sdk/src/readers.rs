@@ -58,6 +58,10 @@ pub struct RoomSummary {
     pub name: String,
     /// Linked task identifier when this room is a task thread.
     pub task: Option<TaskId>,
+    /// Its parent room in the conversation tree (`None` for Main).
+    pub parent: Option<RoomId>,
+    /// The project the room belongs to, if any.
+    pub project: Option<ProjectId>,
     /// Whether the room is archived.
     pub archived: bool,
 }

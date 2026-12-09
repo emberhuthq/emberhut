@@ -138,6 +138,8 @@ impl RoomReader for KernelRoomReader {
                 id: r.id,
                 name: r.name.clone(),
                 task: r.task,
+                parent: r.parent,
+                project: r.project,
                 archived: r.is_archived(),
             }))
         })
@@ -157,6 +159,8 @@ impl RoomReader for KernelRoomReader {
                     id: r.id,
                     name: r.name,
                     task: r.task,
+                    parent: r.parent,
+                    project: r.project,
                 })
                 .collect())
         })

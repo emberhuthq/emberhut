@@ -809,6 +809,145 @@ async fn on_task_event_syncs_frames_and_dominance_dag_rollup() {
     );
 }
 
+/// The frame ids of the task frames in `room`'s Focus state, with their plan step titles.
+async fn task_frames_in(router: &Router, bearer: &str, room: RoomId) -> Vec<(String, Vec<String>)> {
+    let (st, body) = get_json(
+        router,
+        &format!("/api/plugins/focus/state?room={}", room.get()),
+        bearer,
+    )
+    .await;
+    assert_eq!(st, 200, "{body}");
+    let state: FocusRoomStateResponse = serde_json::from_str(&body).unwrap();
+    state
+        .frames
+        .iter()
+        .filter(|f| f.task_id.is_some())
+        .map(|f| {
+            let steps = state
+                .steps
+                .iter()
+                .filter(|s| s.frame_id == f.id)
+                .map(|s| s.title.clone())
+                .collect();
+            (f.id.clone(), steps)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn task_plans_sync_into_their_project_room_not_only_the_thread_or_main() {
+    let (dir, _clock, _assistant, state) = setup_app().await;
+    let bearer = sign_in_bearer(&state).await;
+    let router = emberhut_server::app::router(state.clone(), Duration::from_secs(10));
+
+    let now = Timestamp::now();
+    let db = Database::connect(&DatabaseUrl::from_path(&dir.path().join("emberhut.db")).unwrap())
+        .await
+        .unwrap();
+    let project = db
+        .projects()
+        .set(
+            None,
+            emberhut_core::task::board::ProjectChange {
+                name: Some("Lantern".to_owned()),
+                ..Default::default()
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    let project_room = db.rooms().create("Lantern", now).await.unwrap().id;
+    assert!(
+        db.rooms()
+            .set_project(project_room, Some(project))
+            .await
+            .unwrap()
+    );
+    let threaded = state
+        .tasks()
+        .create(
+            NewTask {
+                title: "Split the task details".to_owned(),
+                pid: Some(project),
+                ..NewTask::default()
+            },
+            Who::Assistant,
+        )
+        .await
+        .unwrap();
+    // Its thread sits under the project's room, as a runner session's task thread does.
+    let thread = db
+        .rooms()
+        .create_thread(
+            emberhut_db::NewThreadRoom {
+                parent: project_room,
+                task: threaded.id,
+                anchor: None,
+                name: "Split the task details".to_owned(),
+                project: Some(project),
+            },
+            now,
+        )
+        .await
+        .unwrap()
+        .id;
+    // A worker's task: in the project, no thread of its own.
+    let unthreaded = state
+        .tasks()
+        .create(
+            NewTask {
+                title: "Measure the gallery".to_owned(),
+                pid: Some(project),
+                ..NewTask::default()
+            },
+            Who::Assistant,
+        )
+        .await
+        .unwrap();
+    db.close().await.unwrap();
+
+    for (task, title) in [(threaded.id, "Wire the split"), (unthreaded.id, "Time it")] {
+        state
+            .tasks()
+            .set_plan(
+                task,
+                vec![NewStep {
+                    title: title.to_owned(),
+                    state: Some(StepState::Doing),
+                    note: None,
+                    link: None,
+                    steps: Vec::new(),
+                }],
+                None,
+                Who::Assistant,
+            )
+            .await
+            .unwrap();
+    }
+    state.plugins().hooks().drain(Duration::from_secs(2)).await;
+
+    let threaded_fid = format!("task-{}", threaded.id.get());
+    let unthreaded_fid = format!("task-{}", unthreaded.id.get());
+    let in_project = task_frames_in(&router, &bearer, project_room).await;
+    assert!(
+        in_project.contains(&(threaded_fid.clone(), vec!["Wire the split".to_owned()])),
+        "{in_project:?}"
+    );
+    assert!(
+        in_project.contains(&(unthreaded_fid.clone(), vec!["Time it".to_owned()])),
+        "{in_project:?}"
+    );
+    // The thread keeps its own frame; Main gets none.
+    let in_thread = task_frames_in(&router, &bearer, thread).await;
+    assert!(in_thread.iter().any(|(id, _)| *id == threaded_fid));
+    assert!(in_thread.iter().all(|(id, _)| *id != unthreaded_fid));
+    assert_eq!(
+        task_frames_in(&router, &bearer, RoomId::MAIN).await,
+        Vec::new()
+    );
+}
+
 #[tokio::test]
 async fn on_signal_event_scores_against_stack_and_handles_empty_rooms() {
     let (_dir, _clock, _assistant, state) = setup_app().await;

@@ -564,3 +564,49 @@ fn task_plans_become_frame_steps_and_follow_the_plan() {
     let rollup = engine.progress_rollup().unwrap();
     assert!((rollup[&frame].progress - 1.0).abs() < 1e-6);
 }
+
+#[test]
+fn task_plans_sync_into_the_room_their_work_belongs_to() {
+    let room =
+        |id: i64, parent: Option<i64>, task: Option<i64>, project: Option<i64>| RoomSummary {
+            id: RoomId::new(id),
+            name: format!("room {id}"),
+            task: task.map(TaskId::new),
+            parent: parent.map(RoomId::new),
+            project: project.map(ProjectId::new),
+            archived: false,
+        };
+    let id = |n: i64| RoomId::new(n);
+    let task = |n: i64| TaskId::new(n);
+    let project = |n: i64| Some(ProjectId::new(n));
+    // Main, a project room (4, project 3), a task thread under it (7) and a subtask's
+    // thread under that (8).
+    let rooms = vec![
+        room(1, None, None, None),
+        room(4, Some(1), None, Some(3)),
+        room(7, Some(4), Some(21), Some(3)),
+        room(8, Some(7), Some(22), Some(3)),
+    ];
+    assert_eq!(
+        task_sync_rooms(&rooms, task(21), project(3)),
+        [id(7), id(4), RoomId::MAIN]
+    );
+    // A subtask's thread resolves up past its parent's thread to the project room.
+    assert_eq!(
+        task_sync_rooms(&rooms, task(22), None),
+        [id(8), id(4), RoomId::MAIN]
+    );
+    // No thread (a worker's task): its project's room.
+    assert_eq!(
+        task_sync_rooms(&rooms, task(30), project(3)),
+        [id(4), RoomId::MAIN]
+    );
+    // Neither thread nor project: only Main, which never gains a placeholder.
+    assert_eq!(task_sync_rooms(&rooms, task(30), None), [RoomId::MAIN]);
+    // A thread straight under Main has no project room to add.
+    let rooms = vec![room(1, None, None, None), room(9, Some(1), Some(8), None)];
+    assert_eq!(
+        task_sync_rooms(&rooms, task(8), None),
+        [id(9), RoomId::MAIN]
+    );
+}
