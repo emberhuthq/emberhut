@@ -205,8 +205,8 @@ pub struct TrackSessionReply {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "validate", derive(garde::Validate))]
 pub struct ThreadSteerRequest {
-    /// Message text (not blank unless files are attached).
-    #[cfg_attr(feature = "validate", garde(custom(crate::rules::text_or_files(&self.files))))]
+    /// Message text (not blank unless files are attached or a quote carries a comment).
+    #[cfg_attr(feature = "validate", garde(custom(crate::rules::text_files_or_comments(&self.files, &self.quotes))))]
     pub text: String,
     /// Attached files stored with `POST /api/uploads`.
     #[serde(default)]

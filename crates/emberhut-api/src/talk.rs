@@ -35,6 +35,9 @@ pub struct QueuedMessage {
 /// Maximum character length of a quoted reply excerpt.
 pub const REPLY_QUOTE_MAX: usize = 1_000;
 
+/// Maximum character length of the comment attached to one quote.
+pub const QUOTE_COMMENT_MAX: usize = 4_000;
+
 /// Maximum number of quoted messages or excerpts attached to a single reply.
 pub const MAX_REPLY_QUOTES: usize = 8;
 
@@ -51,6 +54,11 @@ pub struct QuoteInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(length(chars, max = REPLY_QUOTE_MAX)))]
     pub excerpt: Option<String>,
+    /// Optional comment on this quote in particular (trimmed; at most 4 000 characters). Left
+    /// out for a bare quote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(length(chars, max = QUOTE_COMMENT_MAX)))]
+    pub comment: Option<String>,
 }
 
 impl QuoteInput {
@@ -60,6 +68,7 @@ impl QuoteInput {
         Self {
             message_id,
             excerpt: None,
+            comment: None,
         }
     }
 
@@ -70,7 +79,16 @@ impl QuoteInput {
         Self {
             message_id,
             excerpt: (!trimmed.is_empty()).then_some(trimmed),
+            comment: None,
         }
+    }
+
+    /// The same quote with a comment on it (trims whitespace; a blank comment leaves it bare).
+    #[must_use]
+    pub fn with_comment(mut self, comment: impl Into<String>) -> Self {
+        let trimmed = comment.into().trim().to_owned();
+        self.comment = (!trimmed.is_empty()).then_some(trimmed);
+        self
     }
 }
 
@@ -80,8 +98,9 @@ impl QuoteInput {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "validate", derive(garde::Validate))]
 pub struct TalkRequest {
-    /// The text. Not blank unless files come with it; at most 100 000 UTF-16 units.
-    #[cfg_attr(feature = "validate", garde(custom(crate::rules::text_or_files(&self.files)), length(utf16, max = 100_000)))]
+    /// The text. Not blank unless files come with it or a quote carries a comment; at most
+    /// 100 000 UTF-16 units.
+    #[cfg_attr(feature = "validate", garde(custom(crate::rules::text_files_or_comments(&self.files, &self.quotes)), length(utf16, max = 100_000)))]
     pub text: String,
     /// Files stored with `POST /api/uploads`, sent back whole. The server drops any whose path
     /// isn't in its uploads folder.
@@ -191,5 +210,36 @@ mod tests {
         let plain = TalkRequest::text(RoomId::new(2), "hi");
         assert!(serde_json::to_value(&plain).unwrap().get("mode").is_none());
         assert_eq!(BusySendMode::default(), BusySendMode::Queue);
+    }
+
+    #[test]
+    fn quote_input_comment_is_optional_and_trimmed() {
+        let bare = QuoteInput::excerpt(MessageId::new(7), " the line ");
+        let wire = serde_json::to_value(&bare).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::json!({ "messageId": 7, "excerpt": "the line" })
+        );
+        assert_eq!(serde_json::from_value::<QuoteInput>(wire).unwrap(), bare);
+
+        let commented = bare.clone().with_comment("  say more here \n");
+        assert_eq!(commented.comment.as_deref(), Some("say more here"));
+        let wire = serde_json::to_value(&commented).unwrap();
+        assert_eq!(wire["comment"], "say more here");
+        assert_eq!(
+            serde_json::from_value::<QuoteInput>(wire).unwrap(),
+            commented
+        );
+
+        assert_eq!(bare.clone().with_comment("   ").comment, None);
+
+        let req = TalkRequest::text(RoomId::new(1), "both").with_quotes(vec![
+            QuoteInput::excerpt(MessageId::new(1), "a").with_comment("first"),
+            QuoteInput::message(MessageId::new(2)),
+        ]);
+        let wire = serde_json::to_value(&req).unwrap();
+        assert_eq!(wire["quotes"][0]["comment"], "first");
+        assert!(wire["quotes"][1].get("comment").is_none());
+        assert_eq!(serde_json::from_value::<TalkRequest>(wire).unwrap(), req);
     }
 }

@@ -124,6 +124,7 @@ impl MessageStore {
                     .map(str::trim)
                     .filter(|q| !q.is_empty())
                     .map(str::to_owned),
+                comment: None,
             }],
             None => Vec::new(),
         };
@@ -154,6 +155,7 @@ impl MessageStore {
                 fallback = [ReplyQuote {
                     target,
                     excerpt: None,
+                    comment: None,
                 }];
                 &fallback[..]
             } else {
@@ -182,12 +184,19 @@ impl MessageStore {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
+            let comment = quote
+                .comment
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
             let seq_i32 = i32::try_from(seq).unwrap_or(i32::MAX);
             message_quote::ActiveModel {
                 message_id: Set(row.id),
                 seq: Set(seq_i32),
                 target_message_id: Set(quote.target.get()),
                 excerpt: Set(excerpt.clone()),
+                comment: Set(comment),
             }
             .insert(&txn)
             .await?;
@@ -699,6 +708,7 @@ pub(crate) async fn quotes_of(
             .push(ReplyQuote {
                 target: MessageId::new(row.target_message_id),
                 excerpt: row.excerpt,
+                comment: row.comment,
             });
     }
     Ok(grouped)

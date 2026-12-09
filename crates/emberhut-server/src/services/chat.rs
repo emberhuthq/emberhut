@@ -41,15 +41,19 @@ pub(crate) fn chat_lines(
                     .filter_map(|entry| {
                         by_id
                             .get(&entry.target)
-                            .map(|parent| quote(parent, entry.excerpt.as_deref(), files))
+                            .map(|parent| quote(parent, entry, files))
                     })
                     .collect(),
                 _ => message
                     .reply_to
                     .and_then(|id| by_id.get(&id))
                     .map_or_default(|parent| {
-                        let excerpt = reply_quotes.get(&message.id).map(String::as_str);
-                        vec![quote(parent, excerpt, files)]
+                        let legacy = ReplyQuote {
+                            target: parent.id,
+                            excerpt: reply_quotes.get(&message.id).cloned(),
+                            comment: None,
+                        };
+                        vec![quote(parent, &legacy, files)]
                     }),
             };
             ChatMessage {
@@ -98,14 +102,19 @@ pub(crate) fn pinned_message(
     }
 }
 
-/// A reply's quote of `parent`: who said it, when, either the exact selected `excerpt` or
-/// `parent`'s text on one line cut to about 160 characters, and its first picture or video.
+/// A reply's quote of `parent`: who said it, when, either the exact selected excerpt or
+/// `parent`'s text on one line cut to about 160 characters, its first picture or video, and the
+/// person's comment on it.
 fn quote(
     parent: &Message,
-    excerpt: Option<&str>,
+    entry: &ReplyQuote,
     files: &BTreeMap<MessageId, Vec<StoredFile>>,
 ) -> Quote {
-    let custom = excerpt.map(str::trim).filter(|s| !s.is_empty());
+    let custom = entry
+        .excerpt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let (text, is_quoted) = match custom {
         Some(excerpt) => (excerpt.to_owned(), true),
         None => (preview(&one_line(&parent.text), QUOTE_LENGTH), false),
@@ -120,6 +129,12 @@ fn quote(
             .and_then(|files| files.iter().find(|file| file.kind != FileKind::File))
             .map(chat_file),
         quoted: is_quoted,
+        comment: entry
+            .comment
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned),
     }
 }
 
@@ -291,18 +306,22 @@ mod tests {
                 ReplyQuote {
                     target: MessageId::new(999),
                     excerpt: Some("missing target".to_owned()),
+                    comment: Some("gone".to_owned()),
                 },
                 ReplyQuote {
                     target: first.id,
                     excerpt: Some("First alpha.".to_owned()),
+                    comment: Some("  why alpha?  ".to_owned()),
                 },
                 ReplyQuote {
                     target: first.id,
                     excerpt: Some("Second beta.".to_owned()),
+                    comment: Some("   ".to_owned()),
                 },
                 ReplyQuote {
                     target: second.id,
                     excerpt: None,
+                    comment: None,
                 },
             ],
         )]);
@@ -331,5 +350,8 @@ mod tests {
             Some("chart.png")
         );
         assert_eq!(lines[0].reply.as_ref(), Some(&lines[0].quotes[0]));
+        assert_eq!(lines[0].quotes[0].comment.as_deref(), Some("why alpha?"));
+        assert_eq!(lines[0].quotes[1].comment, None);
+        assert_eq!(lines[0].quotes[2].comment, None);
     }
 }

@@ -920,7 +920,7 @@ impl TalkService {
         quotes: Vec<ReplyQuote>,
         mode: Option<BusySendMode>,
     ) -> Result<Message, TalkError> {
-        if text.trim().is_empty() && files.is_empty() {
+        if text.trim().is_empty() && files.is_empty() && !any_comment(&quotes) {
             return Err(TalkError::Blank);
         }
         let slot = if self.is_draining() {
@@ -935,10 +935,7 @@ impl TalkService {
         let resolved_quotes = resolve_quotes(messages, quotes).await?;
         let persisted_quotes: Vec<ReplyQuote> = resolved_quotes
             .iter()
-            .map(|(quoted, excerpt)| ReplyQuote {
-                target: quoted.id,
-                excerpt: excerpt.clone(),
-            })
+            .map(|(_, quote)| quote.clone())
             .collect();
         let mode = match mode {
             Some(mode) => mode,
@@ -1014,7 +1011,7 @@ impl TalkService {
         &self,
         room: RoomId,
         said: &Message,
-        resolved_quotes: &[(Message, Option<String>)],
+        resolved_quotes: &[(Message, ReplyQuote)],
         files: Vec<Attachment>,
         stored_files: &[StoredFile],
         slot: Slot,
@@ -2411,7 +2408,7 @@ impl TalkService {
         room: RoomId,
         turn: Option<u64>,
         message: &Message,
-        resolved_quotes: &[(Message, Option<String>)],
+        resolved_quotes: &[(Message, ReplyQuote)],
         files: &[StoredFile],
         refs: Vec<MessageRef>,
         trace: Option<TraceSummary>,
@@ -2433,12 +2430,9 @@ impl TalkService {
                 files_map.extend(q_files);
             }
             let mut entries = Vec::with_capacity(resolved_quotes.len());
-            for (q, excerpt) in resolved_quotes {
+            for (q, quote) in resolved_quotes {
                 quoted_slice.push(q.clone());
-                entries.push(ReplyQuote {
-                    target: q.id,
-                    excerpt: excerpt.clone(),
-                });
+                entries.push(quote.clone());
             }
             message_quotes.insert(message.id, entries);
         }
@@ -2517,6 +2511,30 @@ pub(crate) fn normalize_reply_quote(reply_quote: Option<String>) -> Option<Strin
     )
 }
 
+/// Trims `comment`, drops blanks, and bounds it to [`emberhut_api::talk::QUOTE_COMMENT_MAX`].
+pub(crate) fn normalize_quote_comment(comment: Option<String>) -> Option<String> {
+    let trimmed = comment?.trim().to_owned();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(
+        trimmed
+            .chars()
+            .take(emberhut_api::talk::QUOTE_COMMENT_MAX)
+            .collect(),
+    )
+}
+
+/// Whether any of `quotes` carries a comment: then a reply says something even with no text.
+pub(crate) fn any_comment(quotes: &[ReplyQuote]) -> bool {
+    quotes.iter().any(|quote| {
+        quote
+            .comment
+            .as_deref()
+            .is_some_and(|c| !c.trim().is_empty())
+    })
+}
+
 /// Builds an ordered list of normalized [`ReplyQuote`] entries from incoming wire fields.
 ///
 /// When `quotes` is non-empty it takes precedence (capped at [`MAX_REPLY_QUOTES`]); otherwise
@@ -2533,6 +2551,7 @@ pub(crate) fn normalize_quotes(
             .map(|q| ReplyQuote {
                 target: message_from_api(q.message_id),
                 excerpt: normalize_reply_quote(q.excerpt),
+                comment: normalize_quote_comment(q.comment),
             })
             .collect();
     }
@@ -2540,6 +2559,7 @@ pub(crate) fn normalize_quotes(
         Some(target) => vec![ReplyQuote {
             target,
             excerpt: normalize_reply_quote(reply_quote),
+            comment: None,
         }],
         None => Vec::new(),
     }
@@ -2549,7 +2569,7 @@ pub(crate) fn normalize_quotes(
 pub(crate) async fn resolve_quotes(
     messages: &MessageStore,
     raw: Vec<ReplyQuote>,
-) -> Result<Vec<(Message, Option<String>)>, DbError> {
+) -> Result<Vec<(Message, ReplyQuote)>, DbError> {
     if raw.is_empty() {
         return Ok(Vec::new());
     }
@@ -2563,11 +2583,7 @@ pub(crate) async fn resolve_quotes(
     let by_id: HashMap<MessageId, Message> = fetched.into_iter().map(|m| (m.id, m)).collect();
     Ok(raw
         .into_iter()
-        .filter_map(|q| {
-            by_id
-                .get(&q.target)
-                .map(|quoted| (quoted.clone(), q.excerpt))
-        })
+        .filter_map(|q| by_id.get(&q.target).map(|quoted| (quoted.clone(), q)))
         .collect())
 }
 
@@ -2575,7 +2591,7 @@ pub(crate) async fn resolve_quotes(
 async fn load_resolved_quotes(
     messages: &MessageStore,
     lost: &[Message],
-) -> Result<BTreeMap<MessageId, Vec<(Message, Option<String>)>>, DbError> {
+) -> Result<BTreeMap<MessageId, Vec<(Message, ReplyQuote)>>, DbError> {
     let ids: Vec<MessageId> = lost.iter().map(|m| m.id).collect();
     let mut stored_quotes = messages.quotes(&ids).await?;
     let mut legacy_excerpts = messages.reply_quotes(&ids).await?;
@@ -2588,6 +2604,7 @@ async fn load_resolved_quotes(
                 Some(target) => vec![ReplyQuote {
                     target,
                     excerpt: legacy_excerpts.remove(&msg.id),
+                    comment: None,
                 }],
                 None => Vec::new(),
             },
@@ -2602,15 +2619,30 @@ async fn load_resolved_quotes(
     let by_id: HashMap<MessageId, Message> = fetched.into_iter().map(|m| (m.id, m)).collect();
     let mut out = BTreeMap::new();
     for (msg_id, entries) in per_message {
-        let resolved: Vec<(Message, Option<String>)> = entries
+        let resolved: Vec<(Message, ReplyQuote)> = entries
             .into_iter()
-            .filter_map(|q| by_id.get(&q.target).map(|m| (m.clone(), q.excerpt)))
+            .filter_map(|q| by_id.get(&q.target).map(|m| (m.clone(), q)))
             .collect();
         if !resolved.is_empty() {
             out.insert(msg_id, resolved);
         }
     }
     Ok(out)
+}
+
+/// [`quote_clause`] with the person's `comment` on that quote, when there is one, after it:
+/// `quoting from your message, 2026-11-26 10:41 UTC: "...": the comment`.
+fn commented_clause(quoted: &Message, quote: &ReplyQuote) -> String {
+    let clause = quote_clause(quoted, quote.excerpt.as_deref());
+    match quote
+        .comment
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
+        Some(comment) => format!("{clause}: {comment}"),
+        None => clause,
+    }
 }
 
 fn quote_clause(quoted: &Message, excerpt: Option<&str>) -> String {
@@ -2645,16 +2677,18 @@ fn replying_to(quoted: Option<&Message>, excerpt: Option<&str>) -> String {
 }
 
 /// Formats zero, one, or multiple resolved quotes as prompt context ahead of the reply text.
-pub(crate) fn replying_to_quotes(quotes: &[(Message, Option<String>)]) -> String {
+/// A quote the person commented on carries its own comment after it, so each comment is read
+/// against the quote it is about.
+pub(crate) fn replying_to_quotes(quotes: &[(Message, ReplyQuote)]) -> String {
     match quotes {
         [] => String::new(),
-        [(parent, excerpt)] => format!("({})\n\n", quote_clause(parent, excerpt.as_deref())),
+        [(parent, quote)] => format!("({})\n\n", commented_clause(parent, quote)),
         many => {
             let lines: Vec<String> = many
                 .iter()
                 .enumerate()
-                .map(|(idx, (parent, excerpt))| {
-                    format!("{}. {}", idx + 1, quote_clause(parent, excerpt.as_deref()))
+                .map(|(idx, (parent, quote))| {
+                    format!("{}. {}", idx + 1, commented_clause(parent, quote))
                 })
                 .collect();
             format!(
@@ -2827,6 +2861,7 @@ mod tests {
             vec![ReplyQuote {
                 target: MessageId::new(7),
                 excerpt: Some("legacy excerpt".to_owned()),
+                comment: None,
             }]
         );
 
@@ -2847,17 +2882,99 @@ mod tests {
         let first = msg(1, Author::Assistant, "First full text.");
         let second = msg(2, Author::User, "Second user message.");
 
-        let single = replying_to_quotes(&[(first.clone(), Some("First".to_owned()))]);
+        let single = replying_to_quotes(&[(first.clone(), excerpt(&first, Some("First")))]);
         assert_eq!(single, replying_to(Some(&first), Some("First")));
 
         let multi = replying_to_quotes(&[
-            (first.clone(), Some("  First  ".to_owned())),
-            (second.clone(), None),
+            (first.clone(), excerpt(&first, Some("  First  "))),
+            (second.clone(), excerpt(&second, None)),
         ]);
         assert!(multi.starts_with("(referencing 2 quotes:\n"));
         assert!(multi.contains("\n1. quoting from your message, "));
         assert!(multi.contains(": \u{201c}First\u{201d}\n"));
         assert!(multi.contains("\n2. replying to their own message, "));
         assert!(multi.contains(": \u{201c}Second user message.\u{201d})\n\n"));
+    }
+
+    fn excerpt(quoted: &Message, excerpt: Option<&str>) -> ReplyQuote {
+        ReplyQuote {
+            target: quoted.id,
+            excerpt: excerpt.map(str::to_owned),
+            comment: None,
+        }
+    }
+
+    fn commented(quoted: &Message, excerpt: Option<&str>, comment: &str) -> ReplyQuote {
+        ReplyQuote {
+            comment: Some(comment.to_owned()),
+            ..self::excerpt(quoted, excerpt)
+        }
+    }
+
+    #[test]
+    fn replying_to_quotes_pairs_each_quote_with_its_own_comment() {
+        let first = msg(
+            1,
+            Author::Assistant,
+            "Plan: ship on Friday. Then write the docs.",
+        );
+        let second = msg(2, Author::Assistant, "Second whole answer.");
+
+        let single = replying_to_quotes(&[(
+            first.clone(),
+            commented(&first, Some("ship on Friday"), "  why not Thursday?  "),
+        )]);
+        assert!(single.starts_with("(quoting from your message, "));
+        assert!(single.ends_with(": \u{201c}ship on Friday\u{201d}: why not Thursday?)\n\n"));
+
+        let multi = replying_to_quotes(&[
+            (
+                first.clone(),
+                commented(&first, Some("ship on Friday"), "why not Thursday?"),
+            ),
+            (first.clone(), excerpt(&first, Some("write the docs"))),
+            (second.clone(), commented(&second, None, "summarise this")),
+        ]);
+        assert!(multi.starts_with("(referencing 3 quotes:\n"));
+        assert!(multi.contains("\n1. quoting from your message, "));
+        assert!(multi.contains(": \u{201c}ship on Friday\u{201d}: why not Thursday?\n2. "));
+        assert!(multi.contains(": \u{201c}write the docs\u{201d}\n3. replying to your message, "));
+        assert!(multi.ends_with(": \u{201c}Second whole answer.\u{201d}: summarise this)\n\n"));
+
+        // A blank comment leaves the quote's line as it was.
+        let blank = replying_to_quotes(&[(first.clone(), commented(&first, Some("Plan"), "  "))]);
+        assert_eq!(blank, replying_to(Some(&first), Some("Plan")));
+    }
+
+    #[test]
+    fn normalize_quotes_keeps_trimmed_bounded_comments() {
+        use emberhut_api::ids::MessageId as ApiMessageId;
+
+        let over = "x".repeat(emberhut_api::talk::QUOTE_COMMENT_MAX + 5);
+        let quotes = normalize_quotes(
+            None,
+            None,
+            vec![
+                QuoteInput::excerpt(ApiMessageId::new(1), "a").with_comment(" first "),
+                QuoteInput::message(ApiMessageId::new(2)),
+                QuoteInput {
+                    comment: Some("   ".to_owned()),
+                    ..QuoteInput::message(ApiMessageId::new(3))
+                },
+                QuoteInput {
+                    comment: Some(over),
+                    ..QuoteInput::message(ApiMessageId::new(4))
+                },
+            ],
+        );
+        assert_eq!(quotes[0].comment.as_deref(), Some("first"));
+        assert_eq!(quotes[1].comment, None);
+        assert_eq!(quotes[2].comment, None);
+        assert_eq!(
+            quotes[3].comment.as_ref().map(|c| c.chars().count()),
+            Some(emberhut_api::talk::QUOTE_COMMENT_MAX)
+        );
+        assert!(any_comment(&quotes));
+        assert!(!any_comment(&quotes[1..3]));
     }
 }

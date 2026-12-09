@@ -211,6 +211,25 @@ pub(crate) fn text_or_files(files: &[ChatFile]) -> impl FnOnce(&str, &()) -> gar
     }
 }
 
+/// Text that isn't blank, unless files come with it or one of its quotes carries a comment.
+pub(crate) fn text_files_or_comments<'a>(
+    files: &'a [ChatFile],
+    quotes: &'a [crate::talk::QuoteInput],
+) -> impl FnOnce(&str, &()) -> garde::Result + 'a {
+    move |text, &()| {
+        let commented = quotes.iter().any(|quote| {
+            quote
+                .comment
+                .as_deref()
+                .is_some_and(|c| !c.trim().is_empty())
+        });
+        if commented {
+            return Ok(());
+        }
+        text_or_files(files)(text, &())
+    }
+}
+
 /// The longest event kind.
 const MAX_KIND: usize = 32;
 

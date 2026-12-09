@@ -30915,6 +30915,13 @@
           "quoted": {
             "type": "boolean",
             "description": "True when `text` is a user-selected excerpt rather than an auto-truncated preview of the\nwhole message. Omitted when false."
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the person said about this quote in particular. Omitted for a bare quote."
           }
         }
       },
@@ -30935,6 +30942,13 @@
               "null"
             ],
             "description": "Optional exact excerpt selected from the quoted message (trimmed; at most 1 000 characters)."
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional comment on this quote in particular (trimmed; at most 4 000 characters). Left\nout for a bare quote."
           }
         }
       },
@@ -34932,7 +34946,7 @@
         "properties": {
           "text": {
             "type": "string",
-            "description": "The text. Not blank unless files come with it; at most 100 000 UTF-16 units."
+            "description": "The text. Not blank unless files come with it or a quote carries a comment; at most\n100 000 UTF-16 units."
           },
           "files": {
             "type": "array",
@@ -36319,7 +36333,7 @@
         "properties": {
           "text": {
             "type": "string",
-            "description": "Message text (not blank unless files are attached)."
+            "description": "Message text (not blank unless files are attached or a quote carries a comment)."
           },
           "files": {
             "type": "array",

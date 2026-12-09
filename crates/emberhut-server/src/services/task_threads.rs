@@ -431,17 +431,17 @@ impl TaskThreadService {
                 "room is not a task thread".to_owned(),
             ));
         };
-        if text.trim().is_empty() && files.is_empty() {
+        if text.trim().is_empty()
+            && files.is_empty()
+            && !crate::services::talk::any_comment(&quotes)
+        {
             return Err(TaskThreadError::Refused("nothing to send".to_owned()));
         }
         let resolved_quotes =
             crate::services::talk::resolve_quotes(&self.inner.messages, quotes).await?;
         let persisted_quotes: Vec<ReplyQuote> = resolved_quotes
             .iter()
-            .map(|(quoted, excerpt)| ReplyQuote {
-                target: quoted.id,
-                excerpt: excerpt.clone(),
-            })
+            .map(|(_, quote)| quote.clone())
             .collect();
         let file_ids: Vec<FileId> = files.iter().map(|f| f.file.id).collect();
         let stored_msg = self
@@ -460,13 +460,13 @@ impl TaskThreadService {
             )
             .await?;
         let forwarded = match resolved_quotes.as_slice() {
-            [] | [(_, None)] => text.clone(),
-            [(_, Some(excerpt))] => {
-                let trimmed = excerpt.trim();
-                if trimmed.is_empty() {
-                    text.clone()
-                } else {
-                    format!("(quoting: \u{201c}{trimmed}\u{201d})\n\n{text}")
+            [] => text.clone(),
+            [(_, quote)] if quote.comment.is_none() => {
+                match quote.excerpt.as_deref().map(str::trim) {
+                    Some(excerpt) if !excerpt.is_empty() => {
+                        format!("(quoting: \u{201c}{excerpt}\u{201d})\n\n{text}")
+                    }
+                    _ => text.clone(),
                 }
             }
             many => format!("{}{text}", crate::services::talk::replying_to_quotes(many)),

@@ -440,3 +440,73 @@ pub(crate) async fn talk_with_multiple_quotes_persists_and_prompts_assistant() {
             .contains(": \u{201c}Opening user prompt\u{201d})")
     );
 }
+
+#[tokio::test]
+pub(crate) async fn talk_pairs_each_quote_with_its_comment() {
+    let app = TestApp::new().await;
+    let session = app.sign_in().await;
+    app.assistant
+        .answers(&[], Some("Ship on Friday. Then write the docs."));
+    app.call(
+        Call::post("/api/talk")
+            .token(&session)
+            .json(&json!({ "text": "Plan the week", "room": 1 })),
+    )
+    .await;
+    app.settle().await;
+
+    let state_before: State = app
+        .call(Call::get("/api/state").token(&session))
+        .await
+        .read_as();
+    let answer_id = state_before.chat[1].id;
+
+    // Comments alone are something to say: the text may be blank.
+    app.assistant.answers(&[], Some("Moved it."));
+    let call = app
+        .call(Call::post("/api/talk").token(&session).json(&json!({
+            "text": "",
+            "room": 1,
+            "quotes": [
+                { "messageId": answer_id, "excerpt": "Ship on Friday.", "comment": "  why not Thursday?  " },
+                { "messageId": answer_id, "excerpt": "Then write the docs." }
+            ]
+        })))
+        .await;
+    assert_eq!(call.status, 200);
+    app.settle().await;
+
+    let state_after: State = app
+        .call(Call::get("/api/state").token(&session))
+        .await
+        .read_as();
+    let reply = state_after
+        .chat
+        .iter()
+        .find(|m| m.mine && m.quotes.len() == 2)
+        .unwrap();
+    assert_eq!(reply.text, "");
+    assert_eq!(reply.quotes[0].text, "Ship on Friday.");
+    assert_eq!(
+        reply.quotes[0].comment.as_deref(),
+        Some("why not Thursday?")
+    );
+    assert_eq!(reply.quotes[1].text, "Then write the docs.");
+    assert_eq!(reply.quotes[1].comment, None);
+
+    let turns = app.assistant.turns();
+    let prompt = &turns.last().unwrap().prompt;
+    assert!(prompt.starts_with("(referencing 2 quotes:\n1. quoting from your message, "));
+    assert!(prompt.contains(": \u{201c}Ship on Friday.\u{201d}: why not Thursday?\n2. "));
+    assert!(prompt.contains(": \u{201c}Then write the docs.\u{201d})"));
+
+    // Bare quotes with blank text still have nothing to say.
+    let blank = app
+        .call(Call::post("/api/talk").token(&session).json(&json!({
+            "text": " ",
+            "room": 1,
+            "quotes": [{ "messageId": answer_id, "excerpt": "Ship on Friday.", "comment": "  " }]
+        })))
+        .await;
+    assert_eq!(blank.status, 400);
+}

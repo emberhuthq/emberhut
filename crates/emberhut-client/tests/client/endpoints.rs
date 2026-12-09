@@ -163,6 +163,31 @@ fn talk_posts_the_message() {
 }
 
 #[test]
+fn talk_sends_each_quote_with_its_comment() {
+    use emberhut_api::talk::QuoteInput;
+
+    let server = TestServer::start(|_| Reply::Json(200, fixture("talk_reply.json")));
+    let client = server.client(fresh("r1"));
+    let request = TalkRequest::text(RoomId::new(2), "").with_quotes(vec![
+        QuoteInput::excerpt(MessageId::new(5), "ship on Friday").with_comment("why not Thursday?"),
+        QuoteInput::message(MessageId::new(6)),
+    ]);
+    client.talk(&request).unwrap();
+    assert_eq!(
+        server.requests_to("/api/talk")[0].json(),
+        json!({
+            "text": "",
+            "files": [],
+            "room": 2,
+            "quotes": [
+                { "messageId": 5, "excerpt": "ship on Friday", "comment": "why not Thursday?" },
+                { "messageId": 6 }
+            ]
+        })
+    );
+}
+
+#[test]
 fn talk_can_need_sign_in() {
     let server = TestServer::start(|_| Reply::Json(401, fixture("error_sign_in.json")));
     let error = server

@@ -21,6 +21,8 @@ pub(crate) struct Model {
     pub(crate) target_message_id: i64,
     /// Exact excerpt selected from the quoted message, or `None` for a whole-message quote.
     pub(crate) excerpt: Option<String>,
+    /// What the person said about this quote in particular, or `None` for a bare quote.
+    pub(crate) comment: Option<String>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

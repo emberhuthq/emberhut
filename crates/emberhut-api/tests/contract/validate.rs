@@ -179,6 +179,50 @@ fn talk_needs_text_or_a_file() {
 }
 
 #[test]
+fn talk_may_be_only_commented_quotes() {
+    use emberhut_api::talk::{QUOTE_COMMENT_MAX, QuoteInput};
+
+    let commented = vec![QuoteInput::excerpt(MessageId::new(1), "a line").with_comment("why?")];
+    TalkRequest::text(RoomId::MAIN, "")
+        .with_quotes(commented.clone())
+        .validate()
+        .unwrap();
+    assert!(
+        TalkRequest::text(RoomId::MAIN, " ")
+            .with_quotes(vec![QuoteInput::excerpt(MessageId::new(1), "a line")])
+            .validate()
+            .is_err()
+    );
+    assert!(
+        TalkRequest::text(RoomId::MAIN, "")
+            .with_quotes(vec![QuoteInput {
+                comment: Some("  ".to_owned()),
+                ..QuoteInput::message(MessageId::new(1))
+            }])
+            .validate()
+            .is_err()
+    );
+    assert!(
+        TalkRequest::text(RoomId::MAIN, "Too long comment")
+            .with_quotes(vec![QuoteInput {
+                comment: Some("c".repeat(QUOTE_COMMENT_MAX + 1)),
+                ..QuoteInput::message(MessageId::new(1))
+            }])
+            .validate()
+            .is_err()
+    );
+    emberhut_api::task_thread::ThreadSteerRequest {
+        text: String::new(),
+        files: Vec::new(),
+        reply_to: None,
+        reply_quote: None,
+        quotes: commented,
+    }
+    .validate()
+    .unwrap();
+}
+
+#[test]
 fn talk_files_are_the_servers_own() {
     let mut body = crate::support::fixture("talk_request.json");
     body["files"][0]["path"] = json!("/data/uploads/../secrets");

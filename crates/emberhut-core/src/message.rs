@@ -64,6 +64,8 @@ pub struct ReplyQuote {
     pub target: MessageId,
     /// Exact excerpt selected from the quoted message, if any (`None` means whole-message reply).
     pub excerpt: Option<String>,
+    /// What the person says about this quote in particular, if anything.
+    pub comment: Option<String>,
 }
 
 /// Which page of a room's history to read: the newest [`PAGE_SIZE`] messages between two

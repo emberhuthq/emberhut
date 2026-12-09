@@ -132,6 +132,9 @@ pub struct Quote {
     /// whole message. Omitted when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub quoted: bool,
+    /// What the person said about this quote in particular. Omitted for a bare quote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
 }
 
 /// One chat message.
@@ -453,6 +456,7 @@ mod tests {
             text: "preview".to_owned(),
             file: None,
             quoted: false,
+            comment: None,
         };
         let plain_json = serde_json::to_value(&plain).unwrap();
         assert!(plain_json.get("quoted").is_none());
@@ -467,5 +471,34 @@ mod tests {
         assert_eq!(excerpt_json.get("quoted"), Some(&serde_json::json!(true)));
         let decoded_excerpt: Quote = serde_json::from_value(excerpt_json).unwrap();
         assert!(decoded_excerpt.quoted);
+    }
+
+    #[test]
+    fn quote_comment_is_sent_only_when_present() {
+        let bare = Quote {
+            id: MessageId::new(4),
+            mine: false,
+            at: None,
+            text: "an excerpt".to_owned(),
+            file: None,
+            quoted: true,
+            comment: None,
+        };
+        let bare_json = serde_json::to_value(&bare).unwrap();
+        assert!(bare_json.get("comment").is_none());
+
+        let commented = Quote {
+            comment: Some("expand on this".to_owned()),
+            ..bare
+        };
+        let json = serde_json::to_value(&commented).unwrap();
+        assert_eq!(json["comment"], "expand on this");
+        assert_eq!(serde_json::from_value::<Quote>(json).unwrap(), commented);
+
+        let old_client = serde_json::json!({
+            "id": 4, "mine": false, "at": null, "text": "an excerpt", "file": null, "quoted": true
+        });
+        let decoded: Quote = serde_json::from_value(old_client).unwrap();
+        assert_eq!(decoded.comment, None);
     }
 }

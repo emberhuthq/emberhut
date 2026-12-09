@@ -384,7 +384,6 @@ async fn reply_quotes_round_trip_through_store_and_snapshots() {
 
 #[tokio::test]
 async fn multi_quotes_preserve_order_same_and_cross_message_and_load_all_targets_and_files() {
-    use emberhut_core::message::ReplyQuote;
     use emberhut_core::upload::{FileKind, NewFile};
 
     let (_dir, db) = database().await;
@@ -431,18 +430,9 @@ async fn multi_quotes_preserve_order_same_and_cross_message_and_load_all_targets
             said("Comparing all three"),
             &[],
             &[
-                ReplyQuote {
-                    target: first.id,
-                    excerpt: Some("  First alpha.  ".to_owned()),
-                },
-                ReplyQuote {
-                    target: first.id,
-                    excerpt: Some("Second beta.".to_owned()),
-                },
-                ReplyQuote {
-                    target: second.id,
-                    excerpt: None,
-                },
+                quote(first.id, Some("  First alpha.  ")),
+                quote(first.id, Some("Second beta.")),
+                quote(second.id, None),
             ],
             at(3),
         )
@@ -455,18 +445,9 @@ async fn multi_quotes_preserve_order_same_and_cross_message_and_load_all_targets
     );
 
     let expected = vec![
-        ReplyQuote {
-            target: first.id,
-            excerpt: Some("First alpha.".to_owned()),
-        },
-        ReplyQuote {
-            target: first.id,
-            excerpt: Some("Second beta.".to_owned()),
-        },
-        ReplyQuote {
-            target: second.id,
-            excerpt: None,
-        },
+        quote(first.id, Some("First alpha.")),
+        quote(first.id, Some("Second beta.")),
+        quote(second.id, None),
     ];
     let loaded = messages.quotes(&[multi.id]).await.unwrap();
     assert_eq!(loaded.get(&multi.id), Some(&expected));
@@ -488,6 +469,59 @@ async fn multi_quotes_preserve_order_same_and_cross_message_and_load_all_targets
     assert!(history.quoted.iter().any(|m| m.id == second.id));
     assert!(history.files.contains_key(&first.id));
     assert!(history.files.contains_key(&second.id));
+}
+
+/// A bare quote of `target`, or of an excerpt of it.
+fn quote(
+    target: emberhut_core::MessageId,
+    excerpt: Option<&str>,
+) -> emberhut_core::message::ReplyQuote {
+    emberhut_core::message::ReplyQuote {
+        target,
+        excerpt: excerpt.map(str::to_owned),
+        comment: None,
+    }
+}
+
+#[tokio::test]
+async fn quote_comments_are_kept_trimmed_per_quote_and_blank_ones_dropped() {
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    let answer = messages
+        .append(answer("Ship on Friday. Then write the docs."), at(1))
+        .await
+        .unwrap();
+    let commented = |excerpt: &str, comment: &str| emberhut_core::message::ReplyQuote {
+        comment: Some(comment.to_owned()),
+        ..quote(answer.id, Some(excerpt))
+    };
+    let reply = messages
+        .append_with_files_and_quotes(
+            said(""),
+            &[],
+            &[
+                commented("Ship on Friday.", "  why not Thursday?  "),
+                commented("Then write the docs.", "   "),
+                quote(answer.id, None),
+            ],
+            at(2),
+        )
+        .await
+        .unwrap();
+
+    let expected = vec![
+        commented("Ship on Friday.", "why not Thursday?"),
+        quote(answer.id, Some("Then write the docs.")),
+        quote(answer.id, None),
+    ];
+    let loaded = messages.quotes(&[reply.id]).await.unwrap();
+    assert_eq!(loaded.get(&reply.id), Some(&expected));
+    let history = db
+        .snapshots()
+        .history(RoomId::MAIN, HistoryQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(history.quotes.get(&reply.id), Some(&expected));
 }
 
 #[tokio::test]
