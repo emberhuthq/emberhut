@@ -616,7 +616,7 @@ fn new_id() -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use super::*;
 
@@ -627,6 +627,8 @@ mod tests {
         fails: usize,
         installed: bool,
         sign_in: bool,
+        /// With `sign_in`, the runner says `signing_in` until the test lets it finish.
+        release_sign_in: AtomicBool,
         starts: Mutex<Vec<Value>>,
         reads: AtomicUsize,
         refreshed: AtomicUsize,
@@ -662,12 +664,14 @@ mod tests {
                             return Ok(json!({ "phase": "failed", "error": "download failed" }));
                         }
                         let _ = p;
-                        Ok(match (self.sign_in, n % 3) {
-                            (true, 0) => json!({ "phase": "verifying", "version": "2.1.0" }),
-                            (true, 1) => {
-                                json!({ "phase": "signing_in", "signInUrl": "https://example.com/sign-in" })
-                            }
-                            _ => json!({ "phase": "done", "version": "2.1.0" }),
+                        Ok(if !self.sign_in {
+                            json!({ "phase": "done", "version": "2.1.0" })
+                        } else if n == 0 {
+                            json!({ "phase": "verifying", "version": "2.1.0" })
+                        } else if !self.release_sign_in.load(Ordering::SeqCst) {
+                            json!({ "phase": "signing_in", "signInUrl": "https://example.com/sign-in" })
+                        } else {
+                            json!({ "phase": "done", "version": "2.1.0" })
                         })
                     }
                     _ => Err(RunnerError::Refused("not found".to_owned())),
@@ -683,17 +687,20 @@ mod tests {
     }
 
     async fn finished(service: &EngineSetupService, id: &str) -> EngineSetupJob {
-        for _ in 0..400 {
-            let job = service.job("workstation", id).unwrap();
-            if matches!(
-                job.state,
-                EngineSetupState::Ready | EngineSetupState::Failed
-            ) {
-                return job;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let job = service.job("workstation", id).unwrap();
+                if matches!(
+                    job.state,
+                    EngineSetupState::Ready | EngineSetupState::Failed
+                ) {
+                    return job;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        panic!("the job never finished");
+        })
+        .await
+        .expect("the job never finished")
     }
 
     fn service(runner: Arc<FakeRunner>) -> EngineSetupService {
@@ -776,24 +783,26 @@ mod tests {
         let job = service
             .start("workstation", "Workstation", SetupEngine::Claude)
             .unwrap();
-        let mut saw_sign_in = false;
-        for _ in 0..400 {
-            let now = service.job("workstation", &job.job_id).unwrap();
-            if now.state == EngineSetupState::SignIn {
-                saw_sign_in = true;
-                assert_eq!(
-                    now.sign_in_url.as_deref(),
-                    Some("https://example.com/sign-in")
-                );
-                assert!(now.steps.iter().any(|s| s.title == "Sign in to finish"));
+        // The runner stays on its sign-in until released, so the job waits there for us.
+        let signing = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let now = service.job("workstation", &job.job_id).unwrap();
+                if now.state == EngineSetupState::SignIn {
+                    return now;
+                }
+                assert_ne!(now.state, EngineSetupState::Failed, "{now:?}");
+                tokio::time::sleep(Duration::from_millis(2)).await;
             }
-            if now.state == EngineSetupState::Ready {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
+        })
+        .await
+        .expect("the job never asked for a sign-in");
+        assert_eq!(
+            signing.sign_in_url.as_deref(),
+            Some("https://example.com/sign-in")
+        );
+        assert!(signing.steps.iter().any(|s| s.title == "Sign in to finish"));
+        runner.release_sign_in.store(true, Ordering::SeqCst);
         let done = finished(&service, &job.job_id).await;
-        assert!(saw_sign_in);
         assert_eq!(done.state, EngineSetupState::Ready);
         assert_eq!(done.sign_in_url, None);
         assert_eq!(done.steps[1].state, EngineSetupStepState::Skipped);
