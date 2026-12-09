@@ -18688,6 +18688,13 @@
               "$ref": "#/components/schemas/TaskProposal"
             },
             "description": "Tasks the assistant proposed with this answer, each a card the person starts or sets\naside. Sent only when there are some."
+          },
+          "suggestedReplies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestedReply"
+            },
+            "description": "One-tap answers the assistant offered with this answer. The apps show them only while\nit is the room's latest message, and the server drops them once the person writes again.\nSent only when there are some."
           }
         }
       },
@@ -36151,6 +36158,26 @@
           "control",
           "view"
         ]
+      },
+      "SuggestedReply": {
+        "type": "object",
+        "description": "A one-tap answer the assistant offers under its reply: a short chip that sends a message.",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "What the chip says, a few words."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What tapping it sends, when not the label itself."
+          }
+        }
       },
       "SwitchAction": {
         "oneOf": [

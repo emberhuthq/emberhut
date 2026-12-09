@@ -185,6 +185,23 @@ pub struct ChatMessage {
     /// aside. Sent only when there are some.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proposals: Vec<crate::proposals::TaskProposal>,
+    /// One-tap answers the assistant offered with this answer. The apps show them only while
+    /// it is the room's latest message, and the server drops them once the person writes again.
+    /// Sent only when there are some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suggested_replies: Vec<SuggestedReply>,
+}
+
+/// A one-tap answer the assistant offers under its reply: a short chip that sends a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SuggestedReply {
+    /// What the chip says, a few words.
+    pub label: String,
+    /// What tapping it sends, when not the label itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 /// A pinned message in a room, as the pinned bar and drawer show it.
@@ -359,6 +376,7 @@ mod tests {
             rollup: None,
             pinned: false,
             proposals: Vec::new(),
+            suggested_replies: Vec::new(),
         }
     }
 

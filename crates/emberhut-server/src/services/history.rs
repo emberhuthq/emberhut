@@ -9,6 +9,7 @@ use emberhut_core::message::HistoryQuery;
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{
     DbError, MessageProposalStore, MessageRefStore, MessageTraceStore, SnapshotStore,
+    SuggestedReplyStore,
 };
 
 use crate::services::chat::chat_lines;
@@ -22,6 +23,7 @@ pub struct HistoryService {
     refs: Option<MessageRefStore>,
     traces: Option<MessageTraceStore>,
     proposals: Option<MessageProposalStore>,
+    suggested_replies: Option<SuggestedReplyStore>,
     task_threads: Arc<OnceLock<TaskThreadService>>,
 }
 
@@ -35,6 +37,7 @@ impl HistoryService {
             refs: None,
             traces: None,
             proposals: None,
+            suggested_replies: None,
             task_threads: Arc::default(),
         }
     }
@@ -55,6 +58,13 @@ impl HistoryService {
     #[must_use]
     pub fn with_proposals(mut self, proposals: MessageProposalStore) -> Self {
         self.proposals = Some(proposals);
+        self
+    }
+
+    /// The same service, putting the one-tap answers offered with the answers on their lines.
+    #[must_use]
+    pub fn with_suggested_replies(mut self, replies: SuggestedReplyStore) -> Self {
+        self.suggested_replies = Some(replies);
         self
     }
 
@@ -90,6 +100,9 @@ impl HistoryService {
         }
         if let Some(proposals) = &self.proposals {
             crate::services::proposals::fill(proposals, &mut chat).await?;
+        }
+        if let Some(replies) = &self.suggested_replies {
+            crate::services::suggested_replies::fill(replies, &mut chat).await?;
         }
         if let Some(tt) = self.task_threads.get() {
             tt.fill_anchors(&mut chat, &[]).await?;

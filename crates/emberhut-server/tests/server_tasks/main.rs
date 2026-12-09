@@ -78,6 +78,7 @@ mod openapi;
 mod pins;
 mod proposals;
 mod room_context;
+mod suggested_replies;
 mod task_rename;
 mod task_states;
 mod task_threads_openapi;

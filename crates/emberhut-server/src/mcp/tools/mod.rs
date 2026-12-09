@@ -50,6 +50,7 @@ mod runner_tasks;
 mod runners;
 mod secret_links;
 mod slack;
+mod suggested_replies;
 mod task_plan;
 mod tasks;
 mod theme;
@@ -102,6 +103,7 @@ pub(crate) fn room_tools() -> ToolSet {
         tool(wake::CancelCheckin),
         tool(files::SendFile),
         tool(proposals::ProposeTask),
+        tool(suggested_replies::SuggestReplies),
         tool(routines::SetRoutines),
         tool(alerts::TellOwner),
         tool(rooms::RoomSend),

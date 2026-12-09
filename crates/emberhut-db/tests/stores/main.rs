@@ -13,6 +13,7 @@ mod files;
 mod import;
 mod memory;
 mod message_proposals;
+mod message_suggested_replies;
 mod message_traces;
 mod messaging;
 mod paired_runners;

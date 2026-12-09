@@ -55,6 +55,7 @@ mod m20261206_000001_plugin_migrations;
 mod m20261207_000001_external_plugins;
 mod m20261209_000001_message_quote_comments;
 mod m20261209_000002_message_proposals;
+mod m20261209_000003_message_suggested_replies;
 
 /// Every migration of the server's database.
 #[derive(Debug)]
@@ -110,6 +111,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261207_000001_external_plugins::Migration),
             Box::new(m20261209_000001_message_quote_comments::Migration),
             Box::new(m20261209_000002_message_proposals::Migration),
+            Box::new(m20261209_000003_message_suggested_replies::Migration),
         ]
     }
 }

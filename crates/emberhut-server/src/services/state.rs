@@ -15,7 +15,7 @@ use emberhut_core::upload::StoredFile;
 use emberhut_core::{Clock, MessageId, RoomId};
 use emberhut_db::{
     DbError, LogStore, MessageProposalStore, MessageRefStore, MessageTraceStore, RoomLine,
-    RoomStore, SnapshotStore,
+    RoomStore, SnapshotStore, SuggestedReplyStore,
 };
 
 use crate::config::AuthMode;
@@ -116,6 +116,8 @@ pub struct Sections {
     pub traces: MessageTraceStore,
     /// The tasks proposed with `chat`'s answers.
     pub proposals: MessageProposalStore,
+    /// The one-tap answers offered with `chat`'s answers.
+    pub suggested_replies: SuggestedReplyStore,
     /// `contextAt`: when the assistant's awareness was last brought up to date.
     pub context: ContextService,
     /// `sessions`, `mySessions` and the runners' part of `machines`: the runners' sessions.
@@ -427,6 +429,8 @@ impl StateService {
         crate::services::refs::fill(&self.sections.refs, &mut chat).await?;
         crate::services::traces::fill(&self.sections.traces, &mut chat).await?;
         crate::services::proposals::fill(&self.sections.proposals, &mut chat).await?;
+        crate::services::suggested_replies::fill(&self.sections.suggested_replies, &mut chat)
+            .await?;
         Ok((snapshot, chat))
     }
 

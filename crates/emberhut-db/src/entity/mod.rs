@@ -59,6 +59,7 @@ pub(crate) mod message_proposal;
 pub(crate) mod message_quote;
 pub(crate) mod message_ref;
 pub(crate) mod message_reply_quote;
+pub(crate) mod message_suggested_reply;
 pub(crate) mod message_trace;
 pub(crate) mod note;
 pub(crate) mod paired_runner;

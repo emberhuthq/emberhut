@@ -496,6 +496,7 @@ mod tests {
             rollup: None,
             pinned: false,
             proposals: Vec::new(),
+            suggested_replies: Vec::new(),
         }];
         fill(&traces, &mut lines).await.unwrap();
         assert_eq!(lines[0].trace, Some(full.summary));

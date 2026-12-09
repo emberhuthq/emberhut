@@ -626,7 +626,8 @@ impl AppState {
         let history = HistoryService::new(db.snapshots(), Arc::clone(&clock))
             .with_refs(db.message_refs())
             .with_traces(db.message_traces())
-            .with_proposals(db.message_proposals());
+            .with_proposals(db.message_proposals())
+            .with_suggested_replies(db.suggested_replies());
         let live = LiveHub::default();
         let plugins = PluginRegistry::new(
             db.clone(),
@@ -751,6 +752,7 @@ impl AppState {
             refs: db.message_refs(),
             traces: db.message_traces(),
             proposals: db.message_proposals(),
+            suggested_replies: db.suggested_replies(),
             settings: db.settings(),
             notes: notes.clone(),
             learning: learning.clone(),
@@ -1063,6 +1065,7 @@ impl AppState {
                 refs: db.message_refs(),
                 traces: db.message_traces(),
                 proposals: db.message_proposals(),
+                suggested_replies: db.suggested_replies(),
                 context: context.clone(),
                 runners: runner_service.clone(),
                 accounts: accounts.clone(),

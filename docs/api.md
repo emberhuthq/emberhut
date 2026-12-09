@@ -1230,7 +1230,9 @@ other method than `POST` is 405 `{ "error": "POST only" }`, token or not. Each t
   `room_send`, `rooms` (the other rooms), `card_set`, `link_set`, `link_drop`, `node_read`
   (conversation tree cards, sideways links, and purposeful reads across ancestors, descendants, and
   linked nodes), `send_file` (a file with its reply), `propose_task` (a task the owner starts or sets aside from
-  a card under the reply), `set_routines` (routines and quiet hours) and
+  a card under the reply), `suggest_replies` (1-4 one-tap answers under the reply, `{ label, message? }`, carried
+  on its chat line as `suggestedReplies` until the owner next writes in the room; no task, nothing under Needs
+  you), `set_routines` (routines and quiet hours) and
   `tell_owner` (an alert on the owner's phone).
   [ADR 0014](adr/0014-agent-runtime-and-wake-rule.md) and
   [ADR 0038](adr/0038-conversation-tree-and-hut-execution.md) describe what each does.

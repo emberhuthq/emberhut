@@ -286,6 +286,7 @@ fn server_tool(tool: &str, input: &Value) -> Option<String> {
         "approval_request" => "Asking for approval".to_owned(),
         "send_file" | "slack_file" => "Sending a file".to_owned(),
         "propose_task" => "Proposing a task".to_owned(),
+        "suggest_replies" => "Suggesting replies".to_owned(),
         "corrections" | "correction_log" | "correction_triage" => {
             "Reviewing corrections".to_owned()
         }

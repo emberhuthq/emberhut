@@ -85,6 +85,7 @@ pub mod secret_links;
 pub mod settings_build;
 pub mod setup;
 pub mod state;
+pub mod suggested_replies;
 pub mod switches;
 pub mod talk;
 pub mod task_threads;

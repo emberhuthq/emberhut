@@ -47,6 +47,7 @@ mod log_lines;
 mod machines;
 mod message_proposals;
 mod message_refs;
+mod message_suggested_replies;
 mod message_traces;
 mod messages;
 pub mod messaging;
@@ -107,6 +108,7 @@ pub use log_lines::LogStore;
 pub use machines::{MachineStore, StoredSample};
 pub use message_proposals::{MessageProposalStore, StoredProposal};
 pub use message_refs::MessageRefStore;
+pub use message_suggested_replies::SuggestedReplyStore;
 pub use message_traces::{MessageTraceStore, StoredTrace};
 pub use messages::{AroundPage, MessageStore, TurnMark};
 pub use messaging::{MailStore, SlackStore, VoiceNoteStore, WhatsAppStore};
@@ -463,6 +465,12 @@ impl Database {
     #[must_use]
     pub fn message_proposals(&self) -> MessageProposalStore {
         MessageProposalStore::new(self.conn.clone())
+    }
+
+    /// The one-tap answers the assistant offered with its latest answers.
+    #[must_use]
+    pub fn suggested_replies(&self) -> SuggestedReplyStore {
+        SuggestedReplyStore::new(self.conn.clone())
     }
 
     /// The assistant's answers' chips.
