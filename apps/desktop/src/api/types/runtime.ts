@@ -204,6 +204,7 @@ export interface ClaudeAccount {
   limitedUntil?: Instant | null;
   checked?: Instant | null;
   machine?: string | null;
+  place?: string | null;
   scope?: string | null;
   enabled?: boolean | null;
 }
@@ -234,6 +235,17 @@ export interface AccountUseResult extends AssistantAccount {
   ok: boolean;
   usage?: UsageRow[];
   error?: string;
+}
+
+/** `DELETE /api/accounts/{id}`: where it went, the devices that couldn't be reached, and the accounts now. */
+export interface RemoveAccountResult {
+  ok: boolean;
+  id: string;
+  removedFrom: string[];
+  offlineMachines: string[];
+  accounts: ClaudeAccount[];
+  usage: UsageRow[];
+  assistantAccount: AssistantAccount;
 }
 
 export type ProviderKind =

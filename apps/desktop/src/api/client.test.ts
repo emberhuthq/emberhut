@@ -449,3 +449,36 @@ describe("EmberhutApiClient per-room notifications & SSE live sync", () => {
     ]);
   });
 });
+
+describe("EmberhutApiClient.removeAccount", () => {
+  it("sends DELETE /api/accounts/{id}, with ?machine only when given", async () => {
+    const calls: Array<{ url: string; method: string }> = [];
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990/",
+      accessToken: "tok-123",
+      fetchImpl: (input, init) => {
+        calls.push({ url: urlString(input), method: init?.method ?? "GET" });
+        return Promise.resolve(
+          jsonResponse(200, {
+            ok: true,
+            id: "work",
+            removedFrom: ["build"],
+            offlineMachines: ["laptop"],
+            accounts: [],
+            usage: [],
+            assistantAccount: { mode: "auto" },
+          }),
+        );
+      },
+    });
+
+    const res = await client.removeAccount("work");
+    await client.removeAccount("work", "laptop");
+
+    expect(res.offlineMachines).toEqual(["laptop"]);
+    expect(calls).toEqual([
+      { url: "http://127.0.0.1:18990/api/accounts/work", method: "DELETE" },
+      { url: "http://127.0.0.1:18990/api/accounts/work?machine=laptop", method: "DELETE" },
+    ]);
+  });
+});

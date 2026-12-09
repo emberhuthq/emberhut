@@ -16,6 +16,7 @@ import {
   Button,
   Card,
   CardBody,
+  Dialog,
   Input,
   LivingEmberMark,
   ProgressBar,
@@ -1017,6 +1018,40 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
   );
 }
 
+/** One account card: every device's row of an account merged with its Usage row. */
+interface AccountCard {
+  id: string;
+  name: string;
+  email?: string | null;
+  places: string[];
+  scope?: string | null;
+  enabled: boolean;
+  used5h?: number | null;
+  used7d?: number | null;
+  resets5h?: string | null;
+  resets7d?: string | null;
+  limitedUntil?: string | null;
+}
+
+/** Every account once (disabled and scoped ones too), in the devices' order, with its use when known. */
+export function mergeAccountCards(accounts: readonly ClaudeAccount[], usage: readonly UsageRow[]): AccountCard[] {
+  const cards = new Map<string, AccountCard>();
+  for (const a of accounts) {
+    const card = cards.get(a.id) ?? { ...a, places: [], enabled: false };
+    const place = a.place ?? a.machine;
+    if (place && !card.places.includes(place)) card.places.push(place);
+    card.email ??= a.email;
+    card.enabled ||= a.enabled !== false;
+    cards.set(a.id, card);
+  }
+  for (const u of usage) {
+    const card = cards.get(u.id);
+    const places = u.places?.length ? u.places : (card?.places ?? []);
+    cards.set(u.id, { ...card, ...u, email: card?.email, places, enabled: card?.enabled ?? true });
+  }
+  return [...cards.values()];
+}
+
 /** Settings pane: Accounts, active credential routing, and 5h/7d Claude quota bars. */
 export function SettingsAccountPane() {
   const store = useWorkspaceStoreApi();
@@ -1031,6 +1066,8 @@ export function SettingsAccountPane() {
   const [onAccount, setOnAccount] = useState<string | null>(state?.assistantAccount?.on ?? (isPreview ? "work" : null));
   const [pinAccount, setPinAccount] = useState<string | null>(state?.assistantAccount?.pin ?? null);
   const [refreshing, setRefreshing] = useState(false);
+  const [removing, setRemoving] = useState<AccountCard | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
 
   useEffect(() => {
     const client = store.getState().getClient();
@@ -1089,6 +1126,42 @@ export function SettingsAccountPane() {
     await store.getState().refreshRoomState();
   };
 
+  const handleRemove = async (card: AccountCard) => {
+    const client = store.getState().getClient();
+    if (!client || isPreview) {
+      setAccounts((list) => list.filter((a) => a.id !== card.id));
+      setUsage((list) => list.filter((u) => u.id !== card.id));
+      if (pinAccount === card.id) setPinAccount(null);
+      pushToast({ title: `Removed ${card.name} (preview)`, tone: "success" });
+      setRemoving(null);
+      return;
+    }
+    setRemoveBusy(true);
+    try {
+      const res = await client.removeAccount(card.id);
+      setAccounts(res.accounts);
+      setUsage(res.usage);
+      setOnAccount(res.assistantAccount.on ?? null);
+      setPinAccount(res.assistantAccount.pin ?? null);
+      setRemoving(null);
+      await store.getState().refreshRoomState();
+      const offline = res.offlineMachines;
+      pushToast(
+        offline.length > 0
+          ? {
+              title: `Removed ${card.name}, except on ${offline.join(", ")}`,
+              description: "Remove it again once those devices are online.",
+              tone: "warn",
+            }
+          : { title: `Removed ${card.name}`, tone: "success" },
+      );
+    } catch (err) {
+      pushToast({ title: err instanceof Error ? err.message : "Could not remove the account", tone: "danger" });
+    } finally {
+      setRemoveBusy(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-account">
       <AccountSignInPanel variant="settings" activeServerUrl={activeUrl} getClient={() => store.getState().getClient()} />
@@ -1141,69 +1214,124 @@ export function SettingsAccountPane() {
 
       {/* Usage rows */}
       <div className="flex flex-col gap-3">
-        {(usage.length > 0 ? usage : accounts).map((item) => {
+        {mergeAccountCards(accounts, usage).map((item) => {
           const isCurrent = onAccount === item.id;
           const pct5 = typeof item.used5h === "number" ? Math.round(item.used5h) : null;
           const pct7 = typeof item.used7d === "number" ? Math.round(item.used7d) : null;
           return (
-            <Card key={item.id}>
+            <Card key={item.id} data-testid={`account-card-${item.id}`}>
               <CardBody className="flex flex-col gap-3 py-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-body font-semibold text-[var(--eh-text)]">{item.name}</span>
-                    {item.scope && <Badge tone="neutral">{item.scope}</Badge>}
-                    {isCurrent && (
-                      <Badge tone="accent" dot>
-                        Active
-                      </Badge>
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-body font-semibold text-[var(--eh-text)]">{item.name}</span>
+                      {item.scope && item.scope !== "any" && <Badge tone="neutral">{item.scope}</Badge>}
+                      {!item.enabled && <Badge tone="neutral">Disabled</Badge>}
+                      {isCurrent && (
+                        <Badge tone="accent" dot>
+                          Active
+                        </Badge>
+                      )}
+                      {item.limitedUntil && <Badge tone="danger">Limited</Badge>}
+                    </div>
+                    {(item.email || item.places.length > 0) && (
+                      <span className="truncate text-caption text-[var(--eh-text-muted)]">
+                        {[item.email, item.places.join(", ")].filter(Boolean).join(" · ")}
+                      </span>
                     )}
-                    {item.limitedUntil && <Badge tone="danger">Limited</Badge>}
                   </div>
-                  <Button
-                    size="sm"
-                    variant={pinAccount === item.id ? "primary" : "secondary"}
-                    onClick={() => {
-                      handleUseAccount(pinAccount === item.id ? "auto" : item.id).catch(() => undefined);
-                    }}
-                  >
-                    {pinAccount === item.id ? "Pinned" : "Pin account"}
-                  </Button>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between text-caption">
-                      <span className="text-[var(--eh-text-muted)]">5-hour window</span>
-                      <span className="tabular-nums font-medium text-[var(--eh-text)]">
-                        {pct5 !== null ? `${pct5}%` : "n/a"}{" "}
-                        {item.resets5h && <span className="text-[var(--eh-text-faint)]">({formatResetRelative(item.resets5h)})</span>}
-                      </span>
-                    </div>
-                    <ProgressBar
-                      value={pct5 ?? 0}
-                      tone={pct5 !== null && pct5 > 85 ? "danger" : pct5 !== null && pct5 > 65 ? "warn" : "accent"}
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between text-caption">
-                      <span className="text-[var(--eh-text-muted)]">7-day window</span>
-                      <span className="tabular-nums font-medium text-[var(--eh-text)]">
-                        {pct7 !== null ? `${pct7}%` : "n/a"}{" "}
-                        {item.resets7d && <span className="text-[var(--eh-text-faint)]">({formatResetRelative(item.resets7d)})</span>}
-                      </span>
-                    </div>
-                    <ProgressBar
-                      value={pct7 ?? 0}
-                      tone={pct7 !== null && pct7 > 85 ? "danger" : pct7 !== null && pct7 > 65 ? "warn" : "info"}
-                    />
+                  <div className="flex items-center gap-2">
+                    {item.enabled && (
+                      <Button
+                        size="sm"
+                        variant={pinAccount === item.id ? "primary" : "secondary"}
+                        onClick={() => {
+                          handleUseAccount(pinAccount === item.id ? "auto" : item.id).catch(() => undefined);
+                        }}
+                      >
+                        {pinAccount === item.id ? "Pinned" : "Pin account"}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      data-testid={`remove-account-${item.id}`}
+                      iconLeft={<Icon name="trash" className="h-3.5 w-3.5" />}
+                      onClick={() => setRemoving(item)}
+                    >
+                      Remove
+                    </Button>
                   </div>
                 </div>
+
+                {(pct5 !== null || pct7 !== null) && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center justify-between text-caption">
+                        <span className="text-[var(--eh-text-muted)]">5-hour window</span>
+                        <span className="tabular-nums font-medium text-[var(--eh-text)]">
+                          {pct5 !== null ? `${pct5}%` : "n/a"}{" "}
+                          {item.resets5h && <span className="text-[var(--eh-text-faint)]">({formatResetRelative(item.resets5h)})</span>}
+                        </span>
+                      </div>
+                      <ProgressBar
+                        value={pct5 ?? 0}
+                        tone={pct5 !== null && pct5 > 85 ? "danger" : pct5 !== null && pct5 > 65 ? "warn" : "accent"}
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center justify-between text-caption">
+                        <span className="text-[var(--eh-text-muted)]">7-day window</span>
+                        <span className="tabular-nums font-medium text-[var(--eh-text)]">
+                          {pct7 !== null ? `${pct7}%` : "n/a"}{" "}
+                          {item.resets7d && <span className="text-[var(--eh-text-faint)]">({formatResetRelative(item.resets7d)})</span>}
+                        </span>
+                      </div>
+                      <ProgressBar
+                        value={pct7 ?? 0}
+                        tone={pct7 !== null && pct7 > 85 ? "danger" : pct7 !== null && pct7 > 65 ? "warn" : "info"}
+                      />
+                    </div>
+                  </div>
+                )}
               </CardBody>
             </Card>
           );
         })}
       </div>
+
+      <Dialog
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open && !removeBusy) setRemoving(null);
+        }}
+        size="sm"
+        title={`Remove ${removing?.name ?? "account"}?`}
+        description="Emberhut stops using it on every device and forgets its usage."
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button size="sm" variant="ghost" disabled={removeBusy} onClick={() => setRemoving(null)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              loading={removeBusy}
+              data-testid="remove-account-confirm"
+              onClick={() => {
+                if (removing) handleRemove(removing).catch(() => undefined);
+              }}
+            >
+              Remove account
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-caption text-[var(--eh-text-muted)]">
+          The local CLI login folder stays on disk, so you can add the account back later.
+        </p>
+      </Dialog>
     </div>
   );
 }

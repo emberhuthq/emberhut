@@ -9,6 +9,7 @@ import {
 } from "./sse.ts";
 import type {
   AccountUseResult,
+  RemoveAccountResult,
   Agent,
   AgentChange,
   AgentPage,
@@ -971,6 +972,11 @@ export class EmberhutApiClient {
 
   useAccount(account: string): Promise<AccountUseResult> {
     return this.post<AccountUseResult>("/api/accounts/use", { account });
+  }
+
+  /** Takes an account off every device (or `machine` only); each device's CLI login folder stays on disk. */
+  removeAccount(id: string, machine?: string): Promise<RemoveAccountResult> {
+    return this.del<RemoveAccountResult>(`/api/accounts/${encodeURIComponent(id)}`, machine ? { machine } : undefined);
   }
 
   checkUsage(): Promise<Reply> {

@@ -358,6 +358,16 @@ export const PREVIEW_ACCOUNTS: readonly ClaudeAccount[] = [
     enabled: true,
     checked: new Date(Date.now() - 600_000).toISOString(),
   },
+  {
+    id: "spare",
+    name: "Spare Account",
+    email: "spare@example.com",
+    loggedIn: true,
+    machine: "workstation-1",
+    place: "Workstation",
+    scope: "any",
+    enabled: false,
+  },
 ];
 
 export const PREVIEW_USAGE: readonly UsageRow[] = [
