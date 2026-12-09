@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
 import type { ChatMsg, Live, QueuedMessage } from "@/api/types.ts";
 import { parseDeepLink, type DesktopRoute } from "@/app/routes.ts";
 import { Button, EmptyState, IconButton, Icon } from "@/design-system/index.ts";
@@ -47,6 +47,9 @@ export interface MessageListProps {
   /** Space kept above the first message for something floating over the list's top (the room's island). */
   topClearance?: number;
 }
+
+/** How close to the bottom a scroll back down must come to follow the conversation again. */
+const REPIN_PX = 28;
 
 /** 28px after the user's turns, 24px after the assistant's, tighter after event batches. */
 function rowGap(row: Row): string {
@@ -161,31 +164,66 @@ export function MessageList({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selectionQuote]);
 
-  // Stick to bottom on new arrivals, height changes, or container resize when already near bottom.
+  // Stick to bottom while pinned. The pin lives in a ref so the frame and resize callbacks read it synchronously; any
+  // upward intent (a 1 px trackpad delta included) unpins at once, and only coming back within REPIN_PX re-pins.
+  const pinnedRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
+  const snapFrameRef = useRef<number | null>(null);
+  const cancelSnap = useCallback(() => {
+    if (snapFrameRef.current !== null) cancelAnimationFrame(snapFrameRef.current);
+    snapFrameRef.current = null;
+  }, []);
+  // Our own writes record the resulting scrollTop, so the scroll event they cause never reads as the user moving up.
+  const snapToBottom = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || !pinnedRef.current) return;
+    el.scrollTop = el.scrollHeight;
+    lastScrollTopRef.current = el.scrollTop;
+  }, []);
+  const setPinned = useCallback(
+    (pinned: boolean) => {
+      pinnedRef.current = pinned;
+      setAtBottom(pinned);
+      if (!pinned) cancelSnap();
+    },
+    [cancelSnap],
+  );
+  const pinToBottom = useCallback(() => {
+    setPinned(true);
+    snapToBottom();
+  }, [setPinned, snapToBottom]);
+
+  // A room switch or the user's own new message re-pins.
+  const lastMsg = messages[messages.length - 1];
+  const seenTailRef = useRef(lastMsg?.id);
+  useEffect(() => {
+    pinToBottom();
+  }, [roomId, pinToBottom]);
+  useEffect(() => {
+    if (lastMsg?.mine && lastMsg.id !== seenTailRef.current) pinToBottom();
+    seenTailRef.current = lastMsg?.id;
+  }, [lastMsg, pinToBottom]);
+
   const totalVirtualHeight = virtualizer.getTotalSize();
   const tailSignature = `${roomId}:${rows.length}:${messages.length}:${liveTurn?.text.length ?? 0}:${failedSends.length}:${totalVirtualHeight}`;
   useEffect(() => {
-    const el = scrollRef.current;
-    if (!el || !atBottom) return;
-    requestAnimationFrame(() => {
-      if (scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-      }
+    if (!pinnedRef.current) return undefined;
+    snapFrameRef.current = requestAnimationFrame(() => {
+      snapFrameRef.current = null;
+      snapToBottom();
     });
-  }, [tailSignature, atBottom]);
+    return cancelSnap;
+  }, [tailSignature, snapToBottom, cancelSnap]);
 
+  const isEmpty = messages.length === 0 && !liveTurn && failedSends.length === 0;
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || !atBottom || typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver(() => {
-      if (scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-      }
-    });
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(snapToBottom);
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => ro.disconnect();
-  }, [atBottom]);
+  }, [isEmpty, snapToBottom]);
 
   // Jump-to-message scroll + temporary ring highlight.
   useEffect(() => {
@@ -202,12 +240,21 @@ export function MessageList({
     return () => clearTimeout(timer);
   }, [jumpRequest, roomId, rows, virtualizer, onClearJumpRequest]);
 
+  // Any move up by the user unpins, however close to the bottom (scrollbar drag, keys, touch); a move up that still
+  // ends at the bottom is the content shrinking, not the user. Back within REPIN_PX of the bottom re-pins.
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setAtBottom(distanceFromBottom < 140);
-    if (el.scrollTop < 48 && hasEarlier && !loadingEarlier) {
+    const top = el.scrollTop;
+    const distanceFromBottom = el.scrollHeight - top - el.clientHeight;
+    const movedUp = top < lastScrollTopRef.current - 1;
+    lastScrollTopRef.current = top;
+    if (movedUp && distanceFromBottom > 1) {
+      if (pinnedRef.current) setPinned(false);
+    } else if (distanceFromBottom <= REPIN_PX && !pinnedRef.current) {
+      setPinned(true);
+    }
+    if (top < 48 && hasEarlier && !loadingEarlier) {
       onLoadEarlier().catch(() => undefined);
     }
   };
@@ -229,8 +276,13 @@ export function MessageList({
     closeSelectionPopover();
   };
 
+  // A trackpad's smallest upward delta unpins before the next frame can snap back down (pinch zoom aside).
+  const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
+    if (e.deltaY < 0 && !e.ctrlKey && e.currentTarget.scrollTop > 0 && pinnedRef.current) setPinned(false);
+  };
+
   // Empty rooms normally open on Ask Home (ChatRoomView); this is the quiet fallback.
-  if (messages.length === 0 && !liveTurn && failedSends.length === 0) {
+  if (isEmpty) {
     return (
       <div className="flex flex-1 items-center justify-center bg-[var(--eh-surface)] px-6">
         <EmptyState
@@ -353,6 +405,7 @@ export function MessageList({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
+        onWheel={handleWheel}
         onMouseUp={refreshSelection}
         onKeyUp={refreshSelection}
         data-testid="chat-message-list"
@@ -480,11 +533,7 @@ export function MessageList({
             size="sm"
             variant="secondary"
             iconLeft={<Icon name="arrow-down" className="h-3.5 w-3.5" />}
-            onClick={() => {
-              const el = scrollRef.current;
-              if (el) el.scrollTop = el.scrollHeight;
-              setAtBottom(true);
-            }}
+            onClick={pinToBottom}
             className="pointer-events-auto shadow-[var(--eh-shadow-md)]"
           >
             Latest
