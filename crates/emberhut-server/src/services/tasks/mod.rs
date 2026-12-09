@@ -523,7 +523,7 @@ impl TaskService {
         self.emit_task_live(id, issue.status, state, doing, idle, plan_step);
     }
 
-    /// Binds [`NodeService`](crate::services::nodes::NodeService) so task completion, asks, blocks, and plan steps roll up.
+    /// Binds [`NodeService`](crate::services::nodes::NodeService) so task completion, asks, and blocks roll up.
     pub fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
         drop(self.nodes.set(nodes));
     }

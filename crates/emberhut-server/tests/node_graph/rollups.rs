@@ -1,13 +1,16 @@
 use std::sync::Arc;
 
-use emberhut_api::chat::ChatPage;
+use emberhut_api::chat::{ChatMessage, ChatPage};
 use emberhut_api::node::{LinkKind, RollupTrigger};
 use emberhut_api::paths;
 use emberhut_core::RoomId;
+use emberhut_core::task::ask::OptionIn;
+use emberhut_core::task::plan::{Edit, NewStep, StepRef, StepState};
 use emberhut_core::task::{Status, TaskChange, TaskId, Who};
 use emberhut_db::Database;
 use emberhut_server::app::{Dependencies, WorkerSetup};
 use emberhut_server::config::AuthMode;
+use emberhut_server::services::tasks::AskInput;
 use emberhut_server::services::workers::WorkerRuntime;
 use serde_json::json;
 
@@ -35,7 +38,7 @@ async fn worker_plans_app(cli: &Arc<FakeCli>) -> TestApp {
 #[tokio::test]
 #[expect(
     clippy::too_many_lines,
-    reason = "verifies ask, blocked, plan_step, and done roll-ups with links"
+    reason = "verifies ask, blocked, and done roll-ups with links, and no plan-step one"
 )]
 async fn task_lifecycle_rollups_post_parent_and_informs_messages_write_fallback_cards_and_wake_links()
  {
@@ -104,7 +107,7 @@ async fn task_lifecycle_rollups_post_parent_and_informs_messages_write_fallback_
         .await
         .unwrap();
 
-    // 1. Plan step change -> plan_step roll-up.
+    // 1. Plan step change -> no roll-up: a step moving along shows live on the task.
     let plan_set = worker_tool(
         &app,
         task_id,
@@ -183,29 +186,22 @@ async fn task_lifecycle_rollups_post_parent_and_informs_messages_write_fallback_
         .iter()
         .filter(|m| m.rollup.is_some())
         .collect();
-    assert_eq!(rollups_in_state.len(), 4, "{:#?}", parent_state.chat);
     assert_eq!(
-        rollups_in_state[0].rollup.as_ref().unwrap().trigger,
-        RollupTrigger::PlanStep
-    );
-    assert_eq!(
-        rollups_in_state[1].rollup.as_ref().unwrap().trigger,
-        RollupTrigger::Blocked
-    );
-    assert_eq!(
-        rollups_in_state[2].rollup.as_ref().unwrap().trigger,
-        RollupTrigger::Ask
-    );
-    assert_eq!(
-        rollups_in_state[3].rollup.as_ref().unwrap().trigger,
-        RollupTrigger::Done
+        triggers(&rollups_in_state),
+        [
+            RollupTrigger::Blocked,
+            RollupTrigger::Ask,
+            RollupTrigger::Done
+        ],
+        "{:#?}",
+        parent_state.chat
     );
     assert!(
-        rollups_in_state[3]
+        rollups_in_state[2]
             .text
             .contains("Storage refactor shipped on main")
     );
-    assert_eq!(rollups_in_state[3].refs[0].room, Some(branched.room));
+    assert_eq!(rollups_in_state[2].refs[0].room, Some(branched.room));
 
     let history_page: ChatPage = app
         .call(
@@ -248,4 +244,321 @@ async fn task_lifecycle_rollups_post_parent_and_informs_messages_write_fallback_
     );
     let quiet_state = api_state(&app, &session, quiet_room.id).await;
     assert!(!quiet_state.chat.iter().any(|m| m.rollup.is_some()));
+}
+
+/// A server that keeps plans, with no worker: plans and roll-ups are driven through the services.
+async fn plans_app() -> TestApp {
+    TestApp::with_dependencies(AuthMode::Enforce, |deps, _| Dependencies {
+        task_plans: true,
+        ..deps
+    })
+    .await
+}
+
+/// A thread task branched from a new room `Parent`, not started: (parent room, task).
+async fn parent_and_task(
+    app: &TestApp,
+    session: &emberhut_core::session::Session,
+) -> (RoomId, TaskId) {
+    let parent = create_room(app, "Parent").await;
+    let branched = branch_thread(
+        app,
+        session,
+        parent.id,
+        "Migrate it",
+        "Migrate storage",
+        false,
+    )
+    .await;
+    (parent.id, TaskId::new(branched.task.get()))
+}
+
+fn triggers(chat: &[&ChatMessage]) -> Vec<RollupTrigger> {
+    chat.iter()
+        .filter_map(|m| m.rollup.as_ref().map(|r| r.trigger.clone()))
+        .collect()
+}
+
+/// The roll-up triggers posted in `room`'s chat, oldest first, and its `"rollup"` wake events.
+async fn rollups_in(
+    app: &TestApp,
+    session: &emberhut_core::session::Session,
+    db: &Database,
+    room: RoomId,
+) -> (Vec<RollupTrigger>, usize) {
+    let state = api_state(app, session, room).await;
+    let posted: Vec<&ChatMessage> = state.chat.iter().filter(|m| m.rollup.is_some()).collect();
+    let wakes = db
+        .events()
+        .waiting(room, 50)
+        .await
+        .unwrap()
+        .iter()
+        .filter(|e| e.kind == "rollup")
+        .count();
+    (triggers(&posted), wakes)
+}
+
+fn new_step(title: &str, state: Option<StepState>) -> NewStep {
+    NewStep {
+        title: title.to_owned(),
+        state,
+        ..NewStep::default()
+    }
+}
+
+fn mark(title: &str, state: StepState, note: Option<&str>) -> Edit {
+    Edit {
+        step: Some(StepRef::Title(title.to_owned())),
+        state: Some(state),
+        note: note.map(str::to_owned),
+        ..Edit::default()
+    }
+}
+
+#[tokio::test]
+async fn plan_steps_moving_along_post_no_rollup_and_wake_nothing_yet_update_the_plan_live() {
+    let app = plans_app().await;
+    let session = app.sign_in().await;
+    let db = Database::connect(&app.url).await.unwrap();
+    let (parent, task_id) = parent_and_task(&app, &session).await;
+    let tasks = app.state.tasks();
+    let mut live = tasks.live_events().subscribe();
+
+    tasks
+        .set_plan(
+            task_id,
+            vec![
+                new_step("Write migration", Some(StepState::Doing)),
+                new_step("Run migration", None),
+            ],
+            None,
+            Who::Worker,
+        )
+        .await
+        .unwrap();
+    // Finishing step 1 makes step 2 current (to do); starting it makes it doing: neither rolls up.
+    tasks
+        .edit_plan(
+            task_id,
+            mark("Write migration", StepState::Done, None),
+            None,
+            Who::Worker,
+        )
+        .await
+        .unwrap();
+    tasks
+        .edit_plan(
+            task_id,
+            mark("Run migration", StepState::Doing, None),
+            None,
+            Who::Worker,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        rollups_in(&app, &session, &db, parent).await,
+        (Vec::new(), 0)
+    );
+
+    let plan = tasks.plan_of(task_id).await.unwrap().unwrap();
+    assert_eq!(plan.summary.done, 1);
+    assert_eq!(
+        plan.summary.current.map(|c| c.title).as_deref(),
+        Some("Run migration")
+    );
+
+    let mut live_steps = Vec::new();
+    while let Ok(event) = live.try_recv() {
+        if event.task_id.get() == task_id.get() {
+            live_steps.push(event.plan_step);
+        }
+    }
+    assert_eq!(
+        live_steps.len(),
+        3,
+        "a task_live frame per plan change: {live_steps:?}"
+    );
+    assert_eq!(
+        live_steps.last().cloned().flatten().as_deref(),
+        Some("Run migration")
+    );
+}
+
+#[tokio::test]
+async fn a_new_blocker_rolls_up_once_and_the_same_blocker_again_does_not() {
+    let app = plans_app().await;
+    let session = app.sign_in().await;
+    let db = Database::connect(&app.url).await.unwrap();
+    let (parent, task_id) = parent_and_task(&app, &session).await;
+    let tasks = app.state.tasks();
+
+    tasks
+        .set_plan(
+            task_id,
+            vec![new_step("Migrate schema", Some(StepState::Doing))],
+            None,
+            Who::Worker,
+        )
+        .await
+        .unwrap();
+    tasks
+        .edit_plan(
+            task_id,
+            mark(
+                "Migrate schema",
+                StepState::Blocked,
+                Some("Waiting on index lock"),
+            ),
+            None,
+            Who::Worker,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        rollups_in(&app, &session, &db, parent).await,
+        (vec![RollupTrigger::Blocked], 1)
+    );
+
+    // The whole plan written again with the same blocker, and a change that leaves it as it
+    // is (a link on the blocked step): nothing new.
+    tasks
+        .set_plan(
+            task_id,
+            vec![
+                NewStep {
+                    note: Some("Waiting on index lock".to_owned()),
+                    ..new_step("Migrate schema", Some(StepState::Blocked))
+                },
+                new_step("Verify", None),
+            ],
+            None,
+            Who::Worker,
+        )
+        .await
+        .unwrap();
+    tasks
+        .edit_plan(
+            task_id,
+            Edit {
+                step: Some(StepRef::Title("Migrate schema".to_owned())),
+                link: Some("https://example.com/lock".to_owned()),
+                ..Edit::default()
+            },
+            None,
+            Who::Worker,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        rollups_in(&app, &session, &db, parent).await,
+        (vec![RollupTrigger::Blocked], 1)
+    );
+
+    // A different blocker is news: it rolls up.
+    tasks
+        .edit_plan(
+            task_id,
+            mark("Migrate schema", StepState::Blocked, Some("Disk full")),
+            None,
+            Who::Worker,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        rollups_in(&app, &session, &db, parent).await,
+        (vec![RollupTrigger::Blocked, RollupTrigger::Blocked], 2)
+    );
+}
+
+#[tokio::test]
+async fn an_ask_and_done_still_roll_up_and_wake_the_parent() {
+    let app = plans_app().await;
+    let session = app.sign_in().await;
+    let db = Database::connect(&app.url).await.unwrap();
+    let (parent, task_id) = parent_and_task(&app, &session).await;
+    let tasks = app.state.tasks();
+
+    tasks
+        .ask(
+            task_id,
+            AskInput {
+                question: "Take a 2s write lock tonight?".to_owned(),
+                options: vec![
+                    OptionIn::Plain("Yes tonight".to_owned()),
+                    OptionIn::Plain("Defer".to_owned()),
+                ],
+                ..AskInput::default()
+            },
+            Who::Worker,
+        )
+        .await
+        .unwrap();
+    tasks
+        .update(
+            task_id,
+            TaskChange {
+                status: Some(Status::Done),
+                ..TaskChange::default()
+            },
+            Who::Assistant,
+            None,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        rollups_in(&app, &session, &db, parent).await,
+        (vec![RollupTrigger::Ask, RollupTrigger::Done], 2)
+    );
+}
+
+#[tokio::test]
+async fn an_identical_rollup_right_after_the_last_is_not_posted_again() {
+    let app = plans_app().await;
+    let session = app.sign_in().await;
+    let db = Database::connect(&app.url).await.unwrap();
+    let (parent, task_id) = parent_and_task(&app, &session).await;
+    let nodes = app.state.nodes();
+
+    nodes
+        .rollup_for_task(task_id, RollupTrigger::Blocked, "Waiting on index lock")
+        .await
+        .unwrap();
+    nodes
+        .rollup_for_task(task_id, RollupTrigger::Blocked, "Waiting on index lock")
+        .await
+        .unwrap();
+    assert_eq!(
+        rollups_in(&app, &session, &db, parent).await,
+        (vec![RollupTrigger::Blocked], 1)
+    );
+
+    // Another line, or another trigger, is not a repeat; nor is the first again once another
+    // came between.
+    nodes
+        .rollup_for_task(task_id, RollupTrigger::Blocked, "Disk full")
+        .await
+        .unwrap();
+    nodes
+        .rollup_for_task(task_id, RollupTrigger::Ask, "Disk full")
+        .await
+        .unwrap();
+    nodes
+        .rollup_for_task(task_id, RollupTrigger::Blocked, "Waiting on index lock")
+        .await
+        .unwrap();
+    assert_eq!(
+        rollups_in(&app, &session, &db, parent).await,
+        (
+            vec![
+                RollupTrigger::Blocked,
+                RollupTrigger::Blocked,
+                RollupTrigger::Ask,
+                RollupTrigger::Blocked,
+            ],
+            4
+        )
+    );
 }

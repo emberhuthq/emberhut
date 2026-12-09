@@ -46,7 +46,8 @@ open_enum! {
         Blocked = "blocked",
         /// Task needs an owner decision (`ask`).
         Ask = "ask",
-        /// Task plan advanced its current active step.
+        /// Task plan advanced its current active step. No longer sent (a step moving along
+        /// shows live on the task, not in its parent room); kept so older messages still read.
         PlanStep = "plan_step",
     }
 }

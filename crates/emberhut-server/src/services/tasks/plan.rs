@@ -204,6 +204,11 @@ impl TaskService {
         Ok(saved)
     }
 
+    /// Rolls a plan change up to the task's parent room, but only when it newly blocks: a
+    /// blocker the plan didn't have before (or a different one). A step moving along (to do,
+    /// doing, done) posts nothing in the parent room and wakes nothing there: the apps show it
+    /// live from the task's own `task_live` frame and plan, and the task's outcome (done, an
+    /// ask) rolls up on its own.
     async fn rollup_plan_change(
         &self,
         id: TaskId,
@@ -216,17 +221,6 @@ impl TaskService {
             && prev_blocker != Some(blocker.as_str())
         {
             self.maybe_rollup(id, api::node::RollupTrigger::Blocked, blocker)
-                .await;
-            return;
-        }
-        let prev_current = prev
-            .and_then(|p| p.current.as_ref())
-            .map(|c| (c.id, c.state.as_str()));
-        if let Some(cur) = &next.current
-            && prev_current != Some((cur.id, cur.state.as_str()))
-        {
-            let hint = format!("Step: {} ({}/{})", cur.title, next.done, next.total);
-            self.maybe_rollup(id, api::node::RollupTrigger::PlanStep, &hint)
                 .await;
         }
     }

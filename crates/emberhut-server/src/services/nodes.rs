@@ -2,7 +2,7 @@
 //! context assembly, and child-thread roll-ups (ADR 0038 Phase 3).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use emberhut_api as api;
 use emberhut_api::chat::{MessageRef, RefKind};
@@ -99,6 +99,15 @@ struct Inner {
     family: FamilyStore,
     agents: AgentStore,
     clock: Arc<dyn Clock>,
+    /// The last roll-up each task posted: an identical one right after it is not posted again.
+    last_rollups: Mutex<BTreeMap<TaskId, LastRollup>>,
+}
+
+/// A roll-up a task posted, as [`NodeService::rollup_for_task`] remembers it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LastRollup {
+    trigger: RollupTrigger,
+    line: String,
 }
 
 impl NodeService {
@@ -117,6 +126,7 @@ impl NodeService {
                 family: db.family(),
                 agents: db.agents(),
                 clock,
+                last_rollups: Mutex::new(BTreeMap::new()),
             }),
         }
     }
@@ -685,7 +695,8 @@ impl NodeService {
     /// targets) wake events.
     ///
     /// Guarantees a fallback card is written if a thread finishes, blocks, or asks without a card.
-    /// Does nothing for legacy tasks that have no thread room.
+    /// Does nothing for legacy tasks that have no thread room, nor when the task's last roll-up
+    /// was this same one (same trigger, same line): it is not posted twice in a row.
     ///
     /// # Errors
     ///
@@ -722,49 +733,94 @@ impl NodeService {
             None,
         );
 
-        if let Some(parent_id) = targets.parent {
-            self.post_rollup_message(
-                parent_id,
-                &parent_line,
-                &task,
-                thread_room.id,
-                &trigger,
-                now,
-            )
-            .await?;
-            self.inner
-                .events
-                .add(NewEvent::new(parent_id, "rollup", parent_line.clone()), now)
+        let rollup = LastRollup {
+            trigger: trigger.clone(),
+            line: parent_line.clone(),
+        };
+        if !self.claim_rollup(task_id, &rollup) {
+            tracing::debug!(
+                task = %key,
+                trigger = trigger.as_str(),
+                "same roll-up as the task's last: not posted again"
+            );
+            return Ok(());
+        }
+        let delivered = async {
+            if let Some(parent_id) = targets.parent {
+                self.post_rollup_message(
+                    parent_id,
+                    &parent_line,
+                    &task,
+                    thread_room.id,
+                    &trigger,
+                    now,
+                )
                 .await?;
-        }
-
-        for recipient in targets.informs_recipients {
-            if self.is_isolated(recipient, &tree).await? {
-                continue;
+                self.inner
+                    .events
+                    .add(NewEvent::new(parent_id, "rollup", parent_line.clone()), now)
+                    .await?;
             }
-            self.post_rollup_message(
-                recipient,
-                &parent_line,
-                &task,
-                thread_room.id,
-                &trigger,
-                now,
-            )
-            .await?;
-        }
 
-        let concise = preview(&one_line(&body_text), 220);
-        let link_text = format!("From {} ({key}, {}): {concise}", thread_room.name, verb);
-        for recipient in targets.link_recipients {
-            if self.is_isolated(recipient, &tree).await? {
-                continue;
-            }
-            self.inner
-                .events
-                .add(NewEvent::new(recipient, "link", link_text.clone()), now)
+            for recipient in targets.informs_recipients {
+                if self.is_isolated(recipient, &tree).await? {
+                    continue;
+                }
+                self.post_rollup_message(
+                    recipient,
+                    &parent_line,
+                    &task,
+                    thread_room.id,
+                    &trigger,
+                    now,
+                )
                 .await?;
+            }
+
+            let concise = preview(&one_line(&body_text), 220);
+            let link_text = format!("From {} ({key}, {}): {concise}", thread_room.name, verb);
+            for recipient in targets.link_recipients {
+                if self.is_isolated(recipient, &tree).await? {
+                    continue;
+                }
+                self.inner
+                    .events
+                    .add(NewEvent::new(recipient, "link", link_text.clone()), now)
+                    .await?;
+            }
+            Ok(())
         }
-        Ok(())
+        .await;
+        if delivered.is_err() {
+            self.release_rollup(task_id, &rollup);
+        }
+        delivered
+    }
+
+    /// Notes `rollup` as the task's last one, unless it already was: then it is a repeat.
+    fn claim_rollup(&self, task: TaskId, rollup: &LastRollup) -> bool {
+        let mut last = self
+            .inner
+            .last_rollups
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if last.get(&task) == Some(rollup) {
+            return false;
+        }
+        last.insert(task, rollup.clone());
+        true
+    }
+
+    /// Forgets `rollup` as the task's last one (it failed to post), so it may be tried again.
+    fn release_rollup(&self, task: TaskId, rollup: &LastRollup) {
+        let mut last = self
+            .inner
+            .last_rollups
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if last.get(&task) == Some(rollup) {
+            last.remove(&task);
+        }
     }
 
     async fn post_rollup_message(
