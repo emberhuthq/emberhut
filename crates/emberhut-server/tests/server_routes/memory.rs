@@ -18,6 +18,7 @@ use emberhut_core::memory::recall::Filter;
 use emberhut_core::message::{Author, NewMessage};
 use emberhut_core::{ManualClock, RoomId};
 use emberhut_db::Database;
+use emberhut_plugin_sdk::EpisodeQuery;
 use emberhut_server::services::context::{Awareness, CONTEXT};
 use emberhut_server::services::facts::{FactService, SetFact};
 use emberhut_server::services::recall::{
@@ -1046,4 +1047,118 @@ async fn facts_are_written_whole_and_stamped_on_every_change() {
         .await
         .unwrap();
     assert_ne!(db.notes().stamp().await.unwrap(), notes);
+}
+
+/// [`FakeEmbedder`] that, once told, answers too late for a turn.
+#[derive(Debug, Default)]
+struct SlowingEmbedder {
+    slow: std::sync::atomic::AtomicBool,
+}
+
+impl Embedder for SlowingEmbedder {
+    fn embed<'a>(
+        &'a self,
+        texts: &'a [String],
+    ) -> BoxFuture<'a, Result<Vec<Vec<f32>>, EmbedError>> {
+        Box::pin(async move {
+            if self.slow.load(std::sync::atomic::Ordering::Acquire) {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            }
+            FakeEmbedder.embed(texts).await
+        })
+    }
+
+    fn name(&self) -> String {
+        "slowing".to_owned()
+    }
+}
+
+#[tokio::test]
+async fn a_turn_searches_episodes_within_its_budget_and_by_words_when_the_model_is_slow() {
+    let dir = tempfile::tempdir().unwrap();
+    let embedder = Arc::new(SlowingEmbedder::default());
+    let (db, service, _facts) =
+        recall(dir.path(), Arc::clone(&embedder) as Arc<dyn Embedder>).await;
+    let at = |minute: i64| jiff::Timestamp::from_second(1_795_000_000 + minute * 60).unwrap();
+    for (n, text) in [
+        "I slept badly, insomnia again",
+        "The roofer replaced the broken tiles",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        db.messages()
+            .append(
+                NewMessage {
+                    room: RoomId::MAIN,
+                    author: Author::User,
+                    text: text.to_owned(),
+                    reply_to: None,
+                },
+                at(i64::try_from(n).unwrap()),
+            )
+            .await
+            .unwrap();
+    }
+    service.index().await.unwrap();
+    let query = |text: &str| EpisodeQuery {
+        query: text.to_owned(),
+        limit: 5,
+        sources: vec!["chat".to_owned()],
+        budget: std::time::Duration::from_millis(150),
+        embed_budget: std::time::Duration::from_millis(100),
+    };
+
+    // The model answers: "tired" finds the insomnia by meaning alone, with its closeness and
+    // its room.
+    let found = service.search_episodes(&query("tired")).await.unwrap();
+    assert!(found.meaning && !found.degraded);
+    let first = &found.hits[0];
+    assert_eq!(first.doc.text, "I slept badly, insomnia again");
+    assert!(!first.word_hit);
+    assert!(first.closeness.unwrap() > 0.5);
+    assert_eq!(first.room, Some(RoomId::MAIN));
+    assert_eq!(first.room_name.as_deref(), Some("Main"));
+
+    // The model is slow: the words alone answer, well within the turn's budget.
+    embedder
+        .slow
+        .store(true, std::sync::atomic::Ordering::Release);
+    let started = std::time::Instant::now();
+    let found = service
+        .search_episodes(&query("roofer tiles"))
+        .await
+        .unwrap();
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_millis(1_000), "{took:?}");
+    assert!(!found.meaning && found.degraded);
+    assert_eq!(
+        found.hits[0].doc.text,
+        "The roofer replaced the broken tiles"
+    );
+    assert!(found.hits[0].word_hit && found.hits[0].closeness.is_none());
+    embedder
+        .slow
+        .store(false, std::sync::atomic::Ordering::Release);
+
+    // Only the kinds asked for.
+    let mut tasks_only = query("roofer tiles");
+    tasks_only.sources = vec!["task".to_owned()];
+    let found = service.search_episodes(&tasks_only).await.unwrap();
+    assert_eq!(found.hits.len(), 0, "{:?}", found.hits);
+
+    // A room filter keeps that room's chat only.
+    let main = Filter {
+        room: Some(RoomId::MAIN),
+        ..Filter::default()
+    };
+    let found = service.search("roofer tiles", 8, &main).await.unwrap();
+    assert_eq!(found.hits[0].text, "The roofer replaced the broken tiles");
+    assert!(found.hits.iter().all(|hit| hit.source == "chat"));
+    let elsewhere = Filter {
+        room: Some(RoomId::new(9_999)),
+        ..Filter::default()
+    };
+    let found = service.search("roofer tiles", 8, &elsewhere).await.unwrap();
+    assert_eq!(found.hits.len(), 0, "{:?}", found.hits);
 }

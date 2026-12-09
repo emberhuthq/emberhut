@@ -12,10 +12,10 @@ use emberhut_core::message::{Author, HistoryQuery};
 use emberhut_core::task::{ProjectId, TaskId};
 use emberhut_db::{MessageStore, PluginStore, ProjectStore, RoomStore, SqlValue, TaskStore};
 use emberhut_plugin_sdk::{
-    CalendarEventSummary, CalendarReader, DarkStatusReader, DarkStatusSnapshot, HealthReader,
-    HealthSyncSnapshot, MemoryReader, MemorySnapshot, PluginError, PluginStorageBackend,
-    RecallIndexStats, RoomReader, RoomSummary, SqlParam, SqlRow, TaskPlanStepSummary, TaskReader,
-    TaskSummary, TurnMessageSummary, TurnReader,
+    CalendarEventSummary, CalendarReader, DarkStatusReader, DarkStatusSnapshot, EpisodeQuery,
+    EpisodeSearch, HealthReader, HealthSyncSnapshot, MemoryReader, MemorySnapshot, PluginError,
+    PluginStorageBackend, RecallIndexStats, RoomReader, RoomSummary, SqlParam, SqlRow,
+    TaskPlanStepSummary, TaskReader, TaskSummary, TurnMessageSummary, TurnReader,
 };
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
@@ -495,6 +495,24 @@ impl MemoryReader for KernelMemoryReader {
                 .search(query, limit, filter)
                 .await
                 .map_err(|err| PluginError::Storage(err.to_string()))
+        })
+    }
+
+    fn search_episodes<'a>(
+        &'a self,
+        query: &'a EpisodeQuery,
+    ) -> BoxFuture<'a, Result<EpisodeSearch, PluginError>> {
+        Box::pin(async move {
+            let Some(recall) = &self.recall else {
+                return Ok(EpisodeSearch::default());
+            };
+            match tokio::time::timeout(query.budget, recall.search_episodes(query)).await {
+                Ok(found) => found.map_err(|err| PluginError::Storage(err.to_string())),
+                Err(_) => Ok(EpisodeSearch {
+                    degraded: true,
+                    ..EpisodeSearch::default()
+                }),
+            }
         })
     }
 

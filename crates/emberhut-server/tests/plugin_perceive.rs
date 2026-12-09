@@ -371,6 +371,7 @@ async fn all_seven_builtin_plugins_register_and_perceive_defaults_fail_open() {
         message_id: MessageId::new(1),
         prompt_preview: "hello world".to_owned(),
         active_task_id: None,
+        project: None,
         remaining_token_budget: 500,
     };
     let t0 = Instant::now();
@@ -530,6 +531,7 @@ async fn perceive_manifest_calibration_and_sha256_verification() {
             message_id: MessageId::new(2),
             prompt_preview: "status check".to_owned(),
             active_task_id: None,
+            project: None,
             remaining_token_budget: 400,
         })
         .await;
@@ -642,6 +644,7 @@ async fn perceive_local_and_hosted_backends_hooks_mcp_and_sse() {
             message_id: MessageId::new(10),
             prompt_preview: "Can you check OPS-402?".to_owned(),
             active_task_id: None,
+            project: None,
             remaining_token_budget: 800,
         })
         .await;

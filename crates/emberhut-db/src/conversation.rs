@@ -78,6 +78,48 @@ impl ConversationStore {
         self.named(rows).await
     }
 
+    /// The room of each message of `ids` that is still there, with the room's name now.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn rooms_of(
+        &self,
+        ids: &[MessageId],
+    ) -> Result<HashMap<MessageId, (RoomId, String)>, DbError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut rooms: Vec<(i64, i64)> = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(500) {
+            rooms.extend(
+                message::Entity::find()
+                    .select_only()
+                    .column(message::Column::Id)
+                    .column(message::Column::RoomId)
+                    .filter(message::Column::Id.is_in(chunk.iter().map(|id| id.get())))
+                    .into_tuple::<(i64, i64)>()
+                    .all(&self.conn)
+                    .await?,
+            );
+        }
+        let wanted: Vec<i64> = rooms.iter().map(|(_, room)| *room).collect();
+        let names: HashMap<i64, String> = room::Entity::find()
+            .filter(room::Column::Id.is_in(wanted))
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(|room| (room.id, room.name))
+            .collect();
+        Ok(rooms
+            .into_iter()
+            .map(|(id, room)| {
+                let name = names.get(&room).cloned().unwrap_or_default();
+                (MessageId::new(id), (RoomId::new(room), name))
+            })
+            .collect())
+    }
+
     async fn named(&self, rows: Vec<message::Model>) -> Result<Vec<Said>, DbError> {
         let names: HashMap<i64, String> = room::Entity::find()
             .all(&self.conn)

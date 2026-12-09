@@ -341,6 +341,7 @@ mod tests {
             message_id: MessageId::new(1),
             prompt_preview: "sync status".to_owned(),
             active_task_id: None,
+            project: None,
             remaining_token_budget: 500,
         });
         assert_eq!(frames.len(), 0);
@@ -545,6 +546,7 @@ mod tests {
                 message_id: MessageId::new(2),
                 prompt_preview: "what changed?".to_owned(),
                 active_task_id: None,
+                project: None,
                 remaining_token_budget: 500,
             });
         assert_eq!(frames.len(), 1);

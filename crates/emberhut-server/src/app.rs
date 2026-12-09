@@ -834,7 +834,8 @@ impl AppState {
             embedder,
             transcripts,
             zone: zone.clone(),
-        });
+        })
+        .with_clock(Arc::clone(&clock));
         let recall = match memory_plugin.clone() {
             Some(plugin) => recall.with_memory(plugin),
             None => recall,

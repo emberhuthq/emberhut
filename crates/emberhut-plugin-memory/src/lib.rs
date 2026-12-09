@@ -79,7 +79,7 @@ const MEMORY_UI_SLOTS: &[UiSlotDecl] = &[
     },
 ];
 
-const MEMORY_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"turnContextEnabled":{"type":"boolean","default":true},"afterTurnLearningEnabled":{"type":"boolean","default":true},"signalObservationEnabled":{"type":"boolean","default":true},"autoMatchFacts":{"type":"boolean","default":true},"contextTokenBudget":{"type":"integer","minimum":64,"maximum":1200,"default":320}}}"#;
+const MEMORY_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"turnContextEnabled":{"type":"boolean","default":true},"afterTurnLearningEnabled":{"type":"boolean","default":true},"signalObservationEnabled":{"type":"boolean","default":true},"autoMatchFacts":{"type":"boolean","default":true},"autoMatchEpisodes":{"type":"boolean","default":true},"contextTokenBudget":{"type":"integer","minimum":64,"maximum":1200,"default":640}}}"#;
 
 /// Static microkernel manifest declared by [`MemoryPlugin`].
 pub const MEMORY_MANIFEST: PluginManifest = PluginManifest {
@@ -223,6 +223,8 @@ mod tests {
             category: "work".to_owned(),
             title: "Deployment".to_owned(),
             text: "Deploys run via GitHub Actions on main".to_owned(),
+            // A project's fact: in no prompt of a room of none, so the turn is given it.
+            project: Some("Ops".to_owned()),
             origin: Some(origin::ASSISTANT.to_owned()),
             pending: false,
             ..Fact::default()
@@ -242,14 +244,15 @@ mod tests {
             message_id: MessageId::new(1),
             prompt_preview: "Check Deployment pipeline and Medication status".to_owned(),
             active_task_id: None,
+            project: None,
             remaining_token_budget: 400,
         };
-        let frames = plugin.service.before_turn_context_sync(&input);
+        let frames = plugin.service.before_turn_context(&input).await;
         assert_eq!(frames.len(), 1);
         assert!(frames[0].content.contains("[fact:work/deploy]"));
         assert!(!frames[0].content.contains("Medication"));
 
         plugin.notify_fact_removed("work/deploy");
-        assert_eq!(plugin.service.before_turn_context_sync(&input), Vec::new());
+        assert_eq!(plugin.service.before_turn_context(&input).await, Vec::new());
     }
 }

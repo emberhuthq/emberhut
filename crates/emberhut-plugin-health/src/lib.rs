@@ -235,6 +235,7 @@ mod tests {
             message_id: emberhut_core::MessageId::new(1),
             prompt_preview: "Check CI workflow".to_owned(),
             active_task_id: None,
+            project: None,
             remaining_token_budget: 256,
         };
         assert_eq!(

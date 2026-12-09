@@ -27935,6 +27935,13 @@
             ],
             "description": "Enable or disable automatic prompt-to-fact matching in `before_turn_context`."
           },
+          "autoMatchEpisodes": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable recalling matching past conversations in `before_turn_context`."
+          },
           "contextTokenBudget": {
             "type": [
               "integer",
@@ -27972,6 +27979,10 @@
           "autoMatchFacts": {
             "type": "boolean",
             "description": "Whether `before_turn_context` auto-matches eligible confirmed facts against turn prompts."
+          },
+          "autoMatchEpisodes": {
+            "type": "boolean",
+            "description": "Whether `before_turn_context` recalls past conversations from other rooms, sessions,\ntasks and notes that match the turn (absent in older settings: on)."
           },
           "contextTokenBudget": {
             "type": "integer",
@@ -28428,6 +28439,14 @@
               "null"
             ],
             "description": "Whether to exclude owner quick notes from results."
+          },
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only the chat said in this room (its id)."
           }
         }
       },
@@ -28593,6 +28612,12 @@
             "type": "integer",
             "format": "int64",
             "description": "Total recall searches observed in this process.",
+            "minimum": 0
+          },
+          "episodesPushed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total past-conversation snippets recalled into turns in this process.",
             "minimum": 0
           },
           "activeCues": {

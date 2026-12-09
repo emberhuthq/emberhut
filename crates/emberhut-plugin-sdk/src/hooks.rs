@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
-use emberhut_core::task::{Status, TaskId};
+use emberhut_core::task::{ProjectId, Status, TaskId};
 use emberhut_core::{MessageId, RoomId};
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
@@ -25,6 +25,8 @@ pub struct TurnContextInput {
     pub prompt_preview: String,
     /// Linked task when the room is a task thread.
     pub active_task_id: Option<TaskId>,
+    /// The project whose room it is, if any (`MemoryReader::project_name` names it).
+    pub project: Option<ProjectId>,
     /// Remaining prompt token budget reserved for plugin context frames.
     pub remaining_token_budget: u32,
 }

@@ -38,9 +38,10 @@ pub use manifest::{
 };
 pub use plugin::EmberhutPlugin;
 pub use readers::{
-    CalendarEventSummary, CalendarReader, DarkStatusReader, DarkStatusSnapshot, HealthReader,
-    HealthSyncSnapshot, MemoryReader, MemorySnapshot, RecallIndexStats, RoomReader, RoomSummary,
-    TaskPlanStepSummary, TaskReader, TaskSummary, TurnMessageSummary, TurnReader,
+    CalendarEventSummary, CalendarReader, DarkStatusReader, DarkStatusSnapshot, EpisodeHit,
+    EpisodeQuery, EpisodeSearch, HealthReader, HealthSyncSnapshot, MemoryReader, MemorySnapshot,
+    RecallIndexStats, RoomReader, RoomSummary, TaskPlanStepSummary, TaskReader, TaskSummary,
+    TurnMessageSummary, TurnReader,
 };
 pub use router::PluginRouter;
 pub use storage::{PluginStorageBackend, PluginStoreHandle, SqlParam, SqlRow};
@@ -434,6 +435,7 @@ mod tests {
             message_id: MessageId::new(1),
             prompt_preview: "hi".to_owned(),
             active_task_id: None,
+            project: None,
             remaining_token_budget: 512,
         };
         let _summary = TaskSummary {

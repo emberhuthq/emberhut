@@ -545,6 +545,7 @@ async fn external_plugin_full_lifecycle_hooks_circuit_breaker_mcp_proxy_and_pers
         message_id: MessageId::new(10),
         prompt_preview: "Check external sprint".to_owned(),
         active_task_id: None,
+        project: None,
         remaining_token_budget: 2000,
     };
     let frames = state

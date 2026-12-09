@@ -221,6 +221,60 @@ pub fn fuse(lists: &[Vec<i64>]) -> Vec<i64> {
     scores.into_iter().map(|(id, _)| id).collect()
 }
 
+/// How much a piece said just now can gain over one said long ago, at most: a tenth of its
+/// fused score. Small enough that a piece both searches find (about twice the score of one
+/// found by one search) always stays ahead, large enough to put the newer of two near-equal
+/// pieces first.
+pub const RECENCY_WEIGHT: f64 = 0.1;
+
+/// The days after which a piece's recency gain has halved.
+pub const RECENCY_HALF_LIFE_DAYS: f64 = 30.0;
+
+/// What a piece's fused score is multiplied by for being said at `at`, seen from `now`:
+/// `1 + RECENCY_WEIGHT` for one said now, halving its gain every [`RECENCY_HALF_LIFE_DAYS`],
+/// and `1` for one with no time.
+#[must_use]
+pub fn recency_boost(at: Option<Timestamp>, now: Timestamp) -> f64 {
+    let Some(at) = at else {
+        return 1.0;
+    };
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "an age in seconds fits an f64 well enough for a gentle decay"
+    )]
+    let age_days = ((now.as_second() - at.as_second()).max(0) as f64) / 86_400.0;
+    1.0 + RECENCY_WEIGHT * 0.5_f64.powf(age_days / RECENCY_HALF_LIFE_DAYS)
+}
+
+/// [`fuse`] with each total multiplied by its piece's [`recency_boost`] (when it was said comes
+/// from `at`), with the scores: the best first, ties in the order first seen.
+#[must_use]
+pub fn fuse_with_recency(
+    lists: &[Vec<i64>],
+    at: impl Fn(i64) -> Option<Timestamp>,
+    now: Timestamp,
+) -> Vec<(i64, f64)> {
+    let mut scores: Vec<(i64, f64)> = Vec::new();
+    for list in lists {
+        for (rank, id) in list.iter().enumerate() {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "a rank is at most a few hundred"
+            )]
+            let gain = 1.0 / (60.0 + rank as f64);
+            match scores.iter_mut().find(|(known, _)| known == id) {
+                Some((_, score)) => *score += gain,
+                None => scores.push((*id, gain)),
+            }
+        }
+    }
+    for (id, score) in &mut scores {
+        *score *= recency_boost(at(*id), now);
+    }
+    scores.sort_by(|a, b| b.1.total_cmp(&a.1));
+    scores
+}
+
 /// `vector` scaled to length 1 (a zero or broken one is left as it is).
 #[must_use]
 pub fn normalised(mut vector: Vec<f32>) -> Vec<f32> {
@@ -412,12 +466,25 @@ pub struct Filter {
     pub until: Option<Timestamp>,
     /// Leave the owner's notes out (a room that isn't the owner's).
     pub without_notes: bool,
+    /// Only the chat said in this room. Pieces don't hold their room, so [`Filter::keeps`]
+    /// keeps every chat piece and the index's owner checks the room ([`Filter::keeps_in`]).
+    pub room: Option<crate::RoomId>,
 }
 
 impl Filter {
-    /// Whether `doc` passes. A piece with no time is never in a range.
+    /// Whether `doc`, said in `room` (a chat piece's; none for the rest), passes.
+    #[must_use]
+    pub fn keeps_in(&self, doc: &Doc, room: Option<crate::RoomId>) -> bool {
+        self.keeps(doc) && self.room.is_none_or(|wanted| room == Some(wanted))
+    }
+
+    /// Whether `doc` passes, its room aside (with a room, only chat can). A piece with no time
+    /// is never in a range.
     #[must_use]
     pub fn keeps(&self, doc: &Doc) -> bool {
+        if self.room.is_some() && doc.source != source::CHAT {
+            return false;
+        }
         let source = self.source.as_deref().is_none_or(|wanted| {
             doc.source == wanted || (wanted == source::SESSION && doc.source == source::SUMMARY)
         });
@@ -601,6 +668,33 @@ mod tests {
     }
 
     #[test]
+    fn recency_breaks_near_ties_but_never_beats_both_searches() {
+        let now: Timestamp = "2026-12-09T00:00:00Z".parse().unwrap();
+        let old: Timestamp = "2026-06-01T00:00:00Z".parse().unwrap();
+        let fresh: Timestamp = "2026-12-08T00:00:00Z".parse().unwrap();
+        assert!((recency_boost(None, now) - 1.0).abs() < f64::EPSILON);
+        assert!(recency_boost(Some(fresh), now) > 1.09);
+        assert!(recency_boost(Some(old), now) < 1.002);
+        assert!(recency_boost(Some(now), old) <= 1.0 + RECENCY_WEIGHT);
+        let at = |id: i64| match id {
+            1 | 3 => Some(old),
+            _ => Some(fresh),
+        };
+        // 1 is a little ahead by rank, 2 a little newer: the newer comes first.
+        let fused = fuse_with_recency(&[vec![1, 2]], at, now);
+        assert_eq!(fused.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [2, 1]);
+        // 3, old, is found by both searches: it stays ahead of a fresh piece found by one.
+        let fused = fuse_with_recency(&[vec![4, 3], vec![3]], at, now);
+        assert_eq!(fused[0].0, 3);
+        // Without times, the order is plain fusion's.
+        let fused = fuse_with_recency(&[vec![5, 6], vec![6]], |_| None, now);
+        assert_eq!(
+            fused.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            fuse(&[vec![5, 6], vec![6]])
+        );
+    }
+
+    #[test]
     fn vectors_are_compared_as_unit_vectors() {
         let a = normalised(vec![3.0, 4.0]);
         assert!((closeness(&a, &a) - 1.0).abs() < 1e-6);
@@ -680,6 +774,16 @@ mod tests {
             ..Filter::default()
         };
         assert!(!private.keeps(&doc("note", None)));
+        let room = Filter {
+            room: Some(crate::RoomId::new(7)),
+            ..Filter::default()
+        };
+        assert!(room.keeps(&doc("chat", None)));
+        assert!(!room.keeps(&doc("task", None)));
+        assert!(room.keeps_in(&doc("chat", None), Some(crate::RoomId::new(7))));
+        assert!(!room.keeps_in(&doc("chat", None), Some(crate::RoomId::MAIN)));
+        assert!(!room.keeps_in(&doc("chat", None), None));
+        assert!(Filter::default().keeps_in(&doc("task", None), None));
         assert_eq!(read_bound("soon"), None);
     }
 

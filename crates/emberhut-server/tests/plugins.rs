@@ -917,6 +917,7 @@ async fn before_turn_context_enforces_timeouts_budget_ordering_and_injects_into_
             message_id: emberhut_core::MessageId::new(1),
             prompt_preview: "hello".to_owned(),
             active_task_id: None,
+            project: None,
             remaining_token_budget: 220,
         })
         .await;

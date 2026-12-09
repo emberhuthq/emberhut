@@ -11,7 +11,7 @@ use emberhut_core::memory::forget::{Rarity, Tombstone, distinctive};
 use emberhut_core::memory::iso;
 use emberhut_core::memory::notes::{NoteAuthor, hour_minute};
 use emberhut_core::memory::recall::{
-    Doc, Found, NewDoc, UNCONFIRMED, fuse, sameness, source, trust,
+    Doc, Found, NewDoc, UNCONFIRMED, fuse_with_recency, sameness, source, trust,
 };
 use emberhut_core::messaging::voice::{VoiceNote, VoiceSource};
 use jiff::Timestamp;
@@ -76,17 +76,20 @@ pub fn filter_saying_docs(candidates: Vec<Doc>, words: &[String], keys: &[String
         .collect()
 }
 
-/// Applies reciprocal rank fusion across candidate lists and deduplicates near-identical text.
+/// Applies reciprocal rank fusion across candidate lists, with a gentle recency boost seen from
+/// `now` (`fuse_with_recency`), and deduplicates near-identical text: at most `limit` hits,
+/// best first, each with its score.
 #[must_use]
-pub fn fuse_and_dedup<S: BuildHasher>(
+pub fn rank_and_dedup<S: BuildHasher>(
     lists: &[Vec<i64>],
     docs: &HashMap<i64, Doc, S>,
     limit: usize,
-) -> Vec<Doc> {
-    let ranked = fuse(lists);
+    now: Timestamp,
+) -> Vec<(Doc, f64)> {
+    let ranked = fuse_with_recency(lists, |id| docs.get(&id).and_then(|doc| doc.at), now);
     let mut seen = HashSet::new();
     let mut hits = Vec::new();
-    for id in ranked {
+    for (id, score) in ranked {
         if hits.len() >= limit {
             break;
         }
@@ -94,10 +97,24 @@ pub fn fuse_and_dedup<S: BuildHasher>(
             continue;
         };
         if seen.insert(sameness(&doc.text)) {
-            hits.push(doc.clone());
+            hits.push((doc.clone(), score));
         }
     }
     hits
+}
+
+/// [`rank_and_dedup`]'s hits without their scores.
+#[must_use]
+pub fn fuse_and_dedup<S: BuildHasher>(
+    lists: &[Vec<i64>],
+    docs: &HashMap<i64, Doc, S>,
+    limit: usize,
+    now: Timestamp,
+) -> Vec<Doc> {
+    rank_and_dedup(lists, docs, limit, now)
+        .into_iter()
+        .map(|(doc, _)| doc)
+        .collect()
 }
 
 /// Builds a recall [`NewDoc`] representing a quick note or assistant diary entry.
@@ -307,5 +324,32 @@ mod tests {
         let kept = admit_docs(docs, &[tomb]);
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].reference, "chat:2");
+    }
+
+    #[test]
+    fn newer_pieces_win_near_ties_and_the_same_words_come_once() {
+        let doc = |id: i64, at: &str, text: &str| Doc {
+            id,
+            source: source::CHAT.to_owned(),
+            reference: format!("chat:{id}"),
+            at: at.parse().ok(),
+            title: "User to assistant".to_owned(),
+            text: text.to_owned(),
+            place: format!("chat #{id}"),
+        };
+        let docs: HashMap<i64, Doc> = [
+            doc(1, "2026-03-01T00:00:00Z", "We keep the old monolith"),
+            doc(2, "2026-12-08T00:00:00Z", "We split the harness out"),
+            doc(3, "2026-12-08T00:00:00Z", "We split the harness out"),
+        ]
+        .into_iter()
+        .map(|doc| (doc.id, doc))
+        .collect();
+        let now: Timestamp = "2026-12-09T00:00:00Z".parse().unwrap();
+        let ranked = rank_and_dedup(&[vec![1, 2, 3]], &docs, 5, now);
+        let ids: Vec<i64> = ranked.iter().map(|(doc, _)| doc.id).collect();
+        assert_eq!(ids, [2, 1], "the newer decision first, its copy once");
+        assert!(ranked[0].1 > ranked[1].1);
+        assert_eq!(fuse_and_dedup(&[vec![1, 2, 3]], &docs, 1, now).len(), 1);
     }
 }

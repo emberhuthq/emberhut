@@ -2,9 +2,10 @@
 //! `MemoryReader` / `TurnReader`, in-memory hot cache for fast `before_turn_context`, and
 //! `KernelEventPublisher`.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use emberhut_core::memory::cut;
 use emberhut_core::memory::facts::Fact;
@@ -13,9 +14,9 @@ use emberhut_core::memory::learning::sounds_like_correction;
 use emberhut_core::memory::profile::eligible;
 use emberhut_core::memory::recall::{Filter, read_bound, source as recall_source};
 use emberhut_plugin_sdk::{
-    ContextFrame, MemorySnapshot, PluginContext, PluginError, PluginHealth, RecallIndexStats,
-    SignalEvent, SignalUrgency, TaskLifecycleEvent, TaskLifecycleKind, TurnCompletedEvent,
-    TurnContextInput, TurnOutcome,
+    ContextFrame, EpisodeQuery, MemorySnapshot, PluginContext, PluginError, PluginHealth,
+    RecallIndexStats, SignalEvent, SignalUrgency, TaskLifecycleEvent, TaskLifecycleKind,
+    TurnCompletedEvent, TurnContextInput, TurnOutcome,
 };
 use serde_json::{Value, json};
 
@@ -29,13 +30,25 @@ use crate::dto::{
 use crate::facts::summarize_facts;
 use crate::learning::summarize_learning;
 use crate::profile::{
-    build_profile, build_prompt_profile, build_turn_context_frame, collect_eligible_facts,
+    EPISODE_SOURCES, FactIndex, MAX_PUSHED_EPISODES, PushedEpisode, TurnMemory, build_profile,
+    build_prompt_profile, build_turn_context_frame, collect_eligible_facts, episode_terms,
+    select_episodes,
 };
 use crate::recall::format_search_response;
 use crate::store::{DEFAULT_CONTEXT_TOKEN_BUDGET, MemoryPersistence};
 
 const ACTIVE_CUES_LIMIT: usize = 50;
 const RECENT_OBSERVATIONS_LIMIT: usize = 25;
+/// The whole time a turn waits for past conversations; past it, the turn goes without them.
+pub(crate) const EPISODE_BUDGET: Duration = Duration::from_millis(150);
+/// The embedding model's share of it: slower, the search goes by words alone.
+pub(crate) const EPISODE_EMBED_BUDGET: Duration = Duration::from_millis(100);
+/// The time a turn waits for its room's project's name.
+const PROJECT_NAME_BUDGET: Duration = Duration::from_millis(50);
+/// The room's latest messages, already in the conversation, never recalled into it.
+pub(crate) const RECENT_MESSAGES_EXCLUDED: usize = 10;
+/// How many hits the search is asked for, before they are judged.
+const EPISODE_CANDIDATES: usize = 8;
 
 #[derive(Debug)]
 pub(crate) enum MemoryOpError {
@@ -54,7 +67,8 @@ impl From<PluginError> for MemoryOpError {
 struct MemoryHotCache {
     config: MemoryConfigView,
     cues: Vec<MemoryCueView>,
-    eligible_facts: Vec<Fact>,
+    facts: FactIndex,
+    tombstones: Vec<Tombstone>,
 }
 
 impl Default for MemoryHotCache {
@@ -65,10 +79,12 @@ impl Default for MemoryHotCache {
                 after_turn_learning_enabled: true,
                 signal_observation_enabled: true,
                 auto_match_facts: true,
+                auto_match_episodes: true,
                 context_token_budget: DEFAULT_CONTEXT_TOKEN_BUDGET,
             },
             cues: Vec::new(),
-            eligible_facts: Vec::new(),
+            facts: FactIndex::default(),
+            tombstones: Vec::new(),
         }
     }
 }
@@ -81,6 +97,7 @@ struct MemoryStats {
     task_events_observed: AtomicU64,
     signal_events_observed: AtomicU64,
     searches_observed: AtomicU64,
+    episodes_pushed: AtomicU64,
 }
 
 #[derive(Debug)]
@@ -127,8 +144,9 @@ impl MemoryService {
         let config = persistence.load_config().await?;
         let cues = persistence.list_cues(ACTIVE_CUES_LIMIT).await?;
         let facts = memory_reader.list_facts(None).await.unwrap_or_default();
+        let tombstones = memory_reader.list_tombstones().await.unwrap_or_default();
         let today = today_for_ctx(ctx);
-        let eligible_facts = collect_eligible_facts(&facts, &today);
+        let index = FactIndex::build(collect_eligible_facts(&facts, &today), &today);
 
         {
             let mut guard = self
@@ -138,7 +156,8 @@ impl MemoryService {
                 .unwrap_or_else(PoisonError::into_inner);
             guard.config = config;
             guard.cues = cues;
-            guard.eligible_facts = eligible_facts;
+            guard.facts = index;
+            guard.tombstones = tombstones;
         }
 
         drop(self.inner.ctx.set(ctx.clone()));
@@ -223,13 +242,13 @@ impl MemoryService {
         };
         if let Ok(facts) = reader.list_facts(None).await {
             let today = today_for_ctx(ctx);
-            let eligible_facts = collect_eligible_facts(&facts, &today);
+            let index = FactIndex::build(collect_eligible_facts(&facts, &today), &today);
             let mut guard = self
                 .inner
                 .hot_cache
                 .write()
                 .unwrap_or_else(PoisonError::into_inner);
-            guard.eligible_facts = eligible_facts;
+            guard.facts = index;
         }
     }
 
@@ -243,10 +262,10 @@ impl MemoryService {
             .hot_cache
             .write()
             .unwrap_or_else(PoisonError::into_inner);
-        guard.eligible_facts.retain(|f| f.id != fact.id);
-        if is_eligible {
-            guard.eligible_facts.push(fact);
+        if guard.facts.day().is_empty() {
+            guard.facts = FactIndex::build(Vec::new(), &today);
         }
+        guard.facts.upsert(fact, is_eligible);
     }
 
     pub(crate) fn notify_fact_removed(&self, fact_id: &str) {
@@ -255,11 +274,17 @@ impl MemoryService {
             .hot_cache
             .write()
             .unwrap_or_else(PoisonError::into_inner);
-        guard.eligible_facts.retain(|f| f.id != fact_id);
+        guard.facts.remove(fact_id);
     }
 
     pub(crate) async fn on_fact_forgotten(&self, fact_id: &str, tombstone: &Tombstone) {
         self.notify_fact_removed(fact_id);
+        self.inner
+            .hot_cache
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tombstones
+            .push(tombstone.clone());
         if let Some(store) = self.inner.persistence.get() {
             let mut purged_cues = Vec::new();
             match store.delete_cues_matching_forget(fact_id, tombstone).await {
@@ -325,16 +350,42 @@ impl MemoryService {
 
     // ---- Microkernel lifecycle hooks ----
 
-    /// Zero-I/O in-memory `before_turn_context` hook (strictly sub-millisecond).
-    pub(crate) fn before_turn_context_sync(&self, input: &TurnContextInput) -> Vec<ContextFrame> {
+    /// The `before_turn_context` hook: the cues, the facts the prompt names, and the past
+    /// conversations recall finds for it, all within [`EPISODE_BUDGET`] or so (the facts and
+    /// cues are in memory; the search for past conversations is given up past its budget).
+    pub(crate) async fn before_turn_context(&self, input: &TurnContextInput) -> Vec<ContextFrame> {
+        let config = self
+            .inner
+            .hot_cache
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .config
+            .clone();
+        if !config.turn_context_enabled
+            || input.remaining_token_budget == 0
+            || input.prompt_preview.trim_start().starts_with("Event:")
+        {
+            return Vec::new();
+        }
+        let project_name = self.project_name(input).await;
+        let episodes = if config.auto_match_episodes {
+            self.recall_episodes(input, project_name.as_deref()).await
+        } else {
+            Vec::new()
+        };
+
         let guard = self
             .inner
             .hot_cache
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        let Some(frame) =
-            build_turn_context_frame(input, &guard.config, &guard.cues, &guard.eligible_facts)
-        else {
+        let memory = TurnMemory {
+            cues: &guard.cues,
+            facts: &guard.facts,
+            project_name: project_name.as_deref(),
+            episodes: &episodes,
+        };
+        let Some(frame) = build_turn_context_frame(input, &guard.config, &memory) else {
             return Vec::new();
         };
         drop(guard);
@@ -342,7 +393,95 @@ impl MemoryService {
             .stats
             .context_frames_served
             .fetch_add(1, Ordering::Relaxed);
+        let pushed = episodes
+            .iter()
+            .filter(|episode| frame.content.contains(&episode.snippet))
+            .count();
+        self.inner
+            .stats
+            .episodes_pushed
+            .fetch_add(u64::try_from(pushed).unwrap_or(0), Ordering::Relaxed);
         vec![frame]
+    }
+
+    /// The name of the project whose room the turn is in, if any (and known in time).
+    async fn project_name(&self, input: &TurnContextInput) -> Option<String> {
+        let id = input.project?;
+        let reader = self.inner.ctx.get()?.memory_reader().ok()?;
+        tokio::time::timeout(PROJECT_NAME_BUDGET, reader.project_name(id))
+            .await
+            .ok()?
+            .ok()
+            .flatten()
+            .filter(|name| !name.trim().is_empty())
+    }
+
+    /// The pieces of past conversations to give the turn: searched for within
+    /// [`EPISODE_BUDGET`] (none past it), without the room's latest messages, judged and
+    /// chosen by [`select_episodes`].
+    async fn recall_episodes(
+        &self,
+        input: &TurnContextInput,
+        project_name: Option<&str>,
+    ) -> Vec<PushedEpisode> {
+        let Some(ctx) = self.inner.ctx.get() else {
+            return Vec::new();
+        };
+        let Some(terms) = episode_terms(&input.prompt_preview, project_name) else {
+            return Vec::new();
+        };
+        let Ok(reader) = ctx.memory_reader() else {
+            return Vec::new();
+        };
+        let query = EpisodeQuery {
+            query: terms.query.clone(),
+            limit: EPISODE_CANDIDATES.max(MAX_PUSHED_EPISODES),
+            sources: EPISODE_SOURCES
+                .iter()
+                .map(|kind| (*kind).to_owned())
+                .collect(),
+            budget: EPISODE_BUDGET,
+            embed_budget: EPISODE_EMBED_BUDGET,
+        };
+        let recent = async {
+            match ctx.turn_reader() {
+                Ok(turns) => turns
+                    .recent_messages(input.room, RECENT_MESSAGES_EXCLUDED)
+                    .await
+                    .unwrap_or_default(),
+                Err(_) => Vec::new(),
+            }
+        };
+        let started = Instant::now();
+        let searched = tokio::time::timeout(
+            EPISODE_BUDGET,
+            futures_util::future::join(reader.search_episodes(&query), recent),
+        )
+        .await;
+        let (found, recent) = match searched {
+            Ok((Ok(found), recent)) => (found, recent),
+            Ok((Err(err), _)) => {
+                tracing::debug!(%err, "memory: past conversations could not be searched");
+                return Vec::new();
+            }
+            Err(_) => {
+                tracing::debug!(
+                    elapsed_ms = started.elapsed().as_millis(),
+                    "memory: the search for past conversations ran out of time"
+                );
+                return Vec::new();
+            }
+        };
+        let mut recent: HashSet<i64> = recent.iter().map(|message| message.id.get()).collect();
+        recent.insert(input.message_id.get());
+        let tombstones = self
+            .inner
+            .hot_cache
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tombstones
+            .clone();
+        select_episodes(&found, &terms.words, &recent, &tombstones, ctx.time_zone())
     }
 
     pub(crate) async fn after_turn(&self, event: &TurnCompletedEvent) -> Result<(), PluginError> {
@@ -560,7 +699,8 @@ impl MemoryService {
                 .unwrap_or_else(PoisonError::into_inner);
             guard.config = config.clone();
             guard.cues.clone_from(&active_cues);
-            guard.eligible_facts = collect_eligible_facts(&facts, &today);
+            guard.facts = FactIndex::build(collect_eligible_facts(&facts, &today), &today);
+            guard.tombstones.clone_from(&tombstones);
         }
 
         Ok(MemorySummaryResponse {
@@ -604,6 +744,7 @@ impl MemoryService {
                 .signal_events_observed
                 .load(Ordering::Relaxed),
             searches_observed: self.inner.stats.searches_observed.load(Ordering::Relaxed),
+            episodes_pushed: self.inner.stats.episodes_pushed.load(Ordering::Relaxed),
             active_cues,
             recent_observations,
         })
@@ -689,6 +830,7 @@ impl MemoryService {
             since,
             until,
             without_notes: req.without_notes.unwrap_or(false),
+            room: req.room_id.map(emberhut_core::RoomId::new),
         };
         let limit = req.limit.unwrap_or(8).clamp(1, 30);
         let started = Instant::now();
@@ -716,6 +858,9 @@ impl MemoryService {
         }
         if let Some(enabled) = req.auto_match_facts {
             store.set_auto_match_facts(enabled).await?;
+        }
+        if let Some(enabled) = req.auto_match_episodes {
+            store.set_auto_match_episodes(enabled).await?;
         }
         if let Some(budget) = req.context_token_budget {
             store.set_context_token_budget(budget).await?;

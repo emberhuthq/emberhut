@@ -5,6 +5,7 @@ export interface MemoryConfigView {
   afterTurnLearningEnabled: boolean;
   signalObservationEnabled: boolean;
   autoMatchFacts: boolean;
+  autoMatchEpisodes: boolean;
   contextTokenBudget: number;
 }
 
@@ -13,6 +14,7 @@ export interface MemoryConfigUpdateRequest {
   afterTurnLearningEnabled?: boolean;
   signalObservationEnabled?: boolean;
   autoMatchFacts?: boolean;
+  autoMatchEpisodes?: boolean;
   contextTokenBudget?: number;
 }
 
@@ -98,6 +100,7 @@ export interface MemorySummaryResponse {
   taskEventsObserved: number;
   signalEventsObserved: number;
   searchesObserved: number;
+  episodesPushed: number;
   activeCues: MemoryCueView[];
   recentObservations: MemoryObservationView[];
 }
@@ -119,6 +122,7 @@ export interface MemoryRecallSearchRequest {
   since?: string;
   until?: string;
   withoutNotes?: boolean;
+  roomId?: number;
 }
 
 export interface MemoryRecallHitView {

@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::dto::{MemoryConfigView, MemoryCueView, MemoryObservationView};
 
 /// Default turn-context token ceiling when no scoped setting overrides it.
-pub(crate) const DEFAULT_CONTEXT_TOKEN_BUDGET: u32 = 320;
+pub(crate) const DEFAULT_CONTEXT_TOKEN_BUDGET: u32 = 640;
 const MIN_CONTEXT_TOKEN_BUDGET: u32 = 64;
 const MAX_CONTEXT_TOKEN_BUDGET: u32 = 1200;
 
@@ -19,6 +19,7 @@ const KEY_TURN_CONTEXT_ENABLED: &str = "turnContextEnabled";
 const KEY_AFTER_TURN_LEARNING_ENABLED: &str = "afterTurnLearningEnabled";
 const KEY_SIGNAL_OBSERVATION_ENABLED: &str = "signalObservationEnabled";
 const KEY_AUTO_MATCH_FACTS: &str = "autoMatchFacts";
+const KEY_AUTO_MATCH_EPISODES: &str = "autoMatchEpisodes";
 const KEY_CONTEXT_TOKEN_BUDGET: &str = "contextTokenBudget";
 
 /// Persistent store adapter over `PluginStoreHandle` scoped strictly to `plugin_memory_*`.
@@ -62,6 +63,12 @@ impl MemoryPersistence {
             .await
     }
 
+    pub(crate) async fn set_auto_match_episodes(&self, enabled: bool) -> Result<(), PluginError> {
+        self.store
+            .set_setting_as(KEY_AUTO_MATCH_EPISODES, &enabled)
+            .await
+    }
+
     pub(crate) async fn set_context_token_budget(&self, budget: u32) -> Result<(), PluginError> {
         let bounded = budget.clamp(MIN_CONTEXT_TOKEN_BUDGET, MAX_CONTEXT_TOKEN_BUDGET);
         self.store
@@ -90,6 +97,11 @@ impl MemoryPersistence {
             .get_setting_as::<bool>(KEY_AUTO_MATCH_FACTS)
             .await?
             .unwrap_or(true);
+        let auto_match_episodes = self
+            .store
+            .get_setting_as::<bool>(KEY_AUTO_MATCH_EPISODES)
+            .await?
+            .unwrap_or(true);
         let context_token_budget = self
             .store
             .get_setting_as::<u32>(KEY_CONTEXT_TOKEN_BUDGET)
@@ -102,6 +114,7 @@ impl MemoryPersistence {
             after_turn_learning_enabled,
             signal_observation_enabled,
             auto_match_facts,
+            auto_match_episodes,
             context_token_budget,
         })
     }

@@ -357,4 +357,11 @@ async fn the_conversation_reads_back_without_events() {
         conversation.said_after(None, 1).await.unwrap()[0].text,
         "Hello"
     );
+    let rooms = conversation
+        .rooms_of(&[said[0].id, said[1].id, emberhut_core::MessageId::new(9_999)])
+        .await
+        .unwrap();
+    assert_eq!(rooms.len(), 2, "a message that isn't there has no room");
+    assert_eq!(rooms[&said[1].id], (RoomId::MAIN, "Main".to_owned()));
+    assert!(conversation.rooms_of(&[]).await.unwrap().is_empty());
 }

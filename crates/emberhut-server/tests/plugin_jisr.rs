@@ -418,6 +418,7 @@ async fn all_seven_builtin_plugins_register_and_jisr_defaults_fail_open() {
         message_id: MessageId::new(1),
         prompt_preview: "hello world".to_owned(),
         active_task_id: None,
+        project: None,
         remaining_token_budget: 500,
     };
     let t0 = Instant::now();
@@ -613,6 +614,7 @@ async fn jisr_github_webhook_hmac_verification_dedupe_and_sse() {
             message_id: MessageId::new(2),
             prompt_preview: "what arrived via webhook?".to_owned(),
             active_task_id: None,
+            project: None,
             remaining_token_budget: 400,
         })
         .await;

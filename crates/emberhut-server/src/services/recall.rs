@@ -26,16 +26,18 @@ use emberhut_core::memory::recall::{
     Doc, EACH, Filter, Found, NewDoc, Vectors, embed_query, embed_text, match_query, normalised,
     query_words, source,
 };
+use emberhut_core::{Clock, MessageId, RoomId};
 use emberhut_db::{
     ConversationStore, DbError, IndexBatch, NoteStore, RecallStore, TranscriptOffset,
 };
 use emberhut_plugin_memory::MemoryPlugin;
+use emberhut_plugin_memory::profile::chat_message_id;
 use emberhut_plugin_memory::recall::{
     admit_docs, build_chat_doc, build_fact_doc, build_note_doc, build_task_doc,
     build_task_line_doc, build_voice_doc, classify_forget_words, filter_saying_docs,
-    fuse_and_dedup,
+    fuse_and_dedup, rank_and_dedup,
 };
-use emberhut_plugin_sdk::RecallIndexStats;
+use emberhut_plugin_sdk::{EpisodeHit, EpisodeQuery, EpisodeSearch, RecallIndexStats};
 use futures_util::future::BoxFuture;
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
@@ -298,6 +300,8 @@ struct Inner {
     indexed_stamp: Mutex<Option<String>>,
     /// Attached `MemoryPlugin` notified when searches execute.
     memory: OnceLock<MemoryPlugin>,
+    /// The clock recency is seen from (the system's when none is attached).
+    clock: OnceLock<Arc<dyn Clock>>,
 }
 
 impl RecallService {
@@ -314,8 +318,60 @@ impl RecallService {
                 model_checked: AtomicBool::new(false),
                 indexed_stamp: Mutex::new(None),
                 memory: OnceLock::new(),
+                clock: OnceLock::new(),
             }),
         }
+    }
+
+    /// Sees how recent a piece is from `clock`.
+    #[must_use]
+    pub fn with_clock(self, clock: Arc<dyn Clock>) -> Self {
+        drop(self.inner.clock.set(clock));
+        self
+    }
+
+    /// Now, as recency is seen from.
+    fn now(&self) -> jiff::Timestamp {
+        self.inner
+            .clock
+            .get()
+            .map_or_else(jiff::Timestamp::now, |clock| clock.now())
+    }
+
+    /// The room (and its name now) each chat piece of `docs` was said in, by piece id.
+    async fn rooms_of<'a>(
+        &self,
+        docs: impl IntoIterator<Item = &'a Doc>,
+    ) -> Result<HashMap<i64, (RoomId, String)>, RecallError> {
+        let chat: Vec<(i64, MessageId)> = docs
+            .into_iter()
+            .filter(|doc| doc.source == source::CHAT)
+            .filter_map(|doc| {
+                chat_message_id(&doc.reference).map(|id| (doc.id, MessageId::new(id)))
+            })
+            .collect();
+        if chat.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let messages: Vec<MessageId> = chat.iter().map(|(_, message)| *message).collect();
+        let rooms = self.inner.parts.conversation.rooms_of(&messages).await?;
+        Ok(chat
+            .into_iter()
+            .filter_map(|(doc, message)| rooms.get(&message).cloned().map(|room| (doc, room)))
+            .collect())
+    }
+
+    /// `docs`, each passing `filter` but for its room, kept to `filter`'s room's chat (all of
+    /// them without a room), in order.
+    async fn in_room(&self, docs: Vec<Doc>, filter: &Filter) -> Result<Vec<Doc>, RecallError> {
+        if filter.room.is_none() {
+            return Ok(docs);
+        }
+        let rooms = self.rooms_of(&docs).await?;
+        Ok(docs
+            .into_iter()
+            .filter(|doc| filter.keeps_in(doc, rooms.get(&doc.id).map(|(room, _)| *room)))
+            .collect())
     }
 
     /// Binds [`MemoryPlugin`] so searches update plugin telemetry.
@@ -561,7 +617,7 @@ impl RecallService {
                 .mark(CHAT_MARK)
                 .await?
                 .and_then(|mark| mark.parse::<i64>().ok())
-                .map(emberhut_core::MessageId::new);
+                .map(MessageId::new);
             let said = self
                 .inner
                 .parts
@@ -916,10 +972,11 @@ impl RecallService {
                 .store()
                 .search_words(&match_query(&words), WORD_CANDIDATES)
                 .await?;
+            let kept = found.into_iter().filter(|doc| filter.keeps(doc)).collect();
             lists.push(
-                found
+                self.in_room(kept, filter)
+                    .await?
                     .iter()
-                    .filter(|doc| filter.keeps(doc))
                     .take(EACH)
                     .map(|doc| doc.id)
                     .collect(),
@@ -943,8 +1000,10 @@ impl RecallService {
             .as_ref()
             .is_some_and(|query| vectors.is_empty() || query.len() == vectors.dimension());
         if let Some(query_vector) = query_vector.filter(|_| meaning) {
-            let narrow =
-                filter.source.is_some() || filter.since.is_some() || filter.until.is_some();
+            let narrow = filter.source.is_some()
+                || filter.since.is_some()
+                || filter.until.is_some()
+                || filter.room.is_some();
             let scored = Arc::clone(&vectors);
             let near = tokio::task::spawn_blocking(move || {
                 if narrow {
@@ -961,21 +1020,24 @@ impl RecallService {
                     break;
                 }
                 let chunk: Vec<i64> = chunk.iter().map(|(id, _)| *id).collect();
-                let docs = self.store().docs(&chunk).await?;
-                for id in chunk {
+                let mut docs = self.store().docs(&chunk).await?;
+                let kept: Vec<Doc> = chunk
+                    .iter()
+                    .filter_map(|id| docs.remove(id))
+                    .filter(|doc| filter.keeps(doc))
+                    .collect();
+                for doc in self.in_room(kept, filter).await? {
                     if ids.len() >= EACH {
                         break;
                     }
-                    if docs.get(&id).is_some_and(|doc| filter.keeps(doc)) {
-                        ids.push(id);
-                    }
+                    ids.push(doc.id);
                 }
             }
             lists.push(ids);
         }
         let ranked = emberhut_core::memory::recall::fuse(&lists);
         let docs = self.store().docs(&ranked).await?;
-        let hits = fuse_and_dedup(&lists, &docs, limit);
+        let hits = fuse_and_dedup(&lists, &docs, limit, self.now());
         if let Some(memory) = self.inner.memory.get() {
             memory.record_search_observed();
         }
@@ -984,6 +1046,110 @@ impl RecallService {
             meaning,
             indexed: self.store().count().await?,
             embedded: vectors.len(),
+        })
+    }
+}
+
+impl RecallService {
+    /// A search of past episodes for a turn being prepared ([`EpisodeQuery`]): the index as it
+    /// is (not brought up to date first), the words and the meaning searched at once, the
+    /// meaning given up (words alone, `degraded`) when the model hasn't answered within the
+    /// query's `embed_budget` or the vectors aren't loaded yet. Each hit has its fused score
+    /// (with recency), how it was found, and a chat piece's room.
+    ///
+    /// # Errors
+    ///
+    /// [`RecallError::Database`].
+    pub async fn search_episodes(
+        &self,
+        query: &EpisodeQuery,
+    ) -> Result<EpisodeSearch, RecallError> {
+        let wanted = |doc: &Doc| query.sources.is_empty() || query.sources.contains(&doc.source);
+        let words = query_words(&query.query);
+        let vectors = self.snapshot().filter(|vectors| !vectors.is_empty());
+        let has_vectors = vectors.is_some();
+        let has_model = self.inner.parts.embedder.name() != "unnamed";
+        let word_search = async {
+            if words.is_empty() {
+                return Ok(Vec::new());
+            }
+            self.store()
+                .search_words(&match_query(&words), WORD_CANDIDATES)
+                .await
+        };
+        let meaning_search = async {
+            vectors.as_ref()?;
+            let asked = vec![embed_query(&query.query)];
+            tokio::time::timeout(query.embed_budget, self.inner.parts.embedder.embed(&asked))
+                .await
+                .ok()?
+                .ok()?
+                .into_iter()
+                .next()
+                .map(normalised)
+        };
+        let (found_words, query_vector) = tokio::join!(word_search, meaning_search);
+
+        let mut docs: HashMap<i64, Doc> = HashMap::new();
+        let mut word_list = Vec::new();
+        for doc in found_words? {
+            if word_list.len() >= EACH {
+                break;
+            }
+            if wanted(&doc) {
+                word_list.push(doc.id);
+                docs.insert(doc.id, doc);
+            }
+        }
+        let found_by_words: HashSet<i64> = word_list.iter().copied().collect();
+        let mut lists = vec![word_list];
+        let mut closeness: HashMap<i64, f32> = HashMap::new();
+        let meaning = match (query_vector, vectors) {
+            (Some(asked), Some(vectors)) if asked.len() == vectors.dimension() => {
+                let near =
+                    tokio::task::spawn_blocking(move || vectors.nearest(&asked, NEAR_CANDIDATES))
+                        .await
+                        .unwrap_or_default();
+                let ids: Vec<i64> = near.iter().map(|(id, _)| *id).collect();
+                let mut near_docs = self.store().docs(&ids).await?;
+                let mut near_list = Vec::new();
+                for (id, close) in near {
+                    if near_list.len() >= EACH {
+                        break;
+                    }
+                    if let Some(doc) = near_docs.remove(&id)
+                        && wanted(&doc)
+                    {
+                        near_list.push(id);
+                        closeness.insert(id, close);
+                        docs.insert(id, doc);
+                    }
+                }
+                lists.push(near_list);
+                true
+            }
+            _ => false,
+        };
+        let ranked = rank_and_dedup(&lists, &docs, query.limit, self.now());
+        let mut rooms = self.rooms_of(ranked.iter().map(|(doc, _)| doc)).await?;
+        let hits = ranked
+            .into_iter()
+            .map(|(doc, score)| {
+                let room = rooms.remove(&doc.id);
+                EpisodeHit {
+                    word_hit: found_by_words.contains(&doc.id),
+                    closeness: closeness.get(&doc.id).copied(),
+                    room: room.as_ref().map(|(room, _)| *room),
+                    room_name: room.map(|(_, name)| name),
+                    score,
+                    doc,
+                }
+            })
+            .collect();
+        Ok(EpisodeSearch {
+            hits,
+            meaning,
+            degraded: !meaning && (has_vectors || has_model),
         })
     }
 }

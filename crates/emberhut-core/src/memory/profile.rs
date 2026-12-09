@@ -70,9 +70,8 @@ fn chosen_first(facts: &mut [&Fact]) {
     });
 }
 
-/// The lines of `facts` that fit in `budget` tokens, chosen as [`chosen_first`] orders them and
-/// shown under their categories' names in [`CATEGORIES`]' order; empty when none fits.
-fn within(mut facts: Vec<&Fact>, budget: usize) -> String {
+/// The facts of `facts` that fit in `budget` tokens, chosen as [`chosen_first`] orders them.
+fn fitting(mut facts: Vec<&Fact>, budget: usize) -> Vec<&Fact> {
     chosen_first(&mut facts);
     let mut spent = 0;
     let mut kept: Vec<&Fact> = Vec::new();
@@ -84,6 +83,13 @@ fn within(mut facts: Vec<&Fact>, budget: usize) -> String {
         spent += cost;
         kept.push(fact);
     }
+    kept
+}
+
+/// The lines of `facts` that fit in `budget` tokens ([`fitting`]), shown under their
+/// categories' names in [`CATEGORIES`]' order; empty when none fits.
+fn within(facts: Vec<&Fact>, budget: usize) -> String {
+    let kept = fitting(facts, budget);
     let mut out = Vec::new();
     for category in CATEGORIES {
         let lines: Vec<String> = kept
@@ -105,24 +111,19 @@ fn heading(category: &str) -> String {
     })
 }
 
-/// The profile of `facts` on `day`, within [`PROFILE_TOKENS`]: the facts every room shares
-/// (none of a project's unless pinned).
-#[must_use]
-pub fn profile(facts: &[Fact], day: &str) -> String {
-    let shared: Vec<&Fact> = facts
+/// The facts every room shares on `day` (none of a project's unless pinned).
+fn shared<'a>(facts: &'a [Fact], day: &str) -> Vec<&'a Fact> {
+    facts
         .iter()
         .filter(|fact| eligible(fact, day))
         .filter(|fact| fact.project.is_none() || fact.profile.as_deref() == Some("pin"))
-        .collect();
-    within(shared, PROFILE_TOKENS)
+        .collect()
 }
 
-/// The slice of `facts` that belong to `project` (its name, any spelling), within
-/// [`SLICE_TOKENS`].
-#[must_use]
-pub fn slice(facts: &[Fact], project: &str, day: &str) -> String {
+/// The facts of `project` (its name, any spelling) on `day`.
+fn own<'a>(facts: &'a [Fact], project: &str, day: &str) -> Vec<&'a Fact> {
     let wanted = plain(project);
-    let own: Vec<&Fact> = facts
+    facts
         .iter()
         .filter(|fact| eligible(fact, day))
         .filter(|fact| {
@@ -130,8 +131,40 @@ pub fn slice(facts: &[Fact], project: &str, day: &str) -> String {
                 .as_deref()
                 .is_some_and(|name| plain(name) == wanted)
         })
-        .collect();
-    within(own, SLICE_TOKENS)
+        .collect()
+}
+
+/// The profile of `facts` on `day`, within [`PROFILE_TOKENS`]: the facts every room shares
+/// (none of a project's unless pinned).
+#[must_use]
+pub fn profile(facts: &[Fact], day: &str) -> String {
+    within(shared(facts, day), PROFILE_TOKENS)
+}
+
+/// The ids of the facts [`profile()`] shows on `day`, so what the prompt already carries is not
+/// said again.
+#[must_use]
+pub fn profile_ids(facts: &[Fact], day: &str) -> Vec<String> {
+    fitting(shared(facts, day), PROFILE_TOKENS)
+        .into_iter()
+        .map(|fact| fact.id.clone())
+        .collect()
+}
+
+/// The slice of `facts` that belong to `project` (its name, any spelling), within
+/// [`SLICE_TOKENS`].
+#[must_use]
+pub fn slice(facts: &[Fact], project: &str, day: &str) -> String {
+    within(own(facts, project, day), SLICE_TOKENS)
+}
+
+/// The ids of the facts [`slice()`] shows for `project` on `day`.
+#[must_use]
+pub fn slice_ids(facts: &[Fact], project: &str, day: &str) -> Vec<String> {
+    fitting(own(facts, project, day), SLICE_TOKENS)
+        .into_iter()
+        .map(|fact| fact.id.clone())
+        .collect()
 }
 
 /// The profile's file: a heading, a line on what it is, then the profile.
@@ -189,6 +222,18 @@ mod tests {
         assert_eq!(
             slice(&facts, "oak SHELF", "2026-11-28"),
             "Projects:\n- shelf: Oak, 120 cm [projects/shelf]"
+        );
+        assert_eq!(
+            profile_ids(&facts, "2026-11-28"),
+            vec!["health/allergy".to_owned(), "people/sami".to_owned()]
+        );
+        assert_eq!(
+            slice_ids(&facts, "oak SHELF", "2026-11-28"),
+            vec!["projects/shelf".to_owned()]
+        );
+        assert_eq!(
+            slice_ids(&facts, "Other", "2026-11-28"),
+            Vec::<String>::new()
         );
 
         let many: Vec<Fact> = (0..400)

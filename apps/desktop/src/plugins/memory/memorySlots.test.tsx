@@ -53,7 +53,8 @@ function makeSummary(overrides?: Partial<MemorySummaryResponse>): MemorySummaryR
       afterTurnLearningEnabled: true,
       signalObservationEnabled: true,
       autoMatchFacts: true,
-      contextTokenBudget: 320,
+      autoMatchEpisodes: true,
+      contextTokenBudget: 640,
     },
     facts: {
       total: 8,
@@ -89,6 +90,7 @@ function makeSummary(overrides?: Partial<MemorySummaryResponse>): MemorySummaryR
     taskEventsObserved: 2,
     signalEventsObserved: 1,
     searchesObserved: 1,
+    episodesPushed: 0,
     activeCues: [
       {
         cueId: "cue-dentist",

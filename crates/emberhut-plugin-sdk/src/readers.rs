@@ -2,12 +2,13 @@
 //! `CalendarReader`, `MemoryReader`, `HealthReader`, `DarkStatusReader`).
 
 use std::fmt;
+use std::time::Duration;
 
 use emberhut_api::health_today::HealthToday;
 use emberhut_core::memory::facts::Fact;
 use emberhut_core::memory::forget::Tombstone;
 use emberhut_core::memory::learning::{Correction, Lesson, Trial};
-use emberhut_core::memory::recall::{Filter, Found};
+use emberhut_core::memory::recall::{Doc, Filter, Found};
 use emberhut_core::task::{ProjectId, Status, TaskId};
 use emberhut_core::{MessageId, RoomId};
 use futures_util::future::BoxFuture;
@@ -172,6 +173,52 @@ pub struct RecallIndexStats {
     pub embed_model: Option<String>,
 }
 
+/// A bounded search of past episodes (what was said in chats, sessions, tasks and notes) run
+/// while a turn is being prepared: it must answer within `budget`, and gives up on the meaning
+/// search (searching words alone) when the embedding model hasn't answered within
+/// `embed_budget`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EpisodeQuery {
+    /// What to look for.
+    pub query: String,
+    /// At most this many hits.
+    pub limit: usize,
+    /// Only these kinds of piece (`emberhut_core::memory::recall::source`); empty: every kind.
+    pub sources: Vec<String>,
+    /// The whole search's time.
+    pub budget: Duration,
+    /// The embedding model's time, within `budget`.
+    pub embed_budget: Duration,
+}
+
+/// A piece an [`EpisodeQuery`] found, with how and how well.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EpisodeHit {
+    /// The piece.
+    pub doc: Doc,
+    /// Its fused rank score, with its recency boost (`fuse_with_recency`).
+    pub score: f64,
+    /// The word search found it.
+    pub word_hit: bool,
+    /// How close its meaning is to the query's (a cosine), when the meaning search found it.
+    pub closeness: Option<f32>,
+    /// The room a chat piece was said in.
+    pub room: Option<RoomId>,
+    /// That room's name.
+    pub room_name: Option<String>,
+}
+
+/// What an [`EpisodeQuery`] found.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EpisodeSearch {
+    /// The hits, best first.
+    pub hits: Vec<EpisodeHit>,
+    /// The meaning search ran.
+    pub meaning: bool,
+    /// The meaning search was skipped: the model was slow, unreachable or not ready.
+    pub degraded: bool,
+}
+
 /// Read-only access to memory facts, rules, tombstones, and recall, injected on `PluginContext`
 /// for `Capability::ReadMemory`.
 pub trait MemoryReader: Send + Sync + fmt::Debug {
@@ -211,6 +258,14 @@ pub trait MemoryReader: Send + Sync + fmt::Debug {
                 embedded: 0,
             })
         })
+    }
+
+    /// Searches past episodes within the query's time budget (none found by default).
+    fn search_episodes<'a>(
+        &'a self,
+        _query: &'a EpisodeQuery,
+    ) -> BoxFuture<'a, Result<EpisodeSearch, PluginError>> {
+        Box::pin(async { Ok(EpisodeSearch::default()) })
     }
 
     /// Reads current recall index counts and embedding model metadata.

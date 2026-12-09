@@ -371,6 +371,7 @@ mod tests {
             message_id: MessageId::new(1),
             prompt_preview: "hello".to_owned(),
             active_task_id: Some(TaskId::new(42)),
+            project: None,
             remaining_token_budget: 80,
         };
         assert!(build_context_frame(&input, &[], &[], 400).is_none());

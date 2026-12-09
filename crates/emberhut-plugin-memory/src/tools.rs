@@ -132,6 +132,9 @@ pub(crate) struct MemoryRecallSearchArgs {
     /// Optional upper date/time bound (`YYYY-MM-DD` or RFC 3339).
     #[garde(length(min = 1, max = 64))]
     until: Option<String>,
+    /// Only the chat said in this room (its id).
+    #[garde(range(min = 1))]
+    room_id: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -163,6 +166,7 @@ impl PluginTool for MemoryRecallSearchTool {
                     since: args.since,
                     until: args.until,
                     without_notes: Some(ctx.worker.is_some()),
+                    room_id: args.room_id,
                 })
                 .await
                 .map_err(map_tool_err)?;
@@ -254,6 +258,9 @@ pub(crate) struct MemoryConfigureArgs {
     /// Enable or disable prompt-to-fact keyword matching.
     #[garde(skip)]
     auto_match_facts: Option<bool>,
+    /// Enable or disable recalling matching past conversations into turns.
+    #[garde(skip)]
+    auto_match_episodes: Option<bool>,
     /// Maximum token budget (`64..=1200`) for memory `before_turn_context` frames.
     #[garde(range(min = 64, max = 1200))]
     context_token_budget: Option<u32>,
@@ -271,7 +278,7 @@ impl PluginTool for MemoryConfigureTool {
 
     fn description(&self) -> &'static str {
         "Update Memory plugin switches (turnContextEnabled, afterTurnLearningEnabled, \
-         signalObservationEnabled, autoMatchFacts) or contextTokenBudget."
+         signalObservationEnabled, autoMatchFacts, autoMatchEpisodes) or contextTokenBudget."
     }
 
     fn call<'a>(
@@ -287,6 +294,7 @@ impl PluginTool for MemoryConfigureTool {
                     after_turn_learning_enabled: args.after_turn_learning_enabled,
                     signal_observation_enabled: args.signal_observation_enabled,
                     auto_match_facts: args.auto_match_facts,
+                    auto_match_episodes: args.auto_match_episodes,
                     context_token_budget: args.context_token_budget,
                 })
                 .await

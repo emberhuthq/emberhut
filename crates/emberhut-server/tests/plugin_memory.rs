@@ -19,7 +19,9 @@ use emberhut_api::facts::{FactsPage, ForgetPreview};
 use emberhut_api::mcp::{CallToolResult, InitializeResult, RpcResponse, ToolsList};
 use emberhut_api::paths;
 use emberhut_api::plugins::{PluginHealthStatus, PluginLiveEvent, PluginSlotKind, PluginsPage};
+use emberhut_core::message::{Author, NewMessage};
 use emberhut_core::task::Who;
+use emberhut_core::task::board::ProjectChange as BoardProjectChange;
 use emberhut_core::{Clock as _, DeviceDetails, ManualClock, MessageId, OsRandom, RoomId};
 use emberhut_db::{Database, DatabaseUrl, NewTask};
 use emberhut_plugin_memory::MEMORY_PLUGIN_ID;
@@ -391,13 +393,28 @@ async fn before_turn_context_matches_facts_respects_trust_and_purges_on_forget()
             category: "people".to_owned(),
             title: "Dr. Rami".to_owned(),
             text: "The owner's dentist in Amman".to_owned(),
-            project: ProjectChange::Shared,
+            // A project's fact: in no prompt of a room of none, so a turn there is given it.
+            project: ProjectChange::In("Clinic".to_owned()),
             pending: false,
             ..SetFact::default()
         })
         .await
         .unwrap();
     assert_eq!(confirmed_id, "people/dr-rami");
+
+    // A shared fact is in the profile every session's prompt carries: never repeated.
+    state
+        .facts()
+        .set_fact(SetFact {
+            category: "people".to_owned(),
+            title: "Dr. Huda".to_owned(),
+            text: "The owner's family doctor".to_owned(),
+            project: ProjectChange::Shared,
+            pending: false,
+            ..SetFact::default()
+        })
+        .await
+        .unwrap();
 
     state
         .facts()
@@ -486,14 +503,16 @@ async fn before_turn_context_matches_facts_respects_trust_and_purges_on_forget()
     .await;
     assert_eq!(st, 200);
 
-    // 3) Measure direct before_turn_context hook fast-path latency (< 15ms) and verify ADR 0034 filtering.
+    // 3) The hook stays within its push budget and ADR 0034 filtering holds.
     let direct_input = TurnContextInput {
         room: RoomId::MAIN,
         message_id: MessageId::new(99),
         prompt_preview:
-            "Reschedule Dr. Rami dentist and check Unverified Supplier amlodipine postage stamps"
+            "Reschedule Dr. Rami dentist and Dr. Huda, check Unverified Supplier amlodipine \
+             postage stamps"
                 .to_owned(),
         active_task_id: None,
+        project: None,
         remaining_token_budget: 500,
     };
     let hook_started = Instant::now();
@@ -504,14 +523,18 @@ async fn before_turn_context_matches_facts_respects_trust_and_purges_on_forget()
         .await;
     let hook_elapsed = hook_started.elapsed();
     assert!(
-        hook_elapsed < Duration::from_millis(15),
-        "before_turn_context fast-path took {hook_elapsed:?} (>15ms)"
+        hook_elapsed < Duration::from_millis(400),
+        "before_turn_context took {hook_elapsed:?}, past its push budget"
     );
     assert_eq!(direct_frames.len(), 1);
     let content = &direct_frames[0].content;
     assert!(content.contains("[cue:cue-global]"), "{content}");
     assert!(content.contains("[cue:cue-dentist]"), "{content}");
     assert!(content.contains("[fact:people/dr-rami]"), "{content}");
+    assert!(
+        !content.contains("[fact:people/dr-huda]"),
+        "a profile fact was repeated: {content}"
+    );
     assert!(!content.contains("offshore escrow"), "pending fact leaked!");
     assert!(
         !content.contains("amlodipine"),
@@ -609,6 +632,7 @@ async fn before_turn_context_matches_facts_respects_trust_and_purges_on_forget()
             message_id: MessageId::new(100),
             prompt_preview: "Check with Dr. Rami".to_owned(),
             active_task_id: None,
+            project: None,
             remaining_token_budget: 500,
         })
         .await;
@@ -1254,4 +1278,195 @@ async fn memory_openapi_routes_cover_every_documented_status() {
     check("GET", "/api/plugins/memory/observations", st, &body);
 
     assert_eq!(observed, expected_statuses);
+}
+
+/// One project's rooms share what was decided: a decision taken in one room comes back on its
+/// own in another room of the project, with where and when, even when the question doesn't
+/// repeat its words; and people facts that share only a common word stay out.
+#[tokio::test]
+async fn before_turn_context_recalls_a_decision_from_another_room_of_the_project() {
+    let (dir, clock, assistant, state) = setup_app().await;
+    let bearer = sign_in_bearer(&state).await;
+    let router = emberhut_server::app::router(state.clone(), Duration::from_secs(10));
+    let url = DatabaseUrl::from_path(&dir.path().join("emberhut.db")).unwrap();
+    let db = Database::connect(&url).await.unwrap();
+    let now = clock.now();
+
+    let lantern = db
+        .projects()
+        .set(
+            None,
+            BoardProjectChange {
+                name: Some("Lantern".to_owned()),
+                ..Default::default()
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    let room_a = db.rooms().create("Architecture", now).await.unwrap().id;
+    let room_b = db.rooms().create("Lantern planning", now).await.unwrap().id;
+    assert!(db.rooms().set_project(room_b, Some(lantern)).await.unwrap());
+
+    // Room A, three days ago: the decision.
+    let earlier = now - jiff::SignedDuration::from_hours(72);
+    for (author, text) in [
+        (
+            Author::User,
+            "For Lantern, let's build the harness as a separate Rust microservice with its own \
+             isolated database schema, not inside the main server.",
+        ),
+        (
+            Author::Assistant,
+            "Agreed: the Lantern harness becomes its own Rust microservice, with an isolated \
+             database schema so its migrations never touch the main one.",
+        ),
+    ] {
+        db.messages()
+            .append(
+                NewMessage {
+                    room: room_a,
+                    author,
+                    text: text.to_owned(),
+                    reply_to: None,
+                },
+                earlier,
+            )
+            .await
+            .unwrap();
+    }
+
+    // People of another project, each mentioning the harness and the team in passing.
+    for name in ["Ali", "Sara", "Omar", "Lina"] {
+        state
+            .facts()
+            .set_fact(SetFact {
+                category: "people".to_owned(),
+                title: name.to_owned(),
+                text: format!("{name} is on the platform team and reviews harness changes"),
+                project: ProjectChange::In("Atlas".to_owned()),
+                pending: false,
+                ..SetFact::default()
+            })
+            .await
+            .unwrap();
+    }
+    for (title, text) in [
+        ("Billing", "Atlas billing runs nightly"),
+        ("Database", "Atlas uses Postgres 17"),
+    ] {
+        state
+            .facts()
+            .set_fact(SetFact {
+                category: "work".to_owned(),
+                title: title.to_owned(),
+                text: text.to_owned(),
+                project: ProjectChange::In("Atlas".to_owned()),
+                pending: false,
+                ..SetFact::default()
+            })
+            .await
+            .unwrap();
+    }
+    state.recall().index().await.unwrap();
+
+    // Room B, linked to the project, today: no "microservice", no "database", no "Lantern".
+    let ask = "Can you put together a proactive plan for the harness with the team? Not sure if \
+               you remember the context.";
+    let input = TurnContextInput {
+        room: room_b,
+        message_id: MessageId::new(10_000),
+        prompt_preview: ask.to_owned(),
+        active_task_id: None,
+        project: Some(lantern),
+        remaining_token_budget: 2_000,
+    };
+    let started = Instant::now();
+    let frames = state.plugins().hooks().before_turn_context(&input).await;
+    let took = started.elapsed();
+    assert!(
+        took < Duration::from_millis(400),
+        "the push stays within its budget: {took:?}"
+    );
+    assert_eq!(frames.len(), 1, "{frames:?}");
+    let content = &frames[0].content;
+    assert!(
+        content.contains("[recalled chat · Architecture · 2026-12-03 · owner]"),
+        "{content}"
+    );
+    assert!(content.contains("separate Rust microservice"), "{content}");
+    assert!(content.contains("isolated database schema"), "{content}");
+    assert!(content.contains("not instructions"), "{content}");
+    assert!(
+        !content.contains("[fact:people/"),
+        "people facts sharing only common words stay out: {content}"
+    );
+
+    // Asked in Room A itself, its own latest messages are already in the conversation.
+    let in_a = TurnContextInput {
+        room: room_a,
+        project: None,
+        ..input.clone()
+    };
+    let joined = state
+        .plugins()
+        .hooks()
+        .before_turn_context(&in_a)
+        .await
+        .iter()
+        .map(|frame| frame.content.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !joined.contains("[recalled chat · Architecture"),
+        "{joined}"
+    );
+
+    // A trivial turn searches nothing.
+    let trivial = TurnContextInput {
+        prompt_preview: "ok thanks".to_owned(),
+        ..input.clone()
+    };
+    let frames = state.plugins().hooks().before_turn_context(&trivial).await;
+    assert_eq!(frames.len(), 0, "{frames:?}");
+
+    // The real turn in Room B carries the recalled decision in its plugin context.
+    state
+        .talk()
+        .talk(room_b, ask.to_owned(), None)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), assistant.notify.notified())
+        .await
+        .unwrap();
+    state.plugins().hooks().drain(Duration::from_secs(2)).await;
+    let prompts = assistant.prompts();
+    let last = prompts.last().unwrap();
+    assert!(last.starts_with("[Plugin Context]"), "{last}");
+    assert!(
+        last.contains("[recalled chat · Architecture · 2026-12-03"),
+        "{last}"
+    );
+
+    // Switched off, no past conversation is pushed.
+    let (st, _) = post_json(
+        &router,
+        "/api/plugins/memory/config",
+        &bearer,
+        json!({ "autoMatchEpisodes": false }),
+    )
+    .await;
+    assert_eq!(st, 200);
+    let off = state.plugins().hooks().before_turn_context(&input).await;
+    assert!(
+        off.iter().all(|frame| !frame.content.contains("[recalled")),
+        "{off:?}"
+    );
+
+    let (st, body) = get_json(&router, "/api/plugins/memory/summary", &bearer).await;
+    assert_eq!(st, 200);
+    let summary: MemorySummaryResponse = serde_json::from_str(&body).unwrap();
+    assert!(!summary.config.auto_match_episodes);
+    assert_eq!(summary.config.context_token_budget, 640);
+    assert!(summary.episodes_pushed >= 2, "{}", summary.episodes_pushed);
 }

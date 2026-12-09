@@ -20,8 +20,16 @@ pub struct MemoryConfigView {
     pub signal_observation_enabled: bool,
     /// Whether `before_turn_context` auto-matches eligible confirmed facts against turn prompts.
     pub auto_match_facts: bool,
+    /// Whether `before_turn_context` recalls past conversations from other rooms, sessions,
+    /// tasks and notes that match the turn (absent in older settings: on).
+    #[serde(default = "default_on")]
+    pub auto_match_episodes: bool,
     /// Maximum token ceiling (`64..=1200`) reserved for memory turn-context frames.
     pub context_token_budget: u32,
+}
+
+const fn default_on() -> bool {
+    true
 }
 
 /// Partial update request for `POST /api/plugins/memory/config`.
@@ -40,6 +48,9 @@ pub struct MemoryConfigUpdateRequest {
     /// Enable or disable automatic prompt-to-fact matching in `before_turn_context`.
     #[garde(skip)]
     pub auto_match_facts: Option<bool>,
+    /// Enable or disable recalling matching past conversations in `before_turn_context`.
+    #[garde(skip)]
+    pub auto_match_episodes: Option<bool>,
     /// Prompt token ceiling (`64..=1200`) for memory `before_turn_context` frames.
     #[garde(range(min = 64, max = 1200))]
     pub context_token_budget: Option<u32>,
@@ -231,6 +242,9 @@ pub struct MemorySummaryResponse {
     pub signal_events_observed: u64,
     /// Total recall searches observed in this process.
     pub searches_observed: u64,
+    /// Total past-conversation snippets recalled into turns in this process.
+    #[serde(default)]
+    pub episodes_pushed: u64,
     /// Curated cues, highest priority first.
     pub active_cues: Vec<MemoryCueView>,
     /// Recent observations, newest first.
@@ -291,6 +305,9 @@ pub struct MemoryRecallSearchRequest {
     /// Whether to exclude owner quick notes from results.
     #[garde(skip)]
     pub without_notes: Option<bool>,
+    /// Only the chat said in this room (its id).
+    #[garde(range(min = 1))]
+    pub room_id: Option<i64>,
 }
 
 /// Single ranked hit returned by `POST /api/plugins/memory/search`.

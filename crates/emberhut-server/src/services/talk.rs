@@ -2069,19 +2069,13 @@ impl TalkService {
         if !hooks.has_before_turn_context_hooks() {
             return prompt;
         }
-        let active_task_id = self
-            .inner
-            .rooms
-            .get(room)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|room_row| room_row.task);
+        let room_row = self.inner.rooms.get(room).await.ok().flatten();
         let input = emberhut_plugin_sdk::TurnContextInput {
             room,
             message_id,
             prompt_preview,
-            active_task_id,
+            active_task_id: room_row.as_ref().and_then(|room_row| room_row.task),
+            project: room_row.and_then(|room_row| room_row.project),
             remaining_token_budget: 2_000,
         };
         let frames = hooks.before_turn_context(&input).await;

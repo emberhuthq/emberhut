@@ -607,6 +607,7 @@ async fn health_plugin_e2e_separation_walks_hooks_mcp_and_sse() {
         message_id: MessageId::new(1),
         prompt_preview: "Check CI workflow".to_owned(),
         active_task_id: None,
+        project: None,
         remaining_token_budget: 256,
     };
     let t0 = Instant::now();

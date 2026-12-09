@@ -67,6 +67,9 @@ pub(crate) struct RecallArgs {
     /// Only pieces at or before this (an ISO date or instant).
     #[garde(length(max = 64))]
     until: Option<String>,
+    /// Only the chat said in this room (its id).
+    #[garde(range(min = 1))]
+    room: Option<i64>,
 }
 
 impl Tool for Recall {
@@ -83,7 +86,7 @@ impl Tool for Recall {
          diary). For what isn't in your facts (\"what did we decide about X\", \"when did they \
          mention Y\"). Each hit has its date, source and where to read more (a transcript \
          path:line: sed -n '<line>p' <path>). source: session, summary, chat, task, fact, voice \
-         or note. since/until: ISO dates. Ask in the language the pieces were written in \
+         or note. since/until: ISO dates. room: a room's id, for only the chat said there. Ask in the language the pieces were written in \
          (translate a question; search words as they were written)."
     }
 
@@ -93,6 +96,7 @@ impl Tool for Recall {
             since: args.since.as_deref().and_then(read_bound),
             until: args.until.as_deref().and_then(read_bound),
             without_notes: false,
+            room: args.room.map(emberhut_core::RoomId::new),
         };
         let found = ctx
             .app

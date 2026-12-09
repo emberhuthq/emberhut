@@ -25,7 +25,7 @@ impl BeforeTurnContextHook for MemoryHooks {
         &'a self,
         input: &'a TurnContextInput,
     ) -> BoxFuture<'a, Result<Vec<ContextFrame>, PluginError>> {
-        Box::pin(async move { Ok(self.service.before_turn_context_sync(input)) })
+        Box::pin(async move { Ok(self.service.before_turn_context(input).await) })
     }
 }
 
