@@ -1,4 +1,4 @@
-import type { ChatMsg, ChatQuote, QuoteInput } from "@/api/types.ts";
+import type { ChatFile, ChatMsg, ChatQuote, QuoteInput } from "@/api/types.ts";
 import { MAX_REPLY_QUOTES, QUOTE_COMMENT_MAX, REPLY_QUOTE_MAX } from "@/api/wire.ts";
 import { normalizeQuoteExcerpt } from "./quoteSelection.ts";
 
@@ -106,4 +106,39 @@ export function messageQuotesOf(message: Pick<ChatMsg, "reply" | "quotes">): Cha
     return [message.reply];
   }
   return [];
+}
+
+const QUEUED_PREVIEW_LENGTH = 140;
+
+/** Each of `parts` made one line, the blank ones left out. */
+function oneLines(parts: readonly (string | null | undefined)[]): string[] {
+  return parts.map((part) => (part ?? "").replace(/\s+/g, " ").trim()).filter((line) => line !== "");
+}
+
+/**
+ * The queued tray's one-line snippet of a message, as the server words it: its text; with none,
+ * what it says on its quotes; else what it quotes; else its files. Cut at a word, ending with `…`.
+ */
+export function queuedPreviewOf(text: string, quotes: readonly ChatQuote[], files: readonly ChatFile[]): string {
+  const [body] = oneLines([text]);
+  const comments = oneLines(quotes.map((q) => q.comment));
+  const excerpts = oneLines(quotes.map((q) => q.text));
+  const line =
+    body ??
+    (comments.length > 0
+      ? comments.join(" · ")
+      : excerpts.length > 0
+        ? excerpts.map((e) => `\u201c${e}\u201d`).join(" ")
+        : files.length === 0
+          ? ""
+          : files.length > 1
+            ? `Sent ${files.length} files`
+            : files[0]!.kind === "image"
+              ? "Sent a picture"
+              : "Sent a file");
+  const chars = [...line];
+  if (chars.length <= QUEUED_PREVIEW_LENGTH) return line;
+  const cut = chars.slice(0, QUEUED_PREVIEW_LENGTH).join("");
+  const space = cut.search(/\s\S*$/);
+  return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }

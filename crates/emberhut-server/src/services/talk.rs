@@ -1044,7 +1044,7 @@ impl TalkService {
     ) {
         let meta = QueuedUserMeta {
             id: said.id,
-            text: queued_preview(&said.text, &files),
+            text: queued_preview(&said.text, resolved_quotes, &files),
             at: crate::convert::timestamp_to_api(said.created_at),
         };
         let ticket = self.enqueue_turn(room, Some(meta), mode);
@@ -2815,14 +2815,45 @@ fn sent_files(files: &[Attachment]) -> String {
     }
 }
 
-/// Short single-line snippet of a user message for the queued messages tray.
-fn queued_preview(text: &str, files: &[Attachment]) -> String {
+/// Short single-line snippet of a user message for the queued messages tray: its text; with
+/// none, what it says on its quotes; else what it quotes; else its files. Never blank for a
+/// message that could be sent.
+fn queued_preview(text: &str, quotes: &[(Message, ReplyQuote)], files: &[Attachment]) -> String {
     let single_line = crate::services::chat::one_line(text);
-    if single_line.is_empty() && !files.is_empty() {
+    let comments = one_lines(
+        quotes
+            .iter()
+            .filter_map(|(_, quote)| quote.comment.as_deref()),
+    );
+    let excerpts = one_lines(
+        quotes
+            .iter()
+            .map(|(quoted, quote)| quote.excerpt.as_deref().unwrap_or(&quoted.text)),
+    );
+    let line = if !single_line.is_empty() {
+        single_line
+    } else if !comments.is_empty() {
+        comments.join(" \u{b7} ")
+    } else if !excerpts.is_empty() {
+        excerpts
+            .iter()
+            .map(|excerpt| format!("\u{201c}{excerpt}\u{201d}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else if !files.is_empty() {
         sent_files(files)
     } else {
-        emberhut_core::message::preview(&single_line, QUEUED_PREVIEW_LENGTH)
-    }
+        String::new()
+    };
+    emberhut_core::message::preview(&line, QUEUED_PREVIEW_LENGTH)
+}
+
+/// The non-blank `parts`, each made one line.
+fn one_lines<'a>(parts: impl Iterator<Item = &'a str>) -> Vec<String> {
+    parts
+        .map(crate::services::chat::one_line)
+        .filter(|line| !line.is_empty())
+        .collect()
 }
 
 /// A turn's place in its room, given back when the turn ends (or is dropped).
@@ -3082,5 +3113,98 @@ mod tests {
         );
         assert!(any_comment(&quotes));
         assert!(!any_comment(&quotes[1..3]));
+    }
+
+    fn picture() -> Attachment {
+        Attachment {
+            file: StoredFile {
+                id: FileId::new(1),
+                stored_name: "1.png".to_owned(),
+                name: "shot.png".to_owned(),
+                kind: FileKind::Image,
+                size: 10,
+                created_at: Timestamp::from_second(1_800_000_000).unwrap(),
+            },
+            path: std::path::PathBuf::from("1.png"),
+        }
+    }
+
+    #[test]
+    fn queued_preview_shows_a_lone_quote_comment_when_the_text_is_blank() {
+        let plan = msg(1, Author::Assistant, "Plan: ship on Friday.");
+        let quotes = [(
+            plan.clone(),
+            commented(&plan, Some("ship on Friday"), "  why not\n Thursday?  "),
+        )];
+        assert_eq!(queued_preview("  \n ", &quotes, &[]), "why not Thursday?");
+    }
+
+    #[test]
+    fn queued_preview_joins_every_quote_comment_and_skips_blank_ones() {
+        let first = msg(
+            1,
+            Author::Assistant,
+            "Plan: ship on Friday. Then write the docs.",
+        );
+        let second = msg(2, Author::Assistant, "Second whole answer.");
+        let quotes = [
+            (
+                first.clone(),
+                commented(&first, Some("ship on Friday"), "why not Thursday?"),
+            ),
+            (
+                first.clone(),
+                commented(&first, Some("write the docs"), "   "),
+            ),
+            (second.clone(), commented(&second, None, "summarise this")),
+        ];
+        assert_eq!(
+            queued_preview("", &quotes, &[picture()]),
+            "why not Thursday? \u{b7} summarise this"
+        );
+
+        let long = "word ".repeat(60);
+        let quotes = [
+            (first.clone(), commented(&first, None, &long)),
+            (second.clone(), commented(&second, None, &long)),
+        ];
+        let shown = queued_preview("", &quotes, &[]);
+        assert!(shown.ends_with('\u{2026}'));
+        assert!(shown.chars().count() <= QUEUED_PREVIEW_LENGTH + 1);
+    }
+
+    #[test]
+    fn queued_preview_falls_back_to_what_is_quoted_then_to_the_files() {
+        let first = msg(1, Author::Assistant, "Plan: ship on Friday.");
+        let second = msg(2, Author::User, "  Whole\nmessage  ");
+        let quotes = [
+            (first.clone(), excerpt(&first, Some("ship on Friday"))),
+            (second.clone(), excerpt(&second, None)),
+        ];
+        assert_eq!(
+            queued_preview("", &quotes, &[picture()]),
+            "\u{201c}ship on Friday\u{201d} \u{201c}Whole message\u{201d}"
+        );
+
+        let silent = msg(3, Author::Assistant, "  ");
+        let quotes = [(silent.clone(), excerpt(&silent, None))];
+        assert_eq!(queued_preview("", &quotes, &[picture()]), "Sent a picture");
+        assert_eq!(
+            queued_preview("", &[], &[picture(), picture()]),
+            "Sent 2 files"
+        );
+    }
+
+    #[test]
+    fn queued_preview_keeps_the_message_text_when_there_is_some() {
+        let plan = msg(1, Author::Assistant, "Plan: ship on Friday.");
+        let quotes = [(
+            plan.clone(),
+            commented(&plan, Some("ship on Friday"), "why not Thursday?"),
+        )];
+        assert_eq!(
+            queued_preview(" Also\n check the docs ", &quotes, &[picture()]),
+            "Also check the docs"
+        );
     }
 }

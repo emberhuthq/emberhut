@@ -333,6 +333,66 @@ async fn queue_mode_preserves_fifo_updates_state_and_etag_and_clears_on_start() 
 }
 
 #[tokio::test]
+async fn a_queued_message_of_quote_comments_alone_shows_them_in_the_tray_and_its_bubble() {
+    let agent = Arc::new(QueueAssistant::default());
+    agent.hold_all(true);
+    let app = TestApp::with_agent({
+        let agent = Arc::clone(&agent);
+        move |_, _| agent
+    })
+    .await;
+    let session = app.sign_in().await;
+
+    post_talk(&app, &session, "Ship on Friday, then write the docs", None).await;
+    agent.wait_started_count(1).await;
+    let (busy, _) = get_state_with_etag(&app, &session).await;
+    let first = busy.chat.iter().rev().find(|line| line.mine).unwrap().id;
+
+    let body = json!({
+        "text": "",
+        "room": 1,
+        "quotes": [
+            { "messageId": first, "excerpt": "Ship on Friday", "comment": "  why not\nThursday?  " },
+            { "messageId": first, "excerpt": "write the docs" },
+            { "messageId": first, "comment": "and who reviews?" },
+        ],
+    });
+    let ans = app
+        .call(Call::post(paths::TALK).token(&session).json(&body))
+        .await;
+    assert_eq!(ans.status, 200, "{}", ans.text);
+
+    let (queued, _) = get_state_with_etag(&app, &session).await;
+    assert_eq!(
+        queued
+            .queued
+            .iter()
+            .map(|q| q.text.as_str())
+            .collect::<Vec<_>>(),
+        ["why not Thursday? \u{b7} and who reviews?"]
+    );
+    let sent = queued.chat.iter().rev().find(|line| line.mine).unwrap();
+    assert_eq!(sent.text, "");
+    assert_eq!(
+        sent.quotes
+            .iter()
+            .map(|q| (q.text.as_str(), q.comment.as_deref()))
+            .collect::<Vec<_>>(),
+        [
+            ("Ship on Friday", Some("why not\nThursday?")),
+            ("write the docs", None),
+            (
+                "Ship on Friday, then write the docs",
+                Some("and who reviews?")
+            ),
+        ]
+    );
+
+    agent.release_all();
+    app.settle().await;
+}
+
+#[tokio::test]
 async fn interrupt_mode_persists_cancels_cleanly_without_stopped_noise_and_supports_override() {
     let agent = Arc::new(QueueAssistant::default());
     agent.hold_all(true);

@@ -12,6 +12,7 @@ import {
   appendReplyTarget,
   hasQuoteComment,
   normalizeQuoteComment,
+  queuedPreviewOf,
   replyTargetsToChatQuotes,
   replyTargetsToQuoteInputs,
   setReplyCommentAt,
@@ -98,6 +99,38 @@ describe("per-quote comments", () => {
       ["first clause", "shorter?"],
       ["second clause", null],
     ]);
+    store.getState().dispose();
+  });
+
+  it("words a queued message by its text, else its quote comments, else what it quotes, else its files", () => {
+    const quotes = replyTargetsToChatQuotes([
+      target(101, "ship on Friday", "  why not\n Thursday?  "),
+      target(102, "write the docs", "   "),
+      target(103, null, "summarise this"),
+    ]);
+    const picture = { name: "shot.png", url: "/uploads/shot.png", kind: "image" as const };
+    expect(queuedPreviewOf(" Also\n check ", quotes, [picture])).toBe("Also check");
+    expect(queuedPreviewOf("", quotes.slice(0, 1), [])).toBe("why not Thursday?");
+    expect(queuedPreviewOf("  ", quotes, [picture])).toBe("why not Thursday? · summarise this");
+    const bare = replyTargetsToChatQuotes([target(101, "ship on Friday"), target(104, null)]);
+    expect(queuedPreviewOf("", bare, [picture])).toBe("\u201cship on Friday\u201d \u201cWhole #104\u201d");
+    expect(queuedPreviewOf("", [], [picture])).toBe("Sent a picture");
+    expect(queuedPreviewOf("", [], [picture, picture])).toBe("Sent 2 files");
+    const long = queuedPreviewOf("", replyTargetsToChatQuotes([target(101, null, "word ".repeat(60))]), []);
+    expect(long.endsWith("…")).toBe(true);
+    expect([...long].length).toBeLessThanOrEqual(141);
+  });
+
+  it("queues a comments-only message behind a busy turn under its comment, not a blank row", async () => {
+    const store = createWorkspaceStore({ demoMode: "queue" });
+    act(() => {
+      store.getState().addReplyTarget(1, target(102, "first clause", "shorter?"));
+    });
+    await act(async () => {
+      expect(await store.getState().sendMessage(1, "queue")).toBe(true);
+    });
+    expect(store.getState().queuedByRoom[1]?.at(-1)?.text).toBe("shorter?");
+    expect(store.getState().roomMessages[1]?.at(-1)?.quotes?.[0]?.comment).toBe("shorter?");
     store.getState().dispose();
   });
 

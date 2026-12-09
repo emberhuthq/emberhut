@@ -48,6 +48,7 @@ import {
   appendReplyTarget,
   hasQuoteComment,
   removeReplyTargetAt,
+  queuedPreviewOf,
   replyTargetsToChatQuotes,
   setReplyCommentAt,
   replyTargetsToQuoteInputs,
@@ -1554,7 +1555,10 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
             const existing = cur.roomMessages[roomId] ?? [];
             const nextMsgs = mergeMessagesById(existing, [newMsg]);
             const queueBehind = isWorkingNow && (mode ?? "queue") === "queue";
-            const nextQueued = queueBehind ? [...(cur.queuedByRoom[roomId] ?? []), { id: newId, text, at: new Date().toISOString() }] : [];
+            const queuedText = queuedPreviewOf(text, chatQuotes, readyFiles);
+            const nextQueued = queueBehind
+              ? [...(cur.queuedByRoom[roomId] ?? []), { id: newId, text: queuedText, at: new Date().toISOString() }]
+              : [];
             if (isWorkingNow && mode === "interrupt") {
               liveStore.getState().set(roomId, null);
             }
