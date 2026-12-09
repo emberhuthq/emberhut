@@ -24,7 +24,7 @@ import type {
   UsageRow,
 } from "./runtime.ts";
 import type { RoomNotificationPrefs } from "./roomNotifications.ts";
-import type { AgentNow, ExternalThread, RunnerSession } from "./sessions.ts";
+import type { AgentNow, Execution, ExternalThread, RunnerSession } from "./sessions.ts";
 import type { AreaTree, Goal, Issue, NeedsCount, Project, Report, TaskView, Todo } from "./tasks.ts";
 import type {
   AgentRow,
@@ -76,6 +76,8 @@ export interface EmberhutState {
   sessions?: RunnerSession[] | null;
   mySessions?: RunnerSession[] | null;
   agentsNow?: AgentNow[] | null;
+  /** The work going on as one list; older servers don't send it. */
+  executions?: Execution[] | null;
   t3Running?: ExternalThread[] | null;
   accounts?: ClaudeAccount[] | null;
   usage?: UsageRow[] | null;

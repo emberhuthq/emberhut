@@ -33,7 +33,7 @@ describe("Ambient live agent pill", () => {
   it("shows what runs across rooms, jumps into a thread, and links to all activity", () => {
     const store = renderWith(<WorkspaceSidebar isMac={false} />);
 
-    // Preview Mode runs one assistant task and one device run.
+    // Preview Mode runs one assistant task, and a device run that works on another task: that run shows once, as its task.
     const pill = screen.getByTestId("live-agent-pill");
     expect(pill).toHaveTextContent("2 working");
     fireEvent.click(pill);
@@ -41,7 +41,9 @@ describe("Ambient live agent pill", () => {
     expect(within(popover).getByTestId("live-work-task:301")).toHaveTextContent("Design System");
     expect(within(popover).getByTestId("live-work-task:301")).toHaveTextContent("3/7");
     expect(within(popover).getByTestId("live-work-task:301")).toHaveTextContent("Write component tests");
-    expect(within(popover).getByTestId("live-work-run:r-demo01")).toHaveTextContent("Port flagship chat");
+    expect(within(popover).getByTestId("live-work-task:204")).toHaveTextContent("Verify SSE v3 authoritative turn handoff");
+    expect(within(popover).getByTestId("live-work-task:204")).toHaveTextContent("Testing quoting & message queue");
+    expect(within(popover).queryByTestId("live-work-session:r-demo01")).not.toBeInTheDocument();
 
     fireEvent.click(within(popover).getByTestId("live-work-task:301"));
     expect(store.getState().route).toEqual({ kind: "task", taskId: 301 });
@@ -202,6 +204,36 @@ describe("Room-scoped agent work", () => {
     expect(islandVisible(["r:1", "w:2"], new Set(["r:1", "w:2"]))).toBe(false);
     expect(islandVisible(["r:1", "w:3"], new Set(["r:1", "w:2"]))).toBe(true);
     expect(islandVisible([], new Set())).toBe(false);
+  });
+
+  it("shows a worker, a coding session on a task and your own session alike, each once, on the island and the pill", () => {
+    const store = createWorkspaceStore({ demoMode: "sessions" });
+    renderWith(
+      <>
+        <WorkspaceSidebar isMac={false} />
+        <RoomIsland roomId={3} roomName="Design System" />
+      </>,
+      store,
+    );
+    fireEvent.click(screen.getByTestId("room-island-pill"));
+    const island = screen.getByTestId("room-island");
+    // The worker's task, the task a coding session on the workstation runs (once, as its task), your own session.
+    expect(within(island).getByTestId("room-thread-301")).toHaveTextContent("3/7 · Write component tests");
+    expect(within(island).getByTestId("room-thread-306")).toHaveTextContent("2/5 · Check text on raised surfaces · Workstation");
+    expect(within(island).getByTestId("room-thread-r-demo02")).toHaveTextContent("Try a softer focus ring");
+    expect(within(island).getByTestId("room-thread-r-demo02")).toHaveTextContent("Editing tokens.css · MacBook Pro");
+    expect(within(island).queryByTestId("room-thread-r-demo03")).not.toBeInTheDocument();
+    expect(within(island).getByTestId("room-thread-stop-r-demo02")).toBeInTheDocument();
+
+    // The sidebar's pill counts the same work: 301, 306 and your session here, and E-204's run elsewhere.
+    expect(screen.getByTestId("live-agent-pill")).toHaveTextContent("4 working");
+    fireEvent.click(screen.getByTestId("live-agent-pill"));
+    const popover = screen.getByTestId("live-work-popover");
+    expect(within(popover).getByTestId("live-work-task:306")).toHaveTextContent("Design System");
+    expect(within(popover).getByTestId("live-work-session:r-demo02")).toHaveTextContent("Design System");
+    expect(within(popover).queryByTestId("live-work-session:r-demo03")).not.toBeInTheDocument();
+    fireEvent.click(within(popover).getByTestId("live-work-session:r-demo02"));
+    expect(store.getState().route).toEqual({ kind: "session", sessionId: "r-demo02" });
   });
 
   it("draws nothing in a room with no agent threads", () => {

@@ -16,8 +16,12 @@ export function ThreadRing({ thread, size = 16 }: { thread: RoomAgentThread; siz
 
 function stepLine(thread: RoomAgentThread): string {
   const plan = thread.planTotal ? `${thread.planDone ?? 0}/${thread.planTotal} · ` : "";
-  return plan + (thread.waiting ? "Waiting on you" : thread.running ? (thread.step ?? "Working") : "Ready for review");
+  const where = thread.place && thread.policy !== "guarded" ? ` · ${thread.place}` : "";
+  return plan + (thread.waiting ? "Waiting on you" : thread.running ? (thread.step ?? "Working") : "Ready for review") + where;
 }
+
+/** A thread's handle in test ids: its task, else its session. */
+const ref = (thread: RoomAgentThread) => thread.taskId ?? thread.sessionId;
 
 /**
  * A room's live agent work as a Dynamic Island: a small centered pill floating over the top of the chat (the lead thread,
@@ -29,7 +33,7 @@ export function RoomIsland({ roomId, roomName }: { roomId: number; roomName: str
   const { pushToast } = useToast();
   const { threads, visible } = useRoomIsland(roomId);
   const [open, setOpen] = useState(false);
-  const [confirmStop, setConfirmStop] = useState<number | null>(null);
+  const [confirmStop, setConfirmStop] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => setOpen(false), [roomId]);
@@ -58,7 +62,9 @@ export function RoomIsland({ roomId, roomName }: { roomId: number; roomName: str
   const more = threads.length - 1;
   const openThread = (thread: RoomAgentThread) => {
     setOpen(false);
-    store.getState().navigate({ kind: "task", taskId: thread.taskId });
+    const s = store.getState();
+    if (thread.taskId != null) s.navigate({ kind: "task", taskId: thread.taskId });
+    else if (thread.sessionId) s.navigate({ kind: "session", sessionId: thread.sessionId });
   };
   const hide = () => {
     setOpen(false);
@@ -70,7 +76,8 @@ export function RoomIsland({ roomId, roomName }: { roomId: number; roomName: str
     const client = s.connectionMode === "preview" ? null : s.getClient();
     try {
       if (client) {
-        await client.applySettings({ taskStop: thread.taskId });
+        if (thread.taskId != null) await client.applySettings({ taskStop: thread.taskId });
+        else if (thread.sessionId) await client.stopSession(thread.sessionId);
         await s.refreshRoomState();
       }
       pushToast({ tone: "info", title: "Stopped", description: thread.title });
@@ -113,8 +120,8 @@ export function RoomIsland({ roomId, roomName }: { roomId: number; roomName: str
             <div className="flex max-h-[360px] flex-col gap-px overflow-y-auto border-t border-[var(--eh-border-subtle)] p-1.5">
               {threads.map((thread) => (
                 <div
-                  key={thread.taskId}
-                  data-testid={`room-thread-${thread.taskId}`}
+                  key={thread.id}
+                  data-testid={`room-thread-${ref(thread)}`}
                   className="flex items-center gap-2.5 rounded-[var(--eh-radius-md)] py-1.5 pr-1.5 pl-2.5 hover:bg-[var(--eh-nav-hover)]"
                 >
                   <ThreadRing thread={thread} size={18} />
@@ -129,17 +136,17 @@ export function RoomIsland({ roomId, roomName }: { roomId: number; roomName: str
                   {thread.running ? (
                     <Button
                       size="sm"
-                      variant={confirmStop === thread.taskId ? "danger" : "secondary"}
-                      data-testid={`room-thread-stop-${thread.taskId}`}
-                      onClick={() => (confirmStop === thread.taskId ? fireAndForget(stop(thread)) : setConfirmStop(thread.taskId))}
+                      variant={confirmStop === thread.id ? "danger" : "secondary"}
+                      data-testid={`room-thread-stop-${ref(thread)}`}
+                      onClick={() => (confirmStop === thread.id ? fireAndForget(stop(thread)) : setConfirmStop(thread.id))}
                     >
-                      {confirmStop === thread.taskId ? "Stop?" : "Stop"}
+                      {confirmStop === thread.id ? "Stop?" : "Stop"}
                     </Button>
                   ) : thread.waiting ? (
                     <Button
                       size="sm"
                       variant="primary"
-                      data-testid={`room-thread-review-${thread.taskId}`}
+                      data-testid={`room-thread-review-${ref(thread)}`}
                       onClick={() => openThread(thread)}
                     >
                       Review

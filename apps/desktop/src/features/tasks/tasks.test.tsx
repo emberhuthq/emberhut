@@ -829,12 +829,16 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
     const personalRunning = { ...running, id: 298, owner: "owner" };
 
     const items = collectLiveAgentWork({ issues: [running, personalRunning], sessions: [linkedRun, looseRun, stoppedRun], rooms });
-    expect(items.map((i) => i.id)).toEqual(["task:299", "run:r-loose"]);
-    expect(items[0]).toMatchObject({ roomId: 3, roomName: "Design System", planDone: 2, planTotal: 5, step: "Write migration notes" });
-    expect(items[1]).toMatchObject({ roomId: 2, sessionId: "r-loose", taskId: null });
-    expect(livePillLabel(items)).toBe("2 working");
-    expect(livePillLabel(items.slice(0, 1))).toBe("1 working · Write migration notes");
-    const running1 = (step: string) => livePillLabel([{ ...items[0]!, step }]);
+    // The linked run folds into its task; a session at work on your own task is work going on too.
+    expect(items.map((i) => i.id).sort()).toEqual(["session:r-loose", "task:298", "task:299"]);
+    const task = items.find((i) => i.id === "task:299")!;
+    expect(task).toMatchObject({ roomId: 3, roomName: "Design System", planDone: 2, planTotal: 5, step: "Write migration notes" });
+    expect(task).toMatchObject({ sessionId: "r-linked", policy: "coding", state: "running" });
+    expect(items.find((i) => i.id === "task:298")).toMatchObject({ policy: "direct" });
+    expect(items.find((i) => i.id === "session:r-loose")).toMatchObject({ roomId: 2, sessionId: "r-loose", taskId: null });
+    expect(livePillLabel(items)).toBe("3 working");
+    expect(livePillLabel([task])).toBe("1 working · Write migration notes");
+    const running1 = (step: string) => livePillLabel([{ ...task, step }]);
     expect(running1("Running: Locate git repository and inspect status")).toBe("1 working · Locate git repository and i…");
     expect(running1("running:   cargo test")).toBe("1 working · cargo test");
     expect(running1("Running:")).toBe("1 working");
@@ -876,6 +880,97 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
     expect(room3.map((t) => t.finished)).toEqual([false, true, true]);
     expect(collectRoomAgentThreads(4, input, 12, now).map((t) => t.taskId)).toEqual([401]);
     expect(collectRoomAgentThreads(1, input, 12, now).map((t) => t.taskId)).toEqual([403]);
+  });
+
+  it("reads the server's one list: the pill and a room's island show the same work, with newer live words laid over", () => {
+    const rooms = buildPreviewState(1).rooms ?? [];
+    const updated = "2026-12-09T11:00:00Z";
+    const executions = [
+      {
+        id: "task:501",
+        policy: "guarded",
+        state: "running",
+        task: 501,
+        key: "E-501",
+        session: "w-501",
+        room: 3,
+        title: "Worker task",
+        step: "Run the tests",
+        planDone: 1,
+        planTotal: 4,
+        updated,
+      },
+      {
+        id: "task:502",
+        policy: "coding",
+        state: "running",
+        task: 502,
+        key: "E-502",
+        session: "r-502",
+        room: 3,
+        title: "Coding task",
+        step: "Running: cargo build",
+        place: "Workstation",
+        updated,
+      },
+      {
+        id: "session:r-9",
+        policy: "direct",
+        state: "running",
+        session: "r-9",
+        room: 3,
+        title: "My session",
+        step: "Editing",
+        place: "MacBook Pro",
+        updated,
+      },
+      { id: "task:503", policy: "guarded", state: "waiting", task: 503, room: 3, title: "Asks you", updated },
+      { id: "task:504", policy: "guarded", state: "finished", task: 504, room: 4, title: "Done here", planDone: 3, planTotal: 3, updated },
+    ];
+    const input = { issues: [], sessions: [], rooms, executions };
+    const pill = collectLiveAgentWork(input);
+    expect(pill.map((i) => i.id)).toEqual(["task:501", "task:502", "session:r-9"]);
+    const island = collectRoomAgentThreads(3, input);
+    expect(island.map((i) => i.id)).toEqual(["task:501", "task:502", "session:r-9", "task:503"]);
+    expect(island.slice(0, 3)).toEqual(pill);
+    expect(island[1]).toMatchObject({ policy: "coding", place: "Workstation", sessionId: "r-502", roomName: "Design System" });
+    expect(collectRoomAgentThreads(4, input).map((i) => [i.id, i.finished])).toEqual([["task:504", true]]);
+
+    // A newer live event on a listed task wins: it waits on you now, and its step moves on.
+    const taskLiveById = {
+      501: { taskId: 501, status: "waiting" as const, state: "waiting", updatedAt: "2026-12-09T11:05:00Z" },
+      502: { taskId: 502, status: "working" as const, state: "running", planStep: "Fix the lints", updatedAt: "2026-12-09T11:05:00Z" },
+    };
+    const live = collectRoomAgentThreads(3, { ...input, taskLiveById });
+    expect(live.find((i) => i.id === "task:501")).toMatchObject({ state: "waiting", waiting: true, running: false });
+    expect(live.find((i) => i.id === "task:502")?.step).toBe("Fix the lints");
+    // An older one is ignored.
+    const stale = { 501: { ...taskLiveById[501], updatedAt: "2026-12-09T10:00:00Z" } };
+    expect(collectRoomAgentThreads(3, { ...input, taskLiveById: stale })[0]).toMatchObject({ id: "task:501", running: true });
+  });
+
+  it("places work in its project's room even though every room's parent is Main", () => {
+    const now = Date.parse("2026-12-09T12:00:00Z");
+    const rooms = [
+      { id: 1, name: "Main", unread: 0, needs: 0, busy: false, active: true },
+      { id: 14, name: "Website", unread: 0, needs: 0, busy: false, active: true, parent: 1, project: 12 },
+      { id: 17, name: "E-701 thread", unread: 0, needs: 0, busy: false, active: true, parent: 14, task: 701 },
+    ];
+    const base = { ...PREVIEW_ISSUES[0]!, owner: "assistant", status: "working" as const, section: null, plan: null };
+    const live = { state: "running", alarm: false };
+    const issues = [
+      { ...base, id: 701, pid: 12, threadRoom: 17, live },
+      { ...base, id: 702, pid: 12, threadRoom: 99, live },
+      { ...base, id: 703, pid: null, threadRoom: null, live },
+    ];
+    const session = { ...buildPreviewState(1).sessions![0]!, id: "r-t", status: "running", tasks: [], room: 1, threadRoom: 17 };
+    const input = { issues, sessions: [session], rooms };
+    expect(agentTaskRoomId(issues[0]!, rooms)).toBe(14);
+    expect(agentTaskRoomId(issues[1]!, rooms)).toBe(14);
+    expect(collectRoomAgentThreads(14, input, 12, now).map((t) => t.id)).toEqual(
+      expect.arrayContaining(["task:701", "task:702", "session:r-t"]),
+    );
+    expect(collectRoomAgentThreads(1, input, 12, now).map((t) => t.id)).toEqual(["task:703"]);
   });
 
   it("sorts personal tasks into Today, Upcoming, Anytime and Done", () => {

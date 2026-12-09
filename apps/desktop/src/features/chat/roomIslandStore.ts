@@ -4,7 +4,7 @@ import { useRoomAgentThreads, type RoomAgentThread } from "@/features/shell/live
 // Hiding a room's island remembers what was live then; it comes back on its own when something new starts or waits on
 // you. Finished threads cleared with it stay cleared.
 const hiddenByRoom = new Map<number, ReadonlySet<string>>();
-const cleared = new Set<number>();
+const cleared = new Set<string>();
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -13,7 +13,7 @@ function emit(): void {
 
 /** The keys that make an island worth showing again: a run under way, or a thread waiting on you. */
 export function liveKeys(threads: readonly RoomAgentThread[]): string[] {
-  return threads.flatMap((t) => (t.running ? [`r:${t.taskId}`] : t.waiting ? [`w:${t.taskId}`] : []));
+  return threads.flatMap((t) => (t.running ? [`r:${t.id}`] : t.waiting ? [`w:${t.id}`] : []));
 }
 
 /** Shown unless hidden, and shown again once something live appears that wasn't there when it was hidden. */
@@ -23,7 +23,7 @@ export function islandVisible(keys: readonly string[], hidden: ReadonlySet<strin
 
 export function hideIsland(roomId: number, threads: readonly RoomAgentThread[]): void {
   hiddenByRoom.set(roomId, new Set(liveKeys(threads)));
-  for (const t of threads) if (t.finished) cleared.add(t.taskId);
+  for (const t of threads) if (t.finished) cleared.add(t.id);
   emit();
 }
 
@@ -50,7 +50,7 @@ export function useRoomIsland(roomId: number) {
   const hidden = useSyncExternalStore(subscribe, () => hiddenByRoom.get(roomId));
   const clearedCount = useSyncExternalStore(subscribe, () => cleared.size);
   const island = useMemo(() => {
-    const threads = clearedCount ? all.filter((t) => !cleared.has(t.taskId)) : all;
+    const threads = clearedCount ? all.filter((t) => !cleared.has(t.id)) : all;
     const keys = liveKeys(threads);
     const visible = threads.length > 0 && islandVisible(keys, hidden);
     return { threads, visible, tucked: !visible && keys.length > 0 };

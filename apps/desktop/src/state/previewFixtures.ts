@@ -4,12 +4,14 @@ import type {
   ChatMsg,
   EmberModel,
   EmberhutState,
+  Issue,
   Live,
   PinnedMessage,
   QueuedMessage,
   RoomAccountPage,
   RoomRow,
   RoomTargetPage,
+  RunnerSession,
   WorkRow,
 } from "@/api/types.ts";
 import {
@@ -708,6 +710,7 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
       },
       ...previewPersonalTasks(),
       ...previewAgentThreads(new Date(), idle),
+      ...(import.meta.env.DEV && demoMode === "sessions" ? [PREVIEW_SESSION_TASK] : []),
     ],
     sessions: [
       {
@@ -734,8 +737,83 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
         tasks: [204],
         room: 1,
       },
+      ...(import.meta.env.DEV && demoMode === "sessions" ? previewDeviceSessions() : []),
     ],
   };
+}
+
+/** `?demo=sessions` (dev builds only): an agent task a coding session on the workstation works on. */
+const PREVIEW_SESSION_TASK: Issue = {
+  id: 306,
+  key: "E-306",
+  title: "Audit dark-mode contrast",
+  owner: "assistant",
+  status: "working",
+  section: "running",
+  priority: 1,
+  today: false,
+  pid: 11,
+  project: "Design System",
+  updated: new Date(Date.now() - 60_000).toISOString(),
+  live: {
+    state: "running",
+    alarm: false,
+    since: new Date(Date.now() - 9 * 60_000).toISOString(),
+    run: { machine: "workstation-1", place: "Workstation", thread: "r-demo03", title: null, worker: false, session: "r-demo03" },
+  },
+  plan: { done: 2, total: 5, current: { id: 3, title: "Check text on raised surfaces", state: "doing" } },
+};
+
+/**
+ * `?demo=sessions` (dev builds only): beside the worker in Design System, the coding session working on E-306 (shown once,
+ * as that task) and the person's own session in the same room.
+ */
+function previewDeviceSessions(): RunnerSession[] {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const base = {
+    project: "Design System",
+    account: "primary",
+    accountName: "Work Account",
+    ask: null,
+    last: null,
+    statusLine: null,
+    model: "claude-sonnet-4-5",
+    effort: "high",
+    question: null,
+    branch: null,
+  };
+  return [
+    {
+      ...base,
+      id: "r-demo03",
+      machine: "workstation-1",
+      place: "Workstation",
+      title: "Audit dark-mode contrast",
+      status: "running",
+      updatedAt: ago(1),
+      doing: "Running: pnpm test contrast",
+      cwd: "~/Documents/emberhut",
+      since: ago(9),
+      direct: false,
+      tasks: [306],
+      room: 1,
+    },
+    {
+      ...base,
+      id: "r-demo02",
+      machine: "macbook",
+      place: "MacBook Pro",
+      title: "Try a softer focus ring",
+      status: "running",
+      updatedAt: ago(3),
+      doing: "Editing tokens.css",
+      cwd: "~/code/emberhut",
+      since: ago(5),
+      direct: true,
+      tasks: [],
+      room: 3,
+    },
+  ];
 }
 
 /** `?demo=focus`: the built-in Focus plugin, enabled, so the chat's Focus rail can open in Preview Mode. */
