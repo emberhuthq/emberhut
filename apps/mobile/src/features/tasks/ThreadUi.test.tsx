@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { ASSISTANT, taskKey, type Issue } from "@/api";
 import { CircularProgressRing } from "./CircularProgressRing";
 import { TaskActionsBar } from "./TaskActionsBar";
-import { CompletedJourneyPill, LiveActivityCard, ResultCard } from "./ThreadHero";
+import { DecisionPanel } from "./Decision";
+import { LiveActivityCard, ResultCard } from "./ThreadHero";
 import { threadState, type ThreadState } from "./threadState";
 
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
@@ -20,6 +21,7 @@ vi.mock("react-native", () => ({
       {children as ReactNode}
     </div>
   ),
+  ScrollView: ({ children }: Props) => <div data-scroll="true">{children as ReactNode}</div>,
   Pressable: ({ children, testID, accessibilityLabel }: Props) => (
     <button type="button" data-testid={testID} aria-label={accessibilityLabel}>
       {typeof children === "function" ? children({ pressed: false }) : children}
@@ -49,7 +51,6 @@ vi.mock("react-native-svg", () => {
   };
 });
 
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ canGoBack: () => false, goBack: () => undefined }) }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));
 vi.mock("@/log", () => ({ inBackground: vi.fn() }));
@@ -60,6 +61,7 @@ vi.mock("@/state/hooks", () => ({
 vi.mock("@/features/needsYou/UndoToast", () => ({ useLiftToast: () => () => undefined }));
 
 vi.mock("@/theme", () => ({
+  minTap: 44,
   useTheme: () => ({
     scheme: "dark",
     colors: {
@@ -81,7 +83,18 @@ vi.mock("@/theme", () => ({
   }),
 }));
 
+vi.mock("@/features/files/FileScreen", () => ({ Video: ({ path }: { path: string }) => <video data-video={path} /> }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+
+vi.mock("@/features/files/ServerImage", () => ({
+  ServerImage: ({ path }: { path: string }) => <img data-server-image={path} alt="" />,
+}));
+
 vi.mock("@/ui", () => ({
+  Card: ({ children }: { children?: ReactNode }) => <div data-card="true">{children}</div>,
+  Collapsible: ({ text }: { text: string }) => <p>{text}</p>,
+  Section: ({ children, title }: { children?: ReactNode; title?: string }) => <section data-section={title ?? ""}>{children}</section>,
+  SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
   Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
   Chip: ({ label }: { label: string }) => <span data-chip="true">{label}</span>,
@@ -151,10 +164,7 @@ describe("the task thread's hero", () => {
     expect(out).not.toContain("Starting");
   });
 
-  it("puts the result first once ready: a one-line finished journey, then what it came to", () => {
-    const pill = html(<CompletedJourneyPill done={5} total={5} state="ready" />);
-    expect(pill).toContain("5/5 steps completed");
-    expect(pill).toContain("Show steps &amp; trace");
+  it("puts the result first once ready: what it came to, what to confirm, its files", () => {
     const result = html(
       <ResultCard
         text={"Draft is ready.\n- [confirm] the launch date"}
@@ -168,6 +178,62 @@ describe("the task thread's hero", () => {
     expect(result).toContain('data-testid="thread-callout"');
     expect(result).toContain("Open");
     expect(result).toContain("Copy");
+  });
+
+  it("shows the outputs while it needs you: the recommendation, the HTML report to open, the pictures", () => {
+    const out = html(
+      <ResultCard
+        state="waiting"
+        text="I'd take the primary handle."
+        callouts={[]}
+        files={[{ id: 1, kind: "html", name: "profile-preview.html", caption: "5 post drafts", url: "/api/artifacts/1", at: "" }]}
+        media={[
+          { id: 2, kind: "image", name: "avatar.png", caption: "Avatar", thumb: "/api/artifacts/2/thumb", url: "/api/artifacts/2", at: "" },
+        ]}
+        onOpenFile={() => undefined}
+      />,
+    );
+    expect(out).toContain("Recommendation");
+    expect(out).toContain("I&#x27;d take the primary handle.");
+    expect(out).toContain('data-testid="thread-result-report"');
+    expect(out).toContain("HTML report · 5 post drafts");
+    expect(out).toContain('aria-label="Open profile-preview.html"');
+    expect(out).toContain('data-testid="thread-media-gallery"');
+    expect(out).toContain('data-server-image="/api/artifacts/2/thumb"');
+    // Outputs sit on the page itself, not in a card around them.
+    expect(out).not.toContain("Show evidence");
+  });
+});
+
+describe("the ask, flat on the page", () => {
+  it("has no card around it, no repeated title or key, and marks the recommended answer", () => {
+    const out = html(
+      <DecisionPanel
+        decision={{
+          question: "Pick a handle, or park until naming is settled.",
+          context: "All four handles are still free.",
+          options: ["I signed up", "Park until naming is settled"],
+          notes: ["I set up the profile", "It stays parked"],
+          recommend: 1,
+          asked: "2026-11-27T04:49:11Z",
+        }}
+        decideBy="2026-12-15"
+        updated="2026-12-09T06:34:58Z"
+        artifacts={[]}
+        onAnswer={() => undefined}
+      />,
+    );
+    expect(out).toContain('data-testid="thread-decision"');
+    expect(out).toContain("Needs you");
+    expect(out).toContain("decide by");
+    expect(out).toContain("All four handles are still free.");
+    expect(out).toContain("Recommended");
+    expect(out).toContain('aria-label="Park until naming is settled, recommended"');
+    expect(out).not.toContain("Emberhut&#x27;s pick");
+    expect(out).not.toContain("Waiting on you");
+    expect(out).not.toContain("thread-hero-waiting");
+    expect(out).not.toContain("Ship the redesign");
+    expect(out).not.toContain(taskKey(7));
   });
 });
 

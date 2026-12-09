@@ -35,20 +35,22 @@ import { agentDisplayName, isOwnerTask } from "./owner";
 import { pagePlan, pageStamp, stepLink } from "./plan";
 import { PlanChecklist } from "./PlanChecklist";
 import { planCounts, stepResults } from "./planView";
-import { DecisionBlock, DecisionContext } from "./Decision";
+import { DecisionPanel } from "./Decision";
 import { standing, timeline } from "./taskPage";
 import { TaskActionsBar } from "./TaskActionsBar";
 import { Results } from "./TaskProgress";
 import { TaskRuns } from "./TaskRuns";
 import { TaskReply } from "./TaskReply";
 import { useTaskPlans } from "./useTaskPlans";
-import { CompletedJourneyPill, LiveActivityCard, ResultCard, ThreadBadge } from "./ThreadHero";
+import { LiveActivityCard, ResultCard, ThreadBadge } from "./ThreadHero";
 import {
   composerPlaceholder,
+  conversation,
   elapsedWords,
   planComplete,
   resultCallouts,
   resultText,
+  splitOutputs,
   stepMeta,
   threadState,
   threadStateLabel,
@@ -59,9 +61,10 @@ import { Details, Finding, Findings, Folded, History, SinceAsked, Subtasks } fro
  * A task's page as one Task Thread with one honest state (threadState): the badge, the one main action and the hero all
  * read it, so a run is never "Starting…" with every step done.
  *
- * Running: a Live Activity card (the ring, the step it's on, every step on demand). Waiting on you: the same card in amber, holding the decision. Ready or done: a one-line finished journey (its
- * steps and the execution trace behind it), then the result first: what it came to, what to confirm, its files.
- * Then the conversation and your reply; the brief folded; the system's bookkeeping in the execution trace.
+ * Outputs first, in every state: what it came to, what to confirm, an HTML deliverable to open, its pictures and files.
+ * Running: a Live Activity card above them (the ring, the step it's on). Waiting on you: the ask, flat under the outputs
+ * (no card around it, no repeated title), with the recommended answer marked. Then the conversation (real words only)
+ * and your reply, then hairline folds: Plan, Brief, Activity & logs (bookkeeping, runs, browser logs), Details.
  *
  * Above the title, where it sits (Room › Parent › Task). The rest of what you can do (Rename, Edit brief, Run on device,
  * Talk, Not now on your own, Archive) is in the "…" menu.
@@ -176,12 +179,15 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
       },
     ];
   });
-  const files = [...fromSteps, ...results];
+  // What it produced, an HTML deliverable first; its run logs go to Activity & logs.
+  const { outputs, media, logs } = splitOutputs([...fromSteps, ...results]);
+  const files = outputs;
   const openFile = (a: TaskArtifact) => {
     if (a.kind === "link" || /^https?:\/\//.test(a.url)) void Linking.openURL(a.url).catch(() => undefined);
     else navigation.navigate("File", { path: a.url, name: a.name, kind: a.kind === "video" ? "video" : a.thumb ? "image" : "file" });
   };
   const result = resultText(task, history);
+  const said = conversation(history, result);
   const stop = () =>
     Alert.alert(`Stop work on "${task.title}"?`, "It ends where it is; you can start it again later.", [
       { text: "Cancel", style: "cancel" },
@@ -214,9 +220,10 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
       : []),
     ...(open ? [{ label: "Archive", icon: "archive-outline" as const, onPress: () => actionsStore.getState().archive(task.id) }] : []),
   ];
-  // Everything the system did on its own: the full feed, the runs, the details and the history, folded.
+  // Everything the system did on its own: the full feed, the runs, the history and the run logs, folded.
   const trace = (
     <>
+      {logs.length > 0 ? <Results items={logs} title="Logs" /> : null}
       {where && !plans ? (
         <Card>
           <Collapsible text={where.line} lines={4} />
@@ -227,18 +234,21 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
         <TaskRuns task={task} runs={runs} sessions={sessions} />
       </View>
       {decision ? <SinceAsked history={history} asked={decision.asked} question={decision.question} /> : null}
-      <Details task={task} full={full} state={state.data} navigate={navigation} />
       {plans ? null : <History history={history} />}
     </>
   );
   const checklist = shown ? <PlanChecklist plan={shown} running={live === "running"} onAnswer={toAsk} /> : null;
-  const decisionCard = decision ? (
-    <View style={{ gap: spacing.md }} onLayout={(e) => (askAt.current = e.nativeEvent.layout.y)}>
-      <DecisionContext decision={decision} decideBy={task.decideBy} />
-      <DecisionBlock decision={decision} updated={task.updated} artifacts={task.artifacts ?? []} onAnswer={answer} />
+  const decisionPanel = decision ? (
+    <View onLayout={(e) => (askAt.current = e.nativeEvent.layout.y)}>
+      <DecisionPanel
+        decision={decision}
+        decideBy={task.decideBy}
+        updated={task.updated}
+        artifacts={task.artifacts ?? []}
+        onAnswer={answer}
+      />
     </View>
   ) : null;
-  const finished = live === "ready" || live === "done" || live === "failed";
   return (
     <View style={{ flex: 1 }}>
       <Screen scroll {...pull} scrollRef={scroll}>
@@ -279,45 +289,37 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
             ) : null}
           </View>
         </View>
-        {live === "running" || live === "waiting" ? (
+        {live === "running" ? (
           <LiveActivityCard
             state={live}
             done={counts.done}
             total={counts.total}
             headline={headline}
             meta={stepMeta(counts.done, counts.total, elapsed, live)}
-            steps={checklist}
-          >
-            {live === "waiting" ? decisionCard : null}
-          </LiveActivityCard>
-        ) : (
-          <>
-            <CompletedJourneyPill done={counts.done} total={counts.total} state={live}>
-              {checklist}
-              {trace}
-            </CompletedJourneyPill>
-            <ResultCard text={result} callouts={resultCallouts(result)} files={files} onOpenFile={openFile} />
-          </>
-        )}
+          />
+        ) : null}
+        <ResultCard state={live} text={result} callouts={resultCallouts(result)} files={files} media={media} onOpenFile={openFile} />
+        {live === "waiting" ? decisionPanel : null}
         {task.status !== "canceled" ? (
           <View style={{ gap: spacing.sm }}>
             <SectionHeading>{live === "waiting" && decision ? "Or answer in your own words" : "Conversation"}</SectionHeading>
             <TaskReply
               task={task}
               history={history}
+              moments={said}
               placeholder={composerPlaceholder(live)}
               onSent={() => setTimeout(() => inBackground(page.refetch(), "TaskScreen: refetch"), 1_000)}
             />
           </View>
         ) : null}
-        {!finished && files.length > 0 ? (
-          <Folded title={`Files so far · ${files.length}`}>
-            <Results items={files} title="Files so far" />
-          </Folded>
-        ) : null}
         <Subtasks task={task} full={full} navigate={openRelatedTask} />
         <Finding task={full ?? task} navigate={openRelatedTask} />
         <Findings full={full} navigate={openRelatedTask} />
+        {checklist && counts.total > 0 ? (
+          <Folded title={`Plan · ${counts.done}/${counts.total}`} open={live === "running"}>
+            {checklist}
+          </Folded>
+        ) : null}
         <BriefFold
           body={task.body ?? null}
           editing={editingBrief}
@@ -326,7 +328,12 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
           onCancel={() => setEditingBrief(false)}
           onSave={(body) => apply.mutate({ taskSet: { id: task.id, body } }, { onSuccess: () => setEditingBrief(false) })}
         />
-        {finished ? null : <Folded title="Execution trace">{trace}</Folded>}
+        <Folded title={logs.length > 0 ? `Activity & logs · ${logs.length} ${logs.length === 1 ? "log" : "logs"}` : "Activity & logs"}>
+          {trace}
+        </Folded>
+        <Folded title="Details">
+          <Details task={task} full={full} state={state.data} navigate={navigation} />
+        </Folded>
       </Screen>
       <TaskActionsBar
         task={task}

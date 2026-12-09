@@ -19,9 +19,12 @@ export function TaskReply({
   history,
   onSent,
   placeholder,
+  moments,
 }: {
   task: Issue;
   history: TaskMoment[];
+  /** The conversation to show above the box; by default your last message and what came back since. */
+  moments?: readonly TaskMoment[];
   onSent: () => void;
   /** The box's invitation; by default an answer while it waits, else a message. */
   placeholder?: string;
@@ -42,7 +45,7 @@ export function TaskReply({
   const ready = text.trim() !== "" && !send.isPending;
   return (
     <Card>
-      {exchange(history).map((moment, i) => (
+      {(moments ?? exchange(history)).map((moment, i) => (
         <Moment key={`${moment.at}-${i}`} moment={moment} />
       ))}
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: spacing.sm }}>

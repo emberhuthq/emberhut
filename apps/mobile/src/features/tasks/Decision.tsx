@@ -9,26 +9,51 @@ import { inBackground } from "@/log";
 import { minTap, useTheme } from "@/theme";
 import { Button, Card, Chip, Collapsible, Icon, Section, SectionHeading, Text } from "@/ui";
 
-/** Why you're asked now and by when, under the action at the top of the page. */
-export function DecisionContext({ decision, decideBy }: { decision: Decision; decideBy?: string | null }) {
+/**
+ * The ask, flat on the task's page (no card around it, no repeated title or key): a "Needs you" line with its deadline,
+ * why you're asked now, then the answers with the recommended one marked.
+ */
+export function DecisionPanel({
+  decision,
+  decideBy,
+  updated,
+  artifacts,
+  onAnswer,
+}: {
+  decision: Decision;
+  decideBy?: string | null;
+  updated: string;
+  artifacts: TaskArtifact[];
+  onAnswer: (choice: string) => void;
+}) {
+  const { colors, spacing } = useTheme();
   const by = parseDay(decideBy);
-  const cards = (decision.choices ?? []).filter((c) => c.title).length;
-  const line = [by ? `Decide by ${weekday(by)} ${shortDate(by)}` : null, cards > 1 ? `${cards} options to compare` : null].filter(Boolean);
   return (
-    <>
-      {decision.context?.trim() ? <Text variant="callout">{decision.context}</Text> : null}
-      {line.length > 0 ? (
-        <Text variant="footnote" tone="secondary">
-          {line.join(" · ")}
+    <View testID="thread-decision" style={{ gap: spacing.md }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, flexWrap: "wrap" }}>
+        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.statusWarning }} />
+        <Text variant="footnote" weight="600" tone="needsYou">
+          Needs you
+        </Text>
+        {by ? (
+          <Text variant="footnote" tone="tertiary">
+            {`· decide by ${weekday(by)} ${shortDate(by)}`}
+          </Text>
+        ) : null}
+      </View>
+      {decision.context?.trim() ? (
+        <Text variant="callout" tone="secondary">
+          {decision.context}
         </Text>
       ) : null}
-    </>
+      <DecisionBlock decision={decision} updated={updated} artifacts={artifacts} onAnswer={onAnswer} />
+    </View>
   );
 }
 
 /**
  * Laid out to decide at a glance: what you need to know (Emberhut's bullets, or the question), when it was asked and checked,
- * the draft to send, then each answer with what it does and Emberhut's pick, as cards when Emberhut made them.
+ * the draft to send, then each answer with what it does and the recommended one, as cards when Emberhut made them.
  */
 export function DecisionBlock({
   decision,
@@ -154,7 +179,7 @@ function Draft({ label, draft }: { label: string; draft: string }) {
   );
 }
 
-/** One answer per row: what it is, what it does, Emberhut's pick marked. A tap answers. */
+/** One answer per row: what it is, what it does, the recommended one marked. A tap answers. */
 function OptionRows({
   decision,
   options,
@@ -178,7 +203,7 @@ function OptionRows({
             key={label}
             onPress={() => onAnswer(label)}
             accessibilityRole="button"
-            accessibilityLabel={pick ? `${shown}, Emberhut's pick` : shown}
+            accessibilityLabel={pick ? `${shown}, recommended` : shown}
             style={({ pressed }) => [
               styles.option,
               {
@@ -192,7 +217,7 @@ function OptionRows({
             <View style={{ flex: 1, gap: 2 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
                 <Text weight="600">{shown}</Text>
-                {pick ? <Chip label="Emberhut's pick" tone="needsYou" strong /> : null}
+                {pick ? <Chip label="Recommended" tone="needsYou" strong /> : null}
               </View>
               {note ? (
                 <Text variant="footnote" tone="secondary">
@@ -228,7 +253,7 @@ function ChoiceCard({
   const title = choice.title ?? choice.label;
   return (
     <View
-      accessibilityLabel={pick ? `${title}, Emberhut's pick` : title}
+      accessibilityLabel={pick ? `${title}, recommended` : title}
       style={{
         backgroundColor: colors.surface,
         borderRadius: radius.lg,
@@ -246,7 +271,7 @@ function ChoiceCard({
       </View>
       {pick ? (
         <View style={{ flexDirection: "row", gap: spacing.sm, alignItems: "flex-start" }}>
-          <Chip label="Emberhut's pick" tone="needsYou" strong />
+          <Chip label="Recommended" tone="needsYou" strong />
           {choice.why?.trim() ? (
             <Text variant="footnote" tone="needsYou" style={{ flex: 1 }}>
               {choice.why}

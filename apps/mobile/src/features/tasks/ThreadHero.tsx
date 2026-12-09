@@ -2,6 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { TaskArtifact } from "@/api";
+import { MediaGallery } from "./MediaGallery";
 import { useTheme } from "@/theme";
 import { Chip, Icon, Markdown, Text, type ChipTone } from "@/ui";
 import { CircularProgressRing } from "./CircularProgressRing";
@@ -33,12 +34,10 @@ export interface LiveActivityCardProps {
   meta: string;
   /** The full checklist, shown on demand. */
   steps?: ReactNode;
-  /** The decision card, in the hero while it waits on you. */
-  children?: ReactNode;
 }
 
-/** The running (or waiting) hero: the ring, the step it's on, and every step on demand. */
-export function LiveActivityCard({ state, done, total, headline, meta, steps, children }: LiveActivityCardProps) {
+/** The running hero: the ring, the step it's on, and every step on demand. */
+export function LiveActivityCard({ state, done, total, headline, meta, steps }: LiveActivityCardProps) {
   const { colors, radius, spacing } = useTheme();
   const [open, setOpen] = useState(false);
   const waiting = state === "waiting";
@@ -72,7 +71,6 @@ export function LiveActivityCard({ state, done, total, headline, meta, steps, ch
           ) : null}
         </View>
       </View>
-      {children}
       {steps && total > 0 ? (
         <>
           <Pressable
@@ -94,84 +92,54 @@ export function LiveActivityCard({ state, done, total, headline, meta, steps, ch
   );
 }
 
-/** A finished journey in one line: "✓ 5/5 steps completed · Show steps & trace", opening the steps and the trace. */
-export function CompletedJourneyPill({
-  done,
-  total,
-  state,
-  children,
-}: {
-  done: number;
-  total: number;
-  state: ThreadState;
-  children?: ReactNode;
-}) {
-  const { colors, radius, spacing } = useTheme();
-  const [open, setOpen] = useState(false);
-  const complete = total > 0 && done >= total;
-  return (
-    <View style={{ gap: spacing.sm }}>
-      <Pressable
-        testID="thread-journey-pill"
-        onPress={() => setOpen(!open)}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        style={[
-          styles.row,
-          styles.pill,
-          { gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.pill, backgroundColor: colors.controlFill },
-        ]}
-      >
-        <CircularProgressRing done={done} total={total} state={complete || state === "done" ? "done" : "idle"} size={16} />
-        <Text variant="footnote" weight="600" numberOfLines={1} style={styles.shrink}>
-          {total > 0 ? `${done}/${total} steps completed` : state === "done" ? "Completed" : "No steps"}
-        </Text>
-        <Text variant="footnote" tone="secondary" numberOfLines={1}>
-          · {open ? "Hide steps & trace" : "Show steps & trace"}
-        </Text>
-        <Icon name={open ? "chevron-up" : "chevron-down"} size={14} color={colors.textSecondary} />
-      </Pressable>
-      {open ? children : null}
-    </View>
-  );
-}
+const resultWords: Record<ThreadState, string> = {
+  waiting: "Recommendation",
+  running: "So far",
+  ready: "Ready for review",
+  done: "Result",
+  failed: "Where it stopped",
+};
 
-/** What the task came to, first: its result in words, what to confirm, and its files with Open and Copy. */
+/**
+ * What the task came to, first and in every state: its result in words, what to confirm, then its outputs: an HTML
+ * deliverable with Open, its pictures and videos as a gallery, the other files with Open and Copy. Run logs are not outputs; they live in
+ * Activity & logs.
+ */
 export function ResultCard({
+  state = "done",
   text,
   callouts,
   files,
+  media = [],
   onOpenFile,
 }: {
+  state?: ThreadState;
   text: string | null;
   callouts: readonly string[];
   files: readonly TaskArtifact[];
+  /** Its pictures and videos, shown as a gallery. */
+  media?: readonly TaskArtifact[];
   onOpenFile: (file: TaskArtifact) => void;
 }) {
   const { colors, radius, spacing } = useTheme();
   const [copied, setCopied] = useState<number | null>(null);
-  if (!text && files.length === 0) return null;
+  if (!text && files.length === 0 && media.length === 0) return null;
+  const isHtml = (f: TaskArtifact) => f.kind === "html" || /\.html?$/i.test(f.name);
+  const reports = files.filter(isHtml);
+  const rest = files.filter((f) => !isHtml(f));
   return (
-    <View
-      testID="thread-result"
-      style={[
-        styles.card,
-        {
-          gap: spacing.md,
-          padding: spacing.lg,
-          borderRadius: radius.lg,
-          backgroundColor: colors.surfaceL1,
-          borderColor: colors.borderDefault,
-        },
-      ]}
-    >
-      <View style={[styles.row, { gap: spacing.sm }]}>
-        <Icon name="sparkles-outline" size={16} color={colors.focal} />
-        <Text variant="footnote" weight="600" tone="secondary">
-          Result
-        </Text>
-      </View>
-      {text ? <Markdown text={text} /> : null}
+    <View testID="thread-result" style={{ gap: spacing.md }}>
+      {text ? (
+        <View style={{ gap: spacing.xs }}>
+          <View style={[styles.row, { gap: spacing.sm }]}>
+            <Icon name="sparkles-outline" size={16} color={colors.focal} />
+            <Text variant="footnote" weight="600" tone="secondary">
+              {resultWords[state]}
+            </Text>
+          </View>
+          <Markdown text={text} />
+        </View>
+      ) : null}
       {callouts.map((line, i) => (
         <View
           key={`c-${i}`}
@@ -184,7 +152,41 @@ export function ResultCard({
           </Text>
         </View>
       ))}
-      {files.map((file) => (
+      {reports.map((file) => (
+        <Pressable
+          key={file.id}
+          testID="thread-result-report"
+          onPress={() => onOpenFile(file)}
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${file.name}`}
+          style={[
+            styles.row,
+            styles.card,
+            {
+              gap: spacing.md,
+              padding: spacing.md,
+              borderRadius: radius.lg,
+              backgroundColor: colors.surfaceL1,
+              borderColor: colors.borderDefault,
+            },
+          ]}
+        >
+          <Icon name="globe-outline" size={20} color={colors.textSecondary} />
+          <View style={styles.flex}>
+            <Text variant="callout" weight="600" numberOfLines={1}>
+              {file.name}
+            </Text>
+            <Text variant="footnote" tone="secondary" numberOfLines={2}>
+              {file.caption ? `HTML report · ${file.caption}` : "HTML report"}
+            </Text>
+          </View>
+          <Text variant="footnote" tone="accent" weight="600">
+            Open
+          </Text>
+        </Pressable>
+      ))}
+      <MediaGallery items={media} />
+      {rest.map((file) => (
         <View key={file.id} testID="thread-result-file" style={[styles.row, { gap: spacing.sm }]}>
           <Icon name={file.kind === "link" ? "link-outline" : "document-text-outline"} size={16} color={colors.textSecondary} />
           <Text variant="callout" numberOfLines={1} style={styles.flex}>
@@ -219,6 +221,4 @@ const styles = StyleSheet.create({
   card: { borderWidth: 1 },
   row: { flexDirection: "row", alignItems: "center" },
   flex: { flex: 1, gap: 2 },
-  shrink: { flexShrink: 1 },
-  pill: { minHeight: 34, alignSelf: "flex-start" },
 });

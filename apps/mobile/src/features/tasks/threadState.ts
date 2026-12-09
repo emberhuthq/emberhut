@@ -1,4 +1,4 @@
-import { OWNER, type Issue, type TaskMoment } from "@/api";
+import { OWNER, type Issue, type TaskArtifact, type TaskMoment } from "@/api";
 
 // One honest state for a task's thread, read the same way everywhere on its page: a run is only "running" while it really
 // runs and has steps left, so the page never says "Starting…" or offers Stop over a finished plan.
@@ -88,12 +88,72 @@ const systemWords = new Set([
   "Created by the assistant",
   "A worker started on it",
 ]);
-const systemPrefixes = ["Plan set", "Plan updated", "Ticked", "Step ", "Created by", "Moved to", "Run ", "Worker ", "Session "];
+const systemPrefixes = [
+  "Plan set",
+  "Plan updated",
+  "Ticked",
+  "Step ",
+  "Created by",
+  "Moved to",
+  "Run ",
+  "Worker ",
+  "Session ",
+  "Requested by ",
+  "Re-checked",
+  "Rechecked",
+  "A worker ",
+  "A run ",
+];
 
-/** A moment that only records what the system did (state changes, plan bookkeeping), not something said. */
+/** A moment that only records what the system did (state changes, plan bookkeeping, re-checks), not something said. */
 export function isSystemMoment(moment: Pick<TaskMoment, "text">): boolean {
   const text = moment.text.trim();
   return systemWords.has(text) || systemPrefixes.some((p) => text.startsWith(p));
+}
+
+/** The conversation on a task: what people and the assistant said, newest last, without the one shown as its result. */
+export function conversation(history: readonly TaskMoment[], result: string | null, max = 6): TaskMoment[] {
+  const said = history.filter((m) => m.text.trim() && !isSystemMoment(m));
+  const lastWord = [...said].reverse().find((m) => m.who !== OWNER);
+  return said.filter((m) => !(result && m === lastWord && m.text.trim() === result)).slice(-max);
+}
+
+/** A run's log rather than an output: a "Browser log" note, a page capture, a `T-12.md` or `.log` file. */
+export function isLogArtifact(art: Pick<TaskArtifact, "name" | "caption">): boolean {
+  const caption = art.caption ?? "";
+  return (
+    /\b(browser )?log\b/i.test(caption) ||
+    /^opened https?:\/\//i.test(caption) ||
+    /\.log$/i.test(art.name) ||
+    /^[a-z]{1,5}-\d+\.md$/i.test(art.name)
+  );
+}
+
+const imageName = /\.(png|jpe?g|gif|webp|svg|avif|heic)$/i;
+const videoName = /\.(mp4|mov|webm|m4v)$/i;
+
+/** An output that is a picture or a video, by its kind (a MIME type or a word) or its file name; else null. */
+export function mediaKind(art: Pick<TaskArtifact, "kind" | "name">): "image" | "video" | null {
+  const kind = art.kind.toLowerCase();
+  if (kind === "video" || kind.startsWith("video/") || videoName.test(art.name)) return "video";
+  if (kind === "image" || kind.startsWith("image/") || imageName.test(art.name)) return "image";
+  return null;
+}
+
+/**
+ * What a task produced, for the top of its page: an HTML deliverable first, its pictures and videos for the gallery, the
+ * other files, and its run logs apart.
+ */
+export function splitOutputs(artifacts: readonly TaskArtifact[]): {
+  outputs: TaskArtifact[];
+  media: TaskArtifact[];
+  logs: TaskArtifact[];
+} {
+  const logs = artifacts.filter((a) => isLogArtifact(a));
+  const rest = artifacts.filter((a) => !isLogArtifact(a));
+  const isHtml = (a: TaskArtifact) => a.kind === "html" || /\.html?$/i.test(a.name);
+  const isMedia = (a: TaskArtifact) => !a.x && !isHtml(a) && mediaKind(a) !== null;
+  return { outputs: [...rest.filter(isHtml), ...rest.filter((a) => !isHtml(a) && !isMedia(a))], media: rest.filter(isMedia), logs };
 }
 
 /** What the task came to: its latest word from the assistant, else its last line. */

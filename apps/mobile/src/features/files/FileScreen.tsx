@@ -93,7 +93,8 @@ export function FileScreen({ route, navigation }: RootScreenProps<"File">) {
   );
 }
 
-function Video({ path }: { path: string }) {
+/** A video from Emberhut's server, loaded with this device's session, playing with the system's controls. */
+export function Video({ path }: { path: string }) {
   const player = useVideoPlayer(api.files.source(path), (p) => p.play());
   return <VideoView player={player} style={styles.fill} contentFit="contain" nativeControls fullscreenOptions={{ enable: true }} />;
 }

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { ASSISTANT, OWNER, type Issue } from "@/api";
 import {
   composerPlaceholder,
+  conversation,
   elapsedWords,
+  isLogArtifact,
   isSystemMoment,
   resultCallouts,
   resultText,
@@ -11,6 +13,7 @@ import {
   threadPrimary,
   threadState,
   threadStateLabel,
+  splitOutputs,
 } from "./threadState";
 
 type T = Pick<Issue, "status" | "live" | "plan" | "decision">;
@@ -79,5 +82,40 @@ describe("the result and the trace", () => {
     const now = new Date("2026-12-09T12:00:00Z");
     expect(elapsedWords(new Date("2026-12-09T11:46:00Z"), now)).toBe("14m");
     expect(stepMeta(2, 5, "14m", "running")).toBe("Step 3 of 5 · 14m elapsed");
+  });
+});
+
+describe("the conversation and the outputs, apart from the bookkeeping", () => {
+  const history = [
+    { at: "1", who: ASSISTANT, text: "Created by the assistant" },
+    { at: "2", who: ASSISTANT, text: "Requested by the owner: their message at 07:40 in Launch." },
+    { at: "3", who: ASSISTANT, text: "A worker started on it" },
+    { at: "4", who: "worker", text: "All four handles are free." },
+    { at: "5", who: OWNER, text: "Which one is shortest?" },
+    { at: "6", who: "worker", text: "I'd take @emberhut." },
+    { at: "7", who: ASSISTANT, text: "Re-checked: still needs you" },
+  ];
+
+  it("keeps lifecycle lines out of the conversation and out of the result", () => {
+    expect(isSystemMoment({ text: "Requested by the owner: their message" })).toBe(true);
+    expect(isSystemMoment({ text: "A worker started on it" })).toBe(true);
+    expect(isSystemMoment({ text: "Re-checked: still needs you" })).toBe(true);
+    const result = resultText({ last: null }, history);
+    expect(result).toBe("I'd take @emberhut.");
+    expect(conversation(history, result).map((m) => m.text)).toEqual(["All four handles are free.", "Which one is shortest?"]);
+  });
+
+  it("puts an HTML deliverable first and keeps browser logs out of the outputs", () => {
+    expect(isLogArtifact({ name: "AB-12.md", caption: null })).toBe(true);
+    expect(isLogArtifact({ name: "notes.md", caption: "Browser log" })).toBe(true);
+    expect(isLogArtifact({ name: "beta-invite.md", caption: "The invite" })).toBe(false);
+    const split = splitOutputs([
+      { id: 1, kind: "image", name: "avatar.png", url: "/a/1", at: "" },
+      { id: 2, kind: "md", name: "task-906.md", caption: "Browser log", url: "/a/2", at: "" },
+      { id: 3, kind: "html", name: "report.html", url: "/a/3", at: "" },
+    ]);
+    expect(split.outputs.map((a) => a.id)).toEqual([3]);
+    expect(split.media.map((a) => a.id)).toEqual([1]);
+    expect(split.logs.map((a) => a.id)).toEqual([2]);
   });
 });

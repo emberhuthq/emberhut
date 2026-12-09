@@ -18,8 +18,8 @@ import { Moment } from "./TaskReply";
 // and history.
 
 /** What backs a decision (reports, logs, research), folded under the answers, never above them. */
-export function Folded({ title, children }: { title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function Folded({ title, open: openAtFirst = false, children }: { title: string; open?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(openAtFirst);
   return (
     <>
       <Section>
