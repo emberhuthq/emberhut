@@ -316,6 +316,20 @@ export function useUseAccount() {
   });
 }
 
+/** Takes an account off a device, or every device (`DELETE /api/accounts/{id}`); its CLI login folder stays on disk. */
+export function useRemoveAccount() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, machine }: { id: string; machine?: string }) => api.settings.removeAccount(id, machine),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.allStates }),
+        client.invalidateQueries({ queryKey: queryKeys.allRoomAccounts }),
+        client.invalidateQueries({ queryKey: queryKeys.machines }),
+      ]),
+  });
+}
+
 /** Triggers a live usage check on the server (`POST /api/usage/check`). */
 export function useCheckUsage() {
   const client = useQueryClient();

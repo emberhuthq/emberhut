@@ -1,7 +1,8 @@
 import { useNavigation } from "@react-navigation/native";
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 import type { ClaudeAccount, Machine, MachineThresholds } from "@/api";
+import { useRemoveAccount } from "@/state/queries";
 import { useTheme, type Palette } from "@/theme";
 import { FoldRow, Icon, ProgressBar, Section, Text, type TextTone } from "@/ui";
 import {
@@ -20,6 +21,7 @@ import {
   type Presence,
   type RoomTone,
 } from "./huts";
+import { askToRemoveAccount, removalNote } from "./accountRemoval";
 import { meters, sessionRow, warningLevel, type Level, type Meter } from "./machines";
 
 const levelColor: Record<Level, keyof Palette> = { ok: "working", warn: "warning", low: "danger" };
@@ -77,7 +79,7 @@ export function MachineCard({
           </Text>
         </View>
       ) : (
-        accounts.map((a) => <AccountRow key={`account-${a.id}`} account={a} asleep={asleep} />)
+        accounts.map((a) => <AccountRow key={`account-${a.id}`} account={a} machine={machine} asleep={asleep} />)
       )}
       <FoldRow key="details" title="Details · bars and sessions" open={open} onToggle={() => setOpen(!open)} />
       {open ? <Details key="more" machine={machine} limits={limits} /> : null}
@@ -167,8 +169,22 @@ function Fact({ label, value, dim = false }: { label: string; value: string; dim
 
 /** An account: its name (and address, when it has one), why it can't work when it can't, and its 5-hour and week use as
  * outlined bars in their colours, each with when it resets. */
-function AccountRow({ account, asleep }: { account: ClaudeAccount; asleep: boolean }) {
+function AccountRow({ account, machine, asleep }: { account: ClaudeAccount; machine: Machine; asleep: boolean }) {
   const { colors, spacing, radius } = useTheme();
+  const remove = useRemoveAccount();
+  const askRemove = () =>
+    askToRemoveAccount(Alert.alert, account, machine.name, () =>
+      remove.mutate(
+        { id: account.id, machine: account.machine ?? machine.id },
+        {
+          onSuccess: (res) => {
+            const note = removalNote(res);
+            if (note) Alert.alert(note.title, note.message);
+          },
+          onError: (err) => Alert.alert("Couldn't remove the account", err.message),
+        },
+      ),
+    );
   const r = room(account, new Date(), asleep);
   const ink = (tone: RoomTone) => {
     const color = colors[roomColor[tone]];
@@ -196,6 +212,24 @@ function AccountRow({ account, asleep }: { account: ClaudeAccount; asleep: boole
             {r.value}
           </Text>
         ) : null}
+        {account.enabled === false ? (
+          <Text variant="caption" weight="600" tone="secondary">
+            Disabled
+          </Text>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${account.name}`}
+          testID={`remove-account-${account.id}`}
+          disabled={remove.isPending}
+          hitSlop={8}
+          onPress={askRemove}
+          style={({ pressed }) => ({ opacity: pressed || remove.isPending ? 0.5 : 1 })}
+        >
+          <Text variant="callout" tone="danger">
+            Remove
+          </Text>
+        </Pressable>
       </View>
       {r.windows.map((w) => {
         const { color, words } = ink(w.tone);

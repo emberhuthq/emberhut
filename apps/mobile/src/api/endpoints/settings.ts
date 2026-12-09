@@ -4,6 +4,7 @@ import type {
   EnvironmentsPage,
   FactsPage,
   EmberhutState,
+  RemoveAccountResult,
   Reply,
   SettingsChange,
   SwitchAction,
@@ -34,6 +35,13 @@ export function settingsEndpoints(http: EmberhutHttp) {
     /** Pins Emberhut to an account, or "auto" for the one with the most room. */
     useAccount(account: string): Promise<AccountUseResult> {
       return http.post<AccountUseResult>("/api/accounts/use", { account });
+    },
+    /** Takes an account off every device (or `machine` only); each device's CLI login folder stays on disk. */
+    removeAccount(id: string, machine?: string): Promise<RemoveAccountResult> {
+      return http.delete<RemoveAccountResult>(`/api/accounts/${encodeURIComponent(id)}`, {
+        query: machine ? { machine } : undefined,
+        timeoutMs: 30_000,
+      });
     },
     /** Every account's use checked now (at most once in 2 minutes on the server); the state brings the numbers. */
     checkUsage(): Promise<Reply> {
