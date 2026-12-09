@@ -100,6 +100,26 @@ export interface TraceSummary {
   commands: number;
 }
 
+/** A task the assistant proposed under an answer: a card the person starts or sets aside. */
+export interface TaskProposal {
+  id: number;
+  kind: "task" | "routine" | (string & {});
+  title: string;
+  summary: string;
+  scope?: string | null;
+  eta?: string | null;
+  state: "proposed" | "started" | "dismissed" | (string & {});
+  taskId?: number | null;
+  taskKey?: string | null;
+  threadRoom?: number | null;
+}
+
+/** POST /api/rooms/{id}/proposals/{proposalId}/start or /dismiss reply. */
+export interface ProposalReply {
+  ok: boolean;
+  proposal: TaskProposal;
+}
+
 export interface ChatMsg {
   id: number;
   mine: boolean;
@@ -118,6 +138,8 @@ export interface ChatMsg {
   pinned?: boolean | null;
   /** Interactive X reply option cards attached to this message. */
   xReplies?: TaskArtifact[] | null;
+  /** Tasks the assistant proposed with this answer. */
+  proposals?: TaskProposal[] | null;
 }
 
 /** A pinned message summary in a room, ordered newest-pinned first. */

@@ -10,6 +10,7 @@ import type {
   NodeCardResponse,
   NodeLinksResponse,
   PinMessageReply,
+  ProposalReply,
   Reply,
   SetNodeCardRequest,
   SetNodeLinkReply,
@@ -33,6 +34,10 @@ export function chatEndpoints(http: EmberhutHttp) {
     /** POST /api/messages/{id}/branch: branch a room message into a task and its anchored thread. */
     branchMessage(messageId: number, request: BranchTaskRequest): Promise<BranchTaskReply> {
       return http.post<BranchTaskReply>(`/api/messages/${messageId}/branch`, request, { timeoutMs: 30_000 });
+    },
+    /** POST /api/rooms/{id}/proposals/{proposalId}/start or /dismiss: answer a task the assistant proposed. */
+    settleProposal(roomId: number, proposalId: number, action: "start" | "dismiss"): Promise<ProposalReply> {
+      return http.post<ProposalReply>(`/api/rooms/${roomId}/proposals/${proposalId}/${action}`, {}, { timeoutMs: 30_000 });
     },
     /** POST /api/rooms/{id}/steer: send a steering message from a task thread's composer. */
     steerThread(roomId: number, request: ThreadSteerRequest): Promise<ThreadSteerReply> {

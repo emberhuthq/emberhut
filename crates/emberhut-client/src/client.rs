@@ -17,7 +17,7 @@ use emberhut_api::ember_name::{EmberName, EmberNameChange, EmberNameReply};
 use emberhut_api::error::OkReply;
 use emberhut_api::headers::{self, ETag};
 use emberhut_api::health::Health;
-use emberhut_api::ids::{DeviceId, InstallId, MessageId, RoomId, TaskId};
+use emberhut_api::ids::{DeviceId, InstallId, MessageId, ProposalId, RoomId, TaskId};
 use emberhut_api::interrupt::InterruptRequest;
 use emberhut_api::live::{LIVE_STREAM_V3, LiveEvent, RoomQuery};
 use emberhut_api::machines::MachinesPage;
@@ -27,6 +27,7 @@ use emberhut_api::node::{
 };
 use emberhut_api::paths;
 use emberhut_api::projects::ProjectSetRequest;
+use emberhut_api::proposals::ProposalReply;
 use emberhut_api::room_account::{RoomAccountChange, RoomAccountPage};
 use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
 use emberhut_api::seen::SeenRequest;
@@ -647,6 +648,43 @@ impl Client {
         request: &BranchTaskRequest,
     ) -> Result<BranchTaskReply, Error> {
         exchange::json(self.post(&paths::message_branch(id), request)?)
+    }
+
+    /// Starts task proposal `proposal` of room `room`
+    /// (`POST /api/rooms/{id}/proposals/{proposal_id}/start`): its answer is branched into a
+    /// task thread. Starting one already started answers it as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`] (404 when the room has no such proposal),
+    /// the transport's and decoding errors.
+    pub fn start_proposal(
+        &self,
+        room: RoomId,
+        proposal: ProposalId,
+    ) -> Result<ProposalReply, Error> {
+        exchange::json(self.post(
+            &paths::room_proposal_start(room, proposal),
+            &serde_json::json!({}),
+        )?)
+    }
+
+    /// Sets task proposal `proposal` of room `room` aside
+    /// (`POST /api/rooms/{id}/proposals/{proposal_id}/dismiss`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`] (404 when the room has no such proposal),
+    /// the transport's and decoding errors.
+    pub fn dismiss_proposal(
+        &self,
+        room: RoomId,
+        proposal: ProposalId,
+    ) -> Result<ProposalReply, Error> {
+        exchange::json(self.post(
+            &paths::room_proposal_dismiss(room, proposal),
+            &serde_json::json!({}),
+        )?)
     }
 
     /// Pins message `id` in its room (`POST /api/messages/{id}/pin`).

@@ -377,6 +377,11 @@ numeric_id! {
     BrowserTabId
 }
 
+numeric_id! {
+    /// A task the assistant proposed under one of its answers.
+    ProposalId
+}
+
 text_id! {
     /// One of the person's devices, as it names itself to the assistant's browser: one device
     /// drives while the others watch. An empty one, in the browser's state, means the

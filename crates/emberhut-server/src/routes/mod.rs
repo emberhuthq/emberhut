@@ -55,6 +55,7 @@ mod pair_sealed;
 mod pins;
 mod plugins;
 mod plugins_external;
+mod proposals;
 mod push;
 mod room_account;
 mod room_notifications;
@@ -177,6 +178,8 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(talk::seen))
         .routes(routes!(task_threads::branch))
         .routes(routes!(task_threads::steer))
+        .routes(routes!(proposals::start))
+        .routes(routes!(proposals::dismiss))
         .routes(routes!(threads::activity))
         .routes(routes!(document::openapi_json))
         .routes(routes!(settings::settings))

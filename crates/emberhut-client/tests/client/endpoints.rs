@@ -3,7 +3,8 @@
 use emberhut_api::answers::AnswerRequest;
 use emberhut_api::chat::HistoryQuery;
 use emberhut_api::headers::{self, ETag};
-use emberhut_api::ids::{MessageId, RoomId, TaskId};
+use emberhut_api::ids::{MessageId, ProposalId, RoomId, TaskId};
+use emberhut_api::proposals::{ProposalKind, ProposalState};
 use emberhut_api::talk::{BusySendMode, TalkRequest};
 use emberhut_api::task_actions::TaskAction;
 use emberhut_api::task_message::{MessageTo, TaskMessageRequest};
@@ -658,5 +659,66 @@ fn pin_and_unpin_message_send_expected_requests_and_surface_errors() {
     assert!(
         matches!(&missing_err, Error::Status { status: 404, message: Some(m) } if m == "no such message"),
         "{missing_err:?}"
+    );
+}
+
+#[test]
+fn starting_and_dismissing_a_proposal_post_to_its_room_and_read_its_state() {
+    let server =
+        TestServer::start(
+            |request| match (request.method.as_str(), request.path.as_str()) {
+                ("POST", "/api/rooms/2/proposals/7/start") => Reply::Json(
+                    200,
+                    json!({
+                        "ok": true,
+                        "proposal": {
+                            "id": 7, "kind": "task", "title": "Tidy the notes",
+                            "summary": "Group the fixes.", "state": "started",
+                            "taskId": 42, "taskKey": "E-42", "threadRoom": 9
+                        }
+                    }),
+                ),
+                ("POST", "/api/rooms/2/proposals/8/dismiss") => Reply::Json(
+                    200,
+                    json!({
+                        "ok": true,
+                        "proposal": {
+                            "id": 8, "kind": "routine", "title": "Weekly check",
+                            "summary": "Look over the week.", "state": "dismissed"
+                        }
+                    }),
+                ),
+                _ => Reply::Json(404, json!({ "error": "no such proposal" })),
+            },
+        );
+    let client = server.client(fresh("r1"));
+
+    let started = client
+        .start_proposal(RoomId::new(2), ProposalId::new(7))
+        .unwrap();
+    assert!(started.ok);
+    assert_eq!(started.proposal.state, ProposalState::Started);
+    assert_eq!(started.proposal.task_id, Some(TaskId::new(42)));
+    assert_eq!(started.proposal.thread_room, Some(RoomId::new(9)));
+
+    let dismissed = client
+        .dismiss_proposal(RoomId::new(2), ProposalId::new(8))
+        .unwrap();
+    assert_eq!(dismissed.proposal.state, ProposalState::Dismissed);
+    assert_eq!(dismissed.proposal.kind, ProposalKind::Routine);
+
+    let requests = server.requests_to("/api/rooms/2/proposals/7/start");
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].header("authorization"),
+        Some(format!("Bearer {}", access_for("r1")).as_str())
+    );
+
+    let missing = client
+        .start_proposal(RoomId::new(3), ProposalId::new(7))
+        .unwrap_err();
+    assert!(
+        matches!(&missing, Error::Status { status: 404, message: Some(m) } if m == "no such proposal"),
+        "{missing:?}"
     );
 }

@@ -181,6 +181,10 @@ pub struct ChatMessage {
     /// Whether this message is pinned in its room. Sent only when true.
     #[serde(default, skip_serializing_if = "is_false")]
     pub pinned: bool,
+    /// Tasks the assistant proposed with this answer, each a card the person starts or sets
+    /// aside. Sent only when there are some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proposals: Vec<crate::proposals::TaskProposal>,
 }
 
 /// A pinned message in a room, as the pinned bar and drawer show it.
@@ -354,6 +358,7 @@ mod tests {
             threads: Vec::new(),
             rollup: None,
             pinned: false,
+            proposals: Vec::new(),
         }
     }
 

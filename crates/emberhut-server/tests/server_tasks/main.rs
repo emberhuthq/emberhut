@@ -76,6 +76,7 @@ mod message_queue;
 mod nodes_openapi;
 mod openapi;
 mod pins;
+mod proposals;
 mod room_context;
 mod task_rename;
 mod task_states;

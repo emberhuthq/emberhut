@@ -76,6 +76,8 @@ fn the_document_lists_the_slice_s_routes() {
         ("POST", paths::SEEN),
         ("POST", paths::MESSAGE_BRANCH),
         ("POST", paths::ROOM_STEER),
+        ("POST", paths::ROOM_PROPOSAL_START),
+        ("POST", paths::ROOM_PROPOSAL_DISMISS),
         ("GET", emberhut_api::threads::ACTIVITY),
         ("GET", "/api/openapi.json"),
         ("POST", paths::SETTINGS),

@@ -105,6 +105,14 @@ pub const MESSAGE_BRANCH: &str = "/api/messages/{id}/branch";
 /// `{id}` is the message.
 pub const MESSAGE_PIN: &str = "/api/messages/{id}/pin";
 
+/// `POST`: start a task the assistant proposed in room `{id}`
+/// ([`crate::proposals::ProposalReply`]); starting one already started answers it as it is.
+pub const ROOM_PROPOSAL_START: &str = "/api/rooms/{id}/proposals/{proposal_id}/start";
+
+/// `POST`: set aside a task the assistant proposed in room `{id}`
+/// ([`crate::proposals::ProposalReply`]); a started one stays started.
+pub const ROOM_PROPOSAL_DISMISS: &str = "/api/rooms/{id}/proposals/{proposal_id}/dismiss";
+
 /// `POST`: send a steering message from a task thread's composer
 /// ([`crate::task_thread::ThreadSteerRequest`]). `{id}` is the thread room.
 pub const ROOM_STEER: &str = "/api/rooms/{id}/steer";
@@ -167,6 +175,18 @@ pub fn message_branch(id: crate::ids::MessageId) -> String {
 #[must_use]
 pub fn message_pin(id: crate::ids::MessageId) -> String {
     format!("/api/messages/{id}/pin")
+}
+
+/// The start route of proposal `proposal` in room `id`.
+#[must_use]
+pub fn room_proposal_start(id: crate::ids::RoomId, proposal: crate::ids::ProposalId) -> String {
+    format!("/api/rooms/{id}/proposals/{proposal}/start")
+}
+
+/// The dismiss route of proposal `proposal` in room `id`.
+#[must_use]
+pub fn room_proposal_dismiss(id: crate::ids::RoomId, proposal: crate::ids::ProposalId) -> String {
+    format!("/api/rooms/{id}/proposals/{proposal}/dismiss")
 }
 
 /// The steering route of thread room `id`.

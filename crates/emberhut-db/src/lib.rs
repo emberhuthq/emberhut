@@ -45,6 +45,7 @@ pub mod import;
 mod links;
 mod log_lines;
 mod machines;
+mod message_proposals;
 mod message_refs;
 mod message_traces;
 mod messages;
@@ -104,6 +105,7 @@ pub use health_data::HealthStore;
 pub use links::{Link, LinkStore};
 pub use log_lines::LogStore;
 pub use machines::{MachineStore, StoredSample};
+pub use message_proposals::{MessageProposalStore, StoredProposal};
 pub use message_refs::MessageRefStore;
 pub use message_traces::{MessageTraceStore, StoredTrace};
 pub use messages::{AroundPage, MessageStore, TurnMark};
@@ -455,6 +457,12 @@ impl Database {
     #[must_use]
     pub fn runs(&self) -> RunStore {
         RunStore::new(self.conn.clone())
+    }
+
+    /// The tasks the assistant proposed with its answers.
+    #[must_use]
+    pub fn message_proposals(&self) -> MessageProposalStore {
+        MessageProposalStore::new(self.conn.clone())
     }
 
     /// The assistant's answers' chips.

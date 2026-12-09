@@ -1019,6 +1019,17 @@ overridden), and starts its worker when `start` is true. 200 `BranchTaskReply`:
 `{ ok: true, task, key, room, parent, anchor, thread }`; 400 when the parent is a family room or
 invalid body; 401 without a signed-in device; 404 when the message does not exist.
 
+### POST /api/rooms/{id}/proposals/{proposal_id}/start, .../dismiss
+
+The person's answer to a task the assistant proposed under one of its replies (its `propose_task`
+tool; the reply's chat line carries them as `proposals`, each `{ id, kind, title, summary, scope?,
+eta?, state, taskId?, taskKey?, threadRoom? }`; signed-in device required). `start` branches the
+reply into the assistant's own task thread with the proposal's brief and starts its worker; a
+proposal already started answers as it is, so a second tap never makes a second task. `dismiss`
+sets it aside (Not now); a started one stays started. Neither asks anything of the person. 200
+`ProposalReply`: `{ ok: true, proposal }`; 400 for ids that aren't positive or an answer that
+can't be branched; 401 without a signed-in device; 404 when the room has no such proposal.
+
 ### POST /api/rooms/{id}/steer
 
 Thread composer steering inside a task thread room (`ThreadSteerRequest`: `{ text, files?, replyTo? }`;
@@ -1218,7 +1229,8 @@ other method than `POST` is 405 `{ "error": "POST only" }`, token or not. Each t
   room's from the owner's rooms, only its own from a configured agent's),
   `room_send`, `rooms` (the other rooms), `card_set`, `link_set`, `link_drop`, `node_read`
   (conversation tree cards, sideways links, and purposeful reads across ancestors, descendants, and
-  linked nodes), `send_file` (a file with its reply), `set_routines` (routines and quiet hours) and
+  linked nodes), `send_file` (a file with its reply), `propose_task` (a task the owner starts or sets aside from
+  a card under the reply), `set_routines` (routines and quiet hours) and
   `tell_owner` (an alert on the owner's phone).
   [ADR 0014](adr/0014-agent-runtime-and-wake-rule.md) and
   [ADR 0038](adr/0038-conversation-tree-and-hut-execution.md) describe what each does.

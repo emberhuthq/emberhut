@@ -25,6 +25,7 @@ import { EventBatch } from "./EventBatch";
 import { isMessagePinned } from "./pinnedMessages";
 import { StreamingBubble } from "./StreamingBubble";
 import { fromNewest, isAway, isNewSend, newestOffset } from "./pinning";
+import { ProposalCards } from "./ProposalCards";
 import { canQuoteMessage } from "./quoteSelection";
 import { buildRows, type Row } from "./rows";
 import { canSwipeReplyMessage } from "./swipeReply";
@@ -431,6 +432,9 @@ export function MessageList(props: MessageListProps) {
             <SwipeReplyRow enabled={canSwipeReplyMessage(m)} onReply={() => props.onReply(m)} reducedMotion={reduced}>
               {bubble}
             </SwipeReplyRow>
+            {!m.mine && m.proposals && m.proposals.length > 0 ? (
+              <ProposalCards room={room} proposals={m.proposals} onOpenThread={props.onOpenThread} />
+            ) : null}
           </View>
         );
         return <Animated.View entering={animateEnter ? FadeInDown.duration(200) : undefined}>{content}</Animated.View>;

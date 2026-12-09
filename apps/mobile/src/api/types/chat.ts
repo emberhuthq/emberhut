@@ -73,6 +73,28 @@ export interface ChatMsg {
   rollup?: RollupMeta | null;
   /** Whether this message is pinned in its room. */
   pinned?: boolean | null;
+  /** Tasks the assistant proposed with this answer: cards to start or set aside. */
+  proposals?: TaskProposal[] | null;
+}
+
+/** A task the assistant proposed under an answer. Nothing is made until it is started. */
+export interface TaskProposal {
+  id: number;
+  kind: "task" | "routine" | (string & {});
+  title: string;
+  summary: string;
+  scope?: string | null;
+  eta?: string | null;
+  state: "proposed" | "started" | "dismissed" | (string & {});
+  taskId?: number | null;
+  taskKey?: string | null;
+  threadRoom?: number | null;
+}
+
+/** POST /api/rooms/{id}/proposals/{proposalId}/start or /dismiss reply. */
+export interface ProposalReply {
+  ok: boolean;
+  proposal: TaskProposal;
 }
 
 /** A pinned message summary in a room, ordered newest-pinned first. */

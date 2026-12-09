@@ -46,8 +46,8 @@ use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage, ReplyQuo
 use emberhut_core::upload::{FileKind, StoredFile};
 use emberhut_core::{Clock, FileId, MessageId, RoomId, Token};
 use emberhut_db::{
-    AgentStore, DbError, FileStore, MessageRefStore, MessageStore, MessageTraceStore, RoomStore,
-    SettingKey, SettingStore, TurnMark,
+    AgentStore, DbError, FileStore, MessageProposalStore, MessageRefStore, MessageStore,
+    MessageTraceStore, RoomStore, SettingKey, SettingStore, TurnMark,
 };
 use futures_util::future::BoxFuture;
 use tokio::sync::{Notify, watch};
@@ -441,6 +441,7 @@ struct Inner {
     activity: ActivityLog,
     refs: MessageRefStore,
     traces: MessageTraceStore,
+    proposals: MessageProposalStore,
     settings: SettingStore,
     notes: NoteService,
     learning: LearningService,
@@ -494,6 +495,8 @@ struct RoomTurns {
     running: Option<CancellationToken>,
     /// Files the assistant sent during the turn, for its reply.
     outbox: Vec<crate::services::reply_files::AttachedFile>,
+    /// Tasks the assistant proposed during the turn, for its reply.
+    proposals: Vec<crate::services::proposals::ProposalDraft>,
     /// What started the running turn.
     started: Option<TurnStart>,
     /// Server-verified external sender identity for the active inbound channel turn, if any.
@@ -510,6 +513,7 @@ impl Default for RoomTurns {
             count: 0,
             running: None,
             outbox: Vec::new(),
+            proposals: Vec::new(),
             started: None,
             verified_sender: None,
         }
@@ -604,6 +608,8 @@ pub struct TalkParts {
     pub refs: MessageRefStore,
     /// The answers' tool traces.
     pub traces: MessageTraceStore,
+    /// The tasks the assistant proposed with its answers.
+    pub proposals: MessageProposalStore,
     /// The settings, where each room's last stopped message is kept.
     pub settings: SettingStore,
     /// The owner's quick notes: the new ones ride along with Main's next turn.
@@ -637,6 +643,7 @@ impl TalkService {
             activity,
             refs,
             traces,
+            proposals,
             settings,
             notes,
             learning,
@@ -660,6 +667,7 @@ impl TalkService {
                 activity,
                 refs,
                 traces,
+                proposals,
                 settings,
                 notes,
                 learning,
@@ -1481,6 +1489,24 @@ impl TalkService {
         );
     }
 
+    /// A task the assistant proposes in `room`: it goes out with the reply of the turn running
+    /// there (or the next one), as a card the owner starts or sets aside. False, and nothing
+    /// queued, when that reply already carries `most`.
+    pub(crate) fn propose(
+        &self,
+        room: RoomId,
+        draft: crate::services::proposals::ProposalDraft,
+        most: usize,
+    ) -> bool {
+        let mut turns = self.turns();
+        let queued = &mut turns.entry(room).or_default().proposals;
+        if queued.len() >= most {
+            return false;
+        }
+        queued.push(draft);
+        true
+    }
+
     /// Takes any files queued via `send_file` for `room`.
     pub(crate) fn take_outbox(&self, room: RoomId) -> Vec<Attachment> {
         let mut turns = self.turns();
@@ -2087,7 +2113,14 @@ impl TalkService {
                 return Err(error);
             }
         };
-        let sent = std::mem::take(&mut self.turns().entry(room).or_default().outbox);
+        let (sent, proposed) = {
+            let mut turns = self.turns();
+            let entry = turns.entry(room).or_default();
+            (
+                std::mem::take(&mut entry.outbox),
+                std::mem::take(&mut entry.proposals),
+            )
+        };
         let quiet = reply.trim() == NO_REPLY;
         self.settle_reply_or_silence(
             room,
@@ -2099,7 +2132,7 @@ impl TalkService {
             interrupted,
             if quiet { String::new() } else { reply },
             quiet,
-            sent,
+            Outgoing { sent, proposed },
         )
         .await
     }
@@ -2119,9 +2152,9 @@ impl TalkService {
         interrupted: bool,
         text: String,
         quiet: bool,
-        sent: Vec<crate::services::reply_files::AttachedFile>,
+        outgoing: Outgoing,
     ) -> Result<Ended, TalkError> {
-        if quiet && sent.is_empty() {
+        if quiet && outgoing.is_empty() {
             self.inner
                 .live
                 .end_turn(room, Some(turn_id), TurnEndReason::NoReply, None);
@@ -2140,7 +2173,7 @@ impl TalkService {
                 .await?;
             return Ok(Ended::Settled);
         }
-        if text.is_empty() && sent.is_empty() {
+        if text.is_empty() && outgoing.is_empty() {
             let (reason, outcome) = if interrupted {
                 (
                     TurnEndReason::Stopped,
@@ -2163,7 +2196,7 @@ impl TalkService {
         }
         let reply_preview = (!text.is_empty()).then(|| emberhut_core::message::preview(&text, 240));
         match self
-            .commit_reply(room, turn_id, start, sink, pre_turn_hut, text, sent)
+            .commit_reply(room, turn_id, start, sink, pre_turn_hut, text, outgoing)
             .await
         {
             Ok((reply_message_id, tool_count)) => {
@@ -2226,8 +2259,9 @@ impl TalkService {
         sink: &LiveSink,
         pre_turn_hut: Option<String>,
         text: String,
-        sent: Vec<crate::services::reply_files::AttachedFile>,
+        outgoing: Outgoing,
     ) -> Result<(MessageId, u32), TalkError> {
+        let Outgoing { sent, proposed } = outgoing;
         let (hut_machine, hut_session) = match sink.take_executed_target() {
             Some(ExecutedTarget::Local) => (None, None),
             Some(ExecutedTarget::Hut { machine, session }) => (Some(machine), session),
@@ -2265,6 +2299,7 @@ impl TalkService {
             .await?;
         let refs = crate::services::refs::refs_of(&text);
         crate::services::refs::keep(&self.inner.refs, answer.id, &text).await?;
+        crate::services::proposals::keep(&self.inner.proposals, answer.id, &proposed).await?;
         let trace = sink.take_trace();
         let tool_count = count_trace_tools(trace.as_ref());
         let trace_summary = if let Some(trace) = trace {
@@ -2445,6 +2480,12 @@ impl TalkService {
             &BTreeSet::new(),
             self.inner.clock.now(),
         );
+        if message.author == Author::Assistant
+            && let Err(error) =
+                crate::services::proposals::fill(&self.inner.proposals, &mut lines).await
+        {
+            tracing::warn!(%error, "an answer's proposals could not be read");
+        }
         if let Some(mut chat_msg) = lines.pop() {
             chat_msg.refs = refs;
             chat_msg.trace = trace;
@@ -2457,6 +2498,20 @@ impl TalkService {
     pub async fn alert(&self, room: RoomId, title: &str, detail: &str) -> bool {
         self.inner.push.alert(room, title, detail).await;
         self.inner.push.ready().await
+    }
+}
+
+/// What a turn's reply carries besides its text: the files the assistant sent and the tasks it
+/// proposed during the turn.
+struct Outgoing {
+    sent: Vec<crate::services::reply_files::AttachedFile>,
+    proposed: Vec<crate::services::proposals::ProposalDraft>,
+}
+
+impl Outgoing {
+    /// Neither files nor proposals.
+    fn is_empty(&self) -> bool {
+        self.sent.is_empty() && self.proposed.is_empty()
     }
 }
 

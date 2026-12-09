@@ -51,6 +51,8 @@ const TASKS_SHARD_PATHS: &[&str] = &[
     paths::ARTIFACT,
     paths::ARTIFACT_THUMB,
     paths::MESSAGE_BRANCH,
+    paths::ROOM_PROPOSAL_DISMISS,
+    paths::ROOM_PROPOSAL_START,
     paths::ROOM_STEER,
     paths::SCHEDULED,
     paths::TASK,

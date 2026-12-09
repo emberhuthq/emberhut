@@ -382,6 +382,33 @@ export const PREVIEW_RECAP_REPLY: ChatMsg = {
   trace: { steps: 5, files: 3, added: 96, removed: 14, commands: 2 },
 };
 
+/** `?demo=proposals` (dev builds only): a reply that offers work as cards to start or set aside. */
+export const PREVIEW_PROPOSAL_REPLY: ChatMsg = {
+  id: 105,
+  mine: false,
+  time: "09:43",
+  at: "2026-12-03T06:43:00Z",
+  text: "Two things would close this out. I can take either one in its own thread.",
+  proposals: [
+    {
+      id: 1,
+      kind: "task",
+      title: "Tidy the alpha 14 release notes",
+      summary: "Group the fixes by area.",
+      scope: "Docs only · about 20 minutes",
+      state: "proposed",
+    },
+    {
+      id: 2,
+      kind: "routine",
+      title: "Weekly dependency check",
+      summary: "Look over outdated crates.",
+      scope: "Mondays at 9:00 · reports only",
+      state: "proposed",
+    },
+  ],
+};
+
 /** `?demo=question`: a task that asks the owner to pick between options. */
 export const PREVIEW_INLINE_QUESTION: WorkRow = {
   id: "task-7201",
@@ -506,7 +533,11 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
   const baseChat =
     demoMode === "ask"
       ? []
-      : [...(PREVIEW_MESSAGES_BY_ROOM[roomId] ?? []), ...(demoMode === "approval" && roomId === 1 ? [PREVIEW_RECAP_REPLY] : [])];
+      : [
+          ...(PREVIEW_MESSAGES_BY_ROOM[roomId] ?? []),
+          ...(demoMode === "approval" && roomId === 1 ? [PREVIEW_RECAP_REPLY] : []),
+          ...(import.meta.env.DEV && demoMode === "proposals" && roomId === 1 ? [PREVIEW_PROPOSAL_REPLY] : []),
+        ];
   const queuedMessages: ChatMsg[] =
     demoMode === "queue" && roomId === 1
       ? PREVIEW_QUEUED.map((q) => ({

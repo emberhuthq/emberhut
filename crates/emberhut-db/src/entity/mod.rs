@@ -55,6 +55,7 @@ pub(crate) mod mail_message;
 pub(crate) mod mark;
 pub(crate) mod message;
 pub(crate) mod message_file;
+pub(crate) mod message_proposal;
 pub(crate) mod message_quote;
 pub(crate) mod message_ref;
 pub(crate) mod message_reply_quote;

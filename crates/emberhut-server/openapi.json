@@ -1016,6 +1016,162 @@
         ]
       }
     },
+    "/api/rooms/{id}/proposals/{proposal_id}/start": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Starts a proposed task: branches its answer into a task thread whose worker starts now.\nStarting one already started answers it as it is.",
+        "operationId": "start",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room the proposal was made in",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "description": "The proposal's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The proposal, started, with its task and thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room or proposal id, or the answer can't be branched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such proposal in this room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{id}/proposals/{proposal_id}/dismiss": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Sets a proposed task aside (Not now). One already started stays started.",
+        "operationId": "dismiss",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room the proposal was made in",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "description": "The proposal's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The proposal as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room or proposal id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such proposal in this room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/t3/activity": {
       "get": {
         "tags": [
@@ -17843,6 +17999,13 @@
           "pinned": {
             "type": "boolean",
             "description": "Whether this message is pinned in its room. Sent only when true."
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskProposal"
+            },
+            "description": "Tasks the assistant proposed with this answer, each a card the person starts or sets\naside. Sent only when there are some."
           }
         }
       },
@@ -30795,6 +30958,46 @@
           "done"
         ]
       },
+      "ProposalId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "A task the assistant proposed under one of its answers."
+      },
+      "ProposalKind": {
+        "type": "string",
+        "description": "One of: task, routine. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "task",
+          "routine"
+        ]
+      },
+      "ProposalReply": {
+        "type": "object",
+        "description": "`POST /api/rooms/{id}/proposals/{proposal_id}/start` and `.../dismiss`'s answer: the\nproposal as it is now.",
+        "required": [
+          "ok",
+          "proposal"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`; refusals return [`crate::error::ErrorBody`]."
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/TaskProposal",
+            "description": "The proposal after the change."
+          }
+        }
+      },
+      "ProposalState": {
+        "type": "string",
+        "description": "One of: proposed, started, dismissed. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "proposed",
+          "started",
+          "dismissed"
+        ]
+      },
       "Provider": {
         "type": "string",
         "description": "Who runs a model.",
@@ -35830,6 +36033,82 @@
           }
         ],
         "description": "A task's page."
+      },
+      "TaskProposal": {
+        "type": "object",
+        "description": "A task the assistant proposed under an answer, as the card shows it.",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "summary",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ProposalId",
+            "description": "Its id: the start and dismiss routes name it."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProposalKind",
+            "description": "A task or a routine."
+          },
+          "title": {
+            "type": "string",
+            "description": "A few words: the card's title."
+          },
+          "summary": {
+            "type": "string",
+            "description": "What it would do, a sentence or two."
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it covers, on one line."
+          },
+          "eta": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "About how long it would take (`about an hour`)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ProposalState",
+            "description": "Proposed, started or dismissed."
+          },
+          "taskId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskId",
+                "description": "The task it started. Sent once started."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "taskKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That task's key (`E-42`). Sent once started."
+          },
+          "threadRoom": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomId",
+                "description": "The thread room it runs in. Sent once started."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "TaskQueryAnswer": {
         "type": "object",

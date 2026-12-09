@@ -7,7 +7,9 @@ use std::sync::{Arc, OnceLock};
 use emberhut_api::chat::ChatPage;
 use emberhut_core::message::HistoryQuery;
 use emberhut_core::{Clock, RoomId};
-use emberhut_db::{DbError, MessageRefStore, MessageTraceStore, SnapshotStore};
+use emberhut_db::{
+    DbError, MessageProposalStore, MessageRefStore, MessageTraceStore, SnapshotStore,
+};
 
 use crate::services::chat::chat_lines;
 use crate::services::task_threads::TaskThreadService;
@@ -19,6 +21,7 @@ pub struct HistoryService {
     clock: Arc<dyn Clock>,
     refs: Option<MessageRefStore>,
     traces: Option<MessageTraceStore>,
+    proposals: Option<MessageProposalStore>,
     task_threads: Arc<OnceLock<TaskThreadService>>,
 }
 
@@ -31,6 +34,7 @@ impl HistoryService {
             clock,
             refs: None,
             traces: None,
+            proposals: None,
             task_threads: Arc::default(),
         }
     }
@@ -44,6 +48,13 @@ impl HistoryService {
     #[must_use]
     pub fn with_refs(mut self, refs: MessageRefStore) -> Self {
         self.refs = Some(refs);
+        self
+    }
+
+    /// The same service, putting the tasks proposed with the answers on their lines.
+    #[must_use]
+    pub fn with_proposals(mut self, proposals: MessageProposalStore) -> Self {
+        self.proposals = Some(proposals);
         self
     }
 
@@ -76,6 +87,9 @@ impl HistoryService {
         }
         if let Some(traces) = &self.traces {
             crate::services::traces::fill(traces, &mut chat).await?;
+        }
+        if let Some(proposals) = &self.proposals {
+            crate::services::proposals::fill(proposals, &mut chat).await?;
         }
         if let Some(tt) = self.task_threads.get() {
             tt.fill_anchors(&mut chat, &[]).await?;

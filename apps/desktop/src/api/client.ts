@@ -127,6 +127,7 @@ import type {
   PluginsPage,
   PoliciesRequest,
   ProbeExternalPluginResponse,
+  ProposalReply,
   ProviderRequest,
   ProviderTest,
   Reply,
@@ -797,6 +798,11 @@ export class EmberhutApiClient {
 
   branchMessage(messageId: number, request: BranchTaskRequest): Promise<BranchTaskReply> {
     return this.post<BranchTaskReply>(`/api/messages/${messageId}/branch`, request, { timeoutMs: 30_000 });
+  }
+
+  /** Starts (`start`) or sets aside (`dismiss`) a task the assistant proposed in a room. */
+  settleProposal(roomId: number, proposalId: number, action: "start" | "dismiss"): Promise<ProposalReply> {
+    return this.post<ProposalReply>(`/api/rooms/${roomId}/proposals/${proposalId}/${action}`, {}, { timeoutMs: 30_000 });
   }
 
   pinMessage(messageId: number): Promise<PinMessageReply> {

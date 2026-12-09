@@ -141,6 +141,7 @@ struct Inner {
     state: StateService,
     talk: TalkService,
     task_threads: TaskThreadService,
+    proposals: crate::services::proposals::ProposalService,
     nodes: NodeService,
     threads: ThreadService,
     live: LiveHub,
@@ -603,7 +604,8 @@ impl AppState {
         );
         let history = HistoryService::new(db.snapshots(), Arc::clone(&clock))
             .with_refs(db.message_refs())
-            .with_traces(db.message_traces());
+            .with_traces(db.message_traces())
+            .with_proposals(db.message_proposals());
         let live = LiveHub::default();
         let plugins = PluginRegistry::new(
             db.clone(),
@@ -727,6 +729,7 @@ impl AppState {
             activity: activity.clone(),
             refs: db.message_refs(),
             traces: db.message_traces(),
+            proposals: db.message_proposals(),
             settings: db.settings(),
             notes: notes.clone(),
             learning: learning.clone(),
@@ -1004,6 +1007,8 @@ impl AppState {
             family: db.family(),
         });
         history.use_task_threads(task_threads.clone());
+        let proposals =
+            crate::services::proposals::ProposalService::new(db.message_proposals(), db.messages());
         tasks.hand_answers_to(Arc::new(crate::services::workers::ultra::UltraAnswers(
             workers.clone(),
         )));
@@ -1036,6 +1041,7 @@ impl AppState {
                 awareness: AwarenessService::new(threads.clone()),
                 refs: db.message_refs(),
                 traces: db.message_traces(),
+                proposals: db.message_proposals(),
                 context: context.clone(),
                 runners: runner_service.clone(),
                 accounts: accounts.clone(),
@@ -1139,6 +1145,7 @@ impl AppState {
                 state,
                 talk,
                 task_threads,
+                proposals,
                 nodes: node_service,
                 threads,
                 live,
@@ -1661,6 +1668,12 @@ impl AppState {
     #[must_use]
     pub fn task_threads(&self) -> &TaskThreadService {
         &self.inner.task_threads
+    }
+
+    /// The tasks the assistant proposed in the chat: starting and setting them aside.
+    #[must_use]
+    pub fn proposals(&self) -> &crate::services::proposals::ProposalService {
+        &self.inner.proposals
     }
 
     /// Node cards, sideways links, permissioned node reads, context assembly, and roll-ups.

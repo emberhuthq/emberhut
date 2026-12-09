@@ -7,6 +7,7 @@ import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx
 import { CHAT_PROSE, recapLabel } from "./agent/agentSurfaces.ts";
 import { RecapLine, WorkedRecap } from "./agent/ThreadMarks.tsx";
 import { MessageAttachments } from "./MessageAttachments.tsx";
+import { ProposalCards } from "./ProposalCards.tsx";
 import { EventBatch } from "./EventBatch.tsx";
 import { isRollup } from "./eventRows.ts";
 import { buildExtraMessageMenuEntries, formatForPasting } from "./messageExtraActions.ts";
@@ -36,6 +37,8 @@ export interface MessageBubbleProps {
   onOpenExternal: (url: string) => void;
   /** How long the agent worked on this reply (for the "Worked for" recap), when known. */
   workedMs?: number | null;
+  /** The room it is in: its proposals are started and set aside there. */
+  roomId?: number;
 }
 
 /** A chat turn: the assistant's 14/22 prose under a quiet mark · name · time header (with its "Worked for" recap inline), an r18 bubble for the user. */
@@ -55,6 +58,7 @@ export function MessageBubble({
   onNavigate,
   onOpenExternal,
   workedMs,
+  roomId,
 }: MessageBubbleProps) {
   const store = useWorkspaceStoreApi();
   const issues = useWorkspace((s) => s.state?.issues);
@@ -445,6 +449,9 @@ export function MessageBubble({
           {sharedAttachments}
           {sharedRefs}
           {sharedThreads}
+          {roomId !== undefined && message.proposals?.length ? (
+            <ProposalCards message={message} roomId={roomId} onNavigate={onNavigate} />
+          ) : null}
         </div>
 
         <div className="-ml-1.5">{quietActions}</div>

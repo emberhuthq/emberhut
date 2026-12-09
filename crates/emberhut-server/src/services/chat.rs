@@ -73,6 +73,7 @@ pub(crate) fn chat_lines(
                 threads: Vec::new(),
                 rollup: None,
                 pinned: pinned.contains(&message.id),
+                proposals: Vec::new(),
             }
         })
         .collect()

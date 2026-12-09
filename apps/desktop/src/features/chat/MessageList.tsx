@@ -264,6 +264,7 @@ export function MessageList({
       onNavigate={onNavigate}
       onOpenExternal={onOpenExternal}
       workedMs={workedById.get(msg.id) ?? null}
+      roomId={roomId}
     />
   );
 

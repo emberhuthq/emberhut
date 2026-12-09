@@ -82,6 +82,7 @@ pub mod paths;
 pub mod plan;
 pub mod plugins;
 pub mod projects;
+pub mod proposals;
 pub mod push;
 pub mod relay;
 pub mod releases;

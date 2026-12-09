@@ -42,6 +42,7 @@ mod messages;
 mod nodes;
 mod notes;
 mod plan;
+mod proposals;
 mod recall;
 mod rooms;
 mod routines;
@@ -100,6 +101,7 @@ pub(crate) fn room_tools() -> ToolSet {
         tool(wake::ListCheckins),
         tool(wake::CancelCheckin),
         tool(files::SendFile),
+        tool(proposals::ProposeTask),
         tool(routines::SetRoutines),
         tool(alerts::TellOwner),
         tool(rooms::RoomSend),

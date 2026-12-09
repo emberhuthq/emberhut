@@ -57,6 +57,7 @@ pub mod plan;
 pub mod presence;
 pub mod private;
 pub mod profile;
+pub mod proposals;
 pub mod push;
 pub mod recall;
 pub mod refs;
