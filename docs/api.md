@@ -354,6 +354,7 @@ request and fingerprints it:
 | `did` | `DidLine[]` | the activity log's newest 40 lines, newest first: `{ time, at, text }` |
 | `awareness` | `AwarenessSource[]` | each source the assistant reads: `{ id, name, detail, at, error, state }`, `state` `ok`, `stale` or `down` |
 | `mySessions` | `RunnerSession[]` | the person's own runner sessions, every room's, newest first, 40 at most |
+| `executions` | `Execution[]` | the work going on, every room's, as one list (ADR 0044): each task with something live on it and each live session no such task covers, a session linked to a task folded into the task's entry; `{ id, policy, state, task?, key?, session?, room, title, step?, machine?, place?, planDone?, planTotal?, since?, updated }`, `policy` `guarded`, `coding` or `direct`, `state` `running`, `queued`, `waiting` or `finished`; under way first, then waiting, then finished. Older servers don't send it |
 | `machines` | `{ [machine]: string \| null }` | each coding-thread app machine's and runner's error at the last look (`null`: it answered) |
 | `accounts` | `AccountRow[]` | every account the runners use, by machine, with its use (0 to 100) |
 | `usage` | `UsageRow[]` | the Usage card: one row per account any work may run on, names and percentages only, `best` the roomiest |

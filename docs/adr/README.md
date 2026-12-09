@@ -38,7 +38,7 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | [0032](0032-github-releases.md) | GitHub releases: built in CI, signed for macOS on the Mac, versions from the tag | Accepted; superseded in part by 0039 |
 | [0033](0033-the-runner-in-rust.md) | The runner in Rust, driving Claude Code through its command line | Proposed |
 | [0034](0034-memory-for-shipping.md) | Memory for shipping: a profile in the prompt, facts with provenance and time, trusted writes, real forgetting and an eval | Proposed |
-| [0035](0035-task-plans.md) | Task plans: a task's steps, ticked by its agent as it goes, a row per step | Proposed |
+| [0035](0035-task-plans.md) | Task plans: a task's steps, ticked by its agent as it goes, a row per step | Proposed; superseded in part by 0044 |
 | [0036](0036-restarts-keep-turns.md) | Restarts keep the person's turns: drain on shutdown, mark and replay | Proposed |
 | [0037](0037-workers-on-the-acp-agent.md) | Workers on the ACP agent: the same worker, the same steps, the same gate | Proposed |
 | [0038](0038-conversation-tree-and-hut-execution.md) | One conversation tree: rooms, task threads, a glass-box trace, and any hut's turns | Accepted |
@@ -47,3 +47,4 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | [0041](0041-three-plane-infrastructure-ux.md) | Three-plane desktop infrastructure UX: Machines, Activity, Connections, and System Health | Accepted |
 | [0042](0042-microkernel-plugin-architecture.md) | Microkernel and built-in plugin architecture (with Focus as inaugural plugin) | Proposed |
 | [0043](0043-jisr-connector-bridge.md) | Jisr external connector bridge (`emberhut-plugin-jisr`) | Proposed |
+| [0044](0044-unified-session-execution.md) | One session primitive: a device, a workspace and a policy, and one list of the work going on | Proposed |
