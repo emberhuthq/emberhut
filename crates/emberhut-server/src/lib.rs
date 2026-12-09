@@ -239,7 +239,8 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
     // The paired runners are read before anything reaches a runner or a runner reports.
     state.runner_pairing().load().await?;
     tracing::info!(push = state.push().ready().await, "push services");
-    // The coding threads are polled by the wake rule, so a followed thread's end wakes Main.
+    // The coding-thread app's threads are polled by the wake rule, so a followed thread's end
+    // wakes Main (a runner session's end wakes its task's project room: TaskService).
     let collecting = tokio::spawn(
         state
             .messaging()

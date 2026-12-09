@@ -50,6 +50,12 @@ use crate::services::transfer::{TransferError, TransferService};
 /// The runner a request names when it names none.
 pub const DEFAULT_RUNNER: &str = "runner";
 
+/// How many times a followed session's end is tried to be told before it is logged as lost.
+const TELL_TRIES: u32 = 3;
+
+/// How long a followed session's end waits before it is tried to be told again.
+const TELL_AGAIN: Duration = Duration::from_secs(1);
+
 /// How many sessions the list has at most.
 pub const LIST_LENGTH: usize = 50;
 
@@ -825,6 +831,16 @@ impl RunnerService {
         if let Some(end) = end {
             self.tell_end(&end, &working_on).await;
         }
+        // A turn the assistant sent is followed to its end even when it waited behind another:
+        // the end of the turn ahead of it took the follow away (the runner says a session is
+        // `completed` at each turn's end, its next turn queued or not). The runner sends its
+        // events one at a time, in order, so that end was recorded before this start.
+        if kind == "turn_started"
+            && turn.and_then(|turn| text(turn, "by")).as_deref() == Some(by::ASSISTANT)
+            && let Ok(session) = SessionId::parse(&id)
+        {
+            self.follow_turn(machine, &session).await;
+        }
         match kind.as_str() {
             "note" => {
                 if let Some(note) = text(event, "text").filter(|note| !note.is_empty()) {
@@ -1248,23 +1264,48 @@ impl RunnerService {
     /// Tells the assistant that the followed session of `end`, working on `tasks`, came to an
     /// end or waits for an answer ([`TaskService::tell_session_end`]), after its turn was
     /// kept, so the task it hears of shows the turn's end: the room of its task's project, or
-    /// Main, wakes for it. Never fails the event: a failure is logged.
+    /// Main, wakes for it. Never fails the event: the end is recorded already (and the session
+    /// no longer followed), so a runner sending the event again would not tell it. A failure
+    /// (a busy database) is tried again [`TELL_TRIES`] times in all, [`TELL_AGAIN`] apart (the
+    /// event's key keeps it told once), then logged as an error.
     async fn tell_end(&self, end: &FollowedEnd, tasks: &[TaskId]) {
-        match self.parts.tasks.tell_session_end(end, tasks).await {
-            Ok(told) => tracing::info!(
-                machine = %end.thread.machine,
-                thread = %end.thread.id,
-                status = %end.thread.status,
-                why = %end.followed.why,
-                told,
-                "a followed session came to an end"
-            ),
-            Err(error) => tracing::warn!(
-                machine = %end.thread.machine,
-                thread = %end.thread.id,
-                %error,
-                "a followed session's end could not be told"
-            ),
+        let mut tries = 1;
+        loop {
+            match self.parts.tasks.tell_session_end(end, tasks).await {
+                Ok(told) => {
+                    tracing::info!(
+                        machine = %end.thread.machine,
+                        thread = %end.thread.id,
+                        status = %end.thread.status,
+                        why = %end.followed.why,
+                        told,
+                        tries,
+                        "a followed session came to an end"
+                    );
+                    return;
+                }
+                Err(error) if tries < TELL_TRIES => {
+                    tracing::warn!(
+                        machine = %end.thread.machine,
+                        thread = %end.thread.id,
+                        %error,
+                        tries,
+                        "a followed session's end could not be told yet"
+                    );
+                    tries += 1;
+                    tokio::time::sleep(TELL_AGAIN).await;
+                }
+                Err(error) => {
+                    tracing::error!(
+                        machine = %end.thread.machine,
+                        thread = %end.thread.id,
+                        %error,
+                        tries,
+                        "a followed session's end could not be told"
+                    );
+                    return;
+                }
+            }
         }
     }
 
@@ -1445,11 +1486,12 @@ impl RunnerService {
         Ok(object(answer))
     }
 
-    /// Follows the session `id` on `machine` again for the turn the assistant just sent it, so
-    /// that turn's end is news as its first one was: a followed session is no longer followed
-    /// once it ends, and a follow-up turn on it would otherwise end unheard. A session the
-    /// person drives themselves, or one still followed (its reason kept), is left as it was.
-    /// Never fails the send: logged.
+    /// Follows the session `id` on `machine` again for a turn the assistant sent it (when it
+    /// sends it, and again when that turn starts), so that turn's end is news as its first one
+    /// was: a followed session is no longer followed once a turn of it ends, and a follow-up
+    /// turn on it, sent or queued behind the one running, would otherwise end unheard. A session
+    /// the person drives themselves, or one still followed (its reason kept), is left as it was.
+    /// Never fails the send or the event: logged.
     async fn follow_turn(&self, machine: &str, id: &SessionId) {
         match self.parts.threads.followed().await {
             Ok(followed) if followed.iter().any(|thread| thread.id == id.as_str()) => return,

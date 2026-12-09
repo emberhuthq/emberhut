@@ -1,7 +1,11 @@
 //! The wake rule, per room: the server notices (events, check-ins coming due, watches'
 //! reminders, routines), and the assistant decides. A room's waiting events are batched into
 //! one turn of at most ten ([`emberhut_core::wake`]); a room in a turn is left until it ends, so
-//! one room's busy turn never holds back another's news. Paused (the `on` setting off), or
+//! one room's busy turn never holds back another's news. Each room has its own hourly ceiling of
+//! wakes, under one for every room together, so one room's busy hour never holds back another's
+//! news either; the rooms whose news waits longest wake first, and a room a ceiling holds back is
+//! logged once per stretch. A wake whose turn can't start puts the events it read back, to wait
+//! for the next one. Paused (the `on` setting off), or
 //! with nothing to think with (no agent CLI, no provider it runs on, or a CLI that said it
 //! isn't logged in), nothing wakes, and what is due waits.
 //!
@@ -17,8 +21,8 @@ use emberhut_core::event::NewEvent;
 use emberhut_core::room_target::{
     ResolvedTarget, UNATTENDED_NOTIFY_AFTER, unattended_waiting_event,
 };
-use emberhut_core::wake::{PER_WAKE, WakeBudget, event_line, wakes_now};
-use emberhut_core::{Clock, RoomId};
+use emberhut_core::wake::{Ceiling, PER_WAKE, WakeBudget, event_line, wakes_now};
+use emberhut_core::{Clock, EventId, RoomId};
 use emberhut_db::{DbError, EventStore, RoomStore, SettingKey, SettingStore};
 use jiff::{SignedDuration, Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -120,6 +124,8 @@ struct Inner {
     activity: ActivityLog,
     clock: Arc<dyn Clock>,
     budget: Mutex<WakeBudget>,
+    /// The rooms an hourly ceiling holds back now: since when, and which ceiling.
+    held: Mutex<HashMap<RoomId, (Timestamp, Ceiling)>>,
     targets: OnceLock<RoomTargetService>,
     hooks: OnceLock<crate::plugins::HookBus>,
     offline_since: Mutex<HashMap<RoomId, (Timestamp, bool)>>,
@@ -177,6 +183,7 @@ impl WakeService {
                 activity,
                 clock,
                 budget: Mutex::default(),
+                held: Mutex::default(),
                 targets: OnceLock::new(),
                 hooks: OnceLock::new(),
                 offline_since: Mutex::default(),
@@ -462,8 +469,10 @@ impl WakeService {
 
     /// One look, as the server takes every [`TICK_EVERY`]: the assistant's idle sessions close
     /// ([`crate::services::talk::Assistant::close_idle`]), due routines and check-ins become
-    /// events, each room not in a turn wakes for its waiting events (by the wake rule), and
-    /// each watch due reminds its room. Nothing but the closing while the server drains for a
+    /// events, each room not in a turn wakes for its waiting events (by the wake rule; the rooms
+    /// whose news waits longest first, so a wake the hourly ceiling gives back goes to the
+    /// oldest news; one room's failure is logged and the others still wake), and each watch due
+    /// reminds its room. Nothing but the closing while the server drains for a
     /// shutdown, while the assistant is paused, or while it has nothing to think with
     /// ([`crate::services::talk::Assistant::can_think`]): then everything waits as it is (a
     /// routine still due that day, a check-in or watch past its time, the events) for the
@@ -488,7 +497,17 @@ impl WakeService {
         }
         self.inner.routines.tick(&self.inner.room_service).await?;
         self.checkins_due().await?;
-        for room in self.inner.rooms.list().await? {
+        let mut rooms = self.inner.rooms.list().await?;
+        let oldest: HashMap<RoomId, EventId> = self
+            .inner
+            .events
+            .waiting_rooms()
+            .await?
+            .into_iter()
+            .collect();
+        // A stable sort: rooms with nothing waiting keep their order, after the others.
+        rooms.sort_by_key(|room| oldest.get(&room.id).map_or(i64::MAX, |id| id.get()));
+        for room in rooms {
             if room.task.is_some() {
                 continue;
             }
@@ -499,16 +518,22 @@ impl WakeService {
             if self.inner.talk.busy(room.id) {
                 continue;
             }
-            // The owner first: a message of theirs a restart left unanswered.
-            match self.inner.talk.redeliver(room.id).await {
-                Ok(true) | Err(TalkError::Busy | TalkError::ShuttingDown) => continue,
-                Ok(false) => {}
-                Err(error) => return Err(error.into()),
+            if let Err(error) = self.look_at(room.id).await {
+                tracing::error!(room = %room.id, %error, "a room could not be woken");
             }
-            self.wake_room(room.id).await?;
         }
         self.watches_due().await?;
         Ok(())
+    }
+
+    /// The owner first (a message of theirs a restart left unanswered, sent again), then the
+    /// room's waiting events (by the wake rule).
+    async fn look_at(&self, room: RoomId) -> Result<(), WakeError> {
+        match self.inner.talk.redeliver(room).await {
+            Ok(true) | Err(TalkError::Busy | TalkError::ShuttingDown) => Ok(()),
+            Ok(false) => self.wake_room(room).await,
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Keeps ticking every `every` until `stop`; a failed tick is logged and the next one
@@ -655,15 +680,17 @@ impl WakeService {
         if !wakes_now(&kinds, first.at, now) {
             return Ok(());
         }
-        if !self
+        let taken = self
             .inner
             .budget
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take(now)
-        {
+            .take(room, now);
+        if let Err(ceiling) = taken {
+            self.held_back(room, ceiling, waiting.len(), first.at, now);
             return Ok(());
         }
+        self.woke(room, now);
         let text = waiting
             .iter()
             .map(|event| event_line(&event.kind, &event.text))
@@ -671,8 +698,65 @@ impl WakeService {
             .join("\n");
         self.inner.events.handle_through(room, last.id).await?;
         match self.inner.talk.post(room, text).await {
-            Ok(_) | Err(TalkError::Busy | TalkError::ShuttingDown) => Ok(()),
-            Err(error) => Err(error.into()),
+            Ok(_) => Ok(()),
+            Err(error) => {
+                // The turn never started: what it would have read waits for the next wake.
+                let read: Vec<EventId> = waiting.iter().map(|event| event.id).collect();
+                self.inner.events.unhandle(room, &read).await?;
+                match error {
+                    TalkError::Busy | TalkError::ShuttingDown => {
+                        tracing::info!(%room, %error, "a room's wake could not start: its events wait");
+                        Ok(())
+                    }
+                    error => Err(error.into()),
+                }
+            }
+        }
+    }
+
+    /// Notes that `ceiling` holds `room`'s wake back, `waiting` events waiting since `since`:
+    /// logged once per stretch, not at every tick.
+    fn held_back(
+        &self,
+        room: RoomId,
+        ceiling: Ceiling,
+        waiting: usize,
+        since: Timestamp,
+        now: Timestamp,
+    ) {
+        let mut held = self
+            .inner
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if held.get(&room).is_some_and(|(_, was)| *was == ceiling) {
+            return;
+        }
+        held.insert(room, (now, ceiling));
+        tracing::warn!(
+            %room,
+            ceiling = ceiling.as_str(),
+            waiting,
+            %since,
+            "a room's events wait: the hourly wake ceiling is reached"
+        );
+    }
+
+    /// Notes that `room` woke: a stretch the ceiling held it back ends, logged with how long.
+    fn woke(&self, room: RoomId, now: Timestamp) {
+        let ended = self
+            .inner
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&room);
+        if let Some((since, ceiling)) = ended {
+            tracing::info!(
+                %room,
+                ceiling = ceiling.as_str(),
+                held_seconds = now.duration_since(since).as_secs(),
+                "a room held back by the hourly wake ceiling woke"
+            );
         }
     }
 

@@ -1,7 +1,9 @@
 //! The wake rule: what the server notices becomes events, and the assistant decides. A burst
 //! of events is batched into one wake of the room it is for; the assistant's own appointments
-//! (a check-in, a watch's reminder) and news someone waits on wake it at once; and every room
-//! together wakes at most [`MAX_WAKES_PER_HOUR`] times an hour, whatever happens.
+//! (a check-in, a watch's reminder) and news someone waits on wake it at once; and each room
+//! wakes at most [`MAX_WAKES_PER_HOUR`] times an hour, every room together at most
+//! [`MAX_WAKES_PER_HOUR_ALL`], whatever happens: one room's busy hour (a watch reminding it
+//! every few minutes) never holds back another room's news.
 //!
 //! Also the times of day the assistant keeps: quiet hours, and daily routines.
 
@@ -9,6 +11,8 @@ use std::collections::VecDeque;
 
 use jiff::civil::{Time, Weekday};
 use jiff::{SignedDuration, Timestamp};
+
+use crate::RoomId;
 
 /// How long a burst of ordinary events may gather before the room wakes for them.
 pub const BATCH: SignedDuration = SignedDuration::from_secs(90);
@@ -20,8 +24,12 @@ pub const BATCH_COUNT: usize = 10;
 /// for the room's next wake, so a burst never makes one turn without bound.
 pub const PER_WAKE: u64 = 10;
 
-/// Wakes, every room's together, in any hour.
+/// Wakes of one room in any hour.
 pub const MAX_WAKES_PER_HOUR: usize = 20;
+
+/// Wakes of every room together in any hour: a ceiling over all the rooms' own, so many rooms
+/// busy at once stay bounded too.
+pub const MAX_WAKES_PER_HOUR_ALL: usize = 60;
 
 /// The event kinds that wake their room at once: the assistant's own appointments, what
 /// another room hands over, and news someone waits on.
@@ -52,27 +60,57 @@ pub fn wakes_now(kinds: &[&str], oldest: Timestamp, now: Timestamp) -> bool {
         || kinds.len() >= BATCH_COUNT
 }
 
-/// The wakes of the last hour, every room's: the hourly ceiling.
+/// The wakes of the last hour, each with its room: the hourly ceilings.
 #[derive(Clone, Debug, Default)]
 pub struct WakeBudget {
-    wakes: VecDeque<Timestamp>,
+    wakes: VecDeque<(RoomId, Timestamp)>,
+}
+
+/// Which hourly ceiling holds a room's wake back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ceiling {
+    /// The room woke [`MAX_WAKES_PER_HOUR`] times in the last hour.
+    Room,
+    /// Every room together woke [`MAX_WAKES_PER_HOUR_ALL`] times in the last hour.
+    All,
+}
+
+impl Ceiling {
+    /// The ceiling's words, for the log.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Room => "the room's own",
+            Self::All => "every room's together",
+        }
+    }
 }
 
 impl WakeBudget {
-    /// Takes one wake at `now`; `false` when the last hour had [`MAX_WAKES_PER_HOUR`] already.
-    pub fn take(&mut self, now: Timestamp) -> bool {
+    /// Takes one wake of `room` at `now`; the ceiling that holds it back when the last hour had
+    /// [`MAX_WAKES_PER_HOUR`] of the room's already, or [`MAX_WAKES_PER_HOUR_ALL`] of every
+    /// room's.
+    ///
+    /// # Errors
+    ///
+    /// The [`Ceiling`] reached: nothing is taken.
+    pub fn take(&mut self, room: RoomId, now: Timestamp) -> Result<(), Ceiling> {
         while self
             .wakes
             .front()
-            .is_some_and(|at| now.duration_since(*at) > SignedDuration::from_hours(1))
+            .is_some_and(|(_, at)| now.duration_since(*at) > SignedDuration::from_hours(1))
         {
             self.wakes.pop_front();
         }
-        if self.wakes.len() >= MAX_WAKES_PER_HOUR {
-            return false;
+        if self.wakes.len() >= MAX_WAKES_PER_HOUR_ALL {
+            return Err(Ceiling::All);
         }
-        self.wakes.push_back(now);
-        true
+        let own = self.wakes.iter().filter(|(of, _)| *of == room).count();
+        if own >= MAX_WAKES_PER_HOUR {
+            return Err(Ceiling::Room);
+        }
+        self.wakes.push_back((room, now));
+        Ok(())
     }
 }
 
@@ -199,14 +237,42 @@ mod tests {
     }
 
     #[test]
-    fn at_most_twenty_wakes_an_hour() {
+    fn at_most_twenty_wakes_an_hour_for_each_room() {
+        let start = at("2026-11-26T10:00:00Z");
+        let busy = RoomId::new(14);
+        let mut budget = WakeBudget::default();
+        for n in 0..MAX_WAKES_PER_HOUR {
+            assert_eq!(budget.take(busy, start), Ok(()), "wake {n}");
+        }
+        assert_eq!(
+            budget.take(busy, at("2026-11-26T10:59:00Z")),
+            Err(Ceiling::Room)
+        );
+        // Another room's news isn't held back by the busy room's hour.
+        assert_eq!(
+            budget.take(RoomId::new(13), at("2026-11-26T10:59:00Z")),
+            Ok(())
+        );
+        assert_eq!(budget.take(busy, at("2026-11-26T11:00:01Z")), Ok(()));
+    }
+
+    #[test]
+    fn every_room_together_wakes_at_most_sixty_times_an_hour() {
         let start = at("2026-11-26T10:00:00Z");
         let mut budget = WakeBudget::default();
-        for n in 0..20 {
-            assert!(budget.take(start), "wake {n}");
+        for n in 0..MAX_WAKES_PER_HOUR_ALL {
+            let room = RoomId::new(i64::try_from(n % 4).unwrap() + 1);
+            assert_eq!(budget.take(room, start), Ok(()), "wake {n}");
         }
-        assert!(!budget.take(at("2026-11-26T10:59:00Z")));
-        assert!(budget.take(at("2026-11-26T11:00:01Z")));
+        assert_eq!(
+            budget.take(RoomId::new(9), at("2026-11-26T10:30:00Z")),
+            Err(Ceiling::All),
+            "a room that never woke waits for every room's ceiling too"
+        );
+        assert_eq!(
+            budget.take(RoomId::new(9), at("2026-11-26T11:00:01Z")),
+            Ok(())
+        );
     }
 
     #[test]

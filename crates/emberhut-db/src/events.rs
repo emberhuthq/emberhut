@@ -112,6 +112,49 @@ impl EventStore {
             .collect()
     }
 
+    /// Each room with events not read yet and its oldest waiting event's id, the room whose news
+    /// waits longest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn waiting_rooms(&self) -> Result<Vec<(RoomId, EventId)>, DbError> {
+        let mut rooms: Vec<(RoomId, EventId)> = event::Entity::find()
+            .select_only()
+            .column(event::Column::RoomId)
+            .column_as(event::Column::Id.min(), "oldest")
+            .filter(event::Column::Handled.eq(false))
+            .group_by(event::Column::RoomId)
+            .into_tuple::<(i64, i64)>()
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(|(room, oldest)| (RoomId::new(room), EventId::new(oldest)))
+            .collect();
+        rooms.sort_by_key(|(_, oldest)| *oldest);
+        Ok(rooms)
+    }
+
+    /// Marks the events `ids` of `room` not read again (a wake that read them could not start);
+    /// how many were.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn unhandle(&self, room: RoomId, ids: &[EventId]) -> Result<u64, DbError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let updated = event::Entity::update_many()
+            .col_expr(event::Column::Handled, Expr::value(false))
+            .filter(event::Column::RoomId.eq(room.get()))
+            .filter(event::Column::Id.is_in(ids.iter().map(|id| id.get())))
+            .filter(event::Column::Handled.eq(true))
+            .exec(&self.conn)
+            .await?;
+        Ok(updated.rows_affected)
+    }
+
     /// How many events, in every room, are not read yet.
     ///
     /// # Errors

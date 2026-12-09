@@ -156,6 +156,55 @@ async fn a_room_reads_its_waiting_events_once() {
 }
 
 #[tokio::test]
+async fn the_rooms_whose_news_waits_longest_come_first_and_a_failed_wake_puts_events_back() {
+    let (_dir, db) = database().await;
+    let events = db.events();
+    let blog = db.rooms().create("Blog", at(0)).await.unwrap().id;
+    let told = |room: RoomId, text: &'static str, n: i64| {
+        let events = events.clone();
+        async move {
+            events
+                .add(NewEvent::new(room, "thread", text), at(n))
+                .await
+                .unwrap()
+                .unwrap()
+        }
+    };
+    let first = told(blog, "The redesign is done", 1).await;
+    let main = told(RoomId::MAIN, "A recheck", 2).await;
+    let second = told(blog, "The math note is done", 3).await;
+    assert_eq!(
+        events.waiting_rooms().await.unwrap(),
+        [(blog, first.id), (RoomId::MAIN, main.id)],
+        "Blog's news is the oldest, whatever the rooms' own order"
+    );
+
+    // A wake read Blog's two events, then could not start: both wait again, and only they.
+    assert_eq!(events.handle_through(blog, second.id).await.unwrap(), 2);
+    assert_eq!(
+        events.waiting_rooms().await.unwrap(),
+        [(RoomId::MAIN, main.id)]
+    );
+    assert_eq!(
+        events
+            .unhandle(blog, &[first.id, second.id, main.id])
+            .await
+            .unwrap(),
+        2,
+        "another room's event is left as it was"
+    );
+    assert_eq!(
+        events.waiting(blog, 10).await.unwrap(),
+        [first.clone(), second]
+    );
+    assert_eq!(events.unhandle(blog, &[]).await.unwrap(), 0);
+    assert_eq!(
+        events.waiting_rooms().await.unwrap(),
+        [(blog, first.id), (RoomId::MAIN, main.id)]
+    );
+}
+
+#[tokio::test]
 async fn room_target_agent_session_and_hut_unattended_keys_round_trip() {
     let (_dir, db) = database().await;
     let settings = db.settings();

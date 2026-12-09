@@ -26,8 +26,9 @@ long-lived session per room. Around it:
   (`POST /api/events`, check-ins coming due, watches, routines, another room handing work over,
   a followed coding thread ending). A room's waiting events become one turn (`Event: - [kind]
   text` lines): the assistant's own appointments and news someone waits on at once, the rest
-  after a 90-second burst (or ten events), at most twenty wakes an hour for all rooms, never
-  while the room is in a turn. A turn reads the oldest ten waiting events at most; the rest
+  after a 90-second burst (or ten events), at most twenty wakes an hour for each room and sixty
+  for every room together (one room's busy hour, a watch reminding it every few minutes, never
+  holds back another room's news), never while the room is in a turn. A turn reads the oldest ten waiting events at most; the rest
   wait for the next wake.
 - **Its own tools** on the MCP endpoint: `wake_me_at`, `list_checkins`, `cancel_checkin`,
   `watch`, `watch_note`, `list_watches`, `stop_watch`, `room_send`, `rooms`, `send_file`,
@@ -104,7 +105,9 @@ reaches the chat as it came. Which accounts the owner pins and the accounts' use
 `services::wake::WakeService` keeps the switch (`on`), the check-ins (`checkins`, each room's 20
 soonest) and the watches (`watches`, `watchSeq`) as settings (their shapes in api.md),
 and ticks every 30 seconds: due routines and check-ins become events, each room not in a turn
-wakes by `emberhut_core::wake`'s rule, and due watches remind their room (a watch on a coding thread
+wakes by `emberhut_core::wake`'s rule (the rooms whose oldest event waits longest first, so a wake a
+ceiling gives back goes to the oldest news; a room a ceiling holds back is logged once, and a wake
+whose turn can't start puts the events it read back), and due watches remind their room (a watch on a coding thread
 only after that thread changed since its last note). It also takes over polling the coding
 threads (ADR 0013), so a followed thread's end or question becomes a `thread` event in Main.
 Before a room wakes for its events, the owner's messages that never got an answer (a restart

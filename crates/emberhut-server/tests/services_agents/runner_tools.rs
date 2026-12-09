@@ -519,6 +519,32 @@ async fn a_follow_up_turn_the_assistant_sends_is_followed_to_its_end() {
     );
     report(&app, "/api/runner/events", &ended("r-1a")).await;
     assert_eq!(followed(&app).await, Vec::<(String, String)>::new());
+    // The turn it sent while the first ran was queued behind it: when that one starts it is
+    // followed again, so its end is news too (the first turn's end took the follow away).
+    let started = |id: &str, n: u32, from: &str| {
+        json!({
+            "machine": "build", "kind": "turn_started", "at": "2026-11-25T10:05:01.000Z",
+            "session": { "id": id, "title": "Fix the build", "project": "", "status": "running",
+                         "account": "work", "cwd": "/work/app", "meta": { "direct": false } },
+            "turn": { "id": format!("{id}:{n}"), "n": n, "by": from },
+        })
+    };
+    report(
+        &app,
+        "/api/runner/events",
+        &started("r-1a", 2, by::ASSISTANT),
+    )
+    .await;
+    assert_eq!(
+        followed(&app).await,
+        vec![("r-1a".to_owned(), "Fix the build".to_owned())]
+    );
+    report(&app, "/api/runner/events", &ended("r-1a")).await;
+    assert_eq!(followed(&app).await, Vec::<(String, String)>::new());
+    // A turn the session queued itself, or the person sent, is not the assistant's: unfollowed.
+    report(&app, "/api/runner/events", &started("r-1a", 3, by::SELF)).await;
+    report(&app, "/api/runner/events", &started("r-1a", 4, by::PERSON)).await;
+    assert_eq!(followed(&app).await, Vec::<(String, String)>::new());
 
     // The assistant sends it a follow-up: followed again, so that turn's end is news too.
     app.call_tool(
