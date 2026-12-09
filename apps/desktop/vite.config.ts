@@ -157,6 +157,9 @@ export default defineConfig({
     target: "es2022",
     emptyOutDir: true,
     sourcemap: false,
+    // The app loads its chunks from disk: preloading a lazy chunk's imports ahead buys nothing, and the
+    // preload lists and polyfill cost bundle size.
+    modulePreload: false,
     assetsInlineLimit: (filePath) => (filePath.endsWith(".woff2") ? false : undefined),
     rollupOptions: {
       output: {
