@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -8,6 +9,33 @@ const RESOLVED_PHOSPHOR_HELPER = "\0virtual:phosphor-path";
 const PHOSPHOR_DEF_RE = /@phosphor-icons[\\/]react[\\/]dist[\\/]defs[\\/][^\\/]+\.es\.js$/;
 const PHOSPHOR_CSR_RE = /@phosphor-icons[\\/]react[\\/]dist[\\/]csr[\\/](?!index\.es\.js$)[^\\/]+\.es\.js$/;
 const KEPT_WEIGHTS = ["regular", "duotone", "fill", "bold"] as const;
+const ICON_SOURCE = fileURLToPath(new URL("./src/design-system/primitives/Icon.tsx", import.meta.url));
+
+/**
+ * Reads which Phosphor defs keep their fill and bold paths from FILL_WEIGHT_ICONS / BOLD_WEIGHT_ICONS in Icon.tsx,
+ * mapped through ICON_MAP and its imports to def names. Fails the build rather than guess.
+ */
+function readSparseWeightDefs(): { fill: Set<string>; bold: Set<string> } {
+  const source = readFileSync(ICON_SOURCE, "utf8");
+  const defByComponent = new Map(
+    [...source.matchAll(/import \{ (\w+) \} from "@phosphor-icons\/react\/dist\/csr\/(\w+)";/g)].map((m) => [m[1], m[2]]),
+  );
+  const componentByName = new Map(
+    [...source.matchAll(/^ {2}(?:"([\w-]+)"|([\w]+)): \{ component: (\w+)/gm)].map((m) => [m[1] ?? m[2], m[3]]),
+  );
+  const defsFor = (listName: string) => {
+    const list = new RegExp(`export const ${listName} = \\[([^\\]]*)\\]`).exec(source)?.[1];
+    if (list === undefined) throw new Error(`[phosphor] ${listName} not found in Icon.tsx`);
+    return new Set(
+      [...list.matchAll(/"([\w-]+)"/g)].map(([, name]) => {
+        const def = defByComponent.get(componentByName.get(name) ?? "");
+        if (!def) throw new Error(`[phosphor] ${listName}: no Phosphor def for "${name}"`);
+        return def;
+      }),
+    );
+  };
+  return { fill: defsFor("FILL_WEIGHT_ICONS"), bold: defsFor("BOLD_WEIGHT_ICONS") };
+}
 
 interface ParsedPath {
   d: string;
@@ -47,10 +75,18 @@ function formatWeightExpr(paths: ParsedPath[], sharedRegD?: string): string {
   return `/* @__PURE__ */ M(${calls.join(",")})`;
 }
 
-/** Strips unused thin/light weights and deduplicates shared regular/duotone paths in Phosphor icon definitions. */
+/**
+ * Strips unused thin/light weights, keeps fill/bold paths only for icons Icon.tsx lists for them (others fall back
+ * to regular), and deduplicates shared regular/duotone paths in Phosphor icon definitions.
+ */
 function phosphorCompactDefsPlugin(): Plugin {
+  let sparse: ReturnType<typeof readSparseWeightDefs> | undefined;
   return {
     name: "emberhut-phosphor-compact-defs",
+    buildStart() {
+      sparse = readSparseWeightDefs();
+      this.addWatchFile(ICON_SOURCE);
+    },
     resolveId(id) {
       if (id === VIRTUAL_PHOSPHOR_HELPER) return RESOLVED_PHOSPHOR_HELPER;
       return null;
@@ -61,7 +97,7 @@ function phosphorCompactDefsPlugin(): Plugin {
         'import { createElement, forwardRef, Fragment } from "react";',
         'export const P = (d, opacity) => createElement("path", opacity ? { d, opacity } : { d });',
         "export const M = (...els) => createElement(Fragment, null, ...els);",
-        'export const D = (r, d, f, b) => ({ get: (w) => (w === "duotone" ? d : w === "fill" ? f : w === "bold" ? b : w === "regular" ? r : undefined) });',
+        'export const D = (r, d, f, b) => ({ get: (w) => (w === "duotone" ? d : w === "fill" ? (f ?? r) : w === "bold" ? (b ?? r) : w === "regular" ? r : undefined) });',
         "export const I = (B, weights) => forwardRef((props, ref) => createElement(B, { ref, ...props, weights }));",
       ].join("\n");
     },
@@ -113,7 +149,10 @@ function phosphorCompactDefsPlugin(): Plugin {
         duoPaths.some((p) => p.opacity === undefined && p.d === firstReg.d);
 
       const sharedRegD = canHoistReg ? firstReg.d : undefined;
+      const defName = /([^\\/]+)\.es\.js$/.exec(id)?.[1] ?? "";
+      sparse ??= readSparseWeightDefs();
       const args = KEPT_WEIGHTS.map((w) => {
+        if ((w === "fill" && !sparse!.fill.has(defName)) || (w === "bold" && !sparse!.bold.has(defName))) return "void 0";
         const paths = weightMap.get(w)!;
         return w === "regular" && canHoistReg ? "r" : formatWeightExpr(paths, w === "duotone" ? sharedRegD : undefined);
       }).join(",");

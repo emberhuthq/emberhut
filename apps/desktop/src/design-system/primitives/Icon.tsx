@@ -93,7 +93,6 @@ import { MicrophoneIcon } from "@phosphor-icons/react/dist/csr/Microphone";
 import { MinusIcon } from "@phosphor-icons/react/dist/csr/Minus";
 import { MinusCircleIcon } from "@phosphor-icons/react/dist/csr/MinusCircle";
 import { MoonIcon } from "@phosphor-icons/react/dist/csr/Moon";
-import { MoonStarsIcon } from "@phosphor-icons/react/dist/csr/MoonStars";
 import { NoteIcon } from "@phosphor-icons/react/dist/csr/Note";
 import { NotePencilIcon } from "@phosphor-icons/react/dist/csr/NotePencil";
 import { NotebookIcon } from "@phosphor-icons/react/dist/csr/Notebook";
@@ -263,7 +262,6 @@ export const ICON_MAP = {
   "minus-circle": { component: MinusCircleIcon },
   monitor: { component: DesktopIcon },
   moon: { component: MoonIcon },
-  "moon-star": { component: MoonStarsIcon },
   "more-horizontal": { component: DotsThreeIcon, defaultWeight: "bold" },
   network: { component: GraphIcon },
   "notebook-pen": { component: NotebookIcon },
@@ -328,6 +326,24 @@ export const ICON_MAP = {
 } as const satisfies Record<string, IconEntry>;
 
 export type IconName = keyof typeof ICON_MAP;
+
+/**
+ * Icons the app shows in the fill weight. Production builds keep fill paths for these alone
+ * (vite.config.ts reads this list); any other icon asked for fill draws its regular paths.
+ */
+export const FILL_WEIGHT_ICONS = [
+  "pin",
+  "square",
+  "zap",
+  "sparkles",
+  "sun",
+  "flame",
+  "target",
+  "compass",
+] as const satisfies readonly IconName[];
+
+/** Icons the app shows in the bold weight, by default or asked for; builds keep bold paths for these alone. */
+export const BOLD_WEIGHT_ICONS = ["check", "more-horizontal", "x", "arrow-up"] as const satisfies readonly IconName[];
 
 const IconWeightContext = createContext<IconWeight | undefined>(undefined);
 

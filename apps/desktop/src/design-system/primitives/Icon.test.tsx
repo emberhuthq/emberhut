@@ -3,7 +3,18 @@ import { join, resolve } from "node:path";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { EmptyState } from "./EmptyState.tsx";
-import { duotoneOpacityForScheme, ICON_MAP, Icon, IconScope, resolveIcon, type IconName, type IconWeight } from "./Icon.tsx";
+import { helperIdentity } from "@/features/chat/agent/agentSurfaces.ts";
+import {
+  BOLD_WEIGHT_ICONS,
+  duotoneOpacityForScheme,
+  FILL_WEIGHT_ICONS,
+  ICON_MAP,
+  Icon,
+  IconScope,
+  resolveIcon,
+  type IconName,
+  type IconWeight,
+} from "./Icon.tsx";
 import { ListRow } from "./ListRow.tsx";
 
 function resolveDesktopSrcRoot(): string {
@@ -28,7 +39,7 @@ function listSourceFiles(dir: string): string[] {
 describe("Design System Icon (Phosphor migration)", () => {
   it("maps every supported icon name to a valid Phosphor component that renders SVG paths", () => {
     const names = Object.keys(ICON_MAP) as IconName[];
-    expect(names.length).toBe(160);
+    expect(names.length).toBe(159);
 
     for (const name of names) {
       const resolved = resolveIcon(name);
@@ -119,5 +130,34 @@ describe("Design System Icon (Phosphor migration)", () => {
     expect(ariaSvg).toHaveAttribute("role", "img");
     expect(ariaSvg).toHaveAttribute("aria-label", "Muted");
     expect(ariaSvg).not.toHaveAttribute("aria-hidden");
+  });
+
+  it("lists every icon the app shows in fill or bold, since builds keep those weights for listed icons alone", () => {
+    const kept: Record<"fill" | "bold", ReadonlySet<string>> = { fill: new Set(FILL_WEIGHT_ICONS), bold: new Set(BOLD_WEIGHT_ICONS) };
+
+    for (const [name, { defaultWeight: weight }] of Object.entries<{ component: unknown; defaultWeight?: IconWeight }>(ICON_MAP)) {
+      if (weight === "fill" || weight === "bold") expect(kept[weight].has(name), `default ${weight} icon "${name}"`).toBe(true);
+    }
+
+    const srcRoot = resolveDesktopSrcRoot();
+    for (const file of listSourceFiles(srcRoot)) {
+      if (file.includes("/gallery/")) continue; // dev-only gallery shows every weight; dev builds keep them all
+      const content = readFileSync(file, "utf8");
+      expect(content, `${file}: IconScope only scopes regular or duotone`).not.toMatch(/<IconScope\s[^>]*"(?:fill|bold)"/);
+      for (const [element] of content.matchAll(/<Icon\s[\s\S]*?\/>/g)) {
+        const weights = (["fill", "bold"] as const).filter((w) => new RegExp(`weight=(?:"${w}"|\\{[^}]*"${w}"[^}]*\\})`).test(element));
+        if (weights.length === 0) continue;
+        const name = /\bname="([\w-]+)"/.exec(element)?.[1];
+        if (name === undefined) {
+          // The one dynamic case: helper chips draw their glyph in fill.
+          expect(file.endsWith("ThreadMarks.tsx") && element.includes("name={glyph}"), `${file}: ${element}`).toBe(true);
+          continue;
+        }
+        for (const w of weights) expect(kept[w].has(name), `${file}: "${name}" in ${w}`).toBe(true);
+      }
+    }
+
+    const helperGlyphs = new Set(Array.from({ length: 600 }, (_, i) => helperIdentity(`helper-${i}`).glyph));
+    for (const glyph of helperGlyphs) expect(kept.fill.has(glyph), `helper glyph "${glyph}" in fill`).toBe(true);
   });
 });
