@@ -5,7 +5,9 @@
 //! wakes, under one for every room together, so one room's busy hour never holds back another's
 //! news either; the rooms whose news waits longest wake first, and a room a ceiling holds back is
 //! logged once per stretch. A wake whose turn can't start puts the events it read back, to wait
-//! for the next one. Paused (the `on` setting off), or
+//! for the next one. A busy room's events aren't left behind the owner's words either: the
+//! owner's next turn there takes them ([`TalkService`]), each event read once whichever comes
+//! first. Paused (the `on` setting off), or
 //! with nothing to think with (no agent CLI, no provider it runs on, or a CLI that said it
 //! isn't logged in), nothing wakes, and what is due waits.
 //!
@@ -623,7 +625,7 @@ impl WakeService {
     /// of the oldest [`PER_WAKE`] events, those marked read; the rest wait for the next wake.
     async fn wake_room(&self, room: RoomId) -> Result<(), WakeError> {
         let waiting = self.inner.events.waiting(room, PER_WAKE).await?;
-        let (Some(first), Some(last)) = (waiting.first(), waiting.last()) else {
+        let Some(first) = waiting.first() else {
             self.inner
                 .offline_since
                 .lock()
@@ -691,17 +693,21 @@ impl WakeService {
             return Ok(());
         }
         self.woke(room, now);
-        let text = waiting
+        // Taken in one step: an owner's turn starting in the room meanwhile took its own.
+        let taken = self.inner.events.take_waiting(room, PER_WAKE).await?;
+        if taken.is_empty() {
+            return Ok(());
+        }
+        let text = taken
             .iter()
             .map(|event| event_line(&event.kind, &event.text))
             .collect::<Vec<_>>()
             .join("\n");
-        self.inner.events.handle_through(room, last.id).await?;
         match self.inner.talk.post(room, text).await {
             Ok(_) => Ok(()),
             Err(error) => {
                 // The turn never started: what it would have read waits for the next wake.
-                let read: Vec<EventId> = waiting.iter().map(|event| event.id).collect();
+                let read: Vec<EventId> = taken.iter().map(|event| event.id).collect();
                 self.inner.events.unhandle(room, &read).await?;
                 match error {
                     TalkError::Busy | TalkError::ShuttingDown => {

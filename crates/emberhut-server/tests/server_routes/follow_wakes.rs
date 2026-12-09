@@ -5,6 +5,7 @@
 //! room once its turn is over.
 #![expect(
     clippy::unwrap_used,
+    clippy::expect_used,
     reason = "test helpers: a failure here fails the test that called them"
 )]
 
@@ -13,6 +14,7 @@ use emberhut_api::paths;
 use emberhut_api::wire::mcp::{SERVER_NAME, SESSION_HEADER};
 use emberhut_core::RoomId;
 use emberhut_core::event::{Event, NewEvent};
+use emberhut_core::message::{Author, HistoryQuery};
 use emberhut_core::task::board::ProjectChange;
 use emberhut_core::task::{Owner, TaskId, Who};
 use emberhut_core::wake::MAX_WAKES_PER_HOUR;
@@ -265,6 +267,7 @@ async fn every_followed_turn_end_reaches_a_busy_room_once_it_is_free() {
         .talk(blog, "Which accent colour?".to_owned(), None)
         .await
         .unwrap();
+    turns_started(&app, MAX_WAKES_PER_HOUR + 1).await;
     assert!(app.state.talk().busy(blog));
 
     // The math note gets a second message while its first turn still runs: queued behind it.
@@ -347,4 +350,129 @@ async fn every_followed_turn_end_reaches_a_busy_room_once_it_is_free() {
         assert!(woke.prompt.contains(head), "{head} in {}", woke.prompt);
     }
     assert!(thread_events(&app, blog).await.is_empty(), "all read");
+}
+
+/// Waits until the assistant has been given `n` turns (a turn started is held at its first step
+/// when the test holds it): what reaches the room after that is not read at that turn's start.
+async fn turns_started(app: &TestApp, n: usize) {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while app.assistant.turns().len() < n {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the turn starts within 10 s");
+}
+
+/// Who wrote each of `room`'s messages, oldest first.
+async fn authors(app: &TestApp, room: RoomId) -> Vec<Author> {
+    let db = Database::connect(&app.url).await.unwrap();
+    db.messages()
+        .page(room, HistoryQuery::default())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|message| message.author)
+        .collect()
+}
+
+#[tokio::test]
+async fn the_owner_talking_never_holds_a_rooms_news_back() {
+    let app = app().await;
+    let (blog, project) = project_room(&app, "Blog").await;
+    let note = task(&app, "Math note", project).await;
+    app.state
+        .threads()
+        .follow("build", "r-c3", "the math note")
+        .await
+        .unwrap();
+    starts(&app, note, "r-c3", "Math note", 1, 0).await;
+
+    // The owner talks in Blog; while that turn runs the session ends: the room is busy, so no
+    // wake comes for its end.
+    app.assistant.answers(&["Reading"], Some("Noted."));
+    app.assistant.hold();
+    app.state
+        .talk()
+        .talk(blog, "Which name fits?".to_owned(), None)
+        .await
+        .unwrap();
+    turns_started(&app, 1).await;
+    ends(&app, note, "r-c3", "Math note", 1, 120).await;
+    app.state.wake().tick().await.unwrap();
+    assert_eq!(thread_events(&app, blog).await.len(), 1, "it waits");
+
+    // The owner talks again before any look finds the room free: that next turn reads the news
+    // with their words, and no wake is needed for it.
+    app.state
+        .talk()
+        .talk(blog, "Push it".to_owned(), None)
+        .await
+        .unwrap();
+    app.assistant.release();
+    app.settle().await;
+    let turns = app.assistant.turns();
+    assert_eq!(turns.len(), 2, "the owner's two turns, no wake");
+    let (said, news) = turns[1].prompt.split_once("\n\nEvent: ").unwrap();
+    assert!(said.starts_with("Push it"), "{said}");
+    assert!(
+        news.starts_with(
+            "- [thread] The thread \"Math note\" on build you followed (the math note) is \
+             completed."
+        ),
+        "{news}"
+    );
+    assert!(thread_events(&app, blog).await.is_empty(), "read");
+    // The chat shows the news where the turn read it, as a wake's would be: the follow-up
+    // waited out of the chat until its turn started (after the first answer), then the news.
+    assert_eq!(
+        authors(&app, blog).await,
+        [
+            Author::User,
+            Author::Assistant,
+            Author::User,
+            Author::Event,
+            Author::Assistant
+        ]
+    );
+
+    // Read once: the next look wakes nothing.
+    app.state.wake().tick().await.unwrap();
+    app.settle().await;
+    assert_eq!(app.assistant.turns().len(), 2);
+
+    // A turn that fails before answering puts what it took back, for the next wake.
+    starts(&app, note, "r-c3", "Math note", 2, 200).await;
+    app.state
+        .threads()
+        .follow("build", "r-c3", "the math note")
+        .await
+        .unwrap();
+    app.assistant.hold();
+    app.state
+        .talk()
+        .talk(blog, "And the colour?".to_owned(), None)
+        .await
+        .unwrap();
+    turns_started(&app, 3).await;
+    ends(&app, note, "r-c3", "Math note", 2, 300).await;
+    app.assistant.fails();
+    app.state
+        .talk()
+        .talk(blog, "Hello?".to_owned(), None)
+        .await
+        .unwrap();
+    app.assistant.release();
+    app.settle().await;
+    assert_eq!(thread_events(&app, blog).await.len(), 1, "back to wait");
+    app.assistant.answers(&[], Some("Here it is."));
+    app.state.wake().tick().await.unwrap();
+    app.settle().await;
+    let woke = app.assistant.turns().pop().unwrap();
+    assert!(
+        woke.prompt.starts_with("Event: - [thread] "),
+        "{}",
+        woke.prompt
+    );
+    assert_eq!(thread_events(&app, blog).await, Vec::new(), "read");
 }

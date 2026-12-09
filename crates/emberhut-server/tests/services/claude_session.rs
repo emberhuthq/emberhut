@@ -794,6 +794,12 @@ async fn a_long_session_hears_what_it_always_knows_when_that_changes() {
         "{}",
         said[1]
     );
-    assert!(said[1].ends_with("What do you know?"), "{}", said[1]);
+    // The fact's event waited in Main: the owner's next turn reads it after their words.
+    let (words, news) = said[1].split_once("\n\nEvent: ").unwrap();
+    assert!(words.ends_with("What do you know?"), "{words}");
+    assert!(
+        news.starts_with("- [fact] The user corrected what you know"),
+        "{news}"
+    );
     assert_eq!(said[2], "And now?", "told once");
 }

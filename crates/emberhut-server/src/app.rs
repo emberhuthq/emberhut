@@ -771,6 +771,7 @@ impl AppState {
             suggested_replies: db.suggested_replies(),
             settings: db.settings(),
             notes: notes.clone(),
+            events: db.events(),
             learning: learning.clone(),
             agents: db.agents(),
             files: db.files(),

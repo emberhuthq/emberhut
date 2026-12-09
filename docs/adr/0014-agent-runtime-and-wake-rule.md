@@ -28,7 +28,9 @@ long-lived session per room. Around it:
   text` lines): the assistant's own appointments and news someone waits on at once, the rest
   after a 90-second burst (or ten events), at most twenty wakes an hour for each room and sixty
   for every room together (one room's busy hour, a watch reminding it every few minutes, never
-  holds back another room's news), never while the room is in a turn. A turn reads the oldest ten waiting events at most; the rest
+  holds back another room's news), never while the room is in a turn. The owner's next turn
+  in a room reads its waiting events with their words (`Event:` lines after them, shown in the
+  chat as a wake's are), so the owner talking never holds the room's news back. A turn reads the oldest ten waiting events at most; the rest
   wait for the next wake.
 - **Its own tools** on the MCP endpoint: `wake_me_at`, `list_checkins`, `cancel_checkin`,
   `watch`, `watch_note`, `list_watches`, `stop_watch`, `room_send`, `rooms`, `send_file`,

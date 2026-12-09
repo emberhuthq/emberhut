@@ -9,9 +9,9 @@ use sea_orm::{
     QueryOrder, QuerySelect, TryInsertResult,
 };
 
-use crate::DbError;
 use crate::entity::event;
 use crate::time::{instant, millis};
+use crate::{DbError, begin_write};
 
 /// Writes and reads events.
 #[derive(Clone, Debug)]
@@ -153,6 +153,40 @@ impl EventStore {
             .exec(&self.conn)
             .await?;
         Ok(updated.rows_affected)
+    }
+
+    /// Takes `room`'s events not read yet, oldest first, `limit` at most: marks them read and
+    /// answers them, in one write transaction, so two readers (a wake and the owner's turn
+    /// starting) never both take the same event.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn take_waiting(&self, room: RoomId, limit: u64) -> Result<Vec<Event>, DbError> {
+        let txn = begin_write(&self.conn).await?;
+        let rows = event::Entity::find()
+            .filter(event::Column::RoomId.eq(room.get()))
+            .filter(event::Column::Handled.eq(false))
+            .order_by_asc(event::Column::Id)
+            .limit(limit)
+            .all(&txn)
+            .await?;
+        if !rows.is_empty() {
+            event::Entity::update_many()
+                .col_expr(event::Column::Handled, Expr::value(true))
+                .filter(event::Column::Id.is_in(rows.iter().map(|row| row.id)))
+                .exec(&txn)
+                .await?;
+        }
+        txn.commit().await?;
+        rows.into_iter()
+            .map(|row| {
+                from_row(event::Model {
+                    handled: true,
+                    ..row
+                })
+            })
+            .collect()
     }
 
     /// How many events, in every room, are not read yet.

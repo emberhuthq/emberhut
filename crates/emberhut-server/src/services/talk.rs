@@ -42,11 +42,13 @@ use emberhut_api::talk::{BusySendMode, MAX_REPLY_QUOTES, QueuedMessage, QuoteInp
 use emberhut_api::time::Timestamp;
 use emberhut_api::trace::TraceSummary;
 use emberhut_core::agents::VerifiedIdentity;
+use emberhut_core::event::Event;
 use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage, ReplyQuote};
 use emberhut_core::upload::{FileKind, StoredFile};
-use emberhut_core::{Clock, FileId, MessageId, QueuedId, RoomId, Token};
+use emberhut_core::wake::{PER_WAKE, event_line};
+use emberhut_core::{Clock, EventId, FileId, MessageId, QueuedId, RoomId, Token};
 use emberhut_db::{
-    AgentStore, DbError, FileStore, HeldMessage, MessageProposalStore, MessageRefStore,
+    AgentStore, DbError, EventStore, FileStore, HeldMessage, MessageProposalStore, MessageRefStore,
     MessageStore, MessageTraceStore, QueuedMessageStore, RoomStore, SettingKey, SettingStore,
     SuggestedReplyStore, TurnMark,
 };
@@ -481,6 +483,8 @@ struct Inner {
     suggested_replies: SuggestedReplyStore,
     settings: SettingStore,
     notes: NoteService,
+    /// The rooms' events: those waiting ride along with the owner's next turn in their room.
+    events: EventStore,
     learning: LearningService,
     #[expect(
         dead_code,
@@ -676,6 +680,9 @@ pub struct TalkParts {
     pub settings: SettingStore,
     /// The owner's quick notes: the new ones ride along with Main's next turn.
     pub notes: NoteService,
+    /// The rooms' events: those waiting when the owner's turn starts in their room ride along
+    /// with it, so the owner talking never holds the room's news back.
+    pub events: EventStore,
     /// The corrections: an owner's message that sounds like one is logged.
     pub learning: LearningService,
     /// The configured agents: no other room's words are put in an agent's room's turns.
@@ -711,6 +718,7 @@ impl TalkService {
             suggested_replies,
             settings,
             notes,
+            events,
             learning,
             agents,
             files,
@@ -737,6 +745,7 @@ impl TalkService {
                 suggested_replies,
                 settings,
                 notes,
+                events,
                 learning,
                 agents,
                 files,
@@ -766,6 +775,68 @@ impl TalkService {
             }
         }
         prompt
+    }
+
+    /// `prompt` with `room`'s waiting events after it (at most [`PER_WAKE`], oldest first) as
+    /// `Event:` lines, for an owner's turn now starting: taken (marked read) in one step, so a
+    /// wake never reads them too, and shown in the chat as a wake's are, after the owner's
+    /// message. Without it a busy room's news waits until no turn runs or waits there, however
+    /// long the owner keeps talking. The events taken, to put back if the assistant never reads
+    /// them.
+    async fn with_events(&self, room: RoomId, prompt: String) -> (String, Vec<EventId>) {
+        let taken: Vec<Event> = match self.inner.events.take_waiting(room, PER_WAKE).await {
+            Ok(taken) => taken,
+            Err(error) => {
+                tracing::warn!(%room, %error, "the room's waiting events weren't read");
+                return (prompt, Vec::new());
+            }
+        };
+        if taken.is_empty() {
+            return (prompt, Vec::new());
+        }
+        let lines = taken
+            .iter()
+            .map(|event| event_line(&event.kind, &event.text))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let shown = self
+            .inner
+            .messages
+            .append(
+                NewMessage {
+                    room,
+                    author: Author::Event,
+                    text: lines.clone(),
+                    reply_to: None,
+                },
+                self.inner.clock.now(),
+            )
+            .await;
+        match shown {
+            Ok(shown) => {
+                self.push_chat_message(room, None, &shown, &[], &[], Vec::new(), None)
+                    .await;
+            }
+            Err(error) => {
+                tracing::warn!(%room, %error, "the events read with a turn weren't shown");
+            }
+        }
+        tracing::info!(%room, events = taken.len(), "the owner's turn reads the room's waiting events");
+        (
+            format!("{prompt}\n\nEvent: {lines}"),
+            taken.iter().map(|event| event.id).collect(),
+        )
+    }
+
+    /// Puts the events `taken` for `room`'s turn back to wait, when the assistant never read
+    /// them (its turn failed before answering).
+    async fn put_back(&self, room: RoomId, taken: &[EventId]) {
+        if taken.is_empty() {
+            return;
+        }
+        if let Err(error) = self.inner.events.unhandle(room, taken).await {
+            tracing::warn!(%room, %error, "events a failed turn took weren't put back");
+        }
     }
 
     /// Logs what the owner says in `room` as a candidate correction when it sounds like one,
@@ -2353,6 +2424,11 @@ impl TalkService {
             }
         };
         let prompt = self.with_notes(room, start.prompt.clone()).await;
+        let (prompt, taken) = if start.from_owner {
+            self.with_events(room, prompt).await
+        } else {
+            (prompt, Vec::new())
+        };
         let prompt = self
             .with_plugin_context(room, prompt_message_id, prompt_preview, prompt)
             .await;
@@ -2379,6 +2455,9 @@ impl TalkService {
             .tracker
             .spawn(async move { assistant.respond(turn, turn_sink).await })
             .await;
+        if !matches!(answered, Ok(Ok(_))) {
+            self.put_back(room, &taken).await;
+        }
         self.finish_answer(
             room,
             turn_id,
