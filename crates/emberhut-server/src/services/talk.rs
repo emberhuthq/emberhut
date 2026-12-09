@@ -343,6 +343,13 @@ pub trait Assistant: fmt::Debug + Send + Sync {
         Vec::new()
     }
 
+    /// Takes account `id` out of [`Self::accounts`] for as long as it runs: `false` when it
+    /// wasn't one of them (and by default, with no accounts).
+    fn remove_account(&self, id: &str) -> bool {
+        let _ = id;
+        false
+    }
+
     /// Open rooms and the accounts their active sessions run on. Empty by default.
     fn open_room_accounts(&self) -> Vec<(RoomId, String)> {
         Vec::new()

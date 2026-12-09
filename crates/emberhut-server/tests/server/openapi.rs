@@ -176,6 +176,7 @@ fn the_document_lists_the_slice_s_routes() {
         ("POST", "/api/runner/sessions/r-{id}/track"),
         ("GET", "/api/accounts"),
         ("POST", "/api/accounts/use"),
+        ("DELETE", "/api/accounts/{id}"),
         ("POST", "/api/usage/check"),
         ("GET", "/api/runner/sessions/w-{id}/transcript"),
         ("GET", "/api/runner/sessions/w-{id}/live"),

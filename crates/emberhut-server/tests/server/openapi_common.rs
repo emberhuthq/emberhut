@@ -157,6 +157,7 @@ const ROUTES_SHARD_PATHS: &[&str] = &[
     "/api/runner/sessions/r-{id}/task",
     "/api/accounts",
     "/api/accounts/use",
+    "/api/accounts/{id}",
     "/api/usage/check",
     "/api/runner/sessions/w-{id}/transcript",
     "/api/runner/sessions/w-{id}/live",

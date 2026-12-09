@@ -1956,6 +1956,10 @@ impl Assistant for ClaudeAssistant {
             .collect()
     }
 
+    fn remove_account(&self, id: &str) -> bool {
+        self.state().pool.remove(id)
+    }
+
     fn open_room_accounts(&self) -> Vec<(RoomId, String)> {
         let mut rooms: Vec<(RoomId, String)> = self
             .state()

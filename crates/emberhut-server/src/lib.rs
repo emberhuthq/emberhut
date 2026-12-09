@@ -196,6 +196,7 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
     config.check()?;
     openapi_json()?;
     let db = Database::connect(&config.database.url).await?;
+    let config = &with_removed_accounts(config, &db).await;
     let listener = TcpListener::bind(config.listen)
         .await
         .map_err(|source| RunError::Listen {
@@ -653,7 +654,8 @@ fn agent_bridge(
     Ok(bridge)
 }
 
-/// The agent CLI's accounts as the configuration gives them (`ID` or `ID=CONFIG_DIR`).
+/// The agent CLI's accounts as the configuration gives them (`ID` or `ID=CONFIG_DIR`), less
+/// the ones the person removed from the apps.
 fn agent_accounts(config: &ServeConfig) -> Vec<services::claude::AgentAccount> {
     config
         .agent
@@ -671,7 +673,22 @@ fn agent_accounts(config: &ServeConfig) -> Vec<services::claude::AgentAccount> {
                 config_dir: None,
             },
         })
+        .filter(|account| !config.agent.removed.contains(&account.id))
         .collect()
+}
+
+/// `config` with the agent accounts the person removed from the apps (kept in the database).
+async fn with_removed_accounts(config: &ServeConfig, db: &Database) -> ServeConfig {
+    let mut config = config.clone();
+    config.agent.removed = match db.prefs().get(emberhut_db::PrefKey::Removed).await {
+        Ok(Some(list)) => serde_json::from_str(&list).unwrap_or_default(),
+        Ok(None) => Vec::new(),
+        Err(error) => {
+            tracing::warn!(%error, "the removed agent accounts could not be read");
+            Vec::new()
+        }
+    };
+    config
 }
 
 /// The server's own address, as a session on this machine reaches it, at `path`.
@@ -867,22 +884,7 @@ fn assistant(
         }
         None => None,
     };
-    let accounts = agent
-        .accounts
-        .iter()
-        .map(|account| account.trim())
-        .filter(|account| !account.is_empty())
-        .map(|account| match account.split_once('=') {
-            Some((id, dir)) => services::claude::AgentAccount {
-                id: id.trim().to_owned(),
-                config_dir: Some(std::path::PathBuf::from(dir.trim())),
-            },
-            None => services::claude::AgentAccount {
-                id: account.to_owned(),
-                config_dir: None,
-            },
-        })
-        .collect();
+    let accounts = agent_accounts(config);
     let mcp_url = local_url(config, emberhut_api::paths::MCP_ROOM);
     let settings = services::claude::ClaudeConfig {
         command: command.clone(),

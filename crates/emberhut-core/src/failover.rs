@@ -131,6 +131,15 @@ impl AccountPool {
         self.order.iter().map(String::as_str).find(|id| usable(id))
     }
 
+    /// Takes `id` out of the pool for good (and forgets why it was out): `false` when it
+    /// wasn't in it.
+    pub fn remove(&mut self, id: &str) -> bool {
+        self.out.remove(id);
+        let before = self.order.len();
+        self.order.retain(|known| known != id);
+        self.order.len() != before
+    }
+
     /// Marks `id` out after `hit`, until its time (or [`OUT_WITHOUT_A_TIME`] from `now`).
     pub fn mark_out(&mut self, id: &str, hit: &LimitHit, now: Timestamp) {
         let until = hit
@@ -263,6 +272,19 @@ mod tests {
         let later = at("2026-11-26T12:00:01Z");
         assert_eq!(pool.choose(None, &[], later), Some("personal"));
         assert!(pool.limit("personal", later).is_none());
+    }
+
+    #[test]
+    fn a_removed_account_is_never_chosen_again() {
+        let now = at("2026-11-26T10:00:00Z");
+        let mut pool = pool();
+        pool.mark_out("work", &LimitHit::usage(), now);
+        assert!(pool.remove("work"));
+        assert!(!pool.remove("work"), "once");
+        assert_eq!(pool.ids(), ["personal", "spare"]);
+        assert!(pool.limit("work", now).is_none());
+        assert!(!pool.can_work("work", now));
+        assert_eq!(pool.choose(Some("work"), &["personal"], now), Some("spare"));
     }
 
     #[test]

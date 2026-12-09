@@ -7571,6 +7571,72 @@
         ]
       }
     },
+    "/api/accounts/{id}": {
+      "delete": {
+        "tags": [
+          "runners"
+        ],
+        "summary": "Takes an account off the devices that list it (or off `machine` only), and forgets its\nuse. The agent's login folder stays on each device. Devices that can't be reached keep it\nand are named in `offlineMachines`.",
+        "operationId": "remove_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "machine",
+            "in": "query",
+            "description": "The device to take it off; every device when left out.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Taken off, and the accounts as they are now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveAccountReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an account id, or not a known device (`ok: false`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/usage/check": {
       "post": {
         "tags": [
@@ -31501,6 +31567,61 @@
       "RefreshToken": {
         "type": "string",
         "description": "The token that renews the access token. It turns over on every use."
+      },
+      "RemoveAccountReply": {
+        "type": "object",
+        "description": "`DELETE /api/accounts/{id}`'s answer: where the account was taken off, the devices that\ncouldn't be reached (they still list it until they are), and the accounts as they are now.",
+        "required": [
+          "ok",
+          "id",
+          "removedFrom",
+          "offlineMachines",
+          "accounts",
+          "usage",
+          "assistantAccount"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "`true`."
+          },
+          "id": {
+            "type": "string",
+            "description": "The account's id."
+          },
+          "removedFrom": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The machines that listed it and took it off (`server` for the server's own accounts)."
+          },
+          "offlineMachines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The machines that couldn't be reached: they keep it until it is removed there too."
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClaudeAccount"
+            },
+            "description": "Every account the runners use now, by machine."
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageRow"
+            },
+            "description": "Every account's use now."
+          },
+          "assistantAccount": {
+            "$ref": "#/components/schemas/AssistantAccount",
+            "description": "The account the assistant runs on now (`assistantAccount`)."
+          }
+        }
       },
       "RenameTask": {
         "type": "object",

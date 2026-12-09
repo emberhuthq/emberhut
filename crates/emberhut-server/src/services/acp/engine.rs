@@ -294,6 +294,10 @@ impl Assistant for EngineSwitch {
         Assistant::accounts(&*self.cli)
     }
 
+    fn remove_account(&self, id: &str) -> bool {
+        Assistant::remove_account(&*self.cli, id)
+    }
+
     fn open_room_accounts(&self) -> Vec<(RoomId, String)> {
         Assistant::open_room_accounts(&*self.cli)
     }

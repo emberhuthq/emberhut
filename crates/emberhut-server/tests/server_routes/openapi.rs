@@ -679,6 +679,27 @@ const COVERED: &[Covered] = &[
             crate::runners::the_runner_pages_need_a_session_a_session_id_and_a_runner_that_answers,
     },
     Covered {
+        method: "DELETE",
+        path: "/api/accounts/{id}",
+        status: 200,
+        name: "removing_an_account_takes_it_off_every_device_and_clears_the_pin",
+        test: crate::runners::removing_an_account_takes_it_off_every_device_and_clears_the_pin,
+    },
+    Covered {
+        method: "DELETE",
+        path: "/api/accounts/{id}",
+        status: 400,
+        name: "a_removal_needs_a_session_an_account_id_and_a_known_device",
+        test: crate::runners::a_removal_needs_a_session_an_account_id_and_a_known_device,
+    },
+    Covered {
+        method: "DELETE",
+        path: "/api/accounts/{id}",
+        status: 401,
+        name: "a_removal_needs_a_session_an_account_id_and_a_known_device",
+        test: crate::runners::a_removal_needs_a_session_an_account_id_and_a_known_device,
+    },
+    Covered {
         method: "POST",
         path: "/api/usage/check",
         status: 200,

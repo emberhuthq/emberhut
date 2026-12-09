@@ -2,6 +2,7 @@
 //! failover pool; and the waitlists (`GET /api/waitlist`, `PUT /api/waitlist/{list}`), kept on
 //! this server.
 
+use emberhut_api::accounts::RemoveAccountReply;
 use emberhut_api::agent_accounts::AgentAccounts;
 use emberhut_api::paths;
 use emberhut_api::waitlist::{Waitlist, Waitlists};
@@ -69,6 +70,63 @@ pub(crate) async fn the_accounts_say_which_can_take_work_and_which_the_main_room
             { "id": "second", "canWork": true, "restingUntil": null, "why": null, "on": true },
         ] })
     );
+}
+
+#[tokio::test]
+pub(crate) async fn a_removed_server_account_leaves_the_pool_for_good() {
+    let cli = FakeCli::new(|_, line| {
+        if is_user(line) {
+            vec![init("s-1"), result("Done")]
+        } else {
+            Vec::new()
+        }
+    });
+    let app = TestApp::with_agent(agent(
+        &cli,
+        config(&[("first", "/accounts/first"), ("second", "/accounts/second")]),
+    ))
+    .await;
+    let session = app.sign_in().await;
+    let pinned = app
+        .call(
+            Call::post("/api/accounts/use")
+                .token(&session)
+                .json(&json!({ "account": "first" })),
+        )
+        .await;
+    assert_eq!(pinned.status, 200, "{}", pinned.text);
+
+    let answer = app
+        .call(Call::delete("/api/accounts/first").token(&session))
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.text);
+    let reply: RemoveAccountReply = answer.read_as();
+    assert_eq!(reply.removed_from, ["server"]);
+    assert_eq!(reply.offline_machines, Vec::<String>::new());
+    assert_eq!(reply.assistant.pin, None, "the pin is back on auto");
+
+    let pool: AgentAccounts = app
+        .call(Call::get(paths::AGENT_CLI_ACCOUNTS).token(&session))
+        .await
+        .read_as();
+    let ids: Vec<&str> = pool.accounts.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(ids, ["second"], "never listed again");
+    assert!(!pool.moves);
+    let db = emberhut_db::Database::connect(&app.url).await.unwrap();
+    assert_eq!(
+        db.prefs()
+            .get(emberhut_db::PrefKey::Removed)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(r#"["first"]"#),
+        "kept for the next start"
+    );
+    let again: RemoveAccountReply = app
+        .call(Call::delete("/api/accounts/first").token(&session))
+        .await
+        .read_as();
+    assert_eq!(again.removed_from, Vec::<String>::new());
 }
 
 #[tokio::test]

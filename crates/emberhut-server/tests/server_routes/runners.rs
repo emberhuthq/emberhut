@@ -3,7 +3,7 @@
 //! stop, interrupt and settings, the person's own new sessions, the pickers, the Machines view,
 //! the shared MCP list, and the accounts, the Usage card and the pin.
 
-use emberhut_api::accounts::AccountsPage;
+use emberhut_api::accounts::{AccountsPage, RemoveAccountReply};
 use emberhut_api::error::ErrorBody;
 use emberhut_api::machines::{MachineState, MachinesPage};
 use emberhut_api::runners::{NewSessionReply, RunnerReply, SessionsPage, SharedMcp};
@@ -754,6 +754,250 @@ pub(crate) async fn the_accounts_in_usage_and_the_pin_in_prefs() {
     assert_eq!(account.id.as_deref(), Some("work"));
     assert_eq!(account.used5h, Some(0.4), "a share in the state's account");
     assert_eq!(account.email.as_deref(), Some("work@example.com"));
+}
+
+/// The laptop runner's accounts: `work` again, and one of its own.
+fn laptop_accounts() -> Value {
+    json!({ "accounts": [
+        { "id": "work", "name": "Work (team)", "scope": "any", "order": 1, "enabled": true, "loggedIn": true,
+          "used5h": 30.0, "checked": "2026-11-25T08:00:00.000Z" },
+        { "id": "home", "name": "Home", "scope": "any", "order": 2, "enabled": false, "loggedIn": true },
+    ] })
+}
+
+/// `accounts` without `id`.
+fn without(accounts: &Value, id: &str) -> Value {
+    let kept: Vec<Value> = accounts["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|account| account["id"] != id)
+        .cloned()
+        .collect();
+    json!({ "accounts": kept })
+}
+
+/// Both runners list their accounts, the pin is on `work` and Main runs on it.
+async fn pinned_to_work(app: &TestApp) -> emberhut_core::session::Session {
+    app.runners.answer("build", "/accounts", accounts());
+    app.runners.answer("laptop", "/accounts", laptop_accounts());
+    app.state.runners().tick().await;
+    let session = app.sign_in().await;
+    let pinned = app
+        .call(
+            Call::post("/api/accounts/use")
+                .token(&session)
+                .json(&json!({ "account": "work" })),
+        )
+        .await;
+    assert_eq!(pinned.status, 200, "{}", pinned.text);
+    assert!(app.state.accounts().set_on(Some("work")).await.is_ok());
+    session
+}
+
+/// From now on `machine` lists `remaining` and answers a removal of `id` as having had it.
+fn removes(app: &TestApp, machine: &str, id: &str, remaining: &Value) {
+    app.runners.answer(machine, "/accounts", remaining.clone());
+    app.runners.answer(
+        machine,
+        &format!("/accounts/{id}"),
+        json!({ "ok": true, "removed": true, "accounts": remaining["accounts"] }),
+    );
+}
+
+#[tokio::test]
+pub(crate) async fn removing_an_account_takes_it_off_every_device_and_clears_the_pin() {
+    let app = app().await;
+    let session = pinned_to_work(&app).await;
+    removes(&app, "build", "work", &without(&accounts(), "work"));
+    removes(&app, "laptop", "work", &without(&laptop_accounts(), "work"));
+
+    let answer = app
+        .call(Call::delete("/api/accounts/work").token(&session))
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.text);
+    let reply: RemoveAccountReply = answer.read_as();
+    assert!(reply.ok);
+    assert_eq!(reply.id, "work");
+    assert_eq!(reply.removed_from, ["build", "laptop"]);
+    assert_eq!(reply.offline_machines, Vec::<String>::new());
+    assert!(reply.accounts.iter().all(|account| account.id != "work"));
+    assert!(
+        reply
+            .accounts
+            .iter()
+            .any(|account| account.id == "home" && account.enabled == Some(false)),
+        "a disabled account is still listed"
+    );
+    assert!(reply.usage.iter().all(|row| row.id != "work"));
+    assert_eq!(reply.assistant.pin, None, "the pin is back on auto");
+    assert_eq!(reply.assistant.mode, "auto");
+    assert_eq!(reply.assistant.on, None);
+
+    let deletes: Vec<(String, &str)> = app
+        .runners
+        .requests_to("/accounts/work")
+        .into_iter()
+        .map(|request| (request.machine, request.verb))
+        .collect();
+    assert_eq!(
+        deletes,
+        [
+            ("build".to_owned(), "DELETE"),
+            ("laptop".to_owned(), "DELETE")
+        ]
+    );
+    let db = Database::connect(&app.url).await.unwrap();
+    assert!(
+        db.usage()
+            .all()
+            .await
+            .unwrap()
+            .iter()
+            .all(|account| account.id != "work"),
+        "its use is forgotten"
+    );
+    assert_eq!(
+        db.prefs().get(emberhut_db::PrefKey::Pin).await.unwrap(),
+        None
+    );
+    assert_eq!(
+        db.prefs().get(emberhut_db::PrefKey::On).await.unwrap(),
+        None
+    );
+    let lines = db.log().recent(5).await.unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.text == "Removed account Work (team)"),
+        "{lines:?}"
+    );
+
+    // Again: nothing lists it, and that's fine.
+    app.runners.answer(
+        "build",
+        "/accounts/work",
+        json!({ "ok": true, "removed": false, "accounts": [] }),
+    );
+    app.runners.answer(
+        "laptop",
+        "/accounts/work",
+        json!({ "ok": true, "removed": false, "accounts": [] }),
+    );
+    let again: RemoveAccountReply = app
+        .call(Call::delete("/api/accounts/work").token(&session))
+        .await
+        .read_as();
+    assert_eq!(again.removed_from, Vec::<String>::new());
+}
+
+#[tokio::test]
+pub(crate) async fn a_device_that_cant_be_reached_keeps_the_account_and_the_pin() {
+    let app = app().await;
+    let session = pinned_to_work(&app).await;
+    removes(&app, "build", "work", &without(&accounts(), "work"));
+    app.runners.refuse(
+        "laptop",
+        "/accounts/work",
+        "not reachable (could not connect)",
+    );
+
+    let reply: RemoveAccountReply = app
+        .call(Call::delete("/api/accounts/work").token(&session))
+        .await
+        .read_as();
+    assert_eq!(reply.removed_from, ["build"]);
+    assert_eq!(reply.offline_machines, ["laptop"]);
+    let left: Vec<(Option<&str>, &str)> = reply
+        .accounts
+        .iter()
+        .filter(|account| account.id == "work")
+        .map(|account| {
+            (
+                account
+                    .machine
+                    .as_ref()
+                    .map(emberhut_api::ids::MachineId::as_str),
+                account.id.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(left, [(Some("laptop"), "work")]);
+    assert_eq!(
+        reply.assistant.pin.as_deref(),
+        Some("work"),
+        "the laptop still has it"
+    );
+}
+
+#[tokio::test]
+pub(crate) async fn removing_from_one_device_leaves_the_others() {
+    let app = app().await;
+    let session = pinned_to_work(&app).await;
+    removes(&app, "laptop", "work", &without(&laptop_accounts(), "work"));
+
+    let reply: RemoveAccountReply = app
+        .call(
+            Call::delete("/api/accounts/work")
+                .query("machine=laptop")
+                .token(&session),
+        )
+        .await
+        .read_as();
+    assert_eq!(reply.removed_from, ["laptop"]);
+    assert!(
+        app.runners
+            .requests_to("/accounts/work")
+            .iter()
+            .all(|request| request.machine == "laptop"),
+        "build isn't asked"
+    );
+    let on: Vec<&str> = reply
+        .accounts
+        .iter()
+        .filter(|account| account.id == "work")
+        .filter_map(|account| {
+            account
+                .machine
+                .as_ref()
+                .map(emberhut_api::ids::MachineId::as_str)
+        })
+        .collect();
+    assert_eq!(on, ["build"]);
+    assert_eq!(reply.assistant.pin.as_deref(), Some("work"));
+}
+
+#[tokio::test]
+pub(crate) async fn a_removal_needs_a_session_an_account_id_and_a_known_device() {
+    let app = app().await;
+    let unsigned = app.call(Call::delete("/api/accounts/work")).await;
+    assert_eq!(unsigned.status, 401);
+    let session = app.sign_in().await;
+    let wrong = app
+        .call(Call::delete("/api/accounts/no%20such").token(&session))
+        .await;
+    assert_eq!(wrong.status, 400, "{}", wrong.text);
+    assert_eq!(
+        wrong.json(),
+        json!({ "ok": false, "error": "An account id is letters, digits, - and _." })
+    );
+    let elsewhere = app
+        .call(
+            Call::delete("/api/accounts/work")
+                .query("machine=elsewhere")
+                .token(&session),
+        )
+        .await;
+    assert_eq!(elsewhere.status, 400);
+    assert_eq!(
+        elsewhere.json(),
+        json!({ "ok": false, "error": "No device elsewhere." })
+    );
+    assert_eq!(
+        app.runners.requests_to("/accounts/"),
+        [],
+        "no runner was asked"
+    );
 }
 
 #[tokio::test]

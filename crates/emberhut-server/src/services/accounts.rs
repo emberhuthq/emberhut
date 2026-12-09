@@ -34,9 +34,25 @@ pub enum AccountError {
     /// The account can't be pinned, in words.
     #[error(transparent)]
     Refused(#[from] emberhut_core::account::PinRefusal),
+    /// The request can't be done as asked, in words (a wrong id, an unknown machine).
+    #[error("{0}")]
+    Invalid(String),
     /// The database failed.
     #[error("database error")]
     Database(#[from] DbError),
+}
+
+/// The machine name the server's own accounts go by (the failover pool's).
+pub const SERVER_MACHINE: &str = "server";
+
+/// Whether `id` is an account id (letters, digits, `-` and `_`, 1 to 40 of them), as the
+/// runners name them.
+#[must_use]
+pub fn is_account_id(id: &str) -> bool {
+    (1..=40).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// The accounts and the person's choice.
@@ -368,6 +384,123 @@ impl AccountService {
         let mut account = self.assistant().await?;
         account.waits = Some(Vec::new());
         Ok(account)
+    }
+
+    /// Takes account `id` off `machine` (a runner, or [`SERVER_MACHINE`] for the server's own
+    /// accounts), or off every runner and the server with `None`. Each runner forgets it (its
+    /// agent folder and login stay on that machine); a runner that can't be reached keeps it
+    /// and is named in `offline_machines`. Its use is forgotten wherever it went, and
+    /// everywhere when no machine lists it any more; the pin and the account Main runs on are
+    /// cleared when they named it and nothing lists it now.
+    ///
+    /// # Errors
+    ///
+    /// [`AccountError::Invalid`] for a wrong id or an unknown machine;
+    /// [`AccountError::Database`].
+    pub async fn remove_account(
+        &self,
+        id: &str,
+        machine: Option<&str>,
+    ) -> Result<api::accounts::RemoveAccountReply, AccountError> {
+        if !is_account_id(id) {
+            return Err(AccountError::Invalid(
+                "An account id is letters, digits, - and _.".to_owned(),
+            ));
+        }
+        let runners = self.runners.machines();
+        let machine = machine.map(str::trim).filter(|m| !m.is_empty());
+        if let Some(m) = machine
+            && m != SERVER_MACHINE
+            && !runners.iter().any(|known| known == m)
+        {
+            return Err(AccountError::Invalid(format!("No device {m}.")));
+        }
+        let before = self.known_with_pool_fallback(self.known().await?);
+        let name = before
+            .iter()
+            .find(|account| account.id == id)
+            .map_or_else(|| id.to_owned(), |account| account.name.clone());
+        let targets: Vec<String> = match machine {
+            Some(SERVER_MACHINE) => Vec::new(),
+            Some(m) => vec![m.to_owned()],
+            None => runners,
+        };
+        let path = format!("/accounts/{id}");
+        let mut removed_from = Vec::new();
+        let mut offline_machines = Vec::new();
+        for target in targets {
+            match self
+                .runners
+                .api()
+                .call(&target, Verb::Delete, &path, None)
+                .await
+            {
+                Ok(answer) => {
+                    if answer.get("removed").and_then(serde_json::Value::as_bool) == Some(true) {
+                        removed_from.push(target.clone());
+                    }
+                    self.usage.delete_account(id, Some(&target)).await?;
+                    if let Err(error) = self.runners.refresh_accounts(&target).await {
+                        tracing::debug!(machine = %target, %error, "a runner's accounts could not be read");
+                    }
+                }
+                Err(error) => {
+                    tracing::info!(machine = %target, %error, "an account could not be removed there");
+                    offline_machines.push(target);
+                }
+            }
+        }
+        if machine.is_none_or(|m| m == SERVER_MACHINE) && self.remove_from_pool(id).await? {
+            removed_from.push(SERVER_MACHINE.to_owned());
+        }
+        if machine.is_none() && offline_machines.is_empty() {
+            // Rows of machines no longer configured, or that never said they had it.
+            self.usage.delete_account(id, None).await?;
+        }
+        let left = self.known_with_pool_fallback(self.known().await?);
+        if !left.iter().any(|account| account.id == id) {
+            for key in [PrefKey::Pin, PrefKey::On] {
+                if self.prefs.get(key).await?.as_deref() == Some(id) {
+                    self.prefs.set(key, None).await?;
+                }
+            }
+        }
+        if let Err(error) = self.activity.note(format!("Removed account {name}")).await {
+            tracing::warn!(%error, "an activity line could not be written");
+        }
+        Ok(api::accounts::RemoveAccountReply {
+            ok: true,
+            id: id.to_owned(),
+            removed_from,
+            offline_machines,
+            accounts: self.all().await?,
+            usage: self.usage_card().await?,
+            assistant: self.assistant().await?,
+        })
+    }
+
+    /// Takes `id` out of the server's own failover pool, now and after a restart (the
+    /// `Removed` pref): whether it was in it.
+    async fn remove_from_pool(&self, id: &str) -> Result<bool, DbError> {
+        let in_pool = self.pool_snapshot().iter().any(|(known, _)| known == id);
+        if !in_pool {
+            return Ok(false);
+        }
+        if let Some(assistant) = self.assistant.get().and_then(Weak::upgrade) {
+            assistant.remove_account(id);
+        }
+        let mut removed: Vec<String> = self
+            .prefs
+            .get(PrefKey::Removed)
+            .await?
+            .and_then(|list| serde_json::from_str(&list).ok())
+            .unwrap_or_default();
+        if !removed.iter().any(|known| known == id) {
+            removed.push(id.to_owned());
+            let list = serde_json::to_string(&removed).unwrap_or_else(|_| "[]".to_owned());
+            self.prefs.set(PrefKey::Removed, Some(&list)).await?;
+        }
+        Ok(true)
     }
 
     /// Asks every runner to look at its accounts' use now, and reads their lists again once

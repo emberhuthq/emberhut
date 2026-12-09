@@ -60,6 +60,20 @@ impl UsageStore {
         Ok(())
     }
 
+    /// Forgets account `id`: on `machine` only, or on every machine with `None`. Returns how
+    /// many rows went.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn delete_account(&self, id: &str, machine: Option<&str>) -> Result<u64, DbError> {
+        let mut delete = usage::Entity::delete_many().filter(usage::Column::Id.eq(id));
+        if let Some(machine) = machine {
+            delete = delete.filter(usage::Column::Machine.eq(machine));
+        }
+        Ok(delete.exec(&self.conn).await?.rows_affected)
+    }
+
     /// Every account, by machine, each machine's in its runner's order (the ranked ones first).
     ///
     /// # Errors
@@ -148,6 +162,9 @@ pub enum PrefKey {
     McpSeen,
     /// The skills the assistant's session had (JSON, by name).
     SkillsSeen,
+    /// The server's own agent accounts the person removed (a JSON list of ids): left out of
+    /// the configured ones from then on.
+    Removed,
 }
 
 impl PrefKey {
@@ -161,6 +178,7 @@ impl PrefKey {
             Self::SkillsOff => "skillsOff",
             Self::McpSeen => "mcpSeen",
             Self::SkillsSeen => "skillsSeen",
+            Self::Removed => "assistant-removed",
         }
     }
 }

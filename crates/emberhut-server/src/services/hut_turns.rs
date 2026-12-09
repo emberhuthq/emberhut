@@ -1606,6 +1606,7 @@ mod tests {
             let method = match verb {
                 Verb::Get => "GET",
                 Verb::Post => "POST",
+                Verb::Delete => "DELETE",
             }
             .to_owned();
             let path = path.to_owned();

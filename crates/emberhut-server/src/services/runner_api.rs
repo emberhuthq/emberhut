@@ -105,6 +105,8 @@ pub enum Verb {
     Get,
     /// `POST`.
     Post,
+    /// `DELETE`.
+    Delete,
 }
 
 /// The runners, as the server reaches them.
@@ -485,6 +487,7 @@ impl RunnerApi for HttpRunners {
             let method = match verb {
                 Verb::Get => reqwest::Method::GET,
                 Verb::Post => reqwest::Method::POST,
+                Verb::Delete => reqwest::Method::DELETE,
             };
             let mut request = self
                 .request(machine, method, path)

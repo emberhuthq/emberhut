@@ -194,6 +194,7 @@ impl RunnerApi for FakeRunner {
         let verb = match verb {
             Verb::Get => "GET",
             Verb::Post => "POST",
+            Verb::Delete => "DELETE",
         };
         Box::pin(async move { self.take(machine, verb, path, body) })
     }

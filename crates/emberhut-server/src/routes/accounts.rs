@@ -1,12 +1,14 @@
 //! The assistant's accounts: `GET /api/accounts` (every account the runners use, and the one
-//! the assistant runs on), `POST /api/accounts/use` (the person's pin) and `POST
-//! /api/usage/check` (look at every account's use now).
+//! the assistant runs on), `POST /api/accounts/use` (the person's pin), `DELETE
+//! /api/accounts/{id}` (take an account off) and `POST /api/usage/check` (look at every
+//! account's use now).
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use emberhut_api::accounts::AccountsPage;
+use emberhut_api::accounts::{AccountsPage, RemoveAccountReply};
 use emberhut_api::error::ErrorBody;
 use emberhut_api::usage::{UsageCheckReply, UseAccountReply, UseAccountRequest};
 
@@ -33,6 +35,7 @@ impl IntoResponse for AccountRefusal {
         };
         let (status, error) = match &error {
             AccountError::Refused(why) => (StatusCode::BAD_REQUEST, why.to_string()),
+            AccountError::Invalid(why) => (StatusCode::BAD_REQUEST, why.clone()),
             other => {
                 tracing::error!(error = %other, "an account request failed");
                 (
@@ -120,6 +123,45 @@ pub(super) async fn use_account(
         account,
         usage: app.accounts().usage_card().await?,
     }))
+}
+
+/// `?machine=<id>` takes the account off that device only (`server`: the server's own).
+#[derive(Debug, Default, serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(super) struct RemoveQuery {
+    /// The device to take it off; every device when left out.
+    #[serde(default)]
+    machine: Option<String>,
+}
+
+/// Takes an account off the devices that list it (or off `machine` only), and forgets its
+/// use. The agent's login folder stays on each device. Devices that can't be reached keep it
+/// and are named in `offlineMachines`.
+#[utoipa::path(
+    delete,
+    path = "/api/accounts/{id}",
+    tag = "runners",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "The account's id"), RemoveQuery),
+    responses(
+        (status = 200, description = "Taken off, and the accounts as they are now", body = RemoveAccountReply),
+        (status = 400, description = "Not an account id, or not a known device (`ok: false`)", body = ErrorBody),
+        (status = 401, description = "No signed-in device (in either auth mode)", body = ErrorBody),
+    )
+)]
+pub(super) async fn remove_account(
+    State(app): State<AppState>,
+    device: Result<SignedIn, ApiError>,
+    Path(id): Path<String>,
+    query: Result<Query<RemoveQuery>, QueryRejection>,
+) -> Result<Json<RemoveAccountReply>, AccountRefusal> {
+    SignedIn::acting(device)?;
+    let machine = query.ok().and_then(|Query(query)| query.machine);
+    app.accounts()
+        .remove_account(&id, machine.as_deref())
+        .await
+        .map(Json)
+        .map_err(AccountRefusal::Account)
 }
 
 /// Asks every runner to look at its accounts' use now, in the background (at most once in 2

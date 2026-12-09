@@ -221,3 +221,46 @@ async fn usage_accounts_round_trip_provider_and_opt_in() {
     assert_eq!(second.provider, "api");
     assert!(second.opt_in);
 }
+
+#[tokio::test]
+async fn deleting_an_account_forgets_it_on_one_machine_or_all() {
+    use emberhut_core::account::AccountUse;
+
+    let (_dir, db) = database().await;
+    let usage = db.usage();
+    let on = |machine: &str, id: &str| AccountUse::new(machine, id, id);
+    usage
+        .replace(
+            "build",
+            &[on("build", "max-1"), on("build", "max-2")],
+            at(10),
+        )
+        .await
+        .unwrap();
+    usage
+        .replace("laptop", &[on("laptop", "max-1")], at(10))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        usage.delete_account("max-1", Some("build")).await.unwrap(),
+        1
+    );
+    let left: Vec<(String, String)> = usage
+        .all()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|a| (a.machine, a.id))
+        .collect();
+    assert_eq!(
+        left,
+        [
+            ("build".to_owned(), "max-2".to_owned()),
+            ("laptop".to_owned(), "max-1".to_owned())
+        ]
+    );
+    assert_eq!(usage.delete_account("max-1", None).await.unwrap(), 1);
+    assert_eq!(usage.delete_account("max-1", None).await.unwrap(), 0);
+    assert_eq!(usage.all().await.unwrap().len(), 1);
+}

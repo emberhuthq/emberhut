@@ -11,7 +11,7 @@
 A runner is a program on one of the person's machines that runs coding-agent sessions. The
 server drives its runners over each runner's own HTTP API (`POST /sessions`, `POST
 /sessions/{id}/send|stop|interrupt|settings`, `GET /sessions/{id}/transcript|live`, `GET
-/folders`, `GET /branches`, `GET /accounts`, `GET /jobs`, `GET /files`, `PUT
+/folders`, `GET /branches`, `GET /accounts`, `DELETE /accounts/{id}`, `GET /jobs`, `GET /files`, `PUT
 /sessions/{id}/files`), and the runners tell it what happens (`POST /api/runner/events` for
 every change of a session, `POST /api/runner/machine` every 20 s with a sample of the machine,
 `GET /api/runner/mcp` for the MCP servers their sessions get too). Around that the apps show
@@ -181,7 +181,13 @@ made every coding thread, the runners' sessions included, a row of `threads`.
 - Every runner keeps its own list of accounts and looks at their use itself. The server reads
   each runner's list every minute (`GET /accounts`, its logins never kept) into `usage`, one row
   per machine and account, and "Check now" asks every runner to look again (`POST
-  /accounts/check`, at most once in 2 minutes). The person's pin of the assistant's account is a
+  /accounts/check`, at most once in 2 minutes). Removing an account from the apps (`DELETE
+  /api/accounts/{id}`, optionally `?machine=`) asks each runner to take it off its list
+  (`DELETE /accounts/{id}`; the agent's login folder stays on that machine), forgets its rows,
+  takes it out of the server's own failover pool (kept as a pref, so a restart leaves it out of
+  the configured accounts), clears the pin and the account Main runs on when they named it and
+  nothing lists it any more, and names the runners that couldn't be reached: they keep it until
+  it is removed there. The person's pin of the assistant's account is a
   pref (`prefs`, under keys of this server's own); the state's account the assistant runs on
   (`assistantAccount` on the wire, listed in `emberhut_api::wire`)
   and `account` say which account the assistant runs on and its use. No account is named in the code: the ids,

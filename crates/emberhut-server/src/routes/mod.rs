@@ -280,6 +280,7 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(settings_pages::check))
         .routes(routes!(accounts::accounts))
         .routes(routes!(accounts::use_account))
+        .routes(routes!(accounts::remove_account))
         .routes(routes!(accounts::check_usage))
         .routes(routes!(calls::record))
         .routes(routes!(calls::track))

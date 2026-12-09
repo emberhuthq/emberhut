@@ -535,6 +535,10 @@ pub struct AgentSettings {
         value_delimiter = ','
     )]
     pub accounts: Vec<String>,
+    /// The ids among [`Self::accounts`] the person removed from the apps: read from the
+    /// database when the server starts, never from the command line.
+    #[arg(skip)]
+    pub removed: Vec<String>,
     /// A file whose text is added to the sessions' system prompt.
     #[arg(
         long = "agent-prompt-file",
