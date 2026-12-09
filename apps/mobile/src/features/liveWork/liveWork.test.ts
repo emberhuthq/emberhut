@@ -99,6 +99,10 @@ describe("live agent work", () => {
     } as EmberhutState;
     expect(liveWorkLabel(liveWork(state), 12)).toBe("1 working · Reading the…");
     expect(liveWorkLabel([{ ...liveWork(state)[0]!, step: null }])).toBe("1 working");
+    const one = (step: string) => liveWorkLabel([{ ...liveWork(state)[0]!, step }], 16);
+    expect(one("Running: Locate git repository and inspect status")).toBe("1 working · Locate git repo…");
+    expect(one("running:  cargo test")).toBe("1 working · cargo test");
+    expect(one("Running:")).toBe("1 working");
   });
 
   it("truncates with an ellipsis", () => {

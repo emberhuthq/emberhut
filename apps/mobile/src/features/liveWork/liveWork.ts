@@ -124,7 +124,9 @@ export function truncate(text: string, most: number): string {
 export function liveWorkLabel(items: readonly LiveWorkItem[], stepChars = 22): string | null {
   if (items.length === 0) return null;
   const only = items.length === 1 ? items[0] : undefined;
-  if (only?.step) return `1 working · ${truncate(only.step, stepChars)}`;
+  // A leading "Running:" adds nothing next to "1 working".
+  const step = only?.step?.replace(/^\s*running:/i, "").trim();
+  if (step) return `1 working · ${truncate(step, stepChars)}`;
   return `${items.length} working`;
 }
 

@@ -438,7 +438,12 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
       planStep: "Verify SSE badge",
       updatedAt: "2026-12-06T00:02:00Z",
     });
-    expect(await screen.findByTestId("live-agent-pill")).toHaveTextContent("1 working · Verify SSE badge");
+    const pill = await screen.findByTestId("live-agent-pill");
+    expect(pill).toHaveTextContent("1 working · Verify SSE badge");
+    // The pill stays inside the sidebar: a full-width wrapper, a clipped button, a label that shrinks and ends in "…".
+    expect(pill.parentElement).toHaveClass("flex", "w-full", "min-w-0");
+    expect(pill).toHaveClass("w-full", "max-w-full", "min-w-0", "overflow-hidden");
+    expect(screen.getByText("1 working · Verify SSE badge")).toHaveClass("min-w-0", "flex-1", "truncate");
     expect(screen.queryByTestId("personal-task-960")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("live-agent-pill"));
@@ -827,6 +832,11 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
     expect(items[1]).toMatchObject({ roomId: 2, sessionId: "r-loose", taskId: null });
     expect(livePillLabel(items)).toBe("2 working");
     expect(livePillLabel(items.slice(0, 1))).toBe("1 working · Write migration notes");
+    const running1 = (step: string) => livePillLabel([{ ...items[0]!, step }]);
+    expect(running1("Running: Locate git repository and inspect status")).toBe("1 working · Locate git repository and i…");
+    expect(running1("running:   cargo test")).toBe("1 working · cargo test");
+    expect(running1("Running:")).toBe("1 working");
+    expect(running1("Rerunning: the suite")).toBe("1 working · Rerunning: the suite");
     expect(collectLiveAgentWork({ issues: [], sessions: [stoppedRun], rooms })).toEqual([]);
   });
 

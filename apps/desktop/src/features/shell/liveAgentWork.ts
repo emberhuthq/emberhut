@@ -190,11 +190,16 @@ export function collectRoomAgentThreads(roomId: number, input: LiveWorkInput, li
   return out.slice(0, limit);
 }
 
+/** A step as the pill shows it: a leading "Running:" adds nothing next to "1 working". */
+function pillStep(step: string | null | undefined): string {
+  return (step ?? "").replace(/^\s*running:/i, "").trim();
+}
+
 /** The label the pill shows: "2 working", or "1 working · <step>" when there is one. */
 export function livePillLabel(items: readonly LiveAgentWorkItem[], maxStep = 28): string {
   if (items.length === 0) return "";
   if (items.length === 1) {
-    const step = items[0]?.step?.trim();
+    const step = pillStep(items[0]?.step);
     if (step) return `1 working · ${step.length > maxStep ? `${step.slice(0, maxStep - 1).trimEnd()}…` : step}`;
   }
   return `${items.length} working`;

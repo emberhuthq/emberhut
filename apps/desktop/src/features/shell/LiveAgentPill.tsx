@@ -45,19 +45,19 @@ function LiveWorkRow({ item, nowMs, onOpen }: { item: LiveAgentWorkItem; nowMs: 
       type="button"
       data-testid={`live-work-${item.id}`}
       onClick={onOpen}
-      className="group flex w-full flex-col gap-1 rounded-[var(--eh-radius-row)] px-2.5 py-2 text-left transition-colors hover:bg-[var(--eh-nav-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]"
+      className="group flex w-full min-w-0 flex-col gap-1 rounded-[var(--eh-radius-row)] px-2.5 py-2 text-left transition-colors hover:bg-[var(--eh-nav-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]"
     >
-      <span className="flex items-center gap-1.5 text-caption text-[var(--eh-text-tertiary)]">
+      <span className="flex min-w-0 items-center gap-1.5 text-caption text-[var(--eh-text-tertiary)]">
         <RoomIconBadge icon={icon} roomName={item.roomName} roomKey={String(item.roomId)} size="xs" />
-        <span className="truncate">{item.roomName}</span>
+        <span className="min-w-0 truncate">{item.roomName}</span>
         {elapsed && <span className="ml-auto shrink-0 tabular-nums">{elapsed}</span>}
       </span>
-      <span className="truncate text-list font-medium text-[var(--eh-text)]">{item.title}</span>
+      <span className="min-w-0 truncate text-list font-medium text-[var(--eh-text)]">{item.title}</span>
       {(plan || item.step) && (
         <span className="flex min-w-0 items-center gap-1.5 text-caption text-[var(--eh-text-muted)]">
           <LiveRing items={[item]} />
           {plan && <span className="shrink-0 font-medium tabular-nums text-[var(--eh-text-secondary)]">{plan}</span>}
-          {item.step && <span className="truncate">{item.step}</span>}
+          {item.step && <span className="min-w-0 truncate">{item.step}</span>}
           <Icon
             name="arrow-right"
             aria-hidden="true"
@@ -127,6 +127,7 @@ function LiveAgent({ rail }: { rail?: boolean }) {
       side="top"
       align="start"
       className="w-[320px] p-0"
+      triggerClassName={rail ? undefined : "flex w-full min-w-0"}
       trigger={({ toggle, ...aria }) => {
         const props = { type: "button" as const, "aria-label": `Agent work: ${label}`, onClick: toggle, ...aria };
         return rail ? (
@@ -143,11 +144,11 @@ function LiveAgent({ rail }: { rail?: boolean }) {
         ) : (
           <button
             data-testid="live-agent-pill"
-            className="mb-1 flex h-[30px] w-full min-w-0 items-center gap-2 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-control-fill)] px-3 text-left text-caption text-[var(--eh-text-secondary)] hover:bg-[var(--eh-control-fill-hover)] hover:text-[var(--eh-text)]"
+            className="mb-1 flex h-[30px] w-full max-w-full min-w-0 items-center overflow-hidden gap-2 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-control-fill)] px-3 text-left text-caption text-[var(--eh-text-secondary)] hover:bg-[var(--eh-control-fill-hover)] hover:text-[var(--eh-text)]"
             {...props}
           >
             <LiveRing items={items} />
-            <span className="truncate font-medium">{label}</span>
+            <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
             <Icon name="chevron-up" aria-hidden="true" className="ml-auto h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" />
           </button>
         );

@@ -12,6 +12,8 @@ export interface PopoverProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   className?: string;
+  /** Layout classes for the wrapper around the trigger, in place of `inline-flex` (e.g. `flex w-full min-w-0` for a full-width trigger). */
+  triggerClassName?: string;
 }
 
 /** Portaled floating panel clamped inside the viewport and dismissing on Escape or outside interaction. */
@@ -23,6 +25,7 @@ export function Popover({
   open: controlledOpen,
   onOpenChange,
   className,
+  triggerClassName,
 }: PopoverProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const isControlled = controlledOpen !== undefined;
@@ -73,7 +76,7 @@ export function Popover({
   ) : null;
 
   return (
-    <div ref={rootRef} className="relative inline-flex">
+    <div ref={rootRef} className={cn("relative", triggerClassName ?? "inline-flex")}>
       {trigger({
         open,
         toggle: () => setOpen(!open),

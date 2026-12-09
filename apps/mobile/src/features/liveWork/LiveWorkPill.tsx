@@ -32,7 +32,7 @@ export function LiveWorkPill({ items, onPress }: { items: readonly LiveWorkItem[
       ]}
     >
       <CircularProgressRing done={items[0]?.planDone ?? 0} total={items[0]?.planTotal ?? 0} state="running" size={16} />
-      <Text variant="footnote" weight="600" numberOfLines={1} style={styles.label}>
+      <Text variant="footnote" weight="600" numberOfLines={1} ellipsizeMode="tail" style={styles.label}>
         {label}
       </Text>
     </Pressable>

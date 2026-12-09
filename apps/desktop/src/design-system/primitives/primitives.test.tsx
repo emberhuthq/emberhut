@@ -133,6 +133,39 @@ describe("Design System primitives", () => {
     expect(combo).toHaveTextContent("Remote Server");
   });
 
+  it("puts Popover's triggerClassName on the trigger's wrapper, keeping the inline default without it", () => {
+    render(
+      withProviders(
+        <>
+          <Popover
+            trigger={(aria) => (
+              <button type="button" {...aria}>
+                Wide trigger
+              </button>
+            )}
+            triggerClassName="flex w-full min-w-0"
+          >
+            <div>Wide content</div>
+          </Popover>
+          <Popover
+            trigger={(aria) => (
+              <button type="button" {...aria}>
+                Plain trigger
+              </button>
+            )}
+          >
+            <div>Plain content</div>
+          </Popover>
+        </>,
+      ),
+    );
+    const wide = screen.getByRole("button", { name: "Wide trigger" }).parentElement!;
+    expect(wide).toHaveClass("relative", "flex", "w-full", "min-w-0");
+    expect(wide).not.toHaveClass("inline-flex");
+    const plain = screen.getByRole("button", { name: "Plain trigger" }).parentElement!;
+    expect(plain.className).toBe("relative inline-flex");
+  });
+
   it("dismisses Dialog and Popover on Escape and renders DropdownMenu + Toast", async () => {
     const user = userEvent.setup();
     function OverlayDemo() {
