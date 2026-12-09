@@ -57,16 +57,33 @@ export const cloudAccountApi = {
   onChange: (listener: (state: AccountAuthState) => void): (() => void) => getDesktopBridge().account.onChange(listener),
 };
 
+/** Whether a listed computer is a Home (directories before roles list only Homes). */
+export function isHomeMachine(machine: AccountLinkedMachine): boolean {
+  return (machine.role ?? "home") === "home";
+}
+
+/** The account's Homes other than this computer, connected ones first. */
+export function otherHomes(
+  machines: readonly AccountLinkedMachine[] | null | undefined,
+  thisPublicKey: string | null,
+): AccountLinkedMachine[] {
+  return (machines ?? [])
+    .filter((machine) => isHomeMachine(machine) && machine.publicKey !== thisPublicKey)
+    .sort((a, b) => +b.connected - +a.connected);
+}
+
 /**
- * Signs a link statement on the local hut server and registers the machine with the active cloud account directory.
+ * Signs a link statement on the local hut server and registers the machine with the active cloud account directory:
+ * as a Home, or (with `joinHome`) as a Device of that Home.
  */
 export async function linkLocalHutToAccount(
   client: EmberhutApiClient | null,
   activeServerUrl: string | null | undefined,
   account: AccountSummary,
+  options: { joinHome?: AccountLinkedMachine } = {},
 ): Promise<AccountLinkedMachine> {
   if (!client || !activeServerUrl) {
-    throw new Error("Connect to a local hut first before linking it to your account.");
+    throw new Error("This computer's server isn't running yet. Try again in a moment.");
   }
   if (!isLoopbackServerUrl(activeServerUrl)) {
     throw new Error(`Adding a computer works with the server on this computer only; this app talks to ${activeServerUrl}.`);
@@ -75,5 +92,6 @@ export async function linkLocalHutToAccount(
     account: account.accountId,
     relayDomain: account.relayDomain,
   });
-  return getDesktopBridge().account.linkMachine(signedLink);
+  const home = options.joinHome;
+  return getDesktopBridge().account.linkMachine(home ? { ...signedLink, role: "device", homeMachineId: home.id } : signedLink);
 }

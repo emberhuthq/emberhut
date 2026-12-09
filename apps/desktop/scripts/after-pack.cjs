@@ -34,9 +34,17 @@ function pruneMacLproj(dirPath) {
   return removed;
 }
 
+/** Copies an optional staged binary from `from` to `dest`, executable when asked. */
+function stageBinary(from, dest, executable) {
+  if (!from) return;
+  fs.copyFileSync(from, dest);
+  if (executable) fs.chmodSync(dest, 0o755);
+}
+
 /**
  * Strips non-English Chromium locale packs and copies an optional staged emberhut-server
- * sidecar into the packaged application before code signing runs.
+ * sidecar (and, when given, the worker program) into the packaged application before code
+ * signing runs.
  */
 exports.default = async function afterPack(context) {
   const { appOutDir, electronPlatformName } = context;
@@ -44,6 +52,10 @@ exports.default = async function afterPack(context) {
   const sidecarBin = process.env.EMBERHUT_SERVER_BIN;
   if (sidecarBin && !fs.existsSync(sidecarBin)) {
     throw new Error(`EMBERHUT_SERVER_BIN not found: ${sidecarBin}`);
+  }
+  const runnerBin = process.env.EMBERHUT_RUNNER_BIN;
+  if (runnerBin && !fs.existsSync(runnerBin)) {
+    throw new Error(`EMBERHUT_RUNNER_BIN not found: ${runnerBin}`);
   }
 
   if (electronPlatformName === "darwin") {
@@ -56,6 +68,7 @@ exports.default = async function afterPack(context) {
         fs.copyFileSync(sidecarBin, dest);
         fs.chmodSync(dest, 0o755);
       }
+      stageBinary(runnerBin, path.join(appPath, "Contents", "MacOS", "emberhut-runner"), true);
     }
   } else {
     removed += pruneChromiumLocalesDir(path.join(appOutDir, "locales"));
@@ -67,6 +80,8 @@ exports.default = async function afterPack(context) {
         fs.chmodSync(dest, 0o755);
       }
     }
+    const runnerName = electronPlatformName === "win32" ? "emberhut-runner.exe" : "emberhut-runner";
+    stageBinary(runnerBin, path.join(appOutDir, runnerName), electronPlatformName !== "win32");
   }
 
   console.log(`[afterPack] Pruned ${removed} unused Chromium locale entries for ${electronPlatformName}.`);

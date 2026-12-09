@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { cloudAccountApi, formatMachineLastSeen, isLoopbackServerUrl, linkLocalHutToAccount, relayConnectHint } from "@/api/account.ts";
+import { cloudAccountApi, isLoopbackServerUrl, linkLocalHutToAccount, relayConnectHint } from "@/api/account.ts";
 import type { EmberhutApiClient } from "@/api/client.ts";
 import {
   Badge,
@@ -16,10 +16,12 @@ import {
   Icon,
 } from "@/design-system/index.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
-import type { AccountAuthState, AccountProviderConfig, AccountSignInProvider } from "@/shared/ipc.ts";
+import { ComputerList } from "@/features/account/accountComputers.tsx";
+import type { AccountAuthState, AccountLinkedMachine, AccountProviderConfig, AccountSignInProvider } from "@/shared/ipc.ts";
 
 export interface AccountSignInPanelProps {
-  variant?: "settings" | "connect" | "onboarding";
+  /** `devices`: only the account's computers, for Settings › Devices (nothing while signed out). */
+  variant?: "settings" | "connect" | "onboarding" | "devices";
   activeServerUrl?: string | null;
   getClient?: () => EmberhutApiClient | null;
   onSelectServerUrl?: (url: string) => void;
@@ -108,7 +110,6 @@ export function AccountSignInPanel({
   const [providerDraft, setProviderDraft] = useState<AccountProviderConfig>(DEFAULT_CUSTOM_CONFIG);
   const [addingAnother, setAddingAnother] = useState(false);
   const [linking, setLinking] = useState(false);
-  const [unlinkAskId, setUnlinkAskId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -210,10 +211,10 @@ export function AccountSignInPanel({
     try {
       const client = getClient?.() ?? null;
       await linkLocalHutToAccount(client, activeServerUrl, auth.activeAccount);
-      pushToast({ title: "Added this hut to your account", tone: "success" });
+      pushToast({ title: "Added this computer to your account", tone: "success" });
     } catch (err) {
       pushToast({
-        title: "Could not link hut",
+        title: "Could not add this computer",
         description: err instanceof Error ? err.message : "Error",
         tone: "danger",
       });
@@ -235,6 +236,20 @@ export function AccountSignInPanel({
   const canLinkLocal = Boolean(active && isLoopbackServerUrl(activeServerUrl) && getClient?.());
   const isOnboarding = variant === "onboarding";
 
+  if (variant === "devices") {
+    return auth?.phase === "signed_in" && auth.machines?.length ? (
+      <Card data-testid="account-computers-card">
+        <CardBody className="flex flex-col gap-2 py-4">
+          <div className="text-list font-semibold">Your account&apos;s computers</div>
+          <div className="text-caption text-[var(--eh-text-muted)]">
+            A Home keeps your chats and tasks; a Device runs work for its Home.
+          </div>
+          <ComputerList machines={auth.machines} />
+        </CardBody>
+      </Card>
+    ) : null;
+  }
+
   return (
     <Card data-testid="cloud-account-panel">
       <CardBody className="flex flex-col gap-3.5 py-4">
@@ -243,14 +258,14 @@ export function AccountSignInPanel({
             <Icon name="cloud" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
             <div>
               <div className="text-list font-semibold text-[var(--eh-text)]">
-                {isOnboarding ? "Sign in or create an Emberhut account" : "Cloud Account & Hut Directory"}
+                {isOnboarding ? "Sign in or create an Emberhut account" : "Your Emberhut account"}
               </div>
               <div className="text-caption text-[var(--eh-text-muted)]">
                 {isOnboarding
                   ? "Optional cloud sync across your devices. You can skip and run Emberhut locally with no account."
                   : variant === "connect"
-                    ? "Sign in with a hosted account to list your huts, or connect directly below."
-                    : "Lists your huts across devices and enables relay discovery. Pairing codes remain device-scoped."}
+                    ? "Sign in to list your computers, or connect directly below."
+                    : "Your Homes and Devices, on every computer you sign in on."}
               </div>
             </div>
           </div>
@@ -475,16 +490,14 @@ export function AccountSignInPanel({
         {/* Prominent Onboarding Skip Option */}
         {isOnboarding && onSkip && auth?.phase !== "signed_in" && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--eh-border-subtle)] pt-3">
-            <span className="text-caption text-[var(--eh-text-muted)]">
-              Skip to set up a local or self-hosted Hut with no cloud account required.
-            </span>
+            <span className="text-caption text-[var(--eh-text-muted)]">Skip to set up this computer on its own, with no account.</span>
             <Button size="md" variant="secondary" data-testid="onboarding-skip-account" onClick={onSkip}>
               Skip for now
             </Button>
           </div>
         )}
 
-        {/* Signed In: Multi-Account Switcher, Linked Huts Directory & Delete Account */}
+        {/* Signed In: Multi-Account Switcher, the account's computers & Delete Account */}
         {active && auth?.phase === "signed_in" && (
           <div className="flex flex-col gap-3">
             {active.unkeptReason && (
@@ -551,7 +564,7 @@ export function AccountSignInPanel({
             <div className="flex flex-col gap-2 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-caption font-semibold uppercase tracking-wider text-[var(--eh-text-faint)]">
-                  Linked Huts ({auth.machines?.length ?? 0})
+                  Your computers ({auth.machines?.length ?? 0})
                 </span>
                 {variant === "settings" && (
                   <Button
@@ -563,89 +576,35 @@ export function AccountSignInPanel({
                       handleLinkLocalHut().catch(() => undefined);
                     }}
                   >
-                    Add this hut
+                    Add this computer
                   </Button>
                 )}
               </div>
 
               {auth.machines === null ? (
-                <div className="text-caption text-[var(--eh-text-muted)]">Fetching your huts…</div>
+                <div className="text-caption text-[var(--eh-text-muted)]">Fetching your computers…</div>
               ) : auth.machines.length === 0 ? (
-                <div className="text-caption text-[var(--eh-text-muted)]">No huts in your account yet.</div>
+                <div className="text-caption text-[var(--eh-text-muted)]">No computers in your account yet.</div>
               ) : (
-                <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
-                  {auth.machines.map((machine) => {
-                    const askingUnlink = unlinkAskId === machine.id;
-                    return (
-                      <div key={machine.id} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span
-                            aria-hidden="true"
-                            className={`h-2 w-2 shrink-0 rounded-full ${
-                              machine.connected ? "bg-[var(--eh-success)]" : "bg-[var(--eh-text-faint)]"
-                            }`}
-                          />
-                          <Icon name="server" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
-                          <div className="min-w-0">
-                            <div className="truncate text-list font-medium text-[var(--eh-text)]">{machine.name}</div>
-                            <div className="truncate text-caption text-[var(--eh-text-muted)]">
-                              {machine.connected ? "Connected" : `Last seen ${formatMachineLastSeen(machine.lastSeen)}`}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          {onSelectServerUrl && !askingUnlink && (
-                            <Button size="sm" variant="subtle" onClick={() => onSelectServerUrl(relayConnectHint(machine))}>
-                              Use hut
-                            </Button>
-                          )}
-                          {!askingUnlink ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              data-testid={`unlink-machine-${machine.id}`}
-                              iconLeft={<Icon name="trash" className="h-3 w-3" />}
-                              onClick={() => setUnlinkAskId(machine.id)}
-                            >
-                              Unlink
-                            </Button>
-                          ) : (
-                            <>
-                              <span className="text-caption text-[var(--eh-text-muted)]">Unlink {machine.name}?</span>
-                              <Button size="sm" variant="ghost" onClick={() => setUnlinkAskId(null)}>
-                                Cancel
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="danger"
-                                data-testid={`confirm-unlink-machine-${machine.id}`}
-                                onClick={() => {
-                                  setUnlinkAskId(null);
-                                  cloudAccountApi.unlinkMachine(machine.id).catch((err) => {
-                                    pushToast({
-                                      title: "Could not unlink hut",
-                                      description: err instanceof Error ? err.message : "Error",
-                                      tone: "danger",
-                                    });
-                                  });
-                                }}
-                              >
-                                Confirm
-                              </Button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <ComputerList
+                  machines={auth.machines}
+                  {...(onSelectServerUrl
+                    ? { onOpen: (machine: AccountLinkedMachine) => onSelectServerUrl(relayConnectHint(machine)) }
+                    : {})}
+                  onUnlink={(machine) => {
+                    cloudAccountApi.unlinkMachine(machine.id).catch((err) => {
+                      pushToast({
+                        title: "Could not unlink this computer",
+                        description: err instanceof Error ? err.message : "Error",
+                        tone: "danger",
+                      });
+                    });
+                  }}
+                />
               )}
 
               {variant === "settings" && !canLinkLocal && (
-                <div className="text-caption text-[var(--eh-text-faint)]">
-                  Adding a hut works only while connected to a server running on this computer.
-                </div>
+                <div className="text-caption text-[var(--eh-text-faint)]">Needs this computer's own server running.</div>
               )}
             </div>
 
@@ -710,8 +669,8 @@ export function AccountSignInPanel({
             immediately removes its local encrypted credentials from this computer.
           </p>
           <p>
-            Your local self-hosted Hut data on this device stays untouched. If your provider requires an extra browser confirmation step,
-            the account security page will open automatically.
+            The chats and tasks on this computer stay untouched. If your provider requires an extra browser confirmation step, the account
+            security page will open automatically.
           </p>
         </div>
       </Dialog>

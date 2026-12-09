@@ -103,7 +103,7 @@ describe("the account directory", () => {
   it("skips a listed entry it can't show", async () => {
     const { directory } = setup(() => json(200, { machines: [{ id: "a" }, null, { id: "b", name: "B", publicKey: "k" }] }));
     expect(await directory.machines()).toEqual([
-      { id: "b", name: "B", publicKey: "k", relayUrl: "", connected: false, lastSeen: null, linkedAt: 0 },
+      { id: "b", name: "B", publicKey: "k", relayUrl: "", connected: false, lastSeen: null, linkedAt: 0, role: "home" },
     ]);
   });
 });

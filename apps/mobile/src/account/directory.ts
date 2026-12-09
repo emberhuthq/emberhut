@@ -15,6 +15,10 @@ export interface DirectoryMachine {
   /** When it last was, in milliseconds since the epoch; null if never. */
   lastSeen: number | null;
   linkedAt: number;
+  /** A Home keeps the account's chats and tasks; a Device joined one. A directory before roles lists Homes. */
+  role: string;
+  /** For a Device, the Home it joined. */
+  homeMachineId?: string;
 }
 
 /**
@@ -140,5 +144,7 @@ function machineFrom(entry: unknown): DirectoryMachine | null {
     connected: m.connected === true,
     lastSeen: typeof m.lastSeen === "number" ? m.lastSeen : null,
     linkedAt: typeof m.linkedAt === "number" ? m.linkedAt : 0,
+    role: typeof m.role === "string" && m.role ? m.role : "home",
+    ...(typeof m.homeMachineId === "string" ? { homeMachineId: m.homeMachineId } : {}),
   };
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AuthDevice, Machine, PairingCode, RunnerRow } from "@/api/types.ts";
 import { Badge, Button, Card, CardBody, EmptyState, Switch, useToast, Icon } from "@/design-system/index.ts";
+import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
 import { AddHutDialog } from "@/features/huts/AddHutDialog.tsx";
 import { PREVIEW_AUTH_DEVICES, PREVIEW_MACHINES, PREVIEW_RUNNERS } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
@@ -206,29 +207,6 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
 
           <p className="text-caption leading-relaxed text-[var(--eh-text-muted)]">{role.description}</p>
 
-          {!singleLocalDevice && (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-                <div className="text-caption font-semibold text-[var(--eh-text)]">Home Device</div>
-                <div className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
-                  Your primary computer and workspace brain (rooms, memory, tasks, and local turns).
-                </div>
-              </div>
-              <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-                <div className="text-caption font-semibold text-[var(--eh-text)]">Companion Device</div>
-                <div className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
-                  A phone or second laptop signed into your Home device.
-                </div>
-              </div>
-              <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-                <div className="text-caption font-semibold text-[var(--eh-text)]">Compute Device</div>
-                <div className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
-                  An extra workstation paired to execute coding sessions and builds remotely.
-                </div>
-              </div>
-            </div>
-          )}
-
           <div
             data-testid="pair-runner-guidance"
             className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3.5 py-3"
@@ -243,7 +221,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                 )}
               </div>
               <div className="mt-0.5 text-caption text-[var(--eh-text-muted)]">
-                Run coding sessions and builds on another Mac, Linux workstation, or server while keeping this Home device in sync.
+                Sign in to your account on it to join this Home, or add one with a code.
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -260,6 +238,9 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
           </div>
         </CardBody>
       </Card>
+
+      {/* The account's Home and the Devices that joined it */}
+      <AccountSignInPanel variant="devices" />
 
       {/* Pairing Code & QR */}
       <Card>

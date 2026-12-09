@@ -84,6 +84,10 @@ export interface SignedLink {
   relayDomain: string;
   time: number;
   signature: string;
+  /** Not signed: the account's choice. A Home when left out. */
+  role?: "home" | "device";
+  /** For a Device, the Home it joins. */
+  homeMachineId?: string;
 }
 
 export interface LinkedMachine {
@@ -94,4 +98,7 @@ export interface LinkedMachine {
   connected: boolean;
   lastSeen: number | null;
   linkedAt: number;
+  /** `home` or `device`; left out by directories before roles: a Home. */
+  role?: string;
+  homeMachineId?: string | null;
 }

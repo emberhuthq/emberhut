@@ -18,6 +18,7 @@ import {
   useToast,
 } from "@/design-system/index.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
+import { HomeSetupStep } from "@/features/account/accountComputers.tsx";
 import { ClaudeSubscriptionCard } from "@/features/onboarding/ClaudeSubscriptionCard.tsx";
 import {
   EmberLiteClient,
@@ -864,6 +865,9 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
         {step === "account" && (
           <div data-testid="onboarding-step-account" className="flex flex-col gap-3">
             <AccountSignInPanel variant="onboarding" onAuthChange={setAccountAuth} onSkip={() => setStep("ai")} />
+            {accountSignedIn && accountAuth && (
+              <HomeSetupStep auth={accountAuth} serverUrl={activeUrl} getClient={() => store.getState().getClient()} />
+            )}
             {accountSignedIn && (
               <div className="flex justify-end">
                 <Button

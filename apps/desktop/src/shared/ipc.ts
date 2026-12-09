@@ -183,6 +183,21 @@ export interface AccountSignedLink {
   relayDomain: string;
   time: number;
   signature: string;
+  /** The computer's role in the account; a Home when left out. Not signed: the account token stands for it. */
+  role?: AccountMachineRole;
+  /** For a Device, the Home it joins. */
+  homeMachineId?: string;
+}
+
+/** A linked computer's role: a Home keeps the account's chats and tasks; a Device works for the Home it joined. */
+export type AccountMachineRole = "home" | "device";
+
+/** What joining a Home as a Device came to. */
+export interface AccountJoinHomeResult {
+  /** `joined`: linked, and the Home runs work here; `linked`: linked, nothing runs here yet; `failed`: see `message`. */
+  status: "joined" | "linked" | "failed";
+  message: string;
+  workerName?: string;
 }
 
 export interface AccountLinkedMachine {
@@ -193,6 +208,10 @@ export interface AccountLinkedMachine {
   connected: boolean;
   lastSeen: number | null;
   linkedAt: number;
+  /** `home` or `device`; left out by directories before roles: a Home. */
+  role?: string;
+  /** For a Device, the Home it joined. */
+  homeMachineId?: string | null;
 }
 
 export type AccountSignInProvider = "apple" | "google" | "github" | "email";
@@ -327,6 +346,7 @@ export const IPC_CHANNELS = {
   ACCOUNT_LINK_MACHINE: "emberhut:account:linkMachine",
   ACCOUNT_UNLINK_MACHINE: "emberhut:account:unlinkMachine",
   ACCOUNT_ACCESS_TOKEN: "emberhut:account:accessToken",
+  ACCOUNT_JOIN_HOME: "emberhut:account:joinHome",
   ACCOUNT_ON_CHANGE: "emberhut:account:onChange",
   CACHE_READ_WORKSPACE: "emberhut:cache:readWorkspace",
   CACHE_WRITE_WORKSPACE: "emberhut:cache:writeWorkspace",
@@ -446,6 +466,8 @@ export interface EmberhutBridge {
     listMachines: () => Promise<AccountLinkedMachine[]>;
     linkMachine: (signedLink: AccountSignedLink) => Promise<AccountLinkedMachine>;
     unlinkMachine: (machineId: string) => Promise<void>;
+    /** Runs this computer's worker so the Home `homeMachineId` (already joined in the directory) runs work here. */
+    joinHome?: (homeMachineId: string) => Promise<AccountJoinHomeResult>;
     getAccessToken?: () => Promise<string | null>;
     onChange: (listener: (state: AccountAuthState) => void) => () => void;
   };

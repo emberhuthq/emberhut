@@ -20,6 +20,7 @@ import path from "node:path";
 import { IPC_CHANNELS, type MenuAction, type MenuSyncState } from "../src/shared/ipc.ts";
 import { APP_CONTENT_SECURITY_POLICY, HTML_PREVIEW_SCHEME, isAppRequestAllowed, isHtmlPreviewUrl } from "../src/shared/netPolicy.ts";
 import { AccountAuthManager, AccountVault, resolveAccountConfigFromEnv } from "./accountAuth.ts";
+import { createRequire } from "node:module";
 import { CredentialStore } from "./credentials.ts";
 import { detectLocalClaudeBinary, resolveUserShellPath } from "./claudeCli.ts";
 import { extractDeepLinkFromArgv, isOAuthCallbackDeepLink, normalizeDeepLinkUrl } from "./deepLink.ts";
@@ -139,6 +140,13 @@ function sendMenuAction(action: MenuAction): void {
 }
 
 const hutPaths = resolveHutPaths(process.platform, app.getPath("home"), process.env);
+
+/** Joining a Home is its own chunk (scripts/build-electron.ts), loaded the first time someone joins. */
+let workerJoin: typeof import("./workerJoin.ts") | null = null;
+function loadWorkerJoin(): typeof import("./workerJoin.ts") {
+  workerJoin ??= createRequire(__filename)(path.join(__dirname, "worker-join.cjs")) as typeof import("./workerJoin.ts");
+  return workerJoin;
+}
 const serverBinary = findServerBinary({
   platform: process.platform,
   exePath: process.execPath,
@@ -778,6 +786,18 @@ if (!gotSingleInstance) {
         updater,
         lock: lockController,
         accountAuth: accountManager,
+        joinHome: (home, token) =>
+          loadWorkerJoin().joinThisComputer({
+            home,
+            token,
+            machineKeyPath: hutPaths.machineKeyPath,
+            version: appVersion,
+            userDataDir: app.getPath("userData"),
+            homeDir: app.getPath("home"),
+            exePath: process.execPath,
+            resourcesPath: process.resourcesPath,
+            isExecutableFile: nodeSidecarFs.isExecutableFile,
+          }),
         snapshotCache,
         htmlPreview: htmlPreviewStore,
         consumePendingDeepLink: () => {

@@ -5,6 +5,8 @@ import {
   IPC_CHANNELS,
   type AccountAuthState,
   type AccountDeleteResult,
+  type AccountJoinHomeResult,
+  type AccountLinkedMachine,
   type AccountProviderConfig,
   type AccountSignedLink,
   type ClaudeProbeOptions,
@@ -138,6 +140,8 @@ export interface IpcDependencies {
   updater?: UpdaterManager;
   lock?: AppLockController;
   accountAuth?: AccountAuthManager;
+  /** Runs this computer's worker `join` for a Home it was linked to as a Device. */
+  joinHome?: (home: AccountLinkedMachine, token: string) => Promise<AccountJoinHomeResult>;
   snapshotCache?: SnapshotCacheStore;
   htmlPreview?: HtmlPreviewStore;
   onSyncWindowTheme: (scheme: "light" | "dark", backgroundHex: string) => void;
@@ -579,6 +583,17 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     if (!deps.accountAuth) throw new Error("Cloud account support is unavailable.");
     if (typeof machineId !== "string" || !machineId.trim()) throw new Error("machineId must be non-empty");
     return deps.accountAuth.unlinkMachine(machineId);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_JOIN_HOME, async (_event, homeMachineId: unknown) => {
+    if (!deps.accountAuth || !deps.joinHome) throw new Error("Cloud account support is unavailable.");
+    if (typeof homeMachineId !== "string" || !homeMachineId.trim()) throw new Error("homeMachineId must be non-empty");
+    const machines = await deps.accountAuth.listMachines();
+    const home = machines.find((machine) => machine.id === homeMachineId && (machine.role ?? "home") === "home");
+    if (!home) throw new Error("That Home isn't in your account any more.");
+    const token = await deps.accountAuth.getActiveAccessToken();
+    if (!token) throw new Error("You're signed out of your account. Sign in again.");
+    return deps.joinHome(home, token);
   });
 
   ipcMain.handle(IPC_CHANNELS.ACCOUNT_ACCESS_TOKEN, () => {
