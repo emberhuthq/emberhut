@@ -209,16 +209,23 @@ export function MessageBubble({
   };
 
   const quoteItems = messageQuotesOf(message);
+  // Quotes that carry comments stack full width, each comment under its own excerpt.
+  const commented = quoteItems.some((quote) => quote.comment);
   const sharedQuoteBlock = quoteItems.length > 0 && (
     <div
       data-testid={`reply-quotes-${message.id}`}
-      className="flex max-w-full min-w-0 flex-nowrap items-stretch gap-2 overflow-x-auto pb-0.5 [scrollbar-width:thin]"
+      className={cn(
+        "flex max-w-full min-w-0 gap-2",
+        commented ? "flex-col" : "flex-nowrap items-stretch overflow-x-auto pb-0.5 [scrollbar-width:thin]",
+      )}
     >
       {quoteItems.map((quote, index) => (
         <QuoteCard
           key={`${quote.id}-${index}`}
           text={quote.text}
           surface={message.mine ? "user-bubble" : "assistant"}
+          comment={quote.comment}
+          wide={commented}
           testId={index === 0 ? `reply-quote-${message.id}` : `reply-quote-${message.id}-${index}`}
           ariaLabel={`Jump to replied message: ${quote.text.slice(0, 80)}`}
           onClick={() => onJumpToMessage(quote.id)}
@@ -366,7 +373,9 @@ export function MessageBubble({
             className="flex max-w-[70%] min-w-0 flex-col gap-2 rounded-[var(--eh-radius-bubble)] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2 shadow-[var(--eh-shadow-xs)] text-[var(--eh-on-bubble-mine)]"
           >
             {sharedQuoteBlock}
-            <Markdown source={message.text} onOpenLink={handleLink} taskRefs resolveTaskTitle={resolveTaskTitle} className={CHAT_PROSE} />
+            {message.text && (
+              <Markdown source={message.text} onOpenLink={handleLink} taskRefs resolveTaskTitle={resolveTaskTitle} className={CHAT_PROSE} />
+            )}
             {sharedAttachments}
             {sharedRefs}
             {sharedThreads}

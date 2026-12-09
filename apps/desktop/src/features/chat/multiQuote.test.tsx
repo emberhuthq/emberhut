@@ -87,8 +87,8 @@ describe("multi-quote desktop helpers and store actions", () => {
     });
 
     expect(screen.getAllByTestId("composer-reply-chip")).toHaveLength(1);
-    expect(screen.getAllByTestId("quote-card-pill")).toHaveLength(1);
-    expect(screen.getByTestId("quote-card-pill")).toHaveTextContent("Reply");
+    expect(screen.getAllByLabelText("Comment on this quote")).toHaveLength(1);
+    expect(screen.getByLabelText("Comment on this quote")).toHaveAttribute("placeholder", "Add a comment");
     expect(screen.queryByTestId("composer-clear-all-quotes")).not.toBeInTheDocument();
     expect(screen.queryByText(/Quoting #102/)).not.toBeInTheDocument();
 
@@ -98,7 +98,7 @@ describe("multi-quote desktop helpers and store actions", () => {
 
     const list = screen.getByTestId("composer-reply-list");
     expect(screen.getAllByTestId("composer-reply-chip")).toHaveLength(2);
-    expect(screen.getAllByTestId("quote-card-pill")).toHaveLength(2);
+    expect(screen.getAllByLabelText("Comment on this quote")).toHaveLength(2);
     expect(screen.queryByText("2 quotes")).not.toBeInTheDocument();
     expect(screen.getByTestId("composer-clear-all-quotes")).toBeInTheDocument();
     expect(list).toHaveClass("flex-nowrap", "overflow-x-auto");

@@ -46,8 +46,10 @@ import {
 import { isWithinQuietHours } from "./quietHours.ts";
 import {
   appendReplyTarget,
+  hasQuoteComment,
   removeReplyTargetAt,
   replyTargetsToChatQuotes,
+  setReplyCommentAt,
   replyTargetsToQuoteInputs,
   type ReplyTarget,
 } from "@/features/chat/quoteTargets.ts";
@@ -284,6 +286,7 @@ export interface WorkspaceState {
   setDraft: (roomId: number, text: string) => void;
   addReplyTarget: (roomId: number, target: ReplyTarget) => void;
   removeReplyTarget: (roomId: number, index: number) => void;
+  setReplyComment: (roomId: number, index: number, comment: string) => void;
   clearReplyTargets: (roomId: number) => void;
   addAttachment: (roomId: number, attachment: ComposerAttachment) => void;
   updateAttachment: (roomId: number, id: string, patch: Partial<ComposerAttachment>) => void;
@@ -1387,6 +1390,14 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           },
         })),
 
+      setReplyComment: (roomId, index, comment) =>
+        set((s) => ({
+          replyTargets: {
+            ...s.replyTargets,
+            [roomId]: setReplyCommentAt(s.replyTargets[roomId] ?? [], index, comment),
+          },
+        })),
+
       clearReplyTargets: (roomId) =>
         set((s) => ({
           replyTargets: { ...s.replyTargets, [roomId]: [] },
@@ -1497,10 +1508,10 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         const text = (s.drafts[roomId] ?? "").trim();
         const roomAttachments = s.attachments[roomId] ?? [];
         const readyFiles = roomAttachments.filter((a) => a.uploaded).map((a) => a.uploaded!);
-        if (!text && readyFiles.length === 0) return false;
+        const targets = s.replyTargets[roomId] ?? [];
+        if (!text && readyFiles.length === 0 && !hasQuoteComment(targets)) return false;
         if (s.sendingRooms[roomId]) return false;
 
-        const targets = s.replyTargets[roomId] ?? [];
         const wireQuotes = replyTargetsToQuoteInputs(targets);
         const firstQuote = wireQuotes[0];
         const isWorkingNow = Boolean(liveStore.getState().byRoom[roomId] || (s.state?.room === roomId && s.state.busy));

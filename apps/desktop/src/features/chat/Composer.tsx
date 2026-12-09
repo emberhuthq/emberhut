@@ -7,6 +7,7 @@ import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx
 import type { ComposerAttachment, ReplyTarget } from "@/state/workspaceStore.ts";
 import { ContextIndicator } from "./ContextIndicator.tsx";
 import { QuoteCard } from "./QuoteCard.tsx";
+import { hasQuoteComment } from "./quoteTargets.ts";
 import { RuntimeCapsule } from "./RuntimeCapsule.tsx";
 
 const EMPTY_ATTACHMENTS: readonly ComposerAttachment[] = [];
@@ -392,7 +393,7 @@ export function Composer({
 
   const hasReadyUpload = attachments.some((a) => Boolean(a.uploaded));
   const uploadingAny = attachments.some((a) => a.uploading);
-  const canSubmit = (draft.trim().length > 0 || hasReadyUpload) && !sending && !uploadingAny;
+  const canSubmit = (draft.trim().length > 0 || hasReadyUpload || hasQuoteComment(replies)) && !sending && !uploadingAny;
   const submitLabel = !isWorking ? "Send" : busySendMode === "interrupt" ? "Interrupt & send" : "Queue";
   const stacked = variant === "stacked";
   const resolvedPlaceholder = placeholder ?? (isWorking ? "Add a follow-up…" : stacked ? "Work on anything" : `Reply to ${roomName}…`);
@@ -646,6 +647,8 @@ export function Composer({
                   text={reply.quotedExcerpt ?? reply.previewText}
                   surface="composer"
                   testId="composer-reply-chip"
+                  comment={reply.comment}
+                  onCommentChange={(comment) => store.getState().setReplyComment(roomId, index, comment)}
                   onRemove={() => store.getState().removeReplyTarget(roomId, index)}
                   removeLabel={replies.length > 1 ? `Remove quote ${index + 1}` : "Clear reply quote"}
                 />

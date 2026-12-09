@@ -11,6 +11,7 @@ import { buildRows, type Row } from "./eventRows.ts";
 import { workedDurationMs } from "./agent/agentSurfaces.ts";
 import { LiveTurnView } from "./LiveTurnView.tsx";
 import { MessageBubble, isHtmlReportTarget } from "./MessageBubble.tsx";
+import { QuoteExcerpt, QuoteField } from "./QuoteCard.tsx";
 import { readDomMessageSelection, type DomMessageSelection } from "./quoteSelection.ts";
 
 export interface MessageListProps {
@@ -86,6 +87,10 @@ export function MessageList({
   const [atBottom, setAtBottom] = useState(true);
   const [highlightedId, setHighlightedId] = useState<number | null>(null);
   const [selectionQuote, setSelectionQuote] = useState<DomMessageSelection | null>(null);
+  const [selectionComment, setSelectionComment] = useState("");
+  // While the person writes in the popover, the page selection is gone (focus moved): keep the quote.
+  const popoverEngagedRef = useRef(false);
+  const commentInputRef = useRef<HTMLInputElement | null>(null);
 
   const queuedIds = new Set(queued.map((q) => q.id));
   const rows = useMemo(() => buildRows(messages), [messages]);
@@ -107,8 +112,10 @@ export function MessageList({
     getItemKey: (idx) => rows[idx]?.key ?? idx,
   });
 
-  // Update active DOM text selection pill on pointer/keyboard release inside the message stream.
+  // Update the selection popover on pointer/keyboard release inside the message stream. It never takes focus by itself,
+  // so ⌘C / Ctrl+C still copies the highlighted text.
   const refreshSelection = useCallback(() => {
+    if (popoverEngagedRef.current) return;
     const sel = readDomMessageSelection(scrollRef.current);
     if (!sel) {
       setSelectionQuote(null);
@@ -120,7 +127,14 @@ export function MessageList({
       return;
     }
     setSelectionQuote(sel);
+    setSelectionComment("");
   }, [messages]);
+
+  const closeSelectionPopover = useCallback(() => {
+    popoverEngagedRef.current = false;
+    setSelectionQuote(null);
+    setSelectionComment("");
+  }, []);
 
   useEffect(() => {
     const onSelectionChange = () => refreshSelection();
@@ -128,29 +142,18 @@ export function MessageList({
     return () => document.removeEventListener("selectionchange", onSelectionChange);
   }, [refreshSelection]);
 
-  // Support global Cmd/Ctrl+Shift+Q to quote the currently highlighted message text.
+  // Cmd/Ctrl+Shift+Q moves focus into the highlighted text's "Write a reply" input.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "q") {
-        const active = readDomMessageSelection(scrollRef.current) ?? selectionQuote;
-        if (!active) return;
-        const target = messages.find((m) => m.id === active.messageId);
-        if (!target || target.event) return;
+      if (selectionQuote && (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "q") {
         e.preventDefault();
-        onReply({
-          messageId: target.id,
-          mine: target.mine,
-          at: target.at,
-          previewText: active.excerpt,
-          quotedExcerpt: active.excerpt,
-        });
-        window.getSelection()?.removeAllRanges();
-        setSelectionQuote(null);
+        popoverEngagedRef.current = true;
+        commentInputRef.current?.focus();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [messages, onReply, selectionQuote]);
+  }, [selectionQuote]);
 
   // Stick to bottom on new arrivals, height changes, or container resize when already near bottom.
   const totalVirtualHeight = virtualizer.getTotalSize();
@@ -203,6 +206,7 @@ export function MessageList({
     }
   };
 
+  // Attaches the highlighted excerpt, with what was written about it (blank: a bare quote), to the composer.
   const applySelectionQuote = () => {
     if (!selectionQuote) return;
     const target = messages.find((m) => m.id === selectionQuote.messageId);
@@ -213,9 +217,10 @@ export function MessageList({
       at: target.at,
       previewText: selectionQuote.excerpt,
       quotedExcerpt: selectionQuote.excerpt,
+      comment: selectionComment.trim() || null,
     });
     window.getSelection()?.removeAllRanges();
-    setSelectionQuote(null);
+    closeSelectionPopover();
   };
 
   // Empty rooms normally open on Ask Home (ChatRoomView); this is the quiet fallback.
@@ -272,33 +277,66 @@ export function MessageList({
     }
     return renderBubble(row.msg);
   };
-  const pillTop = selectionQuote ? Math.max(56, selectionQuote.rect.top - 40) : 0;
-  const pillLeft = selectionQuote
+  // Above the highlight when there is room, else just under it; centred on it, kept inside the window.
+  const popoverTop = selectionQuote
+    ? selectionQuote.rect.top - 112 >= 56
+      ? selectionQuote.rect.top - 112
+      : selectionQuote.rect.top + selectionQuote.rect.height + 8
+    : 0;
+  const popoverLeft = selectionQuote
     ? Math.max(
         16,
         Math.min(
-          selectionQuote.rect.left + selectionQuote.rect.width / 2 - 64,
-          (typeof window !== "undefined" ? window.innerWidth : 1200) - 160,
+          selectionQuote.rect.left + selectionQuote.rect.width / 2 - 150,
+          (typeof window !== "undefined" ? window.innerWidth : 1200) - 316,
         ),
       )
     : 0;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-[var(--eh-surface)]">
-      {/* Floating Native Selection Quote Pill */}
+      {/* Floating selection popover: the excerpt over a quiet "Write a reply" input. It takes focus only when clicked. */}
       {selectionQuote && (
-        <button
-          type="button"
-          data-testid="selection-quote-pill"
-          style={{ top: `${pillTop}px`, left: `${pillLeft}px` }}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={applySelectionQuote}
-          className="fixed z-40 inline-flex items-center gap-1.5 rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] px-3 py-1 text-caption font-medium text-[var(--eh-text)] shadow-[var(--eh-shadow-md)] transition-transform hover:border-[var(--eh-accent)]"
+        <form
+          style={{ top: `${popoverTop}px`, left: `${popoverLeft}px` }}
+          onPointerDown={() => {
+            popoverEngagedRef.current = true;
+          }}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) {
+              popoverEngagedRef.current = false;
+              refreshSelection();
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              closeSelectionPopover();
+            }
+          }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            applySelectionQuote();
+          }}
+          className="fixed z-40 flex w-[300px] flex-col gap-2 rounded-[12px] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] p-2.5 shadow-[var(--eh-shadow-md)]"
         >
-          <Icon name="quote" className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" />
-          <span>Quote</span>
-          <kbd className="font-mono text-micro text-[var(--eh-text-faint)]">{isMac ? "⌘⇧Q" : "Ctrl+Shift+Q"}</kbd>
-        </button>
+          <QuoteExcerpt text={selectionQuote.excerpt} lines={2} />
+          <QuoteField
+            label="Write a reply to this quote"
+            placeholder="Write a reply"
+            value={selectionComment}
+            onChange={setSelectionComment}
+            inputRef={commentInputRef}
+          >
+            <IconButton
+              type="submit"
+              size="sm"
+              aria-label="Add comment"
+              onMouseDown={(e) => e.preventDefault()}
+              icon={<Icon name="message-text" className="h-4 w-4" />}
+            />
+          </QuoteField>
+        </form>
       )}
 
       <div

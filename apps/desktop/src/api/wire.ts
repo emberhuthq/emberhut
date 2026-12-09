@@ -7,6 +7,7 @@ export const LIVE_STREAM_V3 = 3;
 export const HISTORY_PAGE_SIZE = 60;
 export const REPLY_QUOTE_MAX = 1000;
 export const MAX_REPLY_QUOTES = 8;
+export const QUOTE_COMMENT_MAX = 4000;
 export const COMPOSER_TEXT_MAX = 10_000;
 export const CONTRACT_TASK_KEY_PREFIX = "T-";
 export const TASK_PATH = "/api/tasks/";
