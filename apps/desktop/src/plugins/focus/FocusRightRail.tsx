@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import type { FocusFrameActionRequest, FocusRoomStateResponse, FocusStepView, PluginLiveEvent } from "@/api/types.ts";
+import type {
+  FocusExtractionStatusView,
+  FocusFrameActionRequest,
+  FocusRoomStateResponse,
+  FocusStepView,
+  PluginLiveEvent,
+} from "@/api/types.ts";
 import { Badge, Button, Chip, Icon, IconButton, Input, ProgressBar, cn, type IconName } from "@/design-system/index.ts";
 import type { PluginSlotComponentProps } from "@/plugins/registry.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -56,6 +62,35 @@ function latestRoomEventKey(events: readonly PluginLiveEvent[], roomId: number):
     return `${evt.emittedAt}:${evt.topic}:${i}`;
   }
   return "";
+}
+
+/**
+ * Why Focus isn't reading messages on its own, with one click to fix it: shown while the picked
+ * Built-in AI can't run (Ember Lite without a sign-in, a custom model without an address) and
+ * nothing else reads turns. Signed in, or reading on this device, it stays away.
+ */
+function ReadingNotice({ status }: { status: FocusExtractionStatusView }) {
+  const store = useWorkspaceStoreApi();
+  const lite = status.configuredMode === "auto_lite";
+  const open = () => {
+    // The Built-in AI & Privacy card reads this mark once, then scrolls into view and glows.
+    if (!lite) sessionStorage.setItem("emberhut:reveal", "builtin-ai");
+    store.getState().navigate({ kind: "settings", pane: lite ? "account" : "privacy" });
+  };
+  return (
+    <div data-testid="focus-reading-notice" role="note" className={CARD}>
+      <div className="flex items-start gap-2">
+        <Icon name={lite ? "user" : "sparkles"} className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" />
+        <div className="text-caption leading-snug">
+          <p className="font-semibold">{lite ? "Sign in to turn on automatic Focus via Ember Lite" : status.hint}</p>
+          <p className="mt-0.5 text-[var(--eh-text-muted)]">Until then, Focus follows task plans and anything you pin.</p>
+        </div>
+      </div>
+      <Button size="sm" variant="secondary" className="self-start" onClick={open}>
+        {lite ? "Sign in" : "Built-in AI settings"}
+      </Button>
+    </div>
+  );
 }
 
 /** Lazy `chat.rightRail` component: the room's active Focus frame with its steps, and the paused frames to resume. */
@@ -199,7 +234,10 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
     );
   }
 
-  const focusOff = roomState?.extraction?.enabled === false;
+  const reading = roomState?.extraction;
+  const focusOff = reading?.enabled === false;
+  // Nothing reads turns because the picked Built-in AI can't run yet.
+  const stuck = !focusOff && reading?.hint && reading.mode === "manual_and_tasks_only" ? reading : null;
   const taskId = activeFrame?.taskId ?? null;
   const fromTask = taskId !== null;
   const doneSteps = activeSteps.filter(isStepDone).length;
@@ -279,6 +317,8 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
               </div>
             </form>
           )}
+
+          {stuck && !activeFrame && <ReadingNotice status={stuck} />}
 
           {!hasContent && !showCreateForm && (
             <p data-testid="focus-explainer" className="text-caption leading-relaxed text-[var(--eh-text-muted)]">

@@ -8,6 +8,7 @@ import {
   focusStatusLine,
   modeLabel,
   readingMode,
+  readingNotice,
   toggleUpdate,
   turnOnFocus,
 } from "./focus";
@@ -85,5 +86,35 @@ describe("Focus's health line", () => {
     expect(focusHealthLine({ abstainedTurns: 0 })).toBeNull();
     expect(focusHealthLine({ abstainedTurns: 1 })).toBe("Passed over 1 message");
     expect(focusHealthLine({ abstainedTurns: 3, lastAbstainReason: " too short " })).toBe("Passed over 3 messages · last: too short");
+  });
+});
+
+describe("Focus's reading notice", () => {
+  const signedOut = status({
+    mode: "manual_and_tasks_only",
+    label: "Manual only",
+    hint: "Sign in to enable automatic Focus with Ember Lite",
+  });
+
+  it("asks for a sign-in while Ember Lite waits for one, and goes to Account", () => {
+    expect(readingNotice(signedOut, true)).toEqual({
+      title: "Sign in to turn on automatic Focus via Ember Lite",
+      line: "Until then, Focus follows task plans and anything you pin.",
+      action: { label: "Sign in", to: "Account" },
+    });
+  });
+
+  it("sends a build without the account, or another model that can't run, to Built-in AI", () => {
+    expect(readingNotice(signedOut, false)?.action).toEqual({ label: "Built-in AI settings", to: builtinAiPlace });
+    const custom = readingNotice({ ...signedOut, configuredMode: "custom_endpoint", hint: "Add your model's address to use it" }, true);
+    expect(custom?.title).toBe("Add your model's address to use it");
+    expect(custom?.action.to).toEqual(builtinAiPlace);
+  });
+
+  it("stays away when something reads messages, Focus is off, or nothing was picked that can't run", () => {
+    expect(readingNotice(status({}), true)).toBeNull();
+    expect(readingNotice({ ...signedOut, mode: "perceive_local" }, true)).toBeNull();
+    expect(readingNotice({ ...signedOut, enabled: false }, true)).toBeNull();
+    expect(readingNotice({ ...signedOut, configuredMode: "manual_and_tasks_only", hint: null }, true)).toBeNull();
   });
 });

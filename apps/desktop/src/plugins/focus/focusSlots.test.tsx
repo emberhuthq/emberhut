@@ -266,6 +266,55 @@ describe("Focus Desktop plugin UI slots", () => {
     expect(screen.getByRole("textbox", { name: "New focus title" })).toBeInTheDocument();
   });
 
+  it("shows a sign-in notice in an empty Focus while Ember Lite waits for a sign-in, and opens Account", async () => {
+    const waiting: FocusRoomStateResponse = { ...emptyRoomState(1), extraction: sampleConfig(true).status };
+    const store = createConnectedStore({ getFocusState: vi.fn().mockResolvedValue(waiting) });
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="chat.rightRail" context={{ roomId: 1, forceExpanded: true }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    const notice = await screen.findByTestId("focus-reading-notice");
+    expect(notice).toHaveTextContent("Sign in to turn on automatic Focus via Ember Lite");
+    expect(screen.getByTestId("focus-explainer")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "account" });
+  });
+
+  it("sends another unavailable Built-in AI to its settings, and stays clean once something reads turns", async () => {
+    const status = sampleConfig(true).status;
+    const custom: FocusRoomStateResponse = {
+      ...emptyRoomState(1),
+      extraction: { ...status, configuredMode: "custom_endpoint", hint: "Add your model's address to use it" },
+    };
+    const store = createConnectedStore({ getFocusState: vi.fn().mockResolvedValue(custom) });
+    const { unmount } = render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="chat.rightRail" context={{ roomId: 1, forceExpanded: true }} />
+      </WorkspaceStoreProvider>,
+    );
+    expect(await screen.findByTestId("focus-reading-notice")).toHaveTextContent("Add your model's address to use it");
+    fireEvent.click(screen.getByRole("button", { name: "Built-in AI settings" }));
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "privacy" });
+    expect(sessionStorage.getItem("emberhut:reveal")).toBe("builtin-ai");
+    sessionStorage.clear();
+    unmount();
+
+    // Signed out of Ember Lite but reading on this device: the normal empty state.
+    const local: FocusRoomStateResponse = { ...emptyRoomState(1), extraction: { ...status, mode: "perceive_local" } };
+    const getFocusState = vi.fn().mockResolvedValue(local);
+    render(
+      <WorkspaceStoreProvider value={createConnectedStore({ getFocusState })}>
+        <PluginSlot slot="chat.rightRail" context={{ roomId: 1, forceExpanded: true }} />
+      </WorkspaceStoreProvider>,
+    );
+    await waitFor(() => expect(getFocusState).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByTestId("focus-explainer")).toBeInTheDocument();
+    expect(screen.queryByTestId("focus-reading-notice")).not.toBeInTheDocument();
+  });
+
   it("renders the active frame, progress, steps and paused frames, and updates live on SSE plugin_event", async () => {
     const initial = populatedRoomState(1);
     const updated: FocusRoomStateResponse = {

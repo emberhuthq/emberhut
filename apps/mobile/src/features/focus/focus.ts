@@ -77,3 +77,25 @@ export function focusHealthLine(status: Pick<FocusExtractionStatusView, "abstain
   const reason = status.lastAbstainReason?.trim();
   return `Passed over ${n} ${n === 1 ? "message" : "messages"}${reason ? ` · last: ${reason}` : ""}`;
 }
+
+export interface ReadingNotice {
+  title: string;
+  line: string;
+  /** The one button, and where it goes: the Account screen to sign in, or Privacy's Built-in AI section. */
+  action: { label: string; to: "Account" | typeof builtinAiPlace };
+}
+
+/**
+ * Why Focus isn't reading messages on its own, with one tap to fix it: while the picked Built-in AI can't run
+ * (Ember Lite without a sign-in, a custom model without an address) and nothing else reads them. Null when
+ * Focus is off, or something reads messages (signed in, or local on this device).
+ */
+export function readingNotice(status: FocusExtractionStatusView, hasAccount: boolean): ReadingNotice | null {
+  const hint = status.hint?.trim();
+  if (status.enabled === false || !hint || readingMode(status.mode) !== "manual_and_tasks_only") return null;
+  const line = "Until then, Focus follows task plans and anything you pin.";
+  if (status.configuredMode === "auto_lite" && hasAccount) {
+    return { title: "Sign in to turn on automatic Focus via Ember Lite", line, action: { label: "Sign in", to: "Account" } };
+  }
+  return { title: hint, line, action: { label: "Built-in AI settings", to: builtinAiPlace } };
+}
