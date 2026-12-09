@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { ChatMsg, Issue, Live, MessageTrace, NodeCard, NodeLink, RunnerSession, TaskArtifact, TaskMoment } from "@/api/types.ts";
-import { ActivityLoader, Badge, Button, Card, CardBody, Icon, LivingEmberMark, Markdown, cn, useToast } from "@/design-system/index.ts";
+import { ActivityLoader, Badge, Button, Icon, LivingEmberMark, Markdown, cn, useToast } from "@/design-system/index.ts";
 import { LiveTurnView } from "@/features/chat/LiveTurnView.tsx";
 import { TraceStepsList, formatTraceSummary } from "@/features/chat/TraceStepsList.tsx";
 import { PREVIEW_SESSION_TRANSCRIPTS, fireAndForget, formatRelativeTime, usePhase3Client } from "@/features/phase3Data.ts";
@@ -443,108 +443,114 @@ export function TaskThreadPanel({
   const openSession = (sessionId: string) => store.getState().navigate({ kind: "session", sessionId, transcript: true });
 
   return (
-    <Card data-testid="task-unified-thread">
-      <CardBody className="flex flex-col gap-3 p-4">
-        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--eh-border-subtle)] pb-2.5">
-          <Icon name="message" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
-          <span className="text-list font-semibold text-[var(--eh-text)]">Conversation</span>
-          {threadSse && <Badge tone="success">Live</Badge>}
+    <section data-testid="task-unified-thread" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2 text-caption">
+        <span className="font-semibold text-[var(--eh-text-secondary)]">Conversation</span>
+        {timeline.length > 0 && <span className="text-[var(--eh-text-faint)]">{timeline.length}</span>}
+        {threadSse && <Badge tone="success">Live</Badge>}
+      </div>
+
+      {earlier && (
+        <div className="flex justify-center">
+          <Button size="sm" variant="ghost" loading={loadingEarlier} onClick={() => fireAndForget(handleLoadEarlier())}>
+            Load earlier messages
+          </Button>
         </div>
+      )}
 
-        {earlier && (
-          <div className="flex justify-center">
-            <Button size="sm" variant="ghost" loading={loadingEarlier} onClick={() => fireAndForget(handleLoadEarlier())}>
-              Load earlier messages
-            </Button>
-          </div>
-        )}
+      {loadingThread && timeline.length === 0 && <ActivityLoader size="sm" label="Loading task thread…" />}
+      {!loadingThread && timeline.length === 0 && !liveTurn && (
+        <p className="text-caption text-[var(--eh-text-muted)]">Nothing here yet. Send a message below to start or steer {taskKey}.</p>
+      )}
 
-        {loadingThread && timeline.length === 0 && <ActivityLoader size="sm" label="Loading task thread…" />}
-        {!loadingThread && timeline.length === 0 && !liveTurn && (
-          <p className="text-caption text-[var(--eh-text-muted)]">Nothing here yet. Send a message below to start or steer {taskKey}.</p>
-        )}
-
-        {timeline.map((item) => {
-          switch (item.kind) {
-            case "msg": {
-              const msg = item.msg;
-              return msg.mine ? (
-                <div
-                  key={`m-${msg.id}`}
-                  data-testid={`task-thread-msg-${msg.id}`}
-                  className="ml-auto flex max-w-[82%] flex-col gap-1 rounded-[var(--eh-radius-card)] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2.5 text-list text-[var(--eh-on-bubble-mine)]"
-                >
-                  <Markdown source={msg.text} onOpenLink={onOpenExternal} />
-                  <span className="text-right text-micro opacity-70">{msg.time}</span>
+      {timeline.map((item) => {
+        switch (item.kind) {
+          case "msg": {
+            const msg = item.msg;
+            return msg.mine ? (
+              <div
+                key={`m-${msg.id}`}
+                data-testid={`task-thread-msg-${msg.id}`}
+                className="ml-auto flex max-w-[82%] flex-col gap-1 rounded-[var(--eh-radius-card)] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2.5 text-list text-[var(--eh-on-bubble-mine)]"
+              >
+                <Markdown source={msg.text} onOpenLink={onOpenExternal} />
+                <span className="text-right text-micro opacity-70">{msg.time}</span>
+              </div>
+            ) : (
+              <div key={`m-${msg.id}`} data-testid={`task-thread-msg-${msg.id}`} className="flex flex-col gap-1">
+                <div className="flex items-center gap-2 text-caption">
+                  <LivingEmberMark size={20} state="idle" />
+                  <span className="font-semibold text-[var(--eh-text)]">{emberName}</span>
+                  <span className="text-[var(--eh-text-faint)]">{msg.time}</span>
                 </div>
-              ) : (
-                <div
-                  key={`m-${msg.id}`}
-                  data-testid={`task-thread-msg-${msg.id}`}
-                  className="rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/40 px-3.5 py-2.5"
-                >
-                  <div className="mb-1 flex items-center justify-between gap-2 text-micro text-[var(--eh-text-faint)]">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--eh-text)]">
-                      <LivingEmberMark size={13} state="idle" />
-                      {emberName}
-                    </span>
-                    <span>{msg.time}</span>
-                  </div>
+                <div className="pl-7 text-list text-[var(--eh-text)]">
                   <Markdown source={msg.text} onOpenLink={onOpenExternal} />
                   <InlineTurnTrace msg={msg} isPreview={isPreview} onOpenSession={openSession} />
                 </div>
-              );
-            }
-            case "run":
-              return (
-                <RunBlock
-                  key={`r-${item.session.id}`}
-                  session={item.session}
-                  defaultOpen={item.session.id === openRun}
-                  replying={replyTo === item.session.id}
-                  onReply={() => onReplyTo(replyTo === item.session.id ? null : item.session.id)}
-                  onOpenExternal={onOpenExternal}
-                />
-              );
-            case "moment":
-              return (
-                <div
-                  key={`h-${item.at}-${item.moment.text}`}
-                  className="flex items-baseline gap-2 px-1 text-caption text-[var(--eh-text-muted)]"
-                >
-                  <Icon name="activity" className="h-3 w-3 shrink-0 translate-y-0.5 text-[var(--eh-text-faint)]" aria-hidden="true" />
-                  <span className="min-w-0 flex-1">{item.moment.text}</span>
-                  <span className="shrink-0 text-micro text-[var(--eh-text-faint)]">{formatRelativeTime(item.moment.at)}</span>
-                </div>
-              );
-            case "artifact":
-              return <div key={`a-${item.artifact.id}`}>{renderArtifact(item.artifact)}</div>;
-            case "subtask":
-              return (
-                <button
-                  key={`s-${item.sub.id}`}
-                  type="button"
-                  data-testid={`task-thread-subtask-${item.sub.id}`}
-                  onClick={() => store.getState().navigate({ kind: "task", taskId: item.sub.id })}
-                  className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border-subtle)] px-3 py-2 text-left text-caption transition-colors hover:bg-[var(--eh-hover)]"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Icon name="git-branch" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
-                    <span className="font-mono text-[var(--eh-text-faint)]">{item.sub.key}</span>
-                    <span className={cn("truncate font-medium text-[var(--eh-text)]", item.sub.status === "done" && "line-through")}>
-                      {item.sub.title}
-                    </span>
-                  </span>
-                  <Badge tone={item.sub.status === "done" ? "success" : item.sub.status === "working" ? "info" : "neutral"}>
-                    {item.sub.plan ? `${item.sub.plan.done}/${item.sub.plan.total}` : item.sub.status}
-                  </Badge>
-                </button>
-              );
+              </div>
+            );
           }
-        })}
+          case "run":
+            return (
+              <RunBlock
+                key={`r-${item.session.id}`}
+                session={item.session}
+                defaultOpen={item.session.id === openRun}
+                replying={replyTo === item.session.id}
+                onReply={() => onReplyTo(replyTo === item.session.id ? null : item.session.id)}
+                onOpenExternal={onOpenExternal}
+              />
+            );
+          case "moment":
+            // A word on the task's own record: the owner's on the right, the assistant's or a worker's as a message.
+            return item.moment.who === "owner" ? (
+              <div
+                key={`h-${item.at}-${item.moment.text}`}
+                data-testid="task-thread-moment"
+                className="ml-auto flex max-w-[82%] flex-col gap-1 rounded-[var(--eh-radius-card)] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2.5 text-list text-[var(--eh-on-bubble-mine)]"
+              >
+                <Markdown source={item.moment.text} onOpenLink={onOpenExternal} />
+                <span className="text-right text-micro opacity-70">{formatRelativeTime(item.moment.at)}</span>
+              </div>
+            ) : (
+              <div key={`h-${item.at}-${item.moment.text}`} data-testid="task-thread-moment" className="flex flex-col gap-1">
+                <div className="flex items-center gap-2 text-caption">
+                  <LivingEmberMark size={20} state="idle" />
+                  <span className="font-semibold text-[var(--eh-text)]">{emberName}</span>
+                  <span className="text-[var(--eh-text-faint)]">{formatRelativeTime(item.moment.at)}</span>
+                </div>
+                <div className="pl-7 text-list text-[var(--eh-text)]">
+                  <Markdown source={item.moment.text} onOpenLink={onOpenExternal} />
+                </div>
+              </div>
+            );
+          case "artifact":
+            return <div key={`a-${item.artifact.id}`}>{renderArtifact(item.artifact)}</div>;
+          case "subtask":
+            return (
+              <button
+                key={`s-${item.sub.id}`}
+                type="button"
+                data-testid={`task-thread-subtask-${item.sub.id}`}
+                onClick={() => store.getState().navigate({ kind: "task", taskId: item.sub.id })}
+                className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border-subtle)] px-3 py-2 text-left text-caption transition-colors hover:bg-[var(--eh-hover)]"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <Icon name="git-branch" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
+                  <span className="font-mono text-[var(--eh-text-faint)]">{item.sub.key}</span>
+                  <span className={cn("truncate font-medium text-[var(--eh-text)]", item.sub.status === "done" && "line-through")}>
+                    {item.sub.title}
+                  </span>
+                </span>
+                <Badge tone={item.sub.status === "done" ? "success" : item.sub.status === "working" ? "info" : "neutral"}>
+                  {item.sub.plan ? `${item.sub.plan.done}/${item.sub.plan.total}` : item.sub.status}
+                </Badge>
+              </button>
+            );
+        }
+      })}
 
-        {liveTurn && typeof liveTurn.text === "string" && <LiveTurnView live={liveTurn} onOpenLink={onOpenExternal} />}
-      </CardBody>
-    </Card>
+      {liveTurn && typeof liveTurn.text === "string" && <LiveTurnView live={liveTurn} onOpenLink={onOpenExternal} />}
+    </section>
   );
 }

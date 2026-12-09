@@ -176,9 +176,9 @@ describe("TasksPage & TaskDetailPage UI", () => {
     const store = createWorkspaceStore({ demoMode: null });
     const { container } = renderWithProviders(<TaskDetailPage taskId={204} isMac={false} onOpenExternal={() => undefined} />, store);
 
-    // Running: the Live Activity card leads, with the full step list one click away.
+    // Running: the Live Activity leads the rail, with the Plan fold open beneath it.
     expect(screen.getByTestId("task-live-activity")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Show all \d+ steps/ }));
+    expect(screen.getByTestId("task-plan-fold")).toHaveAttribute("data-open", "true");
     const checklist = screen.getByTestId("task-plan-checklist");
     expect(checklist).toBeInTheDocument();
     expect(screen.getByTestId("plan-step-41")).toBeInTheDocument();
@@ -354,8 +354,8 @@ describe("TasksPage against a live hut", () => {
 
       renderWithProviders(<TaskDetailPage taskId={910} isMac={false} onOpenExternal={() => undefined} />, store);
 
-      // The steps sit one click away, under the hero (waiting) or the folded journey (done, idle).
-      fireEvent.click(await screen.findByRole("button", { name: /Show (all \d+ steps|steps & trace)/ }));
+      // The steps sit one click away, in the rail's Plan fold.
+      fireEvent.click(await screen.findByRole("button", { name: /^Plan/ }));
       const checklist = await screen.findByTestId("task-plan-checklist");
       expect(screen.getByText(/1 of 2 done$/i)).toBeInTheDocument();
       expect(checklist.querySelector(".animate-spin")).toBeNull();
@@ -777,7 +777,9 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
     expect(await screen.findByTestId("task-back-home")).toHaveTextContent("General");
     expect(screen.getByTestId("task-breadcrumb")).toHaveTextContent("E-980");
     expect(screen.queryByRole("radiogroup", { name: /view mode/i })).not.toBeInTheDocument();
-    expect(await screen.findByText("Thread reply from assistant")).toBeInTheDocument();
+    // While its run streams, the latest reply stays in the conversation (with its trace), not repeated as a summary.
+    expect(await within(screen.getByTestId("task-unified-thread")).findByText("Thread reply from assistant")).toBeInTheDocument();
+    expect(screen.queryByTestId("task-result")).not.toBeInTheDocument();
     expect(await screen.findByTestId("task-linked-session-r-980")).toHaveTextContent("Implement thread panel");
     fireEvent.click(screen.getByRole("button", { name: /Details/i }));
     expect(await screen.findByTestId("node-link-88")).toHaveTextContent("General");
@@ -987,7 +989,8 @@ describe("Task Thread: one honest state, live activity and result first", () => 
     expect(card.querySelector("[data-ring-state='running']")).not.toBeNull();
     // Just the ring, the step and its count: no dot-to-dot track.
     expect(screen.queryByTestId("task-journey")).not.toBeInTheDocument();
-    expect(card).toHaveTextContent("Show all 7 steps");
+    expect(screen.getByTestId("task-plan-fold")).toHaveAttribute("data-open", "true");
+    expect(screen.getByTestId("task-plan-fold")).toHaveTextContent("3/7");
     expect(screen.getByTestId("task-primary-action")).toHaveTextContent(/^Stop$/);
     expect(screen.queryByText(/Starting/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Message or steer task")).toHaveAttribute("placeholder", "Steer this task...");
@@ -1005,9 +1008,9 @@ describe("Task Thread: one honest state, live activity and result first", () => 
     expect(screen.queryByTestId("task-live-activity")).not.toBeInTheDocument();
     expect(screen.getByTestId("task-primary-action")).toHaveTextContent("Mark done");
 
-    const pill = screen.getByTestId("task-journey-pill");
-    expect(pill).toHaveTextContent("✓ 5/5 steps completed");
-    expect(pill).toHaveAttribute("data-open", "false");
+    const planFold = screen.getByTestId("task-plan-fold");
+    expect(planFold).toHaveTextContent("5/5");
+    expect(planFold).toHaveAttribute("data-open", "false");
 
     const result = screen.getByTestId("task-result");
     expect(result).toHaveTextContent("The invite is ready: 138 words");
@@ -1020,9 +1023,10 @@ describe("Task Thread: one honest state, live activity and result first", () => 
     expect(screen.getByLabelText("Message or steer task")).toHaveAttribute("placeholder", "Ask for a revision or follow up...");
     expect(screen.queryByText(/Sends to its run|Message the run on/)).not.toBeInTheDocument();
 
-    // The steps and the trace open from the pill.
-    fireEvent.click(within(pill).getByRole("button", { name: /Show steps & trace/ }));
+    // The steps and the trace open from their hairline folds.
+    fireEvent.click(within(planFold).getByRole("button", { name: /^Plan/ }));
     expect(screen.getByTestId("task-plan-checklist")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Activity & logs/ }));
     expect(screen.getByTestId("task-execution-trace")).toHaveTextContent("Created by assistant");
   });
 

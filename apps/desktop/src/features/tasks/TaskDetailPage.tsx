@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/api/client.ts";
 import type { ChatFile, ChatMsg, Issue, NodeCard, NodeLink, Project, RoomRow, RunnerSession, TaskArtifact, TaskPage } from "@/api/types.ts";
 import type { Author } from "@/api/wire.ts";
@@ -40,8 +40,10 @@ import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { agentTaskRoomId } from "@/features/shell/liveAgentWork.ts";
 import { HandoffDialog } from "./HandoffDialog.tsx";
 import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
-import { CompletedJourneyPill, Disclosure, ExecutionTrace, LiveActivityCard, ResultCard, WaitingHero } from "./ThreadHero.tsx";
-import { isTraceMoment, journeySteps, threadState } from "./threadState.ts";
+import { Disclosure, ExecutionTrace, LiveActivityCard, OutputSummary } from "./ThreadHero.tsx";
+import { MediaGallery } from "./MediaGallery.tsx";
+import { HtmlPreviewCard, OutputFiles } from "./TaskOutputs.tsx";
+import { isTraceMoment, journeySteps, splitOutputs, threadState } from "./threadState.ts";
 import { TaskThreadPanel } from "./TaskThreadPanel.tsx";
 import {
   applyTaskLiveOverlay,
@@ -55,6 +57,13 @@ const EMPTY_ISSUES: readonly Issue[] = [];
 const EMPTY_PROJECTS: readonly Project[] = [];
 const EMPTY_SESSIONS: readonly RunnerSession[] = [];
 const EMPTY_ROOMS: readonly RoomRow[] = [];
+/** The page's width at which the outputs and the rail sit side by side; below it they stack in one column. */
+export const SPLIT_MIN_WIDTH = 860;
+
+function shortDay(day: string): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? day : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
 
 export interface TaskDetailPageProps {
   taskId: number;
@@ -125,6 +134,8 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   const [submittingDecision, setSubmittingDecision] = useState(false);
   const briefSectionRef = useRef<HTMLDivElement | null>(null);
   const lastLiveUpdatedRef = useRef<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [wide, setWide] = useState(false);
 
   const refreshTaskAndSessions = useCallback(() => {
     if (!client) return;
@@ -355,6 +366,17 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     };
   });
 
+  const hasTask = task !== null;
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return undefined;
+    const measure = () => setWide(el.getBoundingClientRect().width >= SPLIT_MIN_WIDTH);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasTask]);
+
   if (!task) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center bg-[var(--eh-surface)] p-8">
@@ -389,8 +411,13 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   const latestMoment = [...dialogueMoments].reverse().find((m) => m.who !== "owner") ?? null;
   const resultText = latestReply?.text ?? latestMoment?.text ?? task.last ?? null;
   const resultAt = latestReply?.at ?? latestMoment?.at ?? null;
-  const resultFirst = status.state === "ready" || status.state === "done";
-  const shownDialogue = resultFirst && !latestReply && latestMoment ? dialogueMoments.filter((m) => m !== latestMoment) : dialogueMoments;
+  const outputs = splitOutputs(task.artifacts);
+  // Outputs first, in every state: the summary shows whenever there are words to show, or the work is over.
+  // While a run streams into the thread, its latest reply is already in the conversation below.
+  const showSummary = (Boolean(resultText) && !(isLiveRunning && latestReply)) || status.state === "ready" || status.state === "done";
+  const shownDialogue = showSummary && !latestReply && latestMoment ? dialogueMoments.filter((m) => m !== latestMoment) : dialogueMoments;
+  const otherRuns = (task.runs ?? []).filter((r) => !r.session);
+  const activityCount = traceMoments.length + outputs.logs.length + otherRuns.length;
   const modLabel = isMac ? "⌘" : "Ctrl+";
 
   const handleSaveRename = async () => {
@@ -695,14 +722,10 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   };
 
   // The one action the state calls for (Stop, while running, is drawn on its own with a confirm).
-  const primary: { label: string; icon: IconName; variant: "primary" | "secondary"; shortcut?: string; run: () => void } =
+  // A decision is answered in the rail, so a waiting task with one has no header action of its own.
+  const primary: { label: string; icon: IconName; variant: "primary" | "secondary"; shortcut?: string; run: () => void } | null =
     status.state === "waiting" && task.decision
-      ? {
-          label: "Decide",
-          icon: "hand",
-          variant: "primary",
-          run: () => document.getElementById(`task-decision-${task.id}`)?.scrollIntoView?.({ behavior: "smooth", block: "center" }),
-        }
+      ? null
       : status.state === "failed"
         ? { label: "Run again", icon: "refresh", variant: "primary", run: () => fireAndForget(handleStartWorker()) }
         : {
@@ -750,542 +773,590 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     else if (crumb.room != null) store.getState().selectRoom(crumb.room);
   };
 
+  const metaBits = [
+    task.project && task.project !== backLabel ? task.project : null,
+    task.decision?.asked ? `Asked ${formatRelativeTime(task.decision.asked)}` : `Updated ${formatRelativeTime(task.updated)}`,
+    task.decideBy ? `Decide by ${shortDay(task.decideBy)}` : task.deadline ? `Due ${shortDay(task.deadline)}` : null,
+  ].filter((b): b is string => Boolean(b));
+
+  const titleBlock = renaming ? (
+    <div className="flex items-center gap-2">
+      <Input
+        value={titleDraft}
+        onChange={(e) => setTitleDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") fireAndForget(handleSaveRename());
+          if (e.key === "Escape") setRenaming(false);
+        }}
+        autoFocus
+      />
+      <Button
+        size="sm"
+        variant="primary"
+        onClick={() => fireAndForget(handleSaveRename())}
+        iconLeft={<Icon name="check" className="h-3.5 w-3.5" />}
+      >
+        Save
+      </Button>
+      <Button size="sm" variant="ghost" onClick={() => setRenaming(false)} iconLeft={<Icon name="x" className="h-3.5 w-3.5" />} />
+    </div>
+  ) : (
+    <h1>
+      <button
+        type="button"
+        data-testid="task-title"
+        onClick={() => {
+          setTitleDraft(task.title);
+          setRenaming(true);
+        }}
+        className="group/title inline-flex items-center gap-2 text-left text-page-title font-semibold tracking-[-0.02em] text-[var(--eh-text)] hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline"
+      >
+        <span>{task.title}</span>
+        <Icon
+          name="edit"
+          className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)] opacity-0 transition-opacity group-hover/title:opacity-100"
+          aria-hidden="true"
+        />
+      </button>
+    </h1>
+  );
+
+  // The output canvas: what the task produced, first, in every state.
+  const canvas = (
+    <>
+      {idleDiagnostic && (
+        <Card data-testid="task-idle-diagnostic">
+          <CardBody className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <Icon
+                name={
+                  idleDiagnostic.code === "no_brief" || idleDiagnostic.code === "no_agent" || idleDiagnostic.code === "provider_not_ready"
+                    ? "alert-triangle"
+                    : "info"
+                }
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-warn)]"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <div className="text-list font-semibold text-[var(--eh-text)]">{idleDiagnostic.title}</div>
+                <p className="mt-0.5 text-caption text-[var(--eh-text-muted)]">{idleDiagnostic.message}</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {(idleDiagnostic.code === "no_agent" || idleDiagnostic.code === "provider_not_ready") && (
+                <Button size="sm" variant="secondary" onClick={() => handleIdleAction("check_claude")}>
+                  Check Claude
+                </Button>
+              )}
+              {idleDiagnostic.actionLabel && idleDiagnostic.actionKind && (
+                <Button size="sm" variant="primary" onClick={() => handleIdleAction(idleDiagnostic.actionKind!)}>
+                  {idleDiagnostic.actionLabel}
+                </Button>
+              )}
+            </div>
+          </CardBody>
+        </Card>
+      )}
+
+      {showSummary && (
+        <OutputSummary status={status} emberName={emberName} text={resultText} at={resultAt} onOpenExternal={onOpenExternal} />
+      )}
+
+      {outputs.preview && <HtmlPreviewCard artifact={outputs.preview} onOpen={() => openArtifact(outputs.preview!)} />}
+
+      <MediaGallery items={outputs.media} logCount={outputs.logs.length} onOpen={openArtifact} />
+
+      <OutputFiles
+        files={outputs.files}
+        logCount={outputs.media.length > 0 ? 0 : outputs.logs.length}
+        onOpen={openArtifact}
+        onCopied={(name) => pushToast({ tone: "success", title: "Copied", description: name })}
+      />
+
+      {outputs.x.map((art) => (
+        <XReplyCard key={art.id} artifact={art} compact={false} onOpenExternal={onOpenExternal} onMarkPosted={handleMarkXPosted} />
+      ))}
+
+      {task.findings && task.findings.length > 0 && (
+        <Section title="Findings" count={task.findings.length} collapsible defaultExpanded>
+          <div className="overflow-x-auto rounded-[12px] border border-[var(--eh-border)]">
+            <table className="w-full border-collapse text-left text-caption">
+              <thead className="bg-[var(--eh-surface-raised)] text-caption font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-muted)]">
+                <tr>
+                  <th className="border-b border-[var(--eh-border)] px-3.5 py-2">Finding</th>
+                  <th className="border-b border-[var(--eh-border)] px-3.5 py-2">Status</th>
+                  <th className="border-b border-[var(--eh-border)] px-3.5 py-2">Fix</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--eh-border-subtle)] bg-[var(--eh-surface)]">
+                {task.findings.map((finding) => (
+                  <tr key={finding.id} className="hover:bg-[var(--eh-hover)]/45">
+                    <td className="px-3.5 py-2.5">
+                      <span className="mr-2 font-mono text-micro text-[var(--eh-text-faint)]">{finding.key}</span>
+                      <span className="font-medium text-[var(--eh-text)]">{finding.title}</span>
+                    </td>
+                    <td className="px-3.5 py-2.5">
+                      <Badge tone={landedTone(finding.landed)}>{finding.landed ?? finding.status}</Badge>
+                    </td>
+                    <td className="px-3.5 py-2.5">
+                      {finding.fixedBy ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => store.getState().navigate({ kind: "task", taskId: finding.fixedBy! })}
+                          iconRight={<Icon name="arrow-up-right" className="h-3 w-3" aria-hidden="true" />}
+                        >
+                          #{finding.fixedBy}
+                        </Button>
+                      ) : (
+                        <span className="text-[var(--eh-text-faint)]">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      )}
+    </>
+  );
+
+  // The rail: the one thing to do now (decide, or watch the run), then everything else folded on hairlines.
+  const rail = (
+    <div data-testid="task-rail" className="flex flex-col gap-4">
+      {status.state === "waiting" &&
+        (task.decision ? (
+          <div id={`task-decision-${task.id}`}>
+            <DecisionCard
+              flat
+              taskId={task.id}
+              title={task.title}
+              decideBy={task.decideBy}
+              hardBy={task.hardDeadline}
+              asked={task.decision.asked}
+              decision={task.decision}
+              artifacts={(task.artifacts ?? []).filter((a) => !a.x)}
+              submitting={submittingDecision}
+              onOpenExternal={onOpenExternal}
+              onOpenFile={(file) =>
+                store.getState().openFileViewer({ name: file.name, url: file.url, kind: "file", path: file.url }, "modal")
+              }
+              onSubmitChoice={handleSubmitDecision}
+              onMarkXPosted={handleMarkXPosted}
+            />
+          </div>
+        ) : (
+          <section data-testid="task-waiting-ask" className="flex flex-col gap-1.5">
+            <span className="text-caption font-semibold text-[var(--eh-status-warning-text)]">Needs you</span>
+            <p className="text-body font-semibold text-[var(--eh-text)]">
+              {task.action ?? task.plan?.blocker ?? stepTitle ?? "Your word is needed"}
+            </p>
+            <span className="text-caption text-[var(--eh-text-faint)]">Reply in the conversation</span>
+          </section>
+        ))}
+      {status.state === "running" && (
+        <LiveActivityCard
+          status={status}
+          stepTitle={stepTitle}
+          since={task.live?.since ?? task.live?.run?.started ?? null}
+          emberName={emberName}
+        />
+      )}
+
+      {task.ultraRun?.on && (
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
+              <span className="text-list font-semibold text-[var(--eh-text)]">Ultra Parallel Run</span>
+            </div>
+            <Badge tone="info" dot>
+              {task.ultraRun.running} running · {task.ultraRun.done}/{task.ultraRun.total} complete
+            </Badge>
+          </div>
+          <span className="text-caption tabular-nums text-[var(--eh-text-muted)]">
+            {task.ultraRun.spent.toLocaleString()} / {task.ultraRun.budget.toLocaleString()} tokens
+          </span>
+          <ProgressBar
+            value={Math.min(100, Math.round((task.ultraRun.spent / Math.max(1, task.ultraRun.budget)) * 100))}
+            tone="accent"
+            size="sm"
+          />
+          {task.ultraRun.agents.map((ag) => (
+            <button
+              key={ag.id}
+              type="button"
+              onClick={() => {
+                if (ag.viewer) store.getState().navigate({ kind: "session", sessionId: ag.viewer, transcript: true });
+              }}
+              className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-3 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]"
+            >
+              <div className="min-w-0">
+                <div className="truncate text-caption font-semibold text-[var(--eh-text)]">{ag.name ?? "Agent"}</div>
+                <div className="truncate text-caption text-[var(--eh-text-muted)]">{ag.last ?? ag.state}</div>
+              </div>
+              <Badge tone={ag.state === "running" ? "info" : "neutral"}>{ag.state ?? "idle"}</Badge>
+            </button>
+          ))}
+        </section>
+      )}
+
+      <div
+        data-testid="task-folds"
+        className={
+          status.state === "waiting" || status.state === "running" || task.ultraRun?.on
+            ? "border-t border-[var(--eh-border-subtle)] pt-1"
+            : ""
+        }
+      >
+        {status.planTotal > 0 && (
+          <Disclosure
+            label="Plan"
+            count={`${status.planDone}/${status.planTotal}`}
+            summary={stepTitle ?? undefined}
+            testId="task-plan-fold"
+            defaultOpen={status.state === "running"}
+          >
+            {checklist}
+          </Disclosure>
+        )}
+        <Disclosure label="Brief" testId="task-brief-fold" defaultOpen={editingBody} key={editingBody ? "editing" : "reading"}>
+          {briefBlock}
+        </Disclosure>
+        <Disclosure label="Activity & logs" count={activityCount} testId="task-trace">
+          <div className="flex flex-col gap-3">
+            <ExecutionTrace moments={traceMoments} />
+            {outputs.logs.map((art) => (
+              <div key={art.id}>{renderArtifact(art)}</div>
+            ))}
+            {otherRuns.map((run) => (
+              <div
+                key={run.id}
+                data-testid={`task-run-${run.id}`}
+                className="flex items-center justify-between gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-3 py-2 text-caption"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-[var(--eh-text)]">{run.title ?? run.answer ?? `Run ${run.id}`}</div>
+                  <div className="truncate text-[var(--eh-text-muted)]">{[run.machine, run.outcome].filter(Boolean).join(" · ")}</div>
+                </div>
+                <Badge tone={run.status === "running" ? "info" : "neutral"} dot={run.status === "running"}>
+                  {run.status ?? run.outcome ?? "run"}
+                </Badge>
+              </div>
+            ))}
+          </div>
+        </Disclosure>
+        <Disclosure label="Details" testId="task-details-fold">
+          <div className="flex flex-col gap-3.5">
+            <dl className="grid gap-x-3 gap-y-1.5 text-caption" style={{ gridTemplateColumns: "88px minmax(0, 1fr)" }}>
+              <dt className="text-[var(--eh-text-faint)]">Task</dt>
+              <dd className="font-mono text-[var(--eh-text)]">{task.key}</dd>
+              <dt className="text-[var(--eh-text-faint)]">Where</dt>
+              <dd className="truncate text-[var(--eh-text)]">{backLabel}</dd>
+              {task.project && (
+                <>
+                  <dt className="text-[var(--eh-text-faint)]">Project</dt>
+                  <dd className="truncate text-[var(--eh-text)]">{task.project}</dd>
+                </>
+              )}
+              <dt className="text-[var(--eh-text-faint)]">Updated</dt>
+              <dd className="text-[var(--eh-text)]">{formatRelativeTime(task.updated)}</dd>
+            </dl>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-caption font-medium text-[var(--eh-text)]">Assigned to</span>
+              <SegmentedControl
+                size="sm"
+                fullWidth
+                aria-label="Assigned to"
+                value={task.owner === "owner" ? "owner" : "assistant"}
+                onChange={(v) => fireAndForget(handleTaskSet({ owner: v }))}
+                options={[
+                  { value: "assistant", label: emberName },
+                  { value: "owner", label: "Me" },
+                ]}
+              />
+            </div>
+            <Select
+              label="Project"
+              value={task.pid ? String(task.pid) : "none"}
+              onChange={(v) => fireAndForget(handleTaskSet({ project: v === "none" ? undefined : Number.parseInt(v, 10) }))}
+              options={[{ value: "none", label: "No project" }, ...storeProjects.map((p) => ({ value: String(p.id), label: p.name }))]}
+            />
+            <div className="flex flex-col gap-1.5">
+              <span className="text-caption font-medium text-[var(--eh-text)]">Size</span>
+              <SegmentedControl
+                size="sm"
+                fullWidth
+                aria-label="Task size"
+                value={task.size ?? "none"}
+                onChange={(v) => fireAndForget(handleTaskSet({ size: v === "none" ? null : v }))}
+                options={[
+                  { value: "none", label: "—" },
+                  { value: "S", label: "S" },
+                  { value: "M", label: "M" },
+                  { value: "L", label: "L" },
+                ]}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="task-deadline-input" className="text-caption font-medium text-[var(--eh-text)]">
+                Deadline {task.deadline ? `(${formatDayLabel(task.deadline)})` : ""}
+              </label>
+              <input
+                id="task-deadline-input"
+                type="date"
+                value={task.deadline ?? ""}
+                onChange={(e) => fireAndForget(handleTaskSet({ deadline: e.target.value || null }))}
+                className="h-9 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-list text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
+              />
+            </div>
+            <Switch
+              checked={Boolean(task.ultra)}
+              onCheckedChange={(checked) => fireAndForget(handleTaskSet({ ultra: checked }))}
+              label="Ultra swarm"
+              description={task.model ?? undefined}
+            />
+            {threadRoomId !== null && (
+              <NodeContextPanel roomId={threadRoomId} compact initialCard={nodeContextSeed.card} initialLinks={nodeContextSeed.links} />
+            )}
+          </div>
+        </Disclosure>
+      </div>
+    </div>
+  );
+
+  // The conversation: real words only — lifecycle lines and logs live in Activity & logs.
+  const conversation = (
+    <TaskThreadPanel
+      taskKey={task.key}
+      threadRoomId={threadRoomId}
+      linkedSessions={linkedSessions}
+      replyTo={replyRun?.id ?? null}
+      onReplyTo={setReplyTo}
+      localThreadMessages={localThreadMsgs}
+      history={shownDialogue}
+      artifacts={[]}
+      subtasks={task.subtasks ?? []}
+      renderArtifact={renderArtifact}
+      onTaskRefresh={refreshTaskAndSessions}
+      onContextLoaded={(card, links) => setNodeContextSeed({ card, links })}
+      onLatestReply={setLatestReply}
+      onOpenExternal={onOpenExternal}
+    />
+  );
+
   return (
     <div data-testid={`task-detail-${task.id}`} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-surface)]">
-      {/* Pinned Task Header */}
-      <div className="shrink-0 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-6 py-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <nav aria-label="Task location" data-testid="task-breadcrumb" className="flex min-w-0 items-center gap-1 text-caption">
-              <button
-                type="button"
-                data-testid="task-back-home"
-                onClick={goBackToHome}
-                className="inline-flex min-w-0 items-center gap-1 rounded-[var(--eh-radius-sm)] px-1 py-0.5 font-medium text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
-              >
-                <Icon name="arrow-left" className="h-3 w-3 shrink-0" aria-hidden="true" />
-                <span className="truncate">{backLabel}</span>
-              </button>
-              {crumbs.map((crumb, idx) => (
-                <span key={`${crumb.label}-${idx}`} className="inline-flex min-w-0 items-center gap-1">
-                  <Icon name="chevron-right" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
-                  {crumb.room != null || crumb.task != null ? (
-                    <button
-                      type="button"
-                      data-testid={crumb.room != null ? "task-breadcrumb-room" : `task-breadcrumb-task-${crumb.task}`}
-                      onClick={() => openCrumb(idx)}
-                      className="truncate rounded-[var(--eh-radius-sm)] px-1 py-0.5 font-medium text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
-                    >
-                      {crumb.label}
-                    </button>
-                  ) : (
-                    <span className="px-1 font-mono font-semibold text-[var(--eh-text)]">{crumb.label}</span>
-                  )}
-                </span>
-              ))}
-            </nav>
-
-            <Badge
-              data-testid="task-status-badge"
-              data-state={status.state}
-              tone={
-                status.state === "done"
-                  ? "success"
-                  : status.state === "running"
-                    ? "info"
-                    : status.state === "waiting"
-                      ? "warn"
-                      : status.state === "failed"
-                        ? "danger"
-                        : status.complete
-                          ? "focal"
-                          : "neutral"
-              }
-              dot={status.state === "running"}
-            >
-              {status.label}
-            </Badge>
-            <PluginSlot slot="task.badge" inline context={{ taskId: task.id, task }} />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {isPersonal && status.state !== "done" && (
-              <Button
-                size="sm"
-                variant="secondary"
-                data-testid="task-handoff"
-                iconLeft={<Icon name="send" className="h-3.5 w-3.5" aria-hidden="true" />}
-                onClick={() => setHandoffOpen(true)}
-              >
-                Hand off to {emberName}
-              </Button>
-            )}
-
-            {/* One action, the one this state calls for. */}
-            {status.state === "running" ? (
-              confirmStop ? (
-                <div className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-default)] bg-[var(--eh-control-fill)] px-2 py-1">
-                  <span className="text-caption font-medium text-[var(--eh-text)]">Stop this run?</span>
-                  <Button size="sm" variant="danger" data-testid="task-stop-confirm" onClick={() => fireAndForget(handleStopWorker())}>
-                    Stop
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setConfirmStop(false)}>
-                    Keep going
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  data-testid="task-primary-action"
-                  iconLeft={<Icon name="square" className="h-3 w-3" aria-hidden="true" />}
-                  onClick={() => setConfirmStop(true)}
+      {/* One header row: where it sits, its key and state, a few facts, and the actions. */}
+      <div
+        data-testid="task-header"
+        className="flex shrink-0 items-center gap-2.5 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-5 py-2"
+      >
+        <nav aria-label="Task location" data-testid="task-breadcrumb" className="flex min-w-0 shrink items-center gap-1 text-caption">
+          <button
+            type="button"
+            data-testid="task-back-home"
+            onClick={goBackToHome}
+            className="inline-flex min-w-0 items-center gap-1 rounded-[var(--eh-radius-sm)] px-1 py-0.5 font-medium text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+          >
+            <Icon name="arrow-left" className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">{backLabel}</span>
+          </button>
+          {crumbs.map((crumb, idx) => (
+            <span key={`${crumb.label}-${idx}`} className="inline-flex min-w-0 items-center gap-1">
+              <Icon name="chevron-right" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+              {crumb.room != null || crumb.task != null ? (
+                <button
+                  type="button"
+                  data-testid={crumb.room != null ? "task-breadcrumb-room" : `task-breadcrumb-task-${crumb.task}`}
+                  onClick={() => openCrumb(idx)}
+                  className="truncate rounded-[var(--eh-radius-sm)] px-1 py-0.5 font-medium text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
                 >
+                  {crumb.label}
+                </button>
+              ) : (
+                <span className="px-1 font-mono font-semibold text-[var(--eh-text)]">{crumb.label}</span>
+              )}
+            </span>
+          ))}
+        </nav>
+
+        <Badge
+          data-testid="task-status-badge"
+          data-state={status.state}
+          className="shrink-0"
+          tone={
+            status.state === "done"
+              ? "success"
+              : status.state === "running"
+                ? "info"
+                : status.state === "waiting"
+                  ? "warn"
+                  : status.state === "failed"
+                    ? "danger"
+                    : status.complete
+                      ? "focal"
+                      : "neutral"
+          }
+          dot={status.state === "running"}
+        >
+          {status.label}
+        </Badge>
+        <PluginSlot slot="task.badge" inline context={{ taskId: task.id, task }} />
+        <span data-testid="task-meta" className="min-w-0 flex-1 truncate text-caption text-[var(--eh-text-faint)]">
+          {metaBits.join(" · ")}
+        </span>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {isPersonal && status.state !== "done" && (
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="task-handoff"
+              iconLeft={<Icon name="send" className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => setHandoffOpen(true)}
+            >
+              Hand off to {emberName}
+            </Button>
+          )}
+
+          {/* One action, the one this state calls for; a decision is answered in the rail. */}
+          {status.state === "running" ? (
+            confirmStop ? (
+              <div className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-default)] bg-[var(--eh-control-fill)] px-2 py-1">
+                <span className="text-caption font-medium text-[var(--eh-text)]">Stop this run?</span>
+                <Button size="sm" variant="danger" data-testid="task-stop-confirm" onClick={() => fireAndForget(handleStopWorker())}>
                   Stop
                 </Button>
-              )
+                <Button size="sm" variant="ghost" onClick={() => setConfirmStop(false)}>
+                  Keep going
+                </Button>
+              </div>
             ) : (
               <Button
                 size="sm"
-                variant={primary.variant}
+                variant="secondary"
                 data-testid="task-primary-action"
-                shortcut={primary.shortcut}
-                iconLeft={<Icon name={primary.icon} className="h-3.5 w-3.5" aria-hidden="true" />}
-                onClick={primary.run}
+                iconLeft={<Icon name="square" className="h-3 w-3" aria-hidden="true" />}
+                onClick={() => setConfirmStop(true)}
               >
-                {primary.label}
+                Stop
               </Button>
-            )}
-
-            <DropdownMenu
-              align="end"
-              aria-label="More task actions"
-              items={[
-                {
-                  id: "edit-brief",
-                  label: "Edit brief",
-                  icon: <Icon name="edit" className="h-3.5 w-3.5" />,
-                  onSelect: () => {
-                    setBodyDraft(task.body ?? "");
-                    setEditingBody(true);
-                  },
-                },
-                ...(isPersonal
-                  ? [
-                      {
-                        id: "not-now",
-                        label: "Not now",
-                        shortcut: `${modLabel}L`,
-                        icon: <Icon name="pause-circle" className="h-3.5 w-3.5" />,
-                        onSelect: () => fireAndForget(handlePark()),
-                      },
-                    ]
-                  : [
-                      {
-                        id: "run-on-device",
-                        label: "Run on device…",
-                        icon: <Icon name="laptop" className="h-3.5 w-3.5" />,
-                        onSelect: () => store.getState().openTaskLauncher({ mode: "run", taskId: task.id, title: task.title }),
-                      },
-                    ]),
-                { kind: "separator" as const, id: "sep" },
-                {
-                  id: "archive",
-                  label: "Archive",
-                  icon: <Icon name="archive" className="h-3.5 w-3.5" />,
-                  onSelect: () => fireAndForget(handleArchive()),
-                },
-              ]}
-              trigger={({ toggle, ...aria }) => (
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  data-testid="task-more-actions"
-                  aria-label="More task actions"
-                  icon={<Icon name="more-horizontal" className="h-3.5 w-3.5" />}
-                  onClick={toggle}
-                  {...aria}
-                />
-              )}
-            />
-          </div>
-        </div>
-
-        {/* Editable Task Title */}
-        <div className="mt-2.5">
-          {renaming ? (
-            <div className="flex items-center gap-2">
-              <Input
-                value={titleDraft}
-                onChange={(e) => setTitleDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") fireAndForget(handleSaveRename());
-                  if (e.key === "Escape") setRenaming(false);
-                }}
-                autoFocus
-              />
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => fireAndForget(handleSaveRename())}
-                iconLeft={<Icon name="check" className="h-3.5 w-3.5" />}
-              >
-                Save
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setRenaming(false)} iconLeft={<Icon name="x" className="h-3.5 w-3.5" />} />
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setTitleDraft(task.title);
-                setRenaming(true);
-              }}
-              className="group/title inline-flex items-center gap-2 text-left text-section-title font-semibold leading-snug tracking-[-0.02em] text-[var(--eh-text)] hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline"
+            )
+          ) : primary ? (
+            <Button
+              size="sm"
+              variant={primary.variant}
+              data-testid="task-primary-action"
+              shortcut={primary.shortcut}
+              iconLeft={<Icon name={primary.icon} className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={primary.run}
             >
-              <span>{task.title}</span>
-              <Icon
-                name="edit"
-                className="h-3.5 w-3.5 text-[var(--eh-text-faint)] opacity-0 transition-opacity group-hover/title:opacity-100"
-                aria-hidden="true"
-              />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Scrollable Case File */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-        <div className="mx-auto flex max-w-[960px] flex-col gap-5">
-          {/* The hero: what is true about this task right now. */}
-          {status.state === "running" && (
-            <LiveActivityCard
-              status={status}
-              stepTitle={stepTitle}
-              since={task.live?.since ?? task.live?.run?.started ?? null}
-              emberName={emberName}
-              checklist={checklist}
-            />
-          )}
-          {status.state === "waiting" && (
-            <WaitingHero status={status} stepTitle={stepTitle} ask={task.action ?? task.plan?.blocker ?? null} checklist={checklist}>
-              <div id={`task-decision-${task.id}`}>
-                {task.decision && (
-                  <DecisionCard
-                    taskId={task.id}
-                    taskKey={task.key}
-                    title={task.title}
-                    projectName={task.project}
-                    goalId={task.goal}
-                    decideBy={task.decideBy}
-                    hardBy={task.hardDeadline}
-                    decision={task.decision}
-                    artifacts={task.artifacts}
-                    submitting={submittingDecision}
-                    onOpenExternal={onOpenExternal}
-                    onOpenFile={(file) =>
-                      store.getState().openFileViewer({ name: file.name, url: file.url, kind: "file", path: file.url }, "modal")
-                    }
-                    onSubmitChoice={handleSubmitDecision}
-                    onMarkXPosted={handleMarkXPosted}
-                  />
-                )}
-              </div>
-            </WaitingHero>
-          )}
-          {resultFirst || status.state === "failed" ? (
-            <>
-              <CompletedJourneyPill status={status}>
-                {checklist}
-                <Disclosure label="Execution trace" count={traceMoments.length} testId="task-trace-in-pill" defaultOpen>
-                  <ExecutionTrace moments={traceMoments} />
-                </Disclosure>
-              </CompletedJourneyPill>
-              {(resultFirst || resultText) && (
-                <ResultCard
-                  status={status}
-                  text={resultText}
-                  at={resultAt}
-                  artifacts={(task.artifacts ?? []).filter((a) => !a.x)}
-                  onOpenArtifact={openArtifact}
-                  onOpenExternal={onOpenExternal}
-                  onCopied={(name) => pushToast({ tone: "success", title: "Copied", description: name })}
-                />
-              )}
-            </>
+              {primary.label}
+            </Button>
           ) : null}
 
-          {/* Idle / Blocked Diagnostic Banner */}
-          {idleDiagnostic && (
-            <Card data-testid="task-idle-diagnostic">
-              <CardBody className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                  <Icon
-                    name={
-                      idleDiagnostic.code === "no_brief" ||
-                      idleDiagnostic.code === "no_agent" ||
-                      idleDiagnostic.code === "provider_not_ready"
-                        ? "alert-triangle"
-                        : "info"
-                    }
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-warn)]"
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0">
-                    <div className="text-list font-semibold text-[var(--eh-text)]">{idleDiagnostic.title}</div>
-                    <p className="mt-0.5 text-caption text-[var(--eh-text-muted)]">{idleDiagnostic.message}</p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {(idleDiagnostic.code === "no_agent" || idleDiagnostic.code === "provider_not_ready") && (
-                    <Button size="sm" variant="secondary" onClick={() => handleIdleAction("check_claude")}>
-                      Check Claude
-                    </Button>
-                  )}
-                  {idleDiagnostic.actionLabel && idleDiagnostic.actionKind && (
-                    <Button size="sm" variant="primary" onClick={() => handleIdleAction(idleDiagnostic.actionKind!)}>
-                      {idleDiagnostic.actionLabel}
-                    </Button>
-                  )}
-                </div>
-              </CardBody>
-            </Card>
-          )}
-
-          {/* The brief, folded until wanted. */}
-          <Disclosure label="Brief" testId="task-brief-fold" defaultOpen={editingBody} key={editingBody ? "editing" : "reading"}>
-            {briefBlock}
-          </Disclosure>
-
-          {/* Active Ultra Swarm Banner */}
-          {task.ultraRun?.on && (
-            <Card elevated>
-              <CardBody className="flex flex-col gap-3 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
-                    <span className="text-list font-semibold text-[var(--eh-text)]">Ultra Parallel Run</span>
-                    <Badge tone="info" dot>
-                      {task.ultraRun.running} running · {task.ultraRun.done}/{task.ultraRun.total} complete
-                    </Badge>
-                  </div>
-                  <span className="text-caption tabular-nums text-[var(--eh-text-muted)]">
-                    {task.ultraRun.spent.toLocaleString()} / {task.ultraRun.budget.toLocaleString()} tokens
-                  </span>
-                </div>
-                <ProgressBar
-                  value={Math.min(100, Math.round((task.ultraRun.spent / Math.max(1, task.ultraRun.budget)) * 100))}
-                  tone="accent"
-                  size="sm"
-                />
-                {task.ultraRun.agents.length > 0 && (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {task.ultraRun.agents.map((ag) => (
-                      <button
-                        key={ag.id}
-                        type="button"
-                        onClick={() => {
-                          if (ag.viewer) store.getState().navigate({ kind: "session", sessionId: ag.viewer, transcript: true });
-                        }}
-                        className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-caption font-semibold text-[var(--eh-text)]">{ag.name ?? "Agent"}</div>
-                          <div className="truncate text-caption text-[var(--eh-text-muted)]">{ag.last ?? ag.state}</div>
-                        </div>
-                        <Badge tone={ag.state === "running" ? "info" : "neutral"}>{ag.state ?? "idle"}</Badge>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </CardBody>
-            </Card>
-          )}
-
-          {/* The conversation: people and the assistant, runs on devices, files, subtasks — bookkeeping lives in the trace. */}
-          <TaskThreadPanel
-            taskKey={task.key}
-            threadRoomId={threadRoomId}
-            linkedSessions={linkedSessions}
-            replyTo={replyRun?.id ?? null}
-            onReplyTo={setReplyTo}
-            localThreadMessages={localThreadMsgs}
-            history={shownDialogue}
-            artifacts={resultFirst ? (task.artifacts ?? []).filter((a) => a.x) : (task.artifacts ?? [])}
-            subtasks={task.subtasks ?? []}
-            renderArtifact={renderArtifact}
-            onTaskRefresh={refreshTaskAndSessions}
-            onContextLoaded={(card, links) => setNodeContextSeed({ card, links })}
-            onLatestReply={setLatestReply}
-            onOpenExternal={onOpenExternal}
+          <DropdownMenu
+            align="end"
+            aria-label="More task actions"
+            items={[
+              {
+                id: "edit-brief",
+                label: "Edit brief",
+                icon: <Icon name="edit" className="h-3.5 w-3.5" />,
+                onSelect: () => {
+                  setBodyDraft(task.body ?? "");
+                  setEditingBody(true);
+                },
+              },
+              ...(status.state === "waiting" && task.decision
+                ? [
+                    {
+                      id: "mark-done",
+                      label: "Mark done",
+                      shortcut: `${modLabel}D`,
+                      icon: <Icon name="check-circle" className="h-3.5 w-3.5" />,
+                      onSelect: () => fireAndForget(handleToggleDone()),
+                    },
+                  ]
+                : []),
+              ...(isPersonal
+                ? [
+                    {
+                      id: "not-now",
+                      label: "Not now",
+                      shortcut: `${modLabel}L`,
+                      icon: <Icon name="pause-circle" className="h-3.5 w-3.5" />,
+                      onSelect: () => fireAndForget(handlePark()),
+                    },
+                  ]
+                : [
+                    {
+                      id: "run-on-device",
+                      label: "Run on device…",
+                      icon: <Icon name="laptop" className="h-3.5 w-3.5" />,
+                      onSelect: () => store.getState().openTaskLauncher({ mode: "run", taskId: task.id, title: task.title }),
+                    },
+                  ]),
+              { kind: "separator" as const, id: "sep" },
+              {
+                id: "archive",
+                label: "Archive",
+                icon: <Icon name="archive" className="h-3.5 w-3.5" />,
+                onSelect: () => fireAndForget(handleArchive()),
+              },
+            ]}
+            trigger={({ toggle, ...aria }) => (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                data-testid="task-more-actions"
+                aria-label="More task actions"
+                icon={<Icon name="more-horizontal" className="h-3.5 w-3.5" />}
+                onClick={toggle}
+                {...aria}
+              />
+            )}
           />
-
-          {!resultFirst && status.state !== "failed" && (
-            <Disclosure label="Execution trace" count={traceMoments.length} testId="task-trace">
-              <ExecutionTrace moments={traceMoments} />
-            </Disclosure>
-          )}
-
-          {/* Details: settings, the node's card and links, findings, other runs */}
-          <Section title="Details" collapsible defaultExpanded={false}>
-            <div className="flex flex-col gap-4">
-              <Card>
-                <CardBody className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2 lg:grid-cols-5">
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-caption font-medium text-[var(--eh-text)]">Assigned to</span>
-                    <SegmentedControl
-                      size="sm"
-                      fullWidth
-                      aria-label="Assigned to"
-                      value={task.owner === "owner" ? "owner" : "assistant"}
-                      onChange={(v) => fireAndForget(handleTaskSet({ owner: v }))}
-                      options={[
-                        { value: "assistant", label: emberName },
-                        { value: "owner", label: "Me" },
-                      ]}
-                    />
-                  </div>
-
-                  <Select
-                    label="Project"
-                    value={task.pid ? String(task.pid) : "none"}
-                    onChange={(v) => fireAndForget(handleTaskSet({ project: v === "none" ? undefined : Number.parseInt(v, 10) }))}
-                    options={[
-                      { value: "none", label: "No project" },
-                      ...storeProjects.map((p) => ({ value: String(p.id), label: p.name })),
-                    ]}
-                  />
-
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-caption font-medium text-[var(--eh-text)]">Size</span>
-                    <SegmentedControl
-                      size="sm"
-                      fullWidth
-                      aria-label="Task size"
-                      value={task.size ?? "none"}
-                      onChange={(v) => fireAndForget(handleTaskSet({ size: v === "none" ? null : v }))}
-                      options={[
-                        { value: "none", label: "—" },
-                        { value: "S", label: "S" },
-                        { value: "M", label: "M" },
-                        { value: "L", label: "L" },
-                      ]}
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <label htmlFor="task-deadline-input" className="text-caption font-medium text-[var(--eh-text)]">
-                      Deadline {task.deadline ? `(${formatDayLabel(task.deadline)})` : ""}
-                    </label>
-                    <input
-                      id="task-deadline-input"
-                      type="date"
-                      value={task.deadline ?? ""}
-                      onChange={(e) => fireAndForget(handleTaskSet({ deadline: e.target.value || null }))}
-                      className="h-9 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-list text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
-                    />
-                  </div>
-
-                  <div className="flex items-end pb-1">
-                    <Switch
-                      checked={Boolean(task.ultra)}
-                      onCheckedChange={(checked) => fireAndForget(handleTaskSet({ ultra: checked }))}
-                      label="Ultra swarm"
-                      description={task.model ?? undefined}
-                    />
-                  </div>
-                </CardBody>
-              </Card>
-
-              {threadRoomId !== null && (
-                <NodeContextPanel roomId={threadRoomId} compact initialCard={nodeContextSeed.card} initialLinks={nodeContextSeed.links} />
-              )}
-            </div>
-          </Section>
-
-          {/* Findings Table */}
-          {task.findings && task.findings.length > 0 && (
-            <Section title="Findings" count={task.findings.length} collapsible defaultExpanded>
-              <div className="overflow-x-auto rounded-[12px] border border-[var(--eh-border)]">
-                <table className="w-full border-collapse text-left text-caption">
-                  <thead className="bg-[var(--eh-surface-raised)] text-caption font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-muted)]">
-                    <tr>
-                      <th className="border-b border-[var(--eh-border)] px-3.5 py-2">Finding</th>
-                      <th className="border-b border-[var(--eh-border)] px-3.5 py-2">Status</th>
-                      <th className="border-b border-[var(--eh-border)] px-3.5 py-2">Fix</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--eh-border-subtle)] bg-[var(--eh-surface)]">
-                    {task.findings.map((finding) => (
-                      <tr key={finding.id} className="hover:bg-[var(--eh-hover)]/45">
-                        <td className="px-3.5 py-2.5">
-                          <span className="mr-2 font-mono text-micro text-[var(--eh-text-faint)]">{finding.key}</span>
-                          <span className="font-medium text-[var(--eh-text)]">{finding.title}</span>
-                        </td>
-                        <td className="px-3.5 py-2.5">
-                          <Badge tone={landedTone(finding.landed)}>{finding.landed ?? finding.status}</Badge>
-                        </td>
-                        <td className="px-3.5 py-2.5">
-                          {finding.fixedBy ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => store.getState().navigate({ kind: "task", taskId: finding.fixedBy! })}
-                              iconRight={<Icon name="arrow-up-right" className="h-3 w-3" aria-hidden="true" />}
-                            >
-                              #{finding.fixedBy}
-                            </Button>
-                          ) : (
-                            <span className="text-[var(--eh-text-faint)]">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Section>
-          )}
-
-          {/* External Non-Session Runs */}
-          {task.runs && task.runs.some((r) => !r.session) && (
-            <Section title="Runs" count={task.runs.filter((r) => !r.session).length} collapsible defaultExpanded>
-              <div className="flex flex-col gap-2">
-                {task.runs
-                  .filter((r) => !r.session)
-                  .map((run) => (
-                    <div
-                      key={run.id}
-                      className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-3.5 py-2.5 text-caption"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate font-semibold text-[var(--eh-text)]">{run.title}</div>
-                        <div className="truncate text-caption text-[var(--eh-text-muted)]">{run.machine}</div>
-                      </div>
-                      <Badge tone={run.status === "running" ? "info" : "neutral"} dot={run.status === "running"}>
-                        {run.status}
-                      </Badge>
-                    </div>
-                  ))}
-              </div>
-            </Section>
-          )}
         </div>
       </div>
 
-      <CompactComposerBar
-        ariaLabel="Message or steer task"
-        attachAriaLabel="Attach file"
-        placeholder={status.state === "running" ? "Steer this task..." : "Ask for a revision or follow up..."}
-        text={replyText}
-        onTextChange={setReplyText}
-        files={replyFiles}
-        onRemoveFile={(idx) => setReplyFiles((prev) => prev.filter((_, i) => i !== idx))}
-        onAttachFiles={handleAttachFiles}
-        sending={sendingReply}
-        onSend={handleSendReply}
-        hint={replyRun ? "Replying to a run" : null}
-      />
+      {/* Split workspace: the output canvas and the conversation on the left, the sticky rail on the right; one column when narrow. */}
+      <div ref={bodyRef} data-testid="task-workspace" data-layout={wide ? "split" : "stacked"} className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div data-testid="task-canvas" className="mx-auto flex max-w-[800px] flex-col gap-6 px-8 pb-10 pt-6">
+              {titleBlock}
+              {canvas}
+              {!wide && rail}
+              {conversation}
+            </div>
+          </div>
+          <CompactComposerBar
+            ariaLabel="Message or steer task"
+            attachAriaLabel="Attach file"
+            placeholder={status.state === "running" ? "Steer this task..." : "Ask for a revision or follow up..."}
+            text={replyText}
+            onTextChange={setReplyText}
+            files={replyFiles}
+            onRemoveFile={(idx) => setReplyFiles((prev) => prev.filter((_, i) => i !== idx))}
+            onAttachFiles={handleAttachFiles}
+            sending={sendingReply}
+            onSend={handleSendReply}
+            hint={replyRun ? "Replying to a run" : null}
+          />
+        </div>
+        {wide && (
+          <aside
+            aria-label="Decision and details"
+            className="min-h-0 shrink-0 overflow-y-auto border-l border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-5 pb-7 pt-5"
+            style={{ width: "36%", minWidth: 340, maxWidth: 480 }}
+          >
+            {rail}
+          </aside>
+        )}
+      </div>
       {isPersonal && (
         <HandoffDialog
           task={handoffOpen ? task : null}

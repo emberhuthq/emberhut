@@ -63,6 +63,8 @@ export interface DecisionCardProps {
   onOpenExternal?: (url: string) => void;
   onOpenFile?: (file: { name: string; url: string }) => void;
   compact?: boolean;
+  /** Flat, for a task page's rail: no card, no repeated title/key/project, options picked then confirmed. */
+  flat?: boolean;
   /* Redesigned 4-Gate + 3-Tier + Progressive Disclosure props */
   gate?: DecisionGate;
   riskTier?: RiskTier;
@@ -105,6 +107,7 @@ export function DecisionCard({
   onOpenExternal,
   onOpenFile,
   compact = false,
+  flat = false,
   gate: gateOverride,
   riskTier: riskTierOverride,
   tier3Reason: tier3ReasonOverride,
@@ -506,8 +509,9 @@ export function DecisionCard({
   const renderChooseBody = () => {
     if (hasStructured) {
       const picked = structuredChoices[selectedChoiceIdx] ?? structuredChoices[0];
-      const gridCols =
-        structuredChoices.length >= 3
+      const gridCols = flat
+        ? "grid-cols-1"
+        : structuredChoices.length >= 3
           ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
           : structuredChoices.length === 2
             ? "grid-cols-1 sm:grid-cols-2"
@@ -592,7 +596,7 @@ export function DecisionCard({
                     )}
                   </div>
 
-                  {!onDeferLater && (
+                  {!onDeferLater && !flat && (
                     <Button
                       size="sm"
                       variant={isSelected ? "primary" : "secondary"}
@@ -612,10 +616,15 @@ export function DecisionCard({
             })}
           </div>
 
-          {onDeferLater && picked && (
+          {(onDeferLater || flat) && picked && (
             <div className={ACTIONS_ROW_CLS}>
               {renderTriageLeftActions(false)}
-              {renderConfirmBtn(`Confirm · ${picked.title ?? picked.label}`, handlePrimaryConfirm, "A", "ml-auto")}
+              {renderConfirmBtn(
+                `Confirm · ${picked.title ?? picked.label}`,
+                handlePrimaryConfirm,
+                onDeferLater ? "A" : undefined,
+                flat ? "w-full" : "ml-auto",
+              )}
             </div>
           )}
         </div>
@@ -626,7 +635,7 @@ export function DecisionCard({
     return (
       <div className="flex flex-col gap-3">
         {decision.options.length > 0 && (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className={cn("grid grid-cols-1 gap-2", !flat && "sm:grid-cols-2")}>
             {decision.options.map((option, idx) => {
               const isRecommended = decision.recommend === idx;
               const isSelected = selectedChoiceIdx === idx;
@@ -635,9 +644,10 @@ export function DecisionCard({
                 <button
                   key={`${itemKey}-opt-${idx}`}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => {
                     setSelectedChoiceIdx(idx);
-                    if (!onDeferLater) {
+                    if (!onDeferLater && !flat) {
                       fireAndForget(onSubmitChoice(option));
                     }
                   }}
@@ -648,8 +658,16 @@ export function DecisionCard({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-list font-semibold text-[var(--eh-text)]">
-                      {isSelected && (
-                        <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                      {flat ? (
+                        <Icon
+                          name={isSelected ? "circle-dot" : "circle"}
+                          className={cn("h-4 w-4 shrink-0", isSelected ? "text-[var(--eh-focal)]" : "text-[var(--eh-text-faint)]")}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        isSelected && (
+                          <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                        )
                       )}
                       <span>{option}</span>
                     </span>
@@ -659,7 +677,7 @@ export function DecisionCard({
                       </Badge>
                     )}
                   </div>
-                  {note && <span className="text-caption leading-snug text-[var(--eh-text-muted)]">{note}</span>}
+                  {note && <span className={cn("text-caption leading-snug text-[var(--eh-text-muted)]", flat && "pl-6")}>{note}</span>}
                 </button>
               );
             })}
@@ -673,7 +691,7 @@ export function DecisionCard({
               `Confirm · ${selectedOpt}`,
               () => fireAndForget(onSubmitChoice(selectedOpt)),
               onDeferLater ? "A" : undefined,
-              "ml-auto",
+              flat ? "w-full" : "ml-auto",
             )}
         </div>
       </div>
@@ -829,6 +847,75 @@ export function DecisionCard({
     );
   };
 
+  const gateBody = isTier3
+    ? renderTier3ImpactAndHold()
+    : resolvedGate === "choose"
+      ? renderChooseBody()
+      : resolvedGate === "handoff"
+        ? renderHandoffBody()
+        : resolvedGate === "verify"
+          ? renderVerifyBody()
+          : renderApproveBody();
+
+  const holdWarning = displayHoldWarning && (
+    <div
+      role="alert"
+      data-testid="tier3-hold-warning"
+      className="flex items-center gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)] px-3 py-2 text-caption font-medium text-[var(--eh-danger-text)]"
+    >
+      <Icon name="shield-alert" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span>{displayHoldWarning}</span>
+    </div>
+  );
+
+  const xCards = xArtifacts.map((art) => (
+    <XReplyCard
+      key={`x-card-${art.id}`}
+      artifact={art}
+      compact={compact || flat}
+      onOpenExternal={(url) => {
+        if (onOpenExternal) onOpenExternal(url);
+        else
+          getDesktopBridge()
+            .shell.openExternal(url)
+            .catch(() => undefined);
+      }}
+      onMarkPosted={onMarkXPosted}
+    />
+  ));
+
+  if (flat) {
+    return (
+      <section data-testid={cardTestId ?? `decision-card-${taskId}`} data-flat="true" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-1.5 text-caption">
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-status-warning)]" />
+          <span className="font-semibold text-[var(--eh-status-warning-text)]">{isTier3 ? "Needs you · high stakes" : "Needs you"}</span>
+          {dayLabel && (
+            <span className={cn(dueTone === "neutral" ? "text-[var(--eh-text-faint)]" : "font-medium text-[var(--eh-danger-text)]")}>
+              · {hardBy ? `${dayLabel}, hard` : dayLabel}
+            </span>
+          )}
+        </div>
+        <p className="text-body font-semibold leading-snug text-[var(--eh-text)]">{decision.question}</p>
+        {decision.context && <p className="-mt-1.5 text-caption leading-relaxed text-[var(--eh-text-muted)]">{decision.context}</p>}
+        {resolvedGate !== "handoff" && decision.brief && decision.brief.length > 0 && (
+          <ul className="flex list-disc flex-col gap-1 pl-4 text-caption leading-relaxed text-[var(--eh-text-muted)]">
+            {decision.brief.map((bullet, idx) => (
+              <li key={`${itemKey}-brief-${idx}`}>{bullet}</li>
+            ))}
+          </ul>
+        )}
+        {gateBody}
+        {holdWarning}
+        {xCards}
+        <div className="flex items-center justify-between gap-2 text-caption text-[var(--eh-text-faint)]">
+          <span>Or reply in the conversation</span>
+          {(asked ?? decision.asked) && <span>Asked {formatRelativeTime(asked ?? decision.asked)}</span>}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <Card
       elevated
@@ -918,44 +1005,13 @@ export function DecisionCard({
         </div>
 
         {/* Gate-specific Surface Layer */}
-        {isTier3
-          ? renderTier3ImpactAndHold()
-          : resolvedGate === "choose"
-            ? renderChooseBody()
-            : resolvedGate === "handoff"
-              ? renderHandoffBody()
-              : resolvedGate === "verify"
-                ? renderVerifyBody()
-                : renderApproveBody()}
+        {gateBody}
 
         {/* Tier 3 shortcut / early release feedback notice */}
-        {displayHoldWarning && (
-          <div
-            role="alert"
-            data-testid="tier3-hold-warning"
-            className="flex items-center gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)] px-3 py-2 text-caption font-medium text-[var(--eh-danger-text)]"
-          >
-            <Icon name="shield-alert" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{displayHoldWarning}</span>
-          </div>
-        )}
+        {holdWarning}
 
         {/* Interactive X Post Reply Cards */}
-        {xArtifacts.map((art) => (
-          <XReplyCard
-            key={`x-card-${art.id}`}
-            artifact={art}
-            compact={compact}
-            onOpenExternal={(url) => {
-              if (onOpenExternal) onOpenExternal(url);
-              else
-                getDesktopBridge()
-                  .shell.openExternal(url)
-                  .catch(() => undefined);
-            }}
-            onMarkPosted={onMarkXPosted}
-          />
-        ))}
+        {xCards}
       </CardBody>
 
       {/* Layer 2 Progressive Disclosure Footer */}
