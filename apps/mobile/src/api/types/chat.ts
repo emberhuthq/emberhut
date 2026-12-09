@@ -75,6 +75,14 @@ export interface ChatMsg {
   pinned?: boolean | null;
   /** Tasks the assistant proposed with this answer: cards to start or set aside. */
   proposals?: TaskProposal[] | null;
+  /** One-tap answers offered with this answer; shown only while it is the room's latest message. */
+  suggestedReplies?: SuggestedReply[] | null;
+}
+
+/** A one-tap answer under the assistant's reply: tapping it sends `message ?? label`. */
+export interface SuggestedReply {
+  label: string;
+  message?: string | null;
 }
 
 /** A task the assistant proposed under an answer. Nothing is made until it is started. */

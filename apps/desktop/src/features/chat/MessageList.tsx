@@ -37,6 +37,8 @@ export interface MessageListProps {
   onOpenTrace: (messageId: number) => void;
   onBranchAsTask?: (message: ChatMsg) => void;
   onExplainSimply?: (prompt: string) => void;
+  /** Sends a one-tap answer offered under the latest reply. */
+  onQuickReply?: (messageId: number, text: string) => void;
   onNavigate: (route: DesktopRoute) => void;
   onOpenExternal: (url: string) => void;
   onConnectHut: () => void;
@@ -76,6 +78,7 @@ export function MessageList({
   onOpenTrace,
   onBranchAsTask,
   onExplainSimply,
+  onQuickReply,
   onNavigate,
   onOpenExternal,
   onConnectHut,
@@ -247,6 +250,9 @@ export function MessageList({
   }
 
   const virtualItems = virtualizer.getVirtualItems();
+  // One-tap answers only ever show under the room's latest message, an answer, with nothing failed after it.
+  const last = messages[messages.length - 1];
+  const quickId = last && !last.mine && !last.event && last.suggestedReplies?.length && failedSends.length === 0 ? last.id : null;
   const renderBubble = (msg: ChatMsg) => (
     <MessageBubble
       message={msg}
@@ -265,6 +271,7 @@ export function MessageList({
       onOpenExternal={onOpenExternal}
       workedMs={workedById.get(msg.id) ?? null}
       roomId={roomId}
+      onQuickReply={onQuickReply && msg.id === quickId ? (text) => onQuickReply(msg.id, text) : undefined}
     />
   );
 

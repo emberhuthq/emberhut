@@ -302,6 +302,8 @@ export interface WorkspaceState {
 
   sendMessage: (roomId: number, overrideMode?: BusySendMode) => Promise<boolean>;
   sendPrompt: (roomId: number, text: string) => Promise<boolean>;
+  /** Hides a reply's one-tap answers at once, as one of them is sent. */
+  dropQuickReplies: (roomId: number, messageId: number) => void;
   retryFailedSend: (roomId: number, localId: string) => Promise<boolean>;
   dismissFailedSend: (roomId: number, localId: string) => void;
   interruptTurn: (roomId: number) => Promise<void>;
@@ -1627,14 +1629,24 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           });
           return true;
         }
-        if (s.state?.thread?.room === roomId) {
+        const mode = liveStore.getState().byRoom[roomId] || (s.state?.room === roomId && s.state.busy) ? s.busySendMode : undefined;
+        if (s.state?.thread?.room === roomId && mode !== "interrupt") {
           await client.steerThread(roomId, { text, files: [] });
         } else {
-          await client.postTalk({ room: roomId, text, files: [] });
+          await client.postTalk({ room: roomId, text, files: [], ...(mode ? { mode } : {}) });
         }
         await get().refreshRoomState(roomId);
         return true;
       },
+
+      dropQuickReplies: (roomId, messageId) =>
+        set((cur) => {
+          const drop = (msgs: ChatMsg[]) => msgs.map((m) => (m.id === messageId ? { ...m, suggestedReplies: null } : m));
+          return {
+            roomMessages: { ...cur.roomMessages, [roomId]: drop(cur.roomMessages[roomId] ?? []) },
+            state: cur.state && cur.state.room === roomId ? { ...cur.state, chat: drop(cur.state.chat) } : cur.state,
+          };
+        }),
 
       retryFailedSend: async (roomId, localId) => {
         const failed = (get().failedSends[roomId] ?? []).find((f) => f.localId === localId);

@@ -8,6 +8,7 @@ import { CHAT_PROSE, recapLabel } from "./agent/agentSurfaces.ts";
 import { RecapLine, WorkedRecap } from "./agent/ThreadMarks.tsx";
 import { MessageAttachments } from "./MessageAttachments.tsx";
 import { ProposalCards } from "./ProposalCards.tsx";
+import { QuickReplies } from "./QuickReplies.tsx";
 import { EventBatch } from "./EventBatch.tsx";
 import { isRollup } from "./eventRows.ts";
 import { buildExtraMessageMenuEntries, formatForPasting } from "./messageExtraActions.ts";
@@ -39,6 +40,8 @@ export interface MessageBubbleProps {
   workedMs?: number | null;
   /** The room it is in: its proposals are started and set aside there. */
   roomId?: number;
+  /** Set only on the room's latest message: sends one of its one-tap answers. */
+  onQuickReply?: (text: string) => void;
 }
 
 /** A chat turn: the assistant's 14/22 prose under a quiet mark · name · time header (with its "Worked for" recap inline), an r18 bubble for the user. */
@@ -59,6 +62,7 @@ export function MessageBubble({
   onOpenExternal,
   workedMs,
   roomId,
+  onQuickReply,
 }: MessageBubbleProps) {
   const store = useWorkspaceStoreApi();
   const issues = useWorkspace((s) => s.state?.issues);
@@ -451,6 +455,9 @@ export function MessageBubble({
           {sharedThreads}
           {roomId !== undefined && message.proposals?.length ? (
             <ProposalCards message={message} roomId={roomId} onNavigate={onNavigate} />
+          ) : null}
+          {onQuickReply && message.suggestedReplies?.length ? (
+            <QuickReplies replies={message.suggestedReplies} onPick={onQuickReply} />
           ) : null}
         </div>
 

@@ -140,6 +140,14 @@ export interface ChatMsg {
   xReplies?: TaskArtifact[] | null;
   /** Tasks the assistant proposed with this answer. */
   proposals?: TaskProposal[] | null;
+  /** One-tap answers offered with this answer; shown only while it is the room's latest message. */
+  suggestedReplies?: SuggestedReply[] | null;
+}
+
+/** A one-tap answer under the assistant's reply: tapping it sends `message ?? label`. */
+export interface SuggestedReply {
+  label: string;
+  message?: string | null;
 }
 
 /** A pinned message summary in a room, ordered newest-pinned first. */

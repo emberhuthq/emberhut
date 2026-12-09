@@ -409,6 +409,31 @@ export const PREVIEW_PROPOSAL_REPLY: ChatMsg = {
   ],
 };
 
+/** `?demo=quick-replies` (dev builds only): an older answer whose chips stay hidden, then a question with one-tap answers. */
+export const PREVIEW_QUICK_REPLIES: ChatMsg[] = [
+  {
+    id: 106,
+    mine: false,
+    time: "09:44",
+    at: "2026-12-03T06:44:00Z",
+    text: "The build is green. Want the changelog grouped by area?",
+    suggestedReplies: [{ label: "Yes" }, { label: "No" }],
+  },
+  { id: 107, mine: true, time: "09:45", at: "2026-12-03T06:45:00Z", text: "Yes" },
+  {
+    id: 108,
+    mine: false,
+    time: "09:46",
+    at: "2026-12-03T06:46:00Z",
+    text: "Grouped. The fix for the sign-in loop is ready too. **Ship it in today's build?**",
+    suggestedReplies: [
+      { label: "Yes, ship it" },
+      { label: "Not yet", message: "Not yet, hold it for the next build" },
+      { label: "Show me the diff first" },
+    ],
+  },
+];
+
 /** `?demo=question`: a task that asks the owner to pick between options. */
 export const PREVIEW_INLINE_QUESTION: WorkRow = {
   id: "task-7201",
@@ -549,6 +574,7 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
           ...(PREVIEW_MESSAGES_BY_ROOM[roomId] ?? []),
           ...(demoMode === "approval" && roomId === 1 ? [PREVIEW_RECAP_REPLY] : []),
           ...(import.meta.env.DEV && demoMode === "proposals" && roomId === 1 ? [PREVIEW_PROPOSAL_REPLY] : []),
+          ...(import.meta.env.DEV && demoMode === "quick-replies" && roomId === 1 ? PREVIEW_QUICK_REPLIES : []),
         ];
   const queuedMessages: ChatMsg[] =
     demoMode === "queue" && roomId === 1

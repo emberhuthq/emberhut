@@ -461,6 +461,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           onUnpin={(m) => unpin.mutate(m.id)}
           jumpTarget={jumpTarget}
           onStarter={setText}
+          onQuickReply={(words) => send(words, [])}
           taskStatus={taskStatus}
           keyboardOffset={tabBar}
           insets={{ top: topInset, bottom: bottomInset }}

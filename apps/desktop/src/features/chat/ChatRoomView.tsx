@@ -267,6 +267,15 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
                       });
                     });
                 }}
+                onQuickReply={(messageId, text) => {
+                  store.getState().dropQuickReplies(roomId, messageId);
+                  store
+                    .getState()
+                    .sendPrompt(roomId, text)
+                    .catch((err) => {
+                      pushToast({ title: "Could not send", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+                    });
+                }}
                 onNavigate={(target) => store.getState().navigate(target)}
                 onOpenExternal={onOpenExternal}
                 onConnectHut={() => store.getState().navigate({ kind: "connect" })}

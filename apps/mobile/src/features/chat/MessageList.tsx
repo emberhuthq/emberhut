@@ -26,6 +26,8 @@ import { isMessagePinned } from "./pinnedMessages";
 import { StreamingBubble } from "./StreamingBubble";
 import { fromNewest, isAway, isNewSend, newestOffset } from "./pinning";
 import { ProposalCards } from "./ProposalCards";
+import { QuickReplies } from "./QuickReplies";
+import { quickRepliesOf } from "./quickReplyChips";
 import { canQuoteMessage } from "./quoteSelection";
 import { buildRows, type Row } from "./rows";
 import { canSwipeReplyMessage } from "./swipeReply";
@@ -86,6 +88,8 @@ export interface MessageListProps {
   onUnpin?: (m: ChatMsg) => void;
   jumpTarget?: { id: number; seq: number } | null;
   onStarter: (text: string) => void;
+  /** Sends a one-tap answer offered under the newest reply. */
+  onQuickReply?: (text: string) => void;
   taskStatus: (id: number) => TaskStatus | undefined;
   /** How far the list's bottom sits above the screen's when the keyboard is down (the tab bar): the keyboard lifts the
    * newest messages by its height less this, together with the message box. */
@@ -355,6 +359,9 @@ export function MessageList(props: MessageListProps) {
     );
   }, [pendingJump, jumpIndexOf, hasEarlier, onLoadEarlier]);
 
+  // One-tap answers show only under the newest message, and hide the moment something of yours is on its way.
+  const quickId = quickRepliesOf(chat, pending !== undefined && !delivered)?.id ?? null;
+
   const renderItem = ({ item }: { item: Item }) => {
     switch (item.kind) {
       case "working":
@@ -435,6 +442,9 @@ export function MessageList(props: MessageListProps) {
             {!m.mine && m.proposals && m.proposals.length > 0 ? (
               <ProposalCards room={room} proposals={m.proposals} onOpenThread={props.onOpenThread} />
             ) : null}
+            {props.onQuickReply && m.id === quickId && m.suggestedReplies ? (
+              <QuickReplies replies={m.suggestedReplies} onPick={props.onQuickReply} />
+            ) : null}
           </View>
         );
         return <Animated.View entering={animateEnter ? FadeInDown.duration(200) : undefined}>{content}</Animated.View>;
@@ -487,7 +497,10 @@ export function MessageList(props: MessageListProps) {
       ]
     : [];
 
-  const listExtra = useMemo(() => ({ queuedIds: props.queuedIds, pinnedIds, highlightedId }), [props.queuedIds, pinnedIds, highlightedId]);
+  const listExtra = useMemo(
+    () => ({ queuedIds: props.queuedIds, pinnedIds, highlightedId, quickId }),
+    [props.queuedIds, pinnedIds, highlightedId, quickId],
+  );
 
   return (
     <View style={styles.fill}>
