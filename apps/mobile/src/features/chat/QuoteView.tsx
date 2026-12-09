@@ -13,19 +13,22 @@ export interface QuoteViewProps {
   onRemove?: () => void;
   removeLabel?: string;
   testID?: string;
+  /** Full width, growing with its comment: a sent bubble whose quotes carry comments. */
+  wide?: boolean;
 }
 
 const removeSize = 22;
 const removeSlop = slopFor(removeSize);
 
-/** Compact horizontal quote card with vertical bar, 3-line clamped excerpt, and bottom-left Reply pill. */
-export function QuoteView({ quote, onBubble = false, variant, onRemove, removeLabel, testID }: QuoteViewProps) {
+/** Compact quote card with vertical bar and clamped excerpt; under it the person's comment on it, or a Reply pill. */
+export function QuoteView({ quote, onBubble = false, variant, onRemove, removeLabel, testID, wide = false }: QuoteViewProps) {
   const { colors, radius } = useTheme();
   const resolvedVariant: QuoteCardVariant = variant ?? (onBubble ? "user-bubble" : "assistant");
   const cardSurface = quoteCardSurfaceStyle(colors, radius, resolvedVariant);
   const excerpt = quote.quoted ? quote.text.replace(/\s+/g, " ").trim() : "";
   const words = excerpt || plainText(quote.text).trim() || (quote.file ? quote.file.name : "");
   const isComposer = resolvedVariant === "composer";
+  const comment = quote.comment?.trim();
 
   return (
     <View
@@ -33,6 +36,7 @@ export function QuoteView({ quote, onBubble = false, variant, onRemove, removeLa
       style={[
         styles.card,
         isComposer ? styles.composerCard : styles.bubbleCard,
+        wide && styles.wideCard,
         {
           backgroundColor: cardSurface.backgroundColor,
           borderColor: cardSurface.borderColor,
@@ -43,25 +47,36 @@ export function QuoteView({ quote, onBubble = false, variant, onRemove, removeLa
     >
       <View style={[styles.bodyRow, onRemove ? styles.bodyWithRemove : undefined]}>
         <View style={[styles.bar, { backgroundColor: cardSurface.barColor }]} />
-        <Text variant="footnote" numberOfLines={3} ellipsizeMode="tail" style={[styles.excerpt, { color: cardSurface.textColor }]}>
+        <Text
+          variant="footnote"
+          numberOfLines={wide ? 2 : 3}
+          ellipsizeMode="tail"
+          style={[styles.excerpt, { color: cardSurface.textColor }]}
+        >
           {words}
         </Text>
       </View>
 
-      <View
-        testID="quote-card-pill"
-        style={[
-          styles.pill,
-          {
-            backgroundColor: cardSurface.pillBackgroundColor,
-            borderRadius: radius.pill,
-          },
-        ]}
-      >
-        <Text variant="caption" weight="500" style={{ color: cardSurface.textColor }}>
-          Reply
+      {comment ? (
+        <Text testID="quote-card-comment" variant="footnote" style={[styles.comment, { color: colors.text }]}>
+          {comment}
         </Text>
-      </View>
+      ) : wide ? null : (
+        <View
+          testID="quote-card-pill"
+          style={[
+            styles.pill,
+            {
+              backgroundColor: cardSurface.pillBackgroundColor,
+              borderRadius: radius.pill,
+            },
+          ]}
+        >
+          <Text variant="caption" weight="500" style={{ color: cardSurface.textColor }}>
+            Reply
+          </Text>
+        </View>
+      )}
 
       {onRemove && (
         <Pressable
@@ -98,6 +113,14 @@ const styles = StyleSheet.create({
   bubbleCard: {
     width: 146,
     height: 92,
+  },
+  wideCard: {
+    width: "100%",
+    height: "auto",
+    gap: 8,
+  },
+  comment: {
+    lineHeight: 18,
   },
   bodyRow: {
     flexDirection: "row",

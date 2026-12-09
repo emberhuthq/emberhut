@@ -60,6 +60,23 @@ function BubbleQuotesStrip({
 }) {
   const { spacing } = useTheme();
   if (quotes.length === 0) return null;
+  // Quotes that carry comments stack full width, each comment under its own excerpt.
+  if (quotes.some((quote) => quote.comment)) {
+    return (
+      <View testID="bubble-quotes-stack" style={{ gap: spacing.sm }}>
+        {quotes.map((quote, index) => (
+          <Pressable
+            key={`${quote.id}-${index}`}
+            onPress={onQuote ? () => onQuote(quote.id) : undefined}
+            accessibilityRole={onQuote ? "button" : undefined}
+            accessibilityHint="Shows the message it replies to"
+          >
+            <QuoteView quote={quote} onBubble={onBubble} wide />
+          </Pressable>
+        ))}
+      </View>
+    );
+  }
   if (quotes.length === 1) {
     const quote = quotes[0]!;
     return (

@@ -100,6 +100,12 @@ describe("quoteSelection", () => {
     expect(trimmed[1]?.id).toBe(11);
 
     expect(quotesToWire([])).toEqual({});
+    expect(
+      quotesToWire([
+        { ...q1, comment: "  why?  " },
+        { ...q3, comment: "   " },
+      ]).quotes,
+    ).toEqual([{ messageId: 10, excerpt: "First parent", comment: "why?" }, { messageId: 11 }]);
     expect(quotesToWire(stack.slice(0, 3))).toEqual({
       replyTo: 10,
       replyQuote: "First parent",

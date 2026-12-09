@@ -84,9 +84,11 @@ export function quotesToWire(quotes: readonly ChatQuote[]): {
   }
   const wireQuotes: QuoteInput[] = bounded.map((q) => {
     const excerpt = q.quoted ? normalizeQuoteExcerpt(q.text) : null;
+    const comment = q.comment?.trim();
     return {
       messageId: q.id,
       ...(excerpt ? { excerpt } : {}),
+      ...(comment ? { comment } : {}),
     };
   });
   const first = wireQuotes[0]!;

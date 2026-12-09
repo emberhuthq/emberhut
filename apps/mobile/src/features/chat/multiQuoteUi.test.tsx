@@ -209,4 +209,28 @@ describe("Mobile multi-quote Composer and Bubble rendering", () => {
     expect(assistantHtml).toContain("Clause X");
     expect(assistantHtml).toContain("Clause Y");
   });
+
+  it("stacks commented quotes on a sent bubble, each comment under its own excerpt", () => {
+    const html = renderToStaticMarkup(
+      <UserBubble
+        text=""
+        quotes={[
+          { id: 5, mine: false, text: "Ship on Friday", quoted: true, comment: "why not Thursday?" },
+          { id: 5, mine: false, text: "Write the docs", quoted: true },
+        ]}
+        onLink={vi.fn()}
+        onQuote={vi.fn()}
+      />,
+    );
+    expect(html).toContain('data-testid="bubble-quotes-stack"');
+    expect(html).not.toContain('data-testid="bubble-quotes-scroll"');
+    expect(html).not.toContain('data-testid="quote-card-pill"');
+    const first = html.indexOf("Ship on Friday");
+    const comment = html.indexOf("why not Thursday?");
+    const second = html.indexOf("Write the docs");
+    expect(first).toBeGreaterThan(-1);
+    expect(comment).toBeGreaterThan(first);
+    expect(second).toBeGreaterThan(comment);
+    expect(html.match(/why not Thursday\?/g)).toHaveLength(1);
+  });
 });

@@ -37,6 +37,8 @@ export interface ChatQuote {
   file?: ChatFile | null;
   /** True when `text` is a user-selected excerpt rather than an auto-truncated preview of the whole message. */
   quoted?: boolean;
+  /** What the person said about this quote in particular (absent for a bare quote). */
+  comment?: string | null;
 }
 
 /** One quote reference sent when attaching quotes to a message. */
@@ -44,6 +46,8 @@ export interface QuoteInput {
   messageId: number;
   /** Optional exact excerpt from the referenced message (trimmed; at most 1 000 characters). */
   excerpt?: string;
+  /** Optional comment on this quote in particular (trimmed; at most 4 000 characters). */
+  comment?: string;
 }
 
 export interface ChatMsg {
