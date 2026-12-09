@@ -556,9 +556,47 @@ impl Guard {
                 }
                 if job {
                     self.grant_job(task, &how, Some(now)).await?;
+                    // One job, one OK: a card whose words name a push, merge or deploy covers
+                    // that step too, not only the job's other steps.
+                    if let Some(words) = question
+                        .as_deref()
+                        .and_then(|q| emberhut_core::guard::outward::card_names(q, choice))
+                    {
+                        self.card_names_outward(task, choice, &words, now).await?;
+                    }
                 }
             }
         }
+        Ok(())
+    }
+
+    /// The owner's yes on a card whose words name an outward step (`words`): their OK for the
+    /// task's push, merge and deploy steps, kept until the task is closed
+    /// ([`Self::outward_ended`]), and said on the task.
+    async fn card_names_outward(
+        &self,
+        task: TaskId,
+        choice: &str,
+        words: &str,
+        now: Timestamp,
+    ) -> Result<(), super::GuardError> {
+        let short: String = choice.chars().take(80).collect();
+        let ellipsis = if short.len() < choice.len() {
+            "…"
+        } else {
+            ""
+        };
+        let how = format!("your {short}{ellipsis} at {} (\"{words}\")", self.hhmm(now));
+        self.outward_ok(task, &how).await?;
+        self.inner
+            .tasks
+            .note(
+                task,
+                Who::Assistant,
+                &format!("Push, merge and deploy OK'd ({how}): the card's words name it"),
+                false,
+            )
+            .await?;
         Ok(())
     }
 

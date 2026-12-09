@@ -1,12 +1,14 @@
 //! Outward steps of a lead: held until the owner's words cover them (their request naming the
-//! step, their OK relayed or tapped), or let through in a repository the installation always
-//! lets through; the OK ends with the job.
+//! step, their OK relayed or tapped, a tapped card whose words name it), or let through in a
+//! repository the installation always lets through; the OK ends with the job.
 
 use std::sync::Arc;
 
 use emberhut_core::RoomId;
-use emberhut_core::task::{Status, TaskChange, Who};
+use emberhut_core::task::ask::OptionIn;
+use emberhut_core::task::{Status, TaskChange, TaskId, Who};
 use emberhut_server::services::guard::{GuardConfig, NoJudge};
+use emberhut_server::services::tasks::AskInput;
 
 use crate::guard_common::{FakeJudge, FakeRemotes, guard_app, say, task};
 
@@ -182,4 +184,134 @@ async fn with_no_judge_a_command_the_rules_cannot_read_asks_the_owner() {
             .unwrap(),
         None
     );
+}
+
+/// The worker's card on `task` asking `question` with `options`, answered `choice` by the owner.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a failure here fails the test that called it"
+)]
+async fn tapped(
+    app: &crate::common::TestApp,
+    task: TaskId,
+    question: &str,
+    options: &[&str],
+    choice: &str,
+) {
+    let card = AskInput {
+        question: question.to_owned(),
+        options: options
+            .iter()
+            .map(|option| OptionIn::Plain((*option).to_owned()))
+            .collect(),
+        action: Some("Pick one".to_owned()),
+        ..AskInput::default()
+    };
+    app.state
+        .tasks()
+        .ask(task, card, Who::Worker)
+        .await
+        .unwrap();
+    app.state.tasks().decide(task, choice).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_tapped_card_whose_words_name_the_push_covers_it_until_the_job_ends() {
+    let app = guard_app(
+        Arc::new(NoJudge),
+        Arc::new(FakeRemotes(Vec::new())),
+        GuardConfig::default(),
+    )
+    .await;
+    let guard = app.state.guard();
+
+    // The owner's request named no push; the worker asks, and the option the owner taps says
+    // "then push and finish": that one OK is the job's, the push included.
+    let asked = say(
+        &app,
+        RoomId::MAIN,
+        true,
+        "redesign the blog for reading papers",
+    )
+    .await;
+    let site = task(&app, "the blog redesign", Some(asked)).await;
+    assert_eq!(guard.covered_by(site).await.unwrap(), None);
+    let yes = "Yes: add an allow entry for the public name to the guard's rules, re-run the \
+               checks, then push and finish";
+    tapped(
+        &app,
+        site,
+        "Allow only the exact public name, so the guard still catches the rest. This changes \
+         your guard's rules, so it needs your own OK.",
+        &[yes, "No: keep the name out of the site"],
+        yes,
+    )
+    .await;
+    let covered = guard.covered_by(site).await.unwrap().unwrap();
+    assert!(
+        covered.starts_with("your Yes: add an allow entry"),
+        "{covered}"
+    );
+    assert!(covered.ends_with("(\"push\")"), "{covered}");
+    assert_eq!(
+        guard
+            .hold_outward(site, "cd /tmp && git push origin main", "/")
+            .await
+            .unwrap(),
+        None,
+        "no second card for the push"
+    );
+    let history = app.state.tasks().history_of(site).await.unwrap();
+    assert!(
+        history.iter().any(|h| h
+            .text
+            .starts_with("Push, merge and deploy OK'd (your Yes: add")),
+        "{history:?}"
+    );
+
+    // A card that only mentions a push in passing, answered yes: the job's grant, not the push.
+    let tidy = task(&app, "the previews' tidy-up", None).await;
+    tapped(
+        &app,
+        tidy,
+        "I pushed the branch. Clean up the old previews?",
+        &["Yes", "No"],
+        "Yes",
+    )
+    .await;
+    assert!(guard.job_grant(tidy).await.unwrap().is_some());
+    assert_eq!(guard.covered_by(tidy).await.unwrap(), None);
+    assert!(
+        guard
+            .hold_outward(tidy, "cd /tmp && git push", "/")
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    // A card asking for the push, answered yes, covers it too.
+    let ship = task(&app, "the release", None).await;
+    tapped(
+        &app,
+        ship,
+        "Push it to main now?",
+        &["Yes", "Not yet"],
+        "Yes",
+    )
+    .await;
+    assert!(guard.covered_by(ship).await.unwrap().is_some());
+
+    // The OK ends with the job: closed and reopened, it asks again.
+    app.state
+        .tasks()
+        .update(site, TaskChange::status(Status::Done), Who::Worker, None)
+        .await
+        .unwrap();
+    guard.outward_ended(site).await.unwrap();
+    app.state
+        .tasks()
+        .update(site, TaskChange::status(Status::Todo), Who::Person, None)
+        .await
+        .unwrap();
+    assert_eq!(guard.covered_by(site).await.unwrap(), None);
 }

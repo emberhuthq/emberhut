@@ -646,13 +646,38 @@ How you work:
         self.start_inner(id, resume_with, false).await
     }
 
-    /// Starts the worker on a task now, enforcing `max_working` concurrency limits when set.
+    /// Starts the worker on a task now, enforcing `max_working` concurrency limits when set,
+    /// with the message queued for it (the owner's answer), when one is: taken now, put back if
+    /// the start fails, so the task never runs once without it and then again with it.
     ///
     /// # Errors
     ///
     /// [`WorkerError::Refused`] when the task cannot start or worker slots are at capacity.
     pub async fn start_capped(&self, id: TaskId) -> Result<(), WorkerError> {
-        self.start_inner(id, None, true).await
+        self.start_queued(id, true).await
+    }
+
+    /// Starts the worker on `id` with its queued message, taken now, when it has one: a start
+    /// that left it queued would run the task once without it (the owner's answer, a new
+    /// brief) and then again with it. A start that fails puts the message back. A task whose
+    /// worker runs keeps its message for that worker's end.
+    async fn start_queued(&self, id: TaskId, respect_cap: bool) -> Result<(), WorkerError> {
+        if self.is_running(id) {
+            return self.start_inner(id, None, respect_cap).await;
+        }
+        let next = self.inner.db.take_next(id).await?;
+        match self.start_inner(id, next.clone(), respect_cap).await {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if let Some(next) = next {
+                    self.inner
+                        .store
+                        .queue_next(id, &next, false, self.now())
+                        .await?;
+                }
+                Err(error)
+            }
+        }
     }
 
     async fn start_inner(
@@ -1447,7 +1472,7 @@ How you work:
                 }
             }));
         }
-        match self.start_inner(id, None, true).await {
+        match self.start_queued(id, true).await {
             Ok(()) => KickoffOutcome::Started,
             Err(error) => {
                 tracing::info!(%error, task = id.get(), "immediate worker kickoff deferred");

@@ -1,7 +1,8 @@
 //! Outward steps (push, merge, PR, release, deploy, a service restart) of workers and ultra
 //! runs' leads. One goes through when the owner's request for the task (or its parent) names
-//! it, when their OK for the task's outward steps was given (relayed by the assistant, or their
-//! Go ahead on the outward card), or when every repository it touches is one the installation
+//! it, when their OK for the task's outward steps was given (relayed by the assistant, their
+//! Go ahead on the outward card, or their yes on any card of the task whose words name the step:
+//! one job, one OK), or when every repository it touches is one the installation
 //! lets through ([`super::GuardConfig::always_merge`]). Otherwise the server asks the owner
 //! itself; the lead is told to wait ([`emberhut_core::guard::outward::WAITS`]).
 //!

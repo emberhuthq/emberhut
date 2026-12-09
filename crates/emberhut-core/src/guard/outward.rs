@@ -256,6 +256,34 @@ pub fn named(text: &str) -> Option<String> {
     None
 }
 
+/// What an answered card's words name of an outward step, for a choice that OKs the card: the
+/// words of the option the owner chose ([`named`]: "Yes: add the allow entry, then push and
+/// finish"), else a question of the card asking for that step ("Push it to main now?"), read
+/// as [`named`] reads (no no, wait or condition in it). A step a card only mentions in passing
+/// ("I pushed the branch. Clean up the old previews?") is no OK for it; in doubt it's none.
+#[must_use]
+pub fn card_names(question: &str, choice: &str) -> Option<String> {
+    named(choice).or_else(|| asked_for(question))
+}
+
+/// The words naming an outward step in a question of `text` that asks for it.
+fn asked_for(text: &str) -> Option<String> {
+    let names = NAMES.as_ref()?;
+    let sentences = SENTENCES.as_ref()?;
+    for sentence in sentences.find_iter(text) {
+        let sentence = sentence.as_str();
+        let words = super::go::words(sentence);
+        let asks = sentence.contains('?') || sentence.contains('؟') || is(&ASKS, &words);
+        if !asks || words.is_empty() || is(&NOT, &words) {
+            continue;
+        }
+        if let Some(found) = names.find(&words) {
+            return Some(found.as_str().to_owned());
+        }
+    }
+    None
+}
+
 /// A repository's `owner/name` from its address (`git@github.com:o/n.git`, a URL, `o/n`).
 #[must_use]
 pub fn repo_name(text: &str) -> Option<String> {

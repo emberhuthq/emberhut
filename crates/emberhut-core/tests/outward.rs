@@ -600,6 +600,44 @@ fn the_owners_words_name_an_outward_step_unless_they_say_no() {
 }
 
 #[test]
+fn an_answered_card_names_the_step_its_chosen_words_or_its_question_ask_for() {
+    // The option the owner chose says it.
+    assert_eq!(
+        outward::card_names(
+            "Allow only the exact public name? This changes your guard's rules.",
+            "Yes: add an allow entry for \"Ann Lee\" to ~/.config/guard/rules.toml, re-run the \
+             checks, then push and finish"
+        )
+        .as_deref(),
+        Some("push")
+    );
+    // The card asks for it, and the owner says yes.
+    assert_eq!(
+        outward::card_names("Push the redesign to main now?", "Yes").as_deref(),
+        Some("push")
+    );
+    assert_eq!(
+        outward::card_names("Ready to ship. Should I deploy it?", "Go ahead").as_deref(),
+        Some("deploy")
+    );
+    // Mentioned in passing, asked with a wait or a condition, or chosen with a no: none.
+    for (question, choice) in [
+        ("I pushed the branch. Clean up the old previews?", "Yes"),
+        ("Should I push now, or wait for your review?", "Yes"),
+        ("Merge it if the checks pass?", "Yes"),
+        ("Which colour?", "Saffron"),
+        ("Which colour?", "Saffron, but don't push yet"),
+        ("", "Yes"),
+    ] {
+        assert_eq!(
+            outward::card_names(question, choice),
+            None,
+            "{question} / {choice}"
+        );
+    }
+}
+
+#[test]
 fn a_no_a_wait_a_condition_or_a_question_names_no_outward_step() {
     for said in [
         "Don\u{2019}t merge it yet",
