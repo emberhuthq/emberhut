@@ -12,9 +12,10 @@ import { parseDeepLink, type DesktopRoute } from "./routes.ts";
 import { TitleBar, type AppRoute } from "./TitleBar.tsx";
 import { WorkspaceShell } from "./WorkspaceShell.tsx";
 
-const LazyDesignSystemGallery = lazy(() =>
-  import("@/features/gallery/DesignSystemGallery.tsx").then((m) => ({ default: m.DesignSystemGallery })),
-);
+// Dev-only: production builds drop the gallery chunk entirely.
+const LazyDesignSystemGallery = import.meta.env.DEV
+  ? lazy(() => import("@/features/gallery/DesignSystemGallery.tsx").then((m) => ({ default: m.DesignSystemGallery })))
+  : null;
 const LazyConnectScreen = lazy(() => import("./ConnectScreen.tsx").then((m) => ({ default: m.ConnectScreen })));
 
 interface StartupParams {
@@ -90,7 +91,7 @@ function AppInner({ startup }: { startup: StartupParams }) {
   });
   const [platformResolved, setPlatformResolved] = useState(false);
 
-  const devToolsEnabled = Boolean(platform.devToolsEnabled || (import.meta.env.DEV && !platform.isElectron));
+  const devToolsEnabled = LazyDesignSystemGallery !== null && Boolean(platform.devToolsEnabled || !platform.isElectron);
 
   useEffect(() => {
     let active = true;
@@ -495,7 +496,7 @@ function AppInner({ startup }: { startup: StartupParams }) {
             </div>
           }
         >
-          {route.kind === "gallery" && devToolsEnabled && <LazyDesignSystemGallery />}
+          {route.kind === "gallery" && devToolsEnabled && LazyDesignSystemGallery && <LazyDesignSystemGallery />}
           {route.kind === "connect" && (
             <LazyConnectScreen
               initialServerUrl={hutStatus?.url ?? "http://127.0.0.1:18990"}

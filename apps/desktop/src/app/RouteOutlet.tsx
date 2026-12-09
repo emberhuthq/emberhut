@@ -7,9 +7,10 @@ import { PhasePlaceholderView } from "@/features/shell/PhasePlaceholderView.tsx"
 import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
-const LazyDesignSystemGallery = lazy(() =>
-  import("@/features/gallery/DesignSystemGallery.tsx").then((m) => ({ default: m.DesignSystemGallery })),
-);
+// Dev-only: production builds drop the gallery chunk entirely.
+const LazyDesignSystemGallery = import.meta.env.DEV
+  ? lazy(() => import("@/features/gallery/DesignSystemGallery.tsx").then((m) => ({ default: m.DesignSystemGallery })))
+  : null;
 const LazyConnectScreen = lazy(() => import("./ConnectScreen.tsx").then((m) => ({ default: m.ConnectScreen })));
 
 function RouteLoadingFallback() {
@@ -52,7 +53,7 @@ export function RouteOutlet({
   let view: React.ReactNode;
   switch (route.kind) {
     case "gallery":
-      view = <LazyDesignSystemGallery />;
+      view = LazyDesignSystemGallery ? <LazyDesignSystemGallery /> : <PhasePlaceholderView route={route} />;
       break;
 
     case "connect":
