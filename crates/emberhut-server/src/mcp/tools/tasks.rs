@@ -332,7 +332,8 @@ pub(crate) struct TaskCreateArgs {
     /// A finding's: the task that fixes it.
     #[garde(skip)]
     fixed_by: Option<i64>,
-    /// Done elsewhere: you only keep its status, no worker takes it. Subtasks inherit it.
+    /// Done outside Emberhut: you only keep its status, no worker takes it. Subtasks inherit
+    /// it. Not for a task you hand to a session: the session linked to it already holds it.
     #[garde(skip)]
     tracked: Option<bool>,
     /// Its count so far ("4" of 12 episodes).
@@ -550,7 +551,7 @@ pub(crate) struct TaskUpdateArgs {
     #[serde(default, deserialize_with = "patch")]
     #[garde(skip)]
     fixed_by: Option<Option<i64>>,
-    /// Done elsewhere; subtasks follow.
+    /// Done outside Emberhut; subtasks follow. A session linked to a task already holds it.
     #[garde(skip)]
     tracked: Option<bool>,
     /// Its count so far (reaching its total finishes it).

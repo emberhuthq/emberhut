@@ -21407,6 +21407,146 @@
           }
         }
       },
+      "Execution": {
+        "type": "object",
+        "description": "One piece of work going on, waiting on the person, or just finished.",
+        "required": [
+          "id",
+          "policy",
+          "state",
+          "room",
+          "title",
+          "updated"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id in the list: `task:<id>`, or `session:<id>` for a session no listed task covers."
+          },
+          "policy": {
+            "$ref": "#/components/schemas/ExecutionPolicy",
+            "description": "The rules it runs under."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ExecutionState",
+            "description": "Where it stands."
+          },
+          "task": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskId",
+                "description": "Its task (for a session, the first it works on)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its task's key (`T-12`)."
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionId",
+                "description": "The session doing it (`r-…`, or `w-<task>` for a worker), when one is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The room it belongs to: the room its task's thread sits in, else its project's room,\nelse Main; a session's own room otherwise."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          },
+          "step": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is on now: its plan's current step, else its session's live line."
+          },
+          "machine": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MachineId",
+                "description": "The machine it runs on."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That machine in words."
+          },
+          "planDone": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Its plan's steps done.",
+            "minimum": 0
+          },
+          "planTotal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Its plan's steps counted (none: no plan).",
+            "minimum": 0
+          },
+          "since": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "Since when its state holds."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When it last changed."
+          }
+        }
+      },
+      "ExecutionPolicy": {
+        "type": "string",
+        "description": "One of: guarded, coding, direct. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "guarded",
+          "coding",
+          "direct"
+        ]
+      },
+      "ExecutionState": {
+        "type": "string",
+        "description": "One of: running, queued, waiting, finished. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "running",
+          "queued",
+          "waiting",
+          "finished"
+        ]
+      },
       "Exemption": {
         "type": "object",
         "description": "A kind of an agent's steps that needs no approval for targets matching a pattern, whatever\nthe kind's policy says. A target is what the step reaches: `owner/repo:branch` for a push\nor a merge into a branch, `METHOD host/path` for an HTTP write (then its body, JSON keys\nsorted, when the command holds all of it), a page's address without\nits scheme for a final click. `*` stands for any run of characters; letters match in\neither case. The fixed core's kinds are never exempt.",
@@ -35848,6 +35988,13 @@
               "$ref": "#/components/schemas/AgentNow"
             },
             "description": "Every agent working now across the person's tasks."
+          },
+          "executions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Execution"
+            },
+            "description": "The work going on, every room's, as one list: each task with something live on it and\neach live session no such task covers, a session linked to a task folded into its\ntask's entry; under way first, then waiting on the person, then just finished. The apps'\nlive pill and each room's island read it. Older servers don't send it."
           },
           "mySessions": {
             "type": "array",

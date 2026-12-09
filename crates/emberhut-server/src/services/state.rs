@@ -312,10 +312,15 @@ impl StateService {
     ///
     /// [`StateError`] when a store fails.
     pub async fn state(&self, room: RoomId) -> Result<State, StateError> {
+        // Boxed: the state's own future is large, and many callers await it.
+        Box::pin(self.build(room)).await
+    }
+
+    /// [`Self::state`]'s work.
+    async fn build(&self, room: RoomId) -> Result<State, StateError> {
         let now = self.clock.now();
         let (snapshot, mut chat) = self.load_chat(room, now).await?;
         let unread = snapshot.current_unread > 0;
-        let earlier = snapshot.earlier;
         let live = self.live.now(room);
         let threads = self.sections.threads.recent().await?;
         let followed = self.sections.threads.followed().await?;
@@ -332,7 +337,8 @@ impl StateService {
         let show_context_indicator = self.sections.room_context.show_indicator().await?;
         let live_busy =
             live.is_some() || !queued.is_empty() || thread.as_ref().is_some_and(|t| t.running);
-        let push = self.push_ready().await;
+        let (sessions, my_sessions, executions) =
+            Box::pin(self.load_sessions(&plan.issues, now)).await?;
         Ok(State {
             room: room_to_api(room),
             rooms: rows,
@@ -342,11 +348,12 @@ impl StateService {
             unread,
             pending: u32::try_from(self.sections.wake.pending().await?).unwrap_or(u32::MAX),
             chat,
-            earlier,
+            earlier: snapshot.earlier,
             issues: plan.issues,
             working,
             agents_now: self.sections.workers.agents_now().await?,
-            sessions: self.sections.runners.state_sessions().await?,
+            executions,
+            sessions,
             today: plan.today,
             projects: plan.projects,
             goals: plan.goals,
@@ -363,7 +370,7 @@ impl StateService {
                 .filter(|prefs| !prefs.is_default())
                 .map(prefs_to_api),
             auth: Some(self.auth_info().await?),
-            push,
+            push: self.push_ready().await,
             builds: Some(self.sections.builds.latest().await?),
             threads,
             followed,
@@ -380,7 +387,7 @@ impl StateService {
             did: self.did(now).await?,
             awareness: self.sections.awareness.sources(now).await?,
             context_at: self.sections.context.context_at().await?,
-            my_sessions: self.sections.runners.my_sessions().await?,
+            my_sessions,
             machines: self.machine_errors(),
             accounts: self.sections.accounts.all().await?,
             usage: self.sections.accounts.usage_card().await?,
@@ -409,6 +416,31 @@ impl StateService {
             room_context,
             show_context_indicator: Some(show_context_indicator),
         })
+    }
+
+    /// The runners' sessions (`sessions`, `mySessions`) and the work going on as one list
+    /// (`executions`, ADR 0044) over them and `issues`.
+    async fn load_sessions(
+        &self,
+        issues: &[api::tasks::Issue],
+        now: jiff::Timestamp,
+    ) -> Result<
+        (
+            Vec<api::work::RunnerSession>,
+            Vec<api::work::RunnerSession>,
+            Vec<api::execution::Execution>,
+        ),
+        StateError,
+    > {
+        let sessions = self.sections.runners.state_sessions().await?;
+        let my_sessions = self.sections.runners.my_sessions().await?;
+        let executions = crate::services::executions::executions(
+            issues,
+            sessions.iter().chain(&my_sessions),
+            &self.rooms.list().await?,
+            now,
+        );
+        Ok((sessions, my_sessions, executions))
     }
 
     async fn load_chat(

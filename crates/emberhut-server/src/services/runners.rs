@@ -809,12 +809,18 @@ impl RunnerService {
                     "a runner session's task could not be found or made"
                 ),
             }
-        } else if self.threads.get().is_some()
-            && let Ok(linked) = self.parts.tasks.session_tasks(&id).await
+        } else if let Ok(linked) = self.parts.tasks.session_tasks(&id).await
             && let Some(&task) = linked.first()
         {
-            self.mirror_session_turn(machine, &id, &thread, task, &kind, turn, at)
+            // Without plans no session is linked or given a task here, but one already linked
+            // (by `thread_start`, or while plans were on) still works for its task: its turns
+            // are the task's runs, so the task shows running while it works (ADR 0044).
+            self.keep_turn(machine, &id, &thread, task, false, &kind, turn)
                 .await;
+            if self.threads.get().is_some() {
+                self.mirror_session_turn(machine, &id, &thread, task, &kind, turn, at)
+                    .await;
+            }
         }
         if let Some(end) = end {
             self.tell_end(&end, &working_on).await;

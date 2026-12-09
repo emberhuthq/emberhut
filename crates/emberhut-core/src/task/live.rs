@@ -200,6 +200,10 @@ pub struct Live {
     pub blocked: bool,
     /// Stalled, its assistant woken for it, and still nothing run [`ALARM_AFTER`] later.
     pub alarm: bool,
+    /// What does its work when no turn of its own runs: its task's marker (`watch:<id>`,
+    /// `unit:<name>`). Never set while a run of its own is live: a session or a worker at work
+    /// on the task is what the task shows, whatever marker it carries.
+    pub runner: Option<String>,
 }
 
 impl Live {
@@ -217,6 +221,7 @@ impl Live {
             waiting_on: None,
             blocked: false,
             alarm: false,
+            runner: None,
         }
     }
 }
@@ -288,6 +293,7 @@ pub fn waiting_on(text: &str) -> Option<String> {
 /// not work a unit or a watch does (`runner`). Tracked work (done elsewhere) stays quiet,
 /// unless its `last` run was a runner session's turn that ended ([`ran_in_a_session`]): then
 /// the work was done here after all, and a task left open after it is the assistant's to close.
+/// (A watch or a unit keeps carrying its task after a session's turn ends, so it stays quiet.)
 #[must_use]
 pub fn wakes_on_stall(task: &Task, last: Option<&Run>) -> bool {
     task.owner == Owner::Assistant
@@ -693,11 +699,15 @@ pub fn live_of(
     if task.status == Status::Waiting || task.action.is_some() {
         return Live {
             last: last_out,
+            runner: task.runner.clone(),
             ..Live::bare(LiveState::Waiting)
         };
     }
     if task.status == Status::Todo {
-        return Live::bare(LiveState::Todo);
+        return Live {
+            runner: task.runner.clone(),
+            ..Live::bare(LiveState::Todo)
+        };
     }
     if let Some(until) = &task.parked_until
         && until.as_str() > now.to_string().as_str()
@@ -705,6 +715,7 @@ pub fn live_of(
         return Live {
             until: Some(until.clone()),
             last: last_out,
+            runner: task.runner.clone(),
             ..Live::bare(LiveState::Parked)
         };
     }
@@ -714,10 +725,13 @@ pub fn live_of(
         return Live {
             by: Some(parent.id),
             last: last_out,
+            runner: task.runner.clone(),
             ..Live::bare(LiveState::Held)
         };
     }
-    between_or_stalled(task, last, last_out, now, stall_after, worked)
+    let mut live = between_or_stalled(task, last, last_out, now, stall_after, worked);
+    live.runner.clone_from(&task.runner);
+    live
 }
 
 /// [`live_of`]'s last case: an open task with nothing running and nothing asked is stalled;
@@ -1092,6 +1106,34 @@ mod tests {
             assert_eq!(live.state, LiveState::Stalled, "still stalled: {other:?}");
             assert!(!live.alarm, "{other:?}");
         }
+    }
+
+    #[test]
+    fn a_live_session_wins_over_a_watch_marker() {
+        let now = minutes(10);
+        let mut t = task(1);
+        t.status = Status::Working;
+        t.runner = Some("watch:3".to_owned());
+        // A runner session at work on the watched task: the task runs, on that session.
+        let open = run(true, false);
+        let live = live_of(&t, Some(&open), None, None, now, Some(STALL_AFTER), None);
+        assert_eq!(live.state, LiveState::Running);
+        assert_eq!(live.run.as_ref().map(|r| r.thread.as_str()), Some("r-1"));
+        assert_eq!(live.runner, None, "never masked by the marker");
+        // Its worker's unit at work: the same.
+        let mut unit = t.clone();
+        unit.worker = Some("emberhut-worker-1".to_owned());
+        let working = live_of(&unit, None, None, None, now, Some(STALL_AFTER), None);
+        assert_eq!(working.state, LiveState::Running);
+        assert_eq!(working.runner, None);
+        // Nothing of its own runs: the marker says what carries it.
+        let quiet = live_of(&t, None, None, None, now, Some(STALL_AFTER), None);
+        assert_eq!(quiet.runner.as_deref(), Some("watch:3"));
+        assert_ne!(quiet.state, LiveState::Running);
+        t.status = Status::Waiting;
+        let asks = live_of(&t, None, None, None, now, Some(STALL_AFTER), None);
+        assert_eq!(asks.state, LiveState::Waiting);
+        assert_eq!(asks.runner.as_deref(), Some("watch:3"));
     }
 
     #[test]

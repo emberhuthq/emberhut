@@ -640,8 +640,8 @@ How you work:
     ///
     /// # Errors
     ///
-    /// [`WorkerError::Refused`] when the task can't have a worker (tracked work, no brief,
-    /// pinned hut offline, no CLI here, it couldn't start).
+    /// [`WorkerError::Refused`] when the task can't have a worker (tracked work, a runner
+    /// session holds it, no brief, pinned hut offline, no CLI here, it couldn't start).
     pub async fn start(&self, id: TaskId, resume_with: Option<String>) -> Result<(), WorkerError> {
         self.start_inner(id, resume_with, false).await
     }
@@ -665,6 +665,14 @@ How you work:
         if t.tracked {
             return Err(WorkerError::Refused(format!(
                 "{} is tracked work (done elsewhere), not a worker's job",
+                t.key()
+            )));
+        }
+        // One task, one live session (ADR 0044): a runner session linked to the task holds it,
+        // so neither `task_work` nor an answer's resume starts a second engine on it.
+        if !emberhut_core::execution::worker_may_take(t.tracked, self.session_owns(id).await?) {
+            return Err(WorkerError::Refused(format!(
+                "{} is worked by a runner session: send to that session instead",
                 t.key()
             )));
         }

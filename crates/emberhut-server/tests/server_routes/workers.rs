@@ -334,7 +334,9 @@ async fn the_tick_gives_no_worker_to_a_task_a_runner_session_works_on() {
 }
 
 #[tokio::test]
-async fn a_worker_that_stops_beside_a_runner_session_asks_the_owner_nothing() {
+async fn a_worker_never_starts_beside_a_runner_session() {
+    // One task, one live session (ADR 0044): the session linked to the task holds it, so an
+    // explicit start is refused instead of putting a second agent on the same work.
     let cli = answering_cli("A runner session already works on this; I changed nothing.");
     let app = worker_app(&cli).await;
     let task = assistant_task(&app, "the deploy notes", false).await;
@@ -343,8 +345,15 @@ async fn a_worker_that_stops_beside_a_runner_session_asks_the_owner_nothing() {
         .link_session(&[task], "r-5e6f7a8b", "pc")
         .await
         .unwrap();
-    app.state.tasks().start_worker(task).await.unwrap();
-    until_ended(&app, task).await;
+    let refused = app.state.tasks().start_worker(task).await.unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("worked by a runner session: send to that session instead"),
+        "{refused}"
+    );
+    assert!(cli.launches().is_empty(), "no second agent on the task");
+    assert!(!app.state.workers().is_running(task));
 
     let issue = app.state.tasks().issue(task).await.unwrap().unwrap();
     assert_ne!(
@@ -353,12 +362,6 @@ async fn a_worker_that_stops_beside_a_runner_session_asks_the_owner_nothing() {
         "no Try again? card"
     );
     let history = app.state.tasks().history_of(task).await.unwrap();
-    assert!(
-        history.iter().any(|h| h
-            .text
-            .starts_with("A worker started on it while a runner session works on it")),
-        "{history:?}"
-    );
     assert!(
         !history.iter().any(|h| h.text.contains("Try again?")),
         "{history:?}"

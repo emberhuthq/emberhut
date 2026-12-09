@@ -943,7 +943,19 @@ impl TaskService {
         } else if let Some(live) = issue.live.as_mut()
             && live.state == api::task_live::LiveState::Running
         {
-            live.doing = self.workers.doing(t.id);
+            // A worker's line, else the line of the runner session whose turn runs it: a task
+            // worked by a session shows what that session does, as a worker's does (ADR 0044).
+            let session_doing = match live.run.as_ref().filter(|run| !run.worker) {
+                Some(run) => self
+                    .threads
+                    .get(run.machine.as_str(), &run.thread)
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|thread| thread.doing),
+                None => None,
+            };
+            live.doing = self.workers.doing(t.id).or(session_doing);
         } else if t.owner == Owner::Assistant
             && !t.tracked
             && !t.finding

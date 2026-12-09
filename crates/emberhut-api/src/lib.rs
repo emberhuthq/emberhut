@@ -64,6 +64,7 @@ pub mod ember_name;
 pub mod engine_setup;
 pub mod environments;
 pub mod error;
+pub mod execution;
 pub mod facts;
 pub mod family;
 pub mod headers;

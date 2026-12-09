@@ -1417,3 +1417,104 @@ pub(crate) async fn runner_turn_end_gates_plan_summary_active_state_on_live_runn
         .unwrap();
     assert_eq!(idle_issue.plan.as_ref(), Some(&idle_plan.summary));
 }
+
+#[tokio::test]
+pub(crate) async fn with_the_flag_off_a_linked_session_still_runs_its_task_once() {
+    let app = app(false).await;
+    let id = task(&app, "the scanner").await;
+    // Linked by `thread_start` (which writes the link at once, plans or not).
+    app.state
+        .tasks()
+        .link_session(&[id], "r-0ff2", "build")
+        .await
+        .unwrap();
+    for (kind, status, extra) in [
+        (
+            "turn_started",
+            "running",
+            json!({ "turn": { "id": "r-0ff2:1", "by": "assistant", "prompt": "Scan it" } }),
+        ),
+        (
+            "activity",
+            "running",
+            json!({ "doing": "Running: cargo test -p lexer" }),
+        ),
+    ] {
+        report(&app, &session_event(id, "r-0ff2", kind, status, extra)).await;
+    }
+    let before = state(&app).await;
+    let issue = before
+        .issues
+        .iter()
+        .find(|i| i.id.get() == id.get())
+        .unwrap();
+    let live = issue.live.as_ref().unwrap();
+    assert_eq!(live.state.as_str(), "running", "{live:?}");
+    assert_eq!(
+        live.run
+            .as_ref()
+            .and_then(|r| r.session.as_ref())
+            .map(AsRef::as_ref),
+        Some("r-0ff2")
+    );
+    assert_eq!(
+        live.doing.as_deref(),
+        Some("Running: cargo test -p lexer"),
+        "the session's line, not a worker's (none)"
+    );
+    let ours: Vec<_> = before
+        .executions
+        .iter()
+        .filter(|e| {
+            e.task.is_some_and(|t| t.get() == id.get())
+                || e.session.as_ref().is_some_and(|s| s.as_ref() == "r-0ff2")
+        })
+        .collect();
+    assert_eq!(
+        ours.len(),
+        1,
+        "the task and its session show once: {ours:?}"
+    );
+    assert_eq!(ours[0].id, format!("task:{}", id.get()));
+    assert_eq!(ours[0].policy.as_str(), "coding");
+    assert_eq!(
+        ours[0].step.as_deref(),
+        Some("Running: cargo test -p lexer")
+    );
+
+    report(
+        &app,
+        &session_event(
+            id,
+            "r-0ff2",
+            "turn_finished",
+            "idle",
+            json!({ "turn": { "id": "r-0ff2:1", "outcome": "completed", "last": "Scanned." } }),
+        ),
+    )
+    .await;
+    let after = state(&app).await;
+    let issue = after
+        .issues
+        .iter()
+        .find(|i| i.id.get() == id.get())
+        .unwrap();
+    assert!(
+        issue.live.as_ref().is_none_or(|live| live.run.is_none()),
+        "the turn ended: {:?}",
+        issue.live
+    );
+    assert!(
+        !after
+            .executions
+            .iter()
+            .any(|e| e.session.as_ref().is_some_and(|s| s.as_ref() == "r-0ff2")),
+        "{:?}",
+        after.executions
+    );
+    assert_eq!(
+        page_runs(&app, id).await,
+        1,
+        "its one turn is a run of the task"
+    );
+}

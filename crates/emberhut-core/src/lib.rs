@@ -21,6 +21,7 @@ pub mod dark;
 mod device;
 mod etag;
 pub mod event;
+pub mod execution;
 pub mod failover;
 pub mod guard;
 pub mod health_data;

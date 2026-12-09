@@ -43,10 +43,6 @@ pub(crate) fn project_to_api(project: emberhut_core::task::ProjectId) -> api::id
 }
 
 /// The domain's task id for a contract one.
-#[expect(
-    dead_code,
-    reason = "symmetric task id helper kept alongside task_to_api"
-)]
 pub(crate) fn task_from_api(task: api::ids::TaskId) -> emberhut_core::task::TaskId {
     emberhut_core::task::TaskId::new(task.get())
 }

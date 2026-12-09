@@ -160,6 +160,12 @@ pub struct State {
     /// Every agent working now across the person's tasks.
     #[serde(default)]
     pub agents_now: Vec<AgentNow>,
+    /// The work going on, every room's, as one list: each task with something live on it and
+    /// each live session no such task covers, a session linked to a task folded into its
+    /// task's entry; under way first, then waiting on the person, then just finished. The apps'
+    /// live pill and each room's island read it. Older servers don't send it.
+    #[serde(default)]
+    pub executions: Vec<crate::execution::Execution>,
     /// The person's own sessions, every room's, newest first.
     #[serde(default)]
     pub my_sessions: Vec<RunnerSession>,
