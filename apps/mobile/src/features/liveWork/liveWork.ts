@@ -1,5 +1,6 @@
-import { ASSISTANT, type AnchorThread, type EmberhutState, type Issue, type RoomRow, type RunnerSession } from "@/api";
-import { parseInstant, span } from "@/format/time";
+import type { EmberhutState } from "@/api";
+import { span } from "@/format/time";
+import { agentWork } from "./agentWork";
 
 // What your ember is working on right now, across every room: the running work behind the header's live pill. Only work
 // that is running counts; at rest there is nothing, and the pill is gone.
@@ -25,93 +26,33 @@ export interface LiveWorkItem {
   since: Date | null;
 }
 
-const isOpen = (t: Issue): boolean => t.status === "todo" || t.status === "working" || t.status === "waiting";
-
-/** An assistant task with a run going on it now. */
-export function isRunningAgentTask(task: Issue): boolean {
-  return task.owner === ASSISTANT && isOpen(task) && (task.live?.state === "running" || task.section === "running");
-}
-
-/** A room as the user knows it: a task thread's parent room, else the room itself. */
-function homeRoom(id: number | null | undefined, rooms: readonly RoomRow[]): RoomRow | null {
-  if (id == null) return null;
-  const room = rooms.find((r) => r.id === id);
-  if (!room) return null;
-  if (room.parent != null) return rooms.find((r) => r.id === room.parent) ?? room;
-  return room;
-}
-
-function threadOf(task: Issue, threads: readonly AnchorThread[], rooms: readonly RoomRow[]): number | null {
-  return task.threadRoom ?? threads.find((t) => t.task === task.id)?.room ?? rooms.find((r) => r.task === task.id)?.id ?? null;
-}
-
-function projectRoom(task: Issue, rooms: readonly RoomRow[]): number | null {
-  if (task.pid == null) return null;
-  return rooms.find((r) => r.project === task.pid && r.task == null)?.id ?? null;
-}
-
-function sessionsOf(state: EmberhutState): RunnerSession[] {
-  const seen = new Set<string>();
-  const out: RunnerSession[] = [];
-  for (const s of [...(state.sessions ?? []), ...(state.mySessions ?? [])]) {
-    if (seen.has(s.id)) continue;
-    seen.add(s.id);
-    out.push(s);
-  }
-  return out;
-}
-
 /**
- * Every piece of agent work running now: your ember's running tasks, then runs on your devices that no running task
- * already covers. Your own tasks never count, nor anything waiting, queued or finished.
+ * Every piece of agent work running now, wherever it runs: your ember's running tasks (a task a session on a device works
+ * on shows once, as that task), and sessions no such task covers. Nothing waiting, finished or not started (ADR 0044's one
+ * list, its running part).
  */
 export function liveWork(state: EmberhutState | undefined): LiveWorkItem[] {
   if (!state) return [];
   const rooms = state.rooms ?? [];
-  const threads = state.taskThreads ?? [];
-  const items: LiveWorkItem[] = [];
-  const covered = new Set<number>();
-  for (const task of state.issues ?? []) {
-    if (!isRunningAgentTask(task)) continue;
-    covered.add(task.id);
-    const thread = threadOf(task, threads, rooms);
-    const room = homeRoom(thread ?? projectRoom(task, rooms), rooms);
-    const plan = task.plan && task.plan.total > 0 ? task.plan : null;
-    items.push({
-      key: `task:${task.id}`,
-      kind: "task",
-      task: task.id,
-      session: null,
-      title: task.title,
-      room: room?.id ?? null,
-      roomName: room?.name ?? null,
-      threadRoom: thread,
-      planDone: plan?.done ?? null,
-      planTotal: plan?.total ?? null,
-      step: plan?.current?.title ?? task.live?.run?.title ?? null,
-      since: parseInstant(task.live?.run?.started ?? task.live?.since ?? null),
+  return agentWork(state)
+    .filter((w) => w.state === "running" || w.state === "queued")
+    .map((w) => {
+      const task = w.id.startsWith("task:");
+      return {
+        key: w.id,
+        kind: task ? "task" : "session",
+        task: w.task,
+        session: task ? null : w.session,
+        title: w.title,
+        room: w.room,
+        roomName: rooms.find((r) => r.id === w.room)?.name ?? null,
+        threadRoom: w.threadRoom,
+        planDone: w.planDone,
+        planTotal: w.planTotal,
+        step: w.step,
+        since: w.since,
+      };
     });
-  }
-  for (const s of sessionsOf(state)) {
-    if (s.status !== "running") continue;
-    if (s.tasks.some((id) => covered.has(id))) continue;
-    const room = homeRoom(s.room, rooms);
-    items.push({
-      key: `session:${s.id}`,
-      kind: "session",
-      task: s.tasks[0] ?? null,
-      session: s.id,
-      title: s.title,
-      room: room?.id ?? null,
-      roomName: room?.name ?? null,
-      threadRoom: null,
-      planDone: null,
-      planTotal: null,
-      step: s.doing ?? s.statusLine ?? null,
-      since: parseInstant(s.since),
-    });
-  }
-  return items;
 }
 
 /** `text` cut to `most` characters with an ellipsis. */

@@ -18,6 +18,8 @@ export interface TaskLive {
    * stalled, todo, done, canceled.
    */
   state: string;
+  /** What its run is doing right now, when known (a worker's line, or its session's). */
+  doing?: string | null;
   since?: Instant | null;
   /** Emberhut was woken twice and changed nothing. */
   alarm: boolean;

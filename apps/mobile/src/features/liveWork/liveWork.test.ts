@@ -52,8 +52,11 @@ const running = { state: "running", alarm: false, since: "2026-12-09T09:30:00Z" 
 
 describe("live agent work", () => {
   it("is empty at rest, so the pill hides", () => {
-    const state = { issues: [issue(1, { status: "todo" }), issue(2, { owner: OWNER, live: running })], rooms: [room(1)] } as EmberhutState;
+    const state = { issues: [issue(1, { status: "todo" }), issue(2, { owner: OWNER, status: "todo" })], rooms: [room(1)] } as EmberhutState;
     expect(liveWork(state)).toEqual([]);
+    // Your own task with a session at work on it is work going on, like any other.
+    const yours = { ...state, issues: [issue(2, { owner: OWNER, live: running })] } as EmberhutState;
+    expect(liveWork(yours).map((i) => i.key)).toEqual(["task:2"]);
     expect(liveWorkLabel(liveWork(state))).toBeNull();
     expect(liveWork(undefined)).toEqual([]);
   });
@@ -78,13 +81,15 @@ describe("live agent work", () => {
       ],
       mySessions: [session("r-b")],
     } as EmberhutState;
+    // Newest first; r-a works on task 10, so it shows once, as that task.
     const items = liveWork(state);
-    expect(items.map((i) => i.key)).toEqual(["task:10", "task:11", "session:r-b"]);
-    expect(items[0]).toMatchObject({ room: 5, roomName: "Website", threadRoom: 30, planDone: 3, planTotal: 7, step: "Write the tests" });
-    expect(items[1]).toMatchObject({ room: 5, roomName: "Website", threadRoom: null });
-    expect(items[2]).toMatchObject({ kind: "session", room: 1, roomName: "Main", step: "Pruning", task: null });
+    expect(items.map((i) => i.key)).toEqual(["session:r-b", "task:10", "task:11"]);
+    const task = items.find((i) => i.key === "task:10")!;
+    expect(task).toMatchObject({ room: 5, roomName: "Website", threadRoom: 30, planDone: 3, planTotal: 7, step: "Write the tests" });
+    expect(items.find((i) => i.key === "task:11")).toMatchObject({ room: 5, roomName: "Website", threadRoom: null });
+    expect(items[0]).toMatchObject({ kind: "session", room: 1, roomName: "Main", step: "Pruning", task: null });
     expect(liveWorkLabel(items)).toBe("3 working");
-    expect(liveWorkLine(items[0]!, new Date("2026-12-09T10:00:00Z"))).toBe("3/7 · Write the tests · 30 min");
+    expect(liveWorkLine(task, new Date("2026-12-09T10:00:00Z"))).toBe("3/7 · Write the tests · 30 min");
   });
 
   it("names the step when only one thing runs", () => {

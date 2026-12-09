@@ -114,8 +114,8 @@ export function RoomIsland({ threads, roomName, onOpen, onHide, onStop, initiall
             <View style={[styles.list, { borderTopColor: colors.borderLight }]}>
               {threads.map((t) => (
                 <Pressable
-                  key={t.task}
-                  testID={`room-thread-${t.task}`}
+                  key={t.id}
+                  testID={`room-thread-${t.task ?? t.session}`}
                   onPress={() => {
                     setOpen(false);
                     onOpen(t);
@@ -138,7 +138,7 @@ export function RoomIsland({ threads, roomName, onOpen, onHide, onStop, initiall
                   </View>
                   {t.running || t.waiting ? (
                     <Pressable
-                      testID={t.running ? `room-thread-stop-${t.task}` : `room-thread-review-${t.task}`}
+                      testID={t.running ? `room-thread-stop-${t.task ?? t.session}` : `room-thread-review-${t.task ?? t.session}`}
                       onPress={() => {
                         if (t.running) stop(t);
                         else {

@@ -33,6 +33,8 @@ export interface RunnerSession {
   question: string | null;
   tasks: number[];
   room: number;
+  /** The task thread room linked to it, when it has one. */
+  threadRoom?: number | null;
 }
 
 /** A thread another coding app runs, still running, shown read-only. */
@@ -58,6 +60,29 @@ export interface ExternalThreadActivity {
 }
 
 /** An agent running now across your tasks (state.agentsNow). */
+/** One piece of work going on, waiting on you, or just finished (state.executions, ADR 0044). */
+export interface Execution {
+  /** `task:<id>`, or `session:<id>` for a session no listed task covers. */
+  id: string;
+  /** `guarded` (a worker), `coding` (a session your ember opened), `direct` (your own). */
+  policy: string;
+  /** `running`, `queued`, `waiting` or `finished`. */
+  state: string;
+  task?: number | null;
+  key?: string | null;
+  session?: string | null;
+  /** The room it belongs to (never a thread room). */
+  room: number;
+  title: string;
+  step?: string | null;
+  machine?: string | null;
+  place?: string | null;
+  planDone?: number | null;
+  planTotal?: number | null;
+  since?: string | null;
+  updated: string;
+}
+
 export interface AgentNow {
   /** "lead-<task>" or "agent-<id>". */
   id: string;

@@ -162,7 +162,11 @@ describe("the live pill", () => {
 
 describe("the room's Dynamic Island", () => {
   const thread = (task: number, fields: Partial<RoomThread> = {}): RoomThread => ({
+    id: `task:${task}`,
     task,
+    session: null,
+    policy: "guarded",
+    place: null,
     key: taskKey(task),
     title: `Thread ${task}`,
     status: "working",

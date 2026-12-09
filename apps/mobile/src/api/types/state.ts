@@ -11,7 +11,7 @@ import type { RoomNotificationPrefs } from "./roomNotifications";
 import type { TargetBadge } from "./roomTarget";
 import type { Day, Instant, Reply } from "./common";
 import type { Author } from "../wire";
-import type { AgentNow, RunnerSession, ExternalThread } from "./sessions";
+import type { AgentNow, Execution, RunnerSession, ExternalThread } from "./sessions";
 import type { NeedsCount, TaskView } from "./taskFilters";
 import type { AnchorThread, ThreadMeta } from "./taskThread";
 import type { Issue, NeedKind, TaskArtifact, TaskLive } from "./tasks";
@@ -331,6 +331,8 @@ export interface EmberhutState {
   /** Your own sessions, every room's, newest first. */
   mySessions?: RunnerSession[] | null;
   agentsNow?: AgentNow[] | null;
+  /** The work going on as one list; older servers don't send it. */
+  executions?: Execution[] | null;
   t3Running?: ExternalThread[] | null;
   accounts?: ClaudeAccount[] | null;
   usage?: UsageRow[] | null;

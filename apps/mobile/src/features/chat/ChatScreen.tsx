@@ -11,7 +11,7 @@ import {
   type ReactElement,
   type SetStateAction,
 } from "react";
-import { Platform, Pressable, StyleSheet, View, type LayoutChangeEvent, type TextInput } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, View, type LayoutChangeEvent, type TextInput } from "react-native";
 import { useBottomTabBarHeight } from "react-native-bottom-tabs";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { taskKey, type AgentRow, type ChatFile, type ChatMsg, type ChatQuote, type EmberhutState, type ThreadMeta } from "@/api";
@@ -206,11 +206,17 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     },
     [navigation, data],
   );
-  const openRoomThread = useCallback((t: RoomThread) => navigation.navigate("Task", { id: t.task }), [navigation]);
+  const openRoomThread = useCallback(
+    (t: RoomThread) => {
+      if (t.task != null && t.id.startsWith("task:")) navigation.navigate("Task", { id: t.task });
+      else if (t.session) navigation.navigate("Session", { id: t.session, title: t.title });
+    },
+    [navigation],
+  );
   // The island: live threads only, less the finished ones you cleared; hidden until something new goes live.
   const islandHide = useIslandHide(room);
   const islandThreads = useMemo(
-    () => threads.filter((t) => !(t.finished && islandHide.cleared.has(t.task))),
+    () => threads.filter((t) => !(t.finished && t.task != null && islandHide.cleared.has(t.task))),
     [threads, islandHide.cleared],
   );
   const islandKeys = useMemo(() => liveKeys(islandThreads), [islandThreads]);
@@ -224,7 +230,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
       islandStore.hide(
         room,
         islandKeys,
-        islandThreads.filter((t) => t.finished).map((t) => t.task),
+        islandThreads.flatMap((t) => (t.finished && t.task != null ? [t.task] : [])),
       ),
     [room, islandKeys, islandThreads],
   );
@@ -305,7 +311,18 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     onSettled: () => client.invalidateQueries({ queryKey: queryKeys.state(room) }),
   });
   const applySettings = useApplySettings();
-  const stopThread = useCallback((t: RoomThread) => settings.mutate({ taskStop: t.task }), [settings]);
+  const stopSession = useMutation({
+    mutationFn: (id: string) => api.sessions.stop(id),
+    onError: (error) => Alert.alert("Couldn't stop it", error instanceof Error ? error.message : undefined),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.state(room) }),
+  });
+  const stopThread = useCallback(
+    (t: RoomThread) => {
+      if (t.task != null && t.id.startsWith("task:")) settings.mutate({ taskStop: t.task });
+      else if (t.session) stopSession.mutate(t.session);
+    },
+    [settings, stopSession],
+  );
 
   const send = useCallback(
     (words: string, files: ChatFile[]) => {
