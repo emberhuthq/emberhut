@@ -16,6 +16,7 @@
 pub mod context;
 pub mod error;
 pub mod events;
+pub mod grounding;
 pub mod hooks;
 pub mod manifest;
 pub mod plugin;
@@ -27,6 +28,10 @@ pub mod tools;
 pub use context::{PluginContext, PluginContextBuilder};
 pub use error::PluginError;
 pub use events::{EventPublisher, KernelEventPublisher, PluginEvent};
+pub use grounding::{
+    GroundingClaim, GroundingKey, GroundingMention, GroundingPacket, GroundingPolarity,
+    GroundingSource, Speaker,
+};
 pub use hooks::{
     AfterTurnHook, BeforeTurnContextHook, ContextFrame, HookRegistrar, HookRegistrations,
     OnSignalEventHook, OnTaskEventHook, SignalEvent, SignalUrgency, TaskLifecycleEvent,

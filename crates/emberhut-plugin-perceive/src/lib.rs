@@ -6,6 +6,7 @@
 pub mod backend;
 pub mod dto;
 mod focus_feed;
+mod ground_feed;
 mod hooks;
 pub mod manifest;
 mod routes;
@@ -26,6 +27,7 @@ use futures_util::future::BoxFuture;
 
 use crate::backend::PerceiveBackend;
 pub use crate::focus_feed::{PerceiveFocusFeed, PerceiveFocusSignal, PerceiveFocusVerdict};
+pub use crate::ground_feed::PerceiveGroundFeed;
 use crate::hooks::PerceiveHooks;
 use crate::service::PerceiveService;
 
@@ -111,6 +113,13 @@ impl PerceivePlugin {
     #[must_use]
     pub fn focus_feed(&self) -> PerceiveFocusFeed {
         PerceiveFocusFeed::new(self.service.clone())
+    }
+
+    /// Read handle on the grounding packets (mentions, keys, accepted claims) Perceive lifts
+    /// from every observed turn, for the host to hand to a grounding plugin.
+    #[must_use]
+    pub fn ground_feed(&self) -> PerceiveGroundFeed {
+        PerceiveGroundFeed::new(self.service.clone())
     }
 
     /// Replaces or clears the runtime [`PerceiveBackend`] override.

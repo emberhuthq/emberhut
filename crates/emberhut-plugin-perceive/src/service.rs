@@ -17,8 +17,8 @@ use bunyan_perceive::{
 };
 use emberhut_core::RoomId;
 use emberhut_plugin_sdk::{
-    ContextFrame, PluginContext, PluginError, PluginHealth, TurnCompletedEvent, TurnContextInput,
-    TurnMessageSummary, TurnOutcome,
+    ContextFrame, GroundingPacket, PluginContext, PluginError, PluginHealth, Speaker,
+    TurnCompletedEvent, TurnContextInput, TurnMessageSummary, TurnOutcome,
 };
 use jiff::Timestamp as JiffTimestamp;
 use serde_json::{Value, json};
@@ -36,7 +36,8 @@ use crate::dto::{
     PerceiveDecisionsResponse, PerceiveFeedbackRequest, PerceiveFeedbackResponse,
     PerceiveGrammarResponse, PerceiveSummaryResponse, PerceiveTelemetryView,
 };
-use crate::focus_feed::{FocusFeedState, PerceiveFocusSignal};
+use crate::focus_feed::{FocusFeedState, MessageFeed, PerceiveFocusSignal};
+use crate::ground_feed::packet_from_decision;
 use crate::manifest::{
     ArtifactVerification, CalibrationArtifact, RECOMMENDED_MODEL_ID, RECOMMENDED_MODEL_VERSION,
     RECOMMENDED_QUANTIZATIONS, load_and_verify_artifacts, normalize_sha256_hex,
@@ -159,6 +160,7 @@ struct PerceiveServiceInner {
     scope_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     telemetry: PerceiveTelemetry,
     focus_feed: FocusFeedState,
+    ground_feed: MessageFeed<GroundingPacket>,
 }
 
 /// Shared, cheaply cloneable Perceive service used by hooks, MCP tools, and HTTP routes.
@@ -187,6 +189,7 @@ impl PerceiveService {
                 scope_locks: Mutex::new(HashMap::new()),
                 telemetry: PerceiveTelemetry::default(),
                 focus_feed: FocusFeedState::default(),
+                ground_feed: MessageFeed::default(),
             }),
         }
     }
@@ -216,6 +219,10 @@ impl PerceiveService {
 
     pub(crate) fn focus_feed_state(&self) -> &FocusFeedState {
         &self.inner.focus_feed
+    }
+
+    pub(crate) fn ground_feed_state(&self) -> &MessageFeed<GroundingPacket> {
+        &self.inner.ground_feed
     }
 
     pub(crate) fn set_backend_override(&self, backend: Option<Arc<dyn PerceiveBackend>>) {
@@ -538,17 +545,41 @@ impl PerceiveService {
             .inspect_err(|_| unavailable())
             .map_err(PluginError::HookFailed)?;
 
+        self.hand_on(event, &recent, &decision);
+        self.inner.telemetry.record_decision(&decision);
+        self.clear_last_backend_error();
+        self.publish_decision_event(Some(event.room), &decision);
+        Ok(())
+    }
+
+    /// Hands one turn's decision to Perceive's consumers: its Focus cues, and its grounding
+    /// packet when it has one.
+    fn hand_on(
+        &self,
+        event: &TurnCompletedEvent,
+        recent: &[TurnMessageSummary],
+        decision: &bunyan_perceive::PerceptionDecision,
+    ) {
         self.inner
             .focus_feed
             .push(PerceiveFocusSignal::from_decision(
                 event.room,
                 event.prompt_message_id,
-                &decision,
+                decision,
             ));
-        self.inner.telemetry.record_decision(&decision);
-        self.clear_last_backend_error();
-        self.publish_decision_event(Some(event.room), &decision);
-        Ok(())
+        let speaker = recent
+            .iter()
+            .find(|m| m.id == event.prompt_message_id)
+            .map_or(Speaker::Other, |m| Speaker::from_author(&m.author));
+        if let Some(packet) = packet_from_decision(
+            event.room,
+            event.prompt_message_id,
+            speaker,
+            event.completed_at,
+            decision,
+        ) {
+            self.inner.ground_feed.push(packet);
+        }
     }
 
     async fn prepare_envelope(

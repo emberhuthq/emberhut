@@ -91,21 +91,50 @@ impl PerceiveFocusSignal {
     }
 }
 
-/// Bounded queue of recent signals plus a wake-up for waiters.
-#[derive(Debug, Default)]
-pub(crate) struct FocusFeedState {
-    queue: std::sync::Mutex<VecDeque<PerceiveFocusSignal>>,
+/// Something a feed holds, one per message.
+pub(crate) trait FeedItem {
+    fn message_id(&self) -> MessageId;
+}
+
+impl FeedItem for PerceiveFocusSignal {
+    fn message_id(&self) -> MessageId {
+        self.message_id
+    }
+}
+
+impl FeedItem for emberhut_plugin_sdk::GroundingPacket {
+    fn message_id(&self) -> MessageId {
+        self.message_id
+    }
+}
+
+/// Bounded queue of recent items (one per message) plus a wake-up for waiters.
+#[derive(Debug)]
+pub(crate) struct MessageFeed<T> {
+    queue: std::sync::Mutex<VecDeque<T>>,
     notify: tokio::sync::Notify,
 }
 
-impl FocusFeedState {
-    pub(crate) fn push(&self, signal: PerceiveFocusSignal) {
+impl<T> Default for MessageFeed<T> {
+    fn default() -> Self {
+        Self {
+            queue: std::sync::Mutex::new(VecDeque::new()),
+            notify: tokio::sync::Notify::new(),
+        }
+    }
+}
+
+/// Perceive's per-turn Focus signals.
+pub(crate) type FocusFeedState = MessageFeed<PerceiveFocusSignal>;
+
+impl<T: FeedItem> MessageFeed<T> {
+    pub(crate) fn push(&self, signal: T) {
         {
             let mut queue = self
                 .queue
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            queue.retain(|s| s.message_id != signal.message_id);
+            queue.retain(|s| s.message_id() != signal.message_id());
             queue.push_back(signal);
             while queue.len() > FOCUS_FEED_CAPACITY {
                 queue.pop_front();
@@ -114,20 +143,16 @@ impl FocusFeedState {
         self.notify.notify_waiters();
     }
 
-    fn take(&self, message_id: MessageId) -> Option<PerceiveFocusSignal> {
+    fn take(&self, message_id: MessageId) -> Option<T> {
         let mut queue = self
             .queue
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let index = queue.iter().position(|s| s.message_id == message_id)?;
+        let index = queue.iter().position(|s| s.message_id() == message_id)?;
         queue.remove(index)
     }
 
-    async fn wait_for(
-        &self,
-        message_id: MessageId,
-        timeout: Duration,
-    ) -> Option<PerceiveFocusSignal> {
+    pub(crate) async fn wait_for(&self, message_id: MessageId, timeout: Duration) -> Option<T> {
         let deadline = Instant::now() + timeout;
         loop {
             let notified = self.notify.notified();
