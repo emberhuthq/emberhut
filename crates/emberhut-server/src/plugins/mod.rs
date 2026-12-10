@@ -4,6 +4,7 @@
 //! initialization, HTTP sub-router mounting under `/api/plugins/<id>/*`, health reporting, and
 //! graceful `SIGTERM` drain.
 
+pub mod asks;
 pub mod event_bus;
 pub mod external;
 pub mod health;
@@ -23,16 +24,17 @@ use emberhut_api::time::Timestamp as ApiTimestamp;
 use emberhut_core::Clock;
 use emberhut_db::{Database, PluginMigrationInput, SettingKey};
 use emberhut_plugin_sdk::{
-    CalendarReader, Capability, DarkStatusReader, EmberhutPlugin, HealthReader, HookRegistrar,
-    MemoryReader, PluginContext, PluginError, PluginHealth, PluginHealthStatus, PluginManifest,
-    PluginRouter, PluginSlotKind, PluginStoreHandle, PluginToolRegistrar, is_valid_plugin_id,
-    table_prefix,
+    AskResolver, CalendarReader, Capability, DarkStatusReader, EmberhutPlugin, HealthReader,
+    HookRegistrar, MemoryReader, PluginContext, PluginError, PluginHealth, PluginHealthStatus,
+    PluginManifest, PluginRouter, PluginSlotKind, PluginStoreHandle, PluginToolRegistrar,
+    is_valid_plugin_id, table_prefix,
 };
 use jiff::tz::TimeZone;
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::services::live::LiveHub;
 
+pub use asks::KernelAskResolver;
 pub use event_bus::{KernelEvent, KernelEventBus};
 pub use external::ExternalPluginManager;
 pub use external::adapter::ExternalPluginAdapter;
@@ -92,6 +94,9 @@ fn builtin_plugins_around(
         Arc::new(emberhut_plugin_memory::MemoryPlugin::new()),
         Arc::new(emberhut_plugin_health::HealthPlugin::new()),
         Arc::new(emberhut_plugin_dark::DarkPlugin::new()),
+        Arc::new(emberhut_plugin_beliefs::BeliefsPlugin::with_grounding(
+            Arc::new(perceive.ground_feed()),
+        )),
         Arc::new(perceive),
         Arc::new(emberhut_plugin_jisr::JisrPlugin::new()),
     ]
@@ -123,6 +128,7 @@ pub struct PluginRegistry {
     memory_reader: Arc<OnceLock<Arc<dyn MemoryReader>>>,
     health_reader: Arc<OnceLock<Arc<dyn HealthReader>>>,
     dark_status_reader: Arc<OnceLock<Arc<dyn DarkStatusReader>>>,
+    ask_resolver: Arc<OnceLock<Arc<dyn AskResolver>>>,
     plugins: Arc<Vec<Arc<dyn EmberhutPlugin>>>,
     registered: Arc<RwLock<Vec<RegisteredPlugin>>>,
     mounted_routes: Arc<RwLock<MountedRoutes>>,
@@ -197,6 +203,7 @@ impl PluginRegistry {
             memory_reader: Arc::new(OnceLock::new()),
             health_reader: Arc::new(OnceLock::new()),
             dark_status_reader: Arc::new(OnceLock::new()),
+            ask_resolver: Arc::new(OnceLock::new()),
             plugins: Arc::new(plugins),
             registered: Arc::default(),
             mounted_routes: Arc::default(),
@@ -233,6 +240,11 @@ impl PluginRegistry {
     /// [`Capability::ReadDarkStatus`].
     pub fn use_dark_status_reader(&self, reader: Arc<dyn DarkStatusReader>) {
         drop(self.dark_status_reader.set(reader));
+    }
+
+    /// Binds the [`AskResolver`] for plugins declaring [`Capability::ResolveAsks`].
+    pub fn use_ask_resolver(&self, resolver: Arc<dyn AskResolver>) {
+        drop(self.ask_resolver.set(resolver));
     }
 
     /// Returns a typed reference to a registered built-in plugin by `id`, if present.
@@ -629,6 +641,11 @@ impl PluginRegistry {
                 .cloned()
                 .unwrap_or_else(|| Arc::new(readers::EmptyDarkStatusReader));
             builder = builder.with_dark_status_reader(reader);
+        }
+        if manifest.has_capability(Capability::ResolveAsks)
+            && let Some(resolver) = self.ask_resolver.get()
+        {
+            builder = builder.with_ask_resolver(Arc::clone(resolver));
         }
         if manifest.has_capability(Capability::PluginStorage) {
             builder = builder.with_plugin_store(PluginStoreHandle::new(Arc::new(

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use emberhut_core::{Clock, SystemClock};
 use jiff::tz::TimeZone;
 
+use crate::asks::AskResolver;
 use crate::error::PluginError;
 use crate::events::KernelEventPublisher;
 use crate::manifest::{Capability, PluginManifest};
@@ -30,6 +31,7 @@ pub struct PluginContext {
     memory_reader: Option<Arc<dyn MemoryReader>>,
     health_reader: Option<Arc<dyn HealthReader>>,
     dark_status_reader: Option<Arc<dyn DarkStatusReader>>,
+    ask_resolver: Option<Arc<dyn AskResolver>>,
     plugin_store: Option<PluginStoreHandle>,
     event_publisher: Option<KernelEventPublisher>,
 }
@@ -191,6 +193,24 @@ impl PluginContext {
         })
     }
 
+    /// Returns the ask resolver (read waiting asks, withdraw a settled one) when
+    /// [`Capability::ResolveAsks`] is declared.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError::CapabilityDenied`] or [`PluginError::Internal`].
+    pub fn ask_resolver(&self) -> Result<&dyn AskResolver, PluginError> {
+        if !self.manifest.has_capability(Capability::ResolveAsks) {
+            return Err(PluginError::CapabilityDenied {
+                plugin_id: self.manifest.id.to_string(),
+                capability: Capability::ResolveAsks,
+            });
+        }
+        self.ask_resolver.as_deref().ok_or_else(|| {
+            PluginError::Internal("ask resolver not configured by kernel".to_owned())
+        })
+    }
+
     /// Returns the namespaced plugin storage handle when [`Capability::PluginStorage`] is
     /// declared.
     ///
@@ -241,6 +261,7 @@ pub struct PluginContextBuilder {
     memory_reader: Option<Arc<dyn MemoryReader>>,
     health_reader: Option<Arc<dyn HealthReader>>,
     dark_status_reader: Option<Arc<dyn DarkStatusReader>>,
+    ask_resolver: Option<Arc<dyn AskResolver>>,
     plugin_store: Option<PluginStoreHandle>,
     event_publisher: Option<KernelEventPublisher>,
 }
@@ -260,6 +281,7 @@ impl PluginContextBuilder {
             memory_reader: None,
             health_reader: None,
             dark_status_reader: None,
+            ask_resolver: None,
             plugin_store: None,
             event_publisher: None,
         }
@@ -342,6 +364,15 @@ impl PluginContextBuilder {
         self
     }
 
+    /// Supplies the ask resolver only if [`Capability::ResolveAsks`] is declared.
+    #[must_use]
+    pub fn with_ask_resolver(mut self, resolver: Arc<dyn AskResolver>) -> Self {
+        if self.manifest.has_capability(Capability::ResolveAsks) {
+            self.ask_resolver = Some(resolver);
+        }
+        self
+    }
+
     /// Supplies the plugin store handle only if [`Capability::PluginStorage`] is declared.
     #[must_use]
     pub fn with_plugin_store(mut self, store: PluginStoreHandle) -> Self {
@@ -374,6 +405,7 @@ impl PluginContextBuilder {
             memory_reader: self.memory_reader,
             health_reader: self.health_reader,
             dark_status_reader: self.dark_status_reader,
+            ask_resolver: self.ask_resolver,
             plugin_store: self.plugin_store,
             event_publisher: self.event_publisher,
         }

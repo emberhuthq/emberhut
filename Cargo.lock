@@ -817,7 +817,16 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 [[package]]
 name = "bunyan-focus"
 version = "0.1.0"
-source = "git+https://github.com/aboudzein/bunyan?rev=d479b1928b97c779e711fa58961bf506f4cca052#d479b1928b97c779e711fa58961bf506f4cca052"
+source = "git+https://github.com/aboudzein/bunyan?rev=f3c200039b3648d5866e93fbe172588bb40bf89a#f3c200039b3648d5866e93fbe172588bb40bf89a"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "bunyan-ground"
+version = "0.1.0"
+source = "git+https://github.com/aboudzein/bunyan?rev=f3c200039b3648d5866e93fbe172588bb40bf89a#f3c200039b3648d5866e93fbe172588bb40bf89a"
 dependencies = [
  "serde",
  "thiserror",
@@ -826,10 +835,19 @@ dependencies = [
 [[package]]
 name = "bunyan-perceive"
 version = "0.1.0"
-source = "git+https://github.com/aboudzein/bunyan?rev=d479b1928b97c779e711fa58961bf506f4cca052#d479b1928b97c779e711fa58961bf506f4cca052"
+source = "git+https://github.com/aboudzein/bunyan?rev=f3c200039b3648d5866e93fbe172588bb40bf89a#f3c200039b3648d5866e93fbe172588bb40bf89a"
 dependencies = [
  "serde",
  "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "bunyan-revision"
+version = "0.1.0"
+source = "git+https://github.com/aboudzein/bunyan?rev=f3c200039b3648d5866e93fbe172588bb40bf89a#f3c200039b3648d5866e93fbe172588bb40bf89a"
+dependencies = [
+ "serde",
  "thiserror",
 ]
 
@@ -1701,6 +1719,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "emberhut-plugin-beliefs"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bunyan-ground",
+ "bunyan-revision",
+ "emberhut-api",
+ "emberhut-core",
+ "emberhut-plugin-sdk",
+ "futures-util",
+ "jiff",
+ "regex",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
 name = "emberhut-plugin-briefings"
 version = "0.1.0"
 dependencies = [
@@ -1976,6 +2017,7 @@ dependencies = [
  "emberhut-core",
  "emberhut-db",
  "emberhut-identity",
+ "emberhut-plugin-beliefs",
  "emberhut-plugin-briefings",
  "emberhut-plugin-dark",
  "emberhut-plugin-focus",

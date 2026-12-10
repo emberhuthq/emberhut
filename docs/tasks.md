@@ -60,6 +60,26 @@ and can alert your phone; `GET /api/tasks/{id}/answers` reads your answer back; 
 Your ember isn't woken to ask it, and your answer carries the task on as any answer does.
 [The API](api.md) has the details.
 
+### Asks that settle themselves
+
+An ask often waits on something else: another task, a pull request, a release, a build. The
+built-in Beliefs plugin reads what each waiting ask says it waits on, in the ask's own words: a pull
+request to merge or review, a release or build to upload or publish, a task it is blocked on or
+will follow. Something named only for context (in the task's title, or "together with") doesn't
+count. When everything it waits on has moved on, it takes the card down and the task's history
+says what settled it, for example `Ask withdrawn: settled elsewhere: PR #42 merged`. What counts:
+
+- A task it names is done or archived.
+- A pull request it names is merged or closed, a newer release in the same line is out, or a build
+  it names is uploaded, as an event from a program says (`POST /api/events`, with words such as
+  `PR #42 merged`, `v1.4.0 released` or `build 120 uploaded`).
+
+Chat never takes a card down on its own, and your ember's own claims are kept but never believed.
+An ask that names more than eight things is left to you. `GET /api/plugins/beliefs/receipts` lists
+what came down and why; `POST /api/plugins/beliefs/sweep` with `{"dryRun": true}` shows what would,
+and `POST /api/plugins/beliefs/config` with `{"closeStaleAsks": false}` keeps every card up and only
+writes the receipts.
+
 ## Projects and goals
 
 A task can belong to a project, and to an area of that project. Pausing a project until a day

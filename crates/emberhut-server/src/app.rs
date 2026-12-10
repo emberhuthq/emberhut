@@ -754,6 +754,10 @@ impl AppState {
         let node_service = NodeService::new(db, Arc::clone(&clock));
         tasks.use_nodes(node_service.clone());
         tasks.use_hooks(plugins.hooks().clone());
+        plugins.use_ask_resolver(Arc::new(crate::plugins::KernelAskResolver::new(
+            db.tasks(),
+            tasks.clone(),
+        )));
         let talk = TalkService::new(TalkParts {
             messages: db.messages(),
             rooms: db.rooms(),

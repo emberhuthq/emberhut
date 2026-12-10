@@ -311,6 +311,10 @@ fn the_document_lists_the_slice_s_routes() {
         ("GET", "/api/plugins/jisr/events"),
         ("POST", "/api/plugins/jisr/sync"),
         ("POST", "/api/plugins/jisr/webhooks/github/{connection_id}"),
+        ("GET", "/api/plugins/beliefs/summary"),
+        ("GET", "/api/plugins/beliefs/receipts"),
+        ("POST", "/api/plugins/beliefs/sweep"),
+        ("POST", "/api/plugins/beliefs/config"),
     ]
     .into_iter()
     .map(|(method, path)| (method.to_owned(), path.to_owned()))

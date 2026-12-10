@@ -353,7 +353,7 @@ async fn wait_for_plugin_sse_event(
 }
 
 #[tokio::test]
-async fn all_seven_builtin_plugins_register_and_verticals_toggle_independently() {
+async fn all_eight_builtin_plugins_register_and_verticals_toggle_independently() {
     let h = setup_app_with(&[]).await;
     let bearer = sign_in_bearer(&h.state).await;
     let router = emberhut_server::app::router(h.state.clone(), Duration::from_secs(10));
@@ -361,7 +361,7 @@ async fn all_seven_builtin_plugins_register_and_verticals_toggle_independently()
     let (st, body) = get_json(&router, paths::PLUGINS, &bearer).await;
     assert_eq!(st, 200);
     let page: PluginsPage = serde_json::from_str(&body).unwrap();
-    assert_eq!(page.plugins.len(), 7);
+    assert_eq!(page.plugins.len(), 8);
     for id in [
         "focus",
         "briefings",
@@ -370,6 +370,7 @@ async fn all_seven_builtin_plugins_register_and_verticals_toggle_independently()
         "dark",
         "perceive",
         "jisr",
+        "beliefs",
     ] {
         let p = page
             .plugins

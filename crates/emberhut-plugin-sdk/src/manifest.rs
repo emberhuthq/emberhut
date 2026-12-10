@@ -104,6 +104,9 @@ pub enum Capability {
     EmitEvents,
     /// Use isolated `plugin_<id>_*` SQLite tables and scoped settings.
     PluginStorage,
+    /// Read the asks waiting on the person and withdraw one something else settled, via
+    /// [`crate::asks::AskResolver`].
+    ResolveAsks,
 }
 
 impl Capability {
@@ -125,6 +128,7 @@ impl Capability {
             Self::RegisterRoutes => "register_routes",
             Self::EmitEvents => "emit_events",
             Self::PluginStorage => "plugin_storage",
+            Self::ResolveAsks => "resolve_asks",
         }
     }
 
@@ -146,6 +150,7 @@ impl Capability {
             "register_routes" => Some(Self::RegisterRoutes),
             "emit_events" => Some(Self::EmitEvents),
             "plugin_storage" => Some(Self::PluginStorage),
+            "resolve_asks" => Some(Self::ResolveAsks),
             _ => None,
         }
     }

@@ -148,7 +148,8 @@ fn all_keys(text: &str) -> Vec<String> {
 
 /// The task keys `text` names, in order, each once: keys of this server's prefix only (`T-12`,
 /// not `XT-12`), read as [`super::search::key_of`] reads a key.
-fn task_keys(text: &str) -> Vec<TaskId> {
+#[must_use]
+pub fn task_keys(text: &str) -> Vec<TaskId> {
     all_keys(text)
         .into_iter()
         .filter(|key| key.starts_with(super::wire::KEY_PREFIX))

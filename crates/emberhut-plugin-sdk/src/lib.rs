@@ -13,6 +13,7 @@
 //! - Dynamic [`PluginTool`] / [`PluginToolRegistrar`], [`PluginRouter`] (`OpenApiRouter`), and
 //!   [`PluginEvent`] / [`KernelEventPublisher`].
 
+pub mod asks;
 pub mod context;
 pub mod error;
 pub mod events;
@@ -25,6 +26,7 @@ pub mod router;
 pub mod storage;
 pub mod tools;
 
+pub use asks::{AskResolver, TaskClosed, WaitingAsk};
 pub use context::{PluginContext, PluginContextBuilder};
 pub use error::PluginError;
 pub use events::{EventPublisher, KernelEventPublisher, PluginEvent};

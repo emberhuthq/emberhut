@@ -13978,6 +13978,186 @@
         ]
       }
     },
+    "/api/plugins/beliefs/summary": {
+      "get": {
+        "tags": [
+          "beliefs-plugin"
+        ],
+        "summary": "The asks watched and what each waits on, and what chat grounding holds.",
+        "operationId": "get_summary",
+        "responses": {
+          "200": {
+            "description": "Watched asks and chat belief counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BeliefsSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/beliefs/receipts": {
+      "get": {
+        "tags": [
+          "beliefs-plugin"
+        ],
+        "summary": "What became of the asks found settled, newest first.",
+        "operationId": "get_receipts",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "How many (1 to 200, 50 when left out).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The latest receipts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/beliefs/sweep": {
+      "post": {
+        "tags": [
+          "beliefs-plugin"
+        ],
+        "summary": "Watches every ask waiting now and settles what is settled (a dry run only says what would\nbe).",
+        "operationId": "post_sweep",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SweepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the sweep came to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SweepResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/beliefs/config": {
+      "post": {
+        "tags": [
+          "beliefs-plugin"
+        ],
+        "summary": "Turns taking settled asks down on or off (off: they are only receipted).",
+        "operationId": "post_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BeliefsConfigRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The summary with the new setting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BeliefsSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/plugins/perceive/summary": {
       "get": {
         "tags": [
@@ -16801,6 +16981,52 @@
             ],
             "format": "double",
             "description": "Minutes left on battery."
+          }
+        }
+      },
+      "BeliefsConfigRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/plugins/beliefs/config`.",
+        "required": [
+          "closeStaleAsks"
+        ],
+        "properties": {
+          "closeStaleAsks": {
+            "type": "boolean",
+            "description": "Take settled asks down (else only receipt them)."
+          }
+        }
+      },
+      "BeliefsSummary": {
+        "type": "object",
+        "description": "What the plugin holds now.",
+        "required": [
+          "closeStaleAsks",
+          "watchedAsks",
+          "chatBeliefs",
+          "heldClaims"
+        ],
+        "properties": {
+          "closeStaleAsks": {
+            "type": "boolean",
+            "description": "Whether settled asks are taken down (else only receipted)."
+          },
+          "watchedAsks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WatchedAskView"
+            },
+            "description": "The asks watched, by task."
+          },
+          "chatBeliefs": {
+            "type": "integer",
+            "description": "Facts believed from chat.",
+            "minimum": 0
+          },
+          "heldClaims": {
+            "type": "integer",
+            "description": "Claims from chat kept but not believed (an assistant's own, or an untrusted source's).",
+            "minimum": 0
           }
         }
       },
@@ -32454,6 +32680,57 @@
           "rounded"
         ]
       },
+      "ReceiptView": {
+        "type": "object",
+        "description": "What became of one ask.",
+        "required": [
+          "taskId",
+          "outcome",
+          "label",
+          "note",
+          "at"
+        ],
+        "properties": {
+          "taskId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The task whose ask it was."
+          },
+          "outcome": {
+            "type": "string",
+            "description": "`withdrawn`, `already_closed`, `settled` (closing is off) or `may_be_stale`."
+          },
+          "label": {
+            "type": "string",
+            "description": "The ask's action line (or question)."
+          },
+          "note": {
+            "type": "string",
+            "description": "What settled it."
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When (unix seconds)."
+          }
+        }
+      },
+      "ReceiptsResponse": {
+        "type": "object",
+        "description": "The latest receipts, newest first.",
+        "required": [
+          "receipts"
+        ],
+        "properties": {
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptView"
+            },
+            "description": "The receipts."
+          }
+        }
+      },
       "ReceivedTrack": {
         "type": "object",
         "description": "`POST /api/calls/in`'s answer.",
@@ -35466,6 +35743,38 @@
           }
         }
       },
+      "SettledView": {
+        "type": "object",
+        "description": "An ask a sweep found settled.",
+        "required": [
+          "taskId",
+          "label",
+          "reasons",
+          "structured"
+        ],
+        "properties": {
+          "taskId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The task asking."
+          },
+          "label": {
+            "type": "string",
+            "description": "The ask's action line (or question)."
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What became of each thing it waited on."
+          },
+          "structured": {
+            "type": "boolean",
+            "description": "Every one fell to a structured fact, so it may be taken down."
+          }
+        }
+      },
       "SetupEngine": {
         "type": "string",
         "description": "The engine a model needs on a device.",
@@ -36391,6 +36700,50 @@
               "null"
             ],
             "description": "What tapping it sends, when not the label itself."
+          }
+        }
+      },
+      "SweepRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/plugins/beliefs/sweep`.",
+        "properties": {
+          "dryRun": {
+            "type": "boolean",
+            "description": "Only say what would be settled; change nothing."
+          }
+        }
+      },
+      "SweepResponse": {
+        "type": "object",
+        "description": "What a sweep came to.",
+        "required": [
+          "waiting",
+          "watched",
+          "settled",
+          "withdrawn"
+        ],
+        "properties": {
+          "waiting": {
+            "type": "integer",
+            "description": "Asks waiting on the person.",
+            "minimum": 0
+          },
+          "watched": {
+            "type": "integer",
+            "description": "Of those, the ones watched.",
+            "minimum": 0
+          },
+          "settled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettledView"
+            },
+            "description": "Asks found settled."
+          },
+          "withdrawn": {
+            "type": "integer",
+            "description": "Asks taken down (none on a dry run).",
+            "minimum": 0
           }
         }
       },
@@ -39702,6 +40055,33 @@
         "type": "integer",
         "format": "int64",
         "description": "Something the assistant watches for the person (a page, a reply), until it is stopped."
+      },
+      "WatchedAskView": {
+        "type": "object",
+        "description": "An ask the plugin watches.",
+        "required": [
+          "taskId",
+          "label",
+          "waitsOn"
+        ],
+        "properties": {
+          "taskId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The task asking."
+          },
+          "label": {
+            "type": "string",
+            "description": "The ask's action line (or question)."
+          },
+          "waitsOn": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it waits on: it is settled once every one of these has moved on."
+          }
+        }
       },
       "WebhookDecision": {
         "type": "object",
