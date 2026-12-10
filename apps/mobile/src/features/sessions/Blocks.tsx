@@ -7,7 +7,7 @@ import { isLong } from "./transcript";
 
 const shownLines = 12;
 
-/** A tool's input or output, monospaced, a few lines until "More". */
+/** A tool's input or output, monospaced, a few lines until "Show all". */
 export function CodeBlock({ title, text, error = false }: { title: string; text: string; error?: boolean }) {
   const { colors, radius, spacing } = useTheme();
   const [all, setAll] = useState(false);
@@ -25,7 +25,7 @@ export function CodeBlock({ title, text, error = false }: { title: string; text:
       >
         {text}
       </Text>
-      {long && <More open={all} onPress={() => setAll((a) => !a)} />}
+      {long && <More open={all} onPress={() => setAll((a) => !a)} label="Show all" />}
     </View>
   );
 }

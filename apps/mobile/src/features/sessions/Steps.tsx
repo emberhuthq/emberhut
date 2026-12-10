@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { callInput, detailText } from "@emberhut/tool-lines";
 import { ASSISTANT, OWNER, type SessionStep } from "@/api";
 import { Attachments } from "@/features/chat/Attachments";
-import { monoFont, useTheme } from "@/theme";
+import { useTheme } from "@/theme";
 import { Collapsible, Icon, Text, type IconName } from "@/ui";
 import { CodeBlock, DiffBlock, LongText } from "./Blocks";
 import { brief, foldedLabel, insideItems, toolLine, whoSaid, type ToolCall } from "./transcript";
@@ -91,11 +92,12 @@ export function ToolLine({ tool, live, onLink }: { tool: ToolCall; live: boolean
         onPress={() => setOpen((o) => !o)}
         accessibilityRole="button"
         accessibilityLabel={`${line}${failed ? ", failed" : ""}`}
+        accessibilityHint={open ? "Hides details" : "Shows details"}
         accessibilityState={{ expanded: open }}
         style={[styles.row, { gap: spacing.sm, minHeight: 28 }]}
       >
         <Icon name={toolIcons[c.name ?? ""] ?? "construct-outline"} size={14} color={colors.textSecondary} />
-        <Text variant="caption" numberOfLines={open ? 4 : 1} style={[styles.fill, styles.mono]}>
+        <Text variant="caption" numberOfLines={open ? 4 : 1} style={styles.fill}>
           {line}
         </Text>
         {tool.result === null && live ? (
@@ -112,8 +114,8 @@ export function ToolLine({ tool, live, onLink }: { tool: ToolCall; live: boolean
       </Pressable>
       {open && (
         <View style={{ gap: spacing.xs + 2 }}>
-          {c.diff ? <DiffBlock text={c.diff} /> : c.input ? <CodeBlock title="Input" text={c.input} /> : null}
-          {tool.result?.text ? <CodeBlock title={failed ? "Error" : "Output"} text={tool.result.text} error={failed} /> : null}
+          {c.diff ? <DiffBlock text={c.diff} /> : callInput(c) ? <CodeBlock title="Input" text={detailText(callInput(c))} /> : null}
+          {tool.result?.text ? <CodeBlock title={failed ? "Error" : "Output"} text={detailText(tool.result.text)} error={failed} /> : null}
           {tool.inside.length > 0 && <HelperSteps tool={tool} live={live} onLink={onLink} />}
         </View>
       )}
@@ -222,6 +224,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center" },
   fill: { flex: 1 },
   shrink: { flexShrink: 1 },
-  mono: { fontFamily: monoFont },
   italic: { fontStyle: "italic" },
 });

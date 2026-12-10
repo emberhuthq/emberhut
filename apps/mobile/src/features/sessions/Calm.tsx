@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
+import { callInput, detailText } from "@emberhut/tool-lines";
 import { ASSISTANT, OWNER, type SessionStep } from "@/api";
 import { Attachments } from "@/features/chat/Attachments";
 import { useEmberTint } from "@/features/ember/useEmberTint";
@@ -114,13 +115,14 @@ function CallRow({ tool, onAgent }: { tool: ToolCall; onAgent?: (call: ToolCall)
         onPress={press}
         accessibilityRole="button"
         accessibilityLabel={`${line}${failed ? ", failed" : ""}`}
+        accessibilityHint={agent ? undefined : open ? "Hides details" : "Shows details"}
         accessibilityState={{ expanded: open }}
         style={[styles.row, { gap: spacing.sm, minHeight: 26 }]}
       >
         <Text
           variant="caption"
           numberOfLines={open ? 6 : 1}
-          style={[styles.fill, line.startsWith("$ ") && styles.mono, { color: failed ? colors.danger : colors.textSecondary }]}
+          style={[styles.fill, { color: failed ? colors.danger : colors.textSecondary }]}
         >
           {line}
         </Text>
@@ -131,8 +133,8 @@ function CallRow({ tool, onAgent }: { tool: ToolCall; onAgent?: (call: ToolCall)
       {open && (
         <View style={{ gap: spacing.xs }}>
           {tool.call.diff ? <DiffBlock text={tool.call.diff} /> : null}
-          {tool.result?.text ? <CodeBlock title={failed ? "Error" : "Output"} text={tool.result.text} error={failed} /> : null}
-          {!tool.call.diff && !tool.result?.text && tool.call.input ? <CodeBlock title="Input" text={tool.call.input} /> : null}
+          {!tool.call.diff && callInput(tool.call) ? <CodeBlock title="Input" text={detailText(callInput(tool.call))} /> : null}
+          {tool.result?.text ? <CodeBlock title={failed ? "Error" : "Output"} text={detailText(tool.result.text)} error={failed} /> : null}
         </View>
       )}
     </View>

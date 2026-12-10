@@ -1,3 +1,4 @@
+import { pairResults } from "@emberhut/tool-lines";
 import { ASSISTANT, OWNER, type SessionStep, type TodoItem } from "@/api";
 
 // A session's transcript as the page lays it out: turn by turn; in each, what was said, runs of tool calls (each with its
@@ -40,11 +41,9 @@ export function turns(steps: readonly SessionStep[]): Turn[] {
 
 export function stepItems(steps: readonly SessionStep[]): StepItem[] {
   const inside = new Map<string, SessionStep[]>();
-  const results = new Map<string, SessionStep>();
-  for (const s of steps) {
-    if (s.parent) inside.set(s.parent, [...(inside.get(s.parent) ?? []), s]);
-    if (s.kind === "result" && s.id && !results.has(s.id)) results.set(s.id, s);
-  }
+  for (const s of steps) if (s.parent) inside.set(s.parent, [...(inside.get(s.parent) ?? []), s]);
+  // By id, or in order for an imported transcript whose results carry none.
+  const { results } = pairResults(steps.filter((s) => !s.parent));
   const out: StepItem[] = [];
   let run: ToolCall[] = [];
   const flush = () => {
@@ -55,7 +54,7 @@ export function stepItems(steps: readonly SessionStep[]): StepItem[] {
     if (s.parent) continue;
     if (s.kind === "tool") {
       if (s.name === "AskUserQuestion" || quietTools.has(s.name ?? "")) continue;
-      run.push({ call: s, result: (s.id && results.get(s.id)) || null, inside: (s.id && inside.get(s.id)) || [] });
+      run.push({ call: s, result: results.get(s.seq) ?? null, inside: (s.id && inside.get(s.id)) || [] });
     } else if (s.kind === "thinking") {
       run.push({ call: s, result: null, inside: [] });
     } else if (s.kind !== "result") {
@@ -73,12 +72,8 @@ export function stepItems(steps: readonly SessionStep[]): StepItem[] {
 /** A helper agent's steps as their own transcript (no parent: they're the view's own). */
 export const insideItems = (call: ToolCall): StepItem[] => stepItems(call.inside.map(({ parent: _parent, ...s }) => s));
 
-/** A call as one line: the command without its cd into the session's own folder, what it did, what a search looked for. */
-export function toolLine(c: SessionStep): string {
-  if (c.name === "Bash" && c.summary) return `$ ${c.summary.replace(/^cd\s+\S+\s*(&&|;)\s*/, "")}`;
-  const what = (c.doing ?? c.name ?? "").replace("Running: ", "");
-  return c.name === "Grep" || c.name === "Glob" ? `${what} ${c.summary ?? ""}`.trimEnd() : what;
-}
+/** A call as one line, a verb and its target ("Ran npm test", "Read a.ts"); the rule both apps share. */
+export { toolLine } from "@emberhut/tool-lines";
 
 /** A finished run folded: "12 steps", "Thought" for thinking alone. */
 export function foldedLabel(calls: readonly ToolCall[]): { label: string; last: string | null; failed: number } {

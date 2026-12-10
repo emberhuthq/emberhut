@@ -67,9 +67,9 @@ describe("stepItems", () => {
 
 describe("lines", () => {
   it("reads a call as one line", () => {
-    expect(toolLine(s(1, "tool", { name: "Bash", summary: "cd /home/ada/x && npm test" }))).toBe("$ npm test");
-    expect(toolLine(s(1, "tool", { name: "Read", doing: "Reading src/a.ts" }))).toBe("Reading src/a.ts");
-    expect(toolLine(s(1, "tool", { name: "Grep", doing: "Searching", summary: "TODO" }))).toBe("Searching TODO");
+    expect(toolLine(s(1, "tool", { name: "Bash", summary: "cd /home/ada/x && npm test" }))).toBe("Ran npm test");
+    expect(toolLine(s(1, "tool", { name: "Read", summary: "src/a.ts", doing: "Reading src/a.ts" }))).toBe("Read a.ts");
+    expect(toolLine(s(1, "tool", { name: "Grep", doing: "Searching", summary: "TODO" }))).toBe("Searched for TODO");
     expect(
       foldedLabel([{ call: s(1, "tool", { doing: "Running: npm test" }), result: s(2, "result", { error: true }), inside: [] }]),
     ).toEqual({

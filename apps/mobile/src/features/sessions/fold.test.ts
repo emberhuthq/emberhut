@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { PlanStep, SessionStep } from "@/api";
+import { detailText } from "@emberhut/tool-lines";
 import {
   calmItems,
   callFailed,
+  callLine,
   checklistNow,
   diffCounts,
   editCards,
@@ -242,5 +244,41 @@ describe("planChecklist", () => {
     ])!;
     expect(checklistNow(list, true)).toEqual({ done: 4, total: 9, now: "Step 6" });
     expect(checklistNow(list, false)).toEqual({ done: 4, total: 9, now: "Step 7" });
+  });
+});
+
+describe("a long tool output", () => {
+  const note = [
+    "---",
+    "name: ios-testflight-recipe",
+    "---",
+    "- unlock ~/Library/Keychains/signing.keychain-db with ~/.config/signing/keychain-pass",
+    ...Array.from({ length: 30 }, (_, i) => `drwxr-xr-x@ 34 me  staff  1088 Nov 29 02:${10 + i} src-${i + 10}`),
+    "Shell cwd was reset to /work/me/project",
+  ].join("\n");
+
+  it("folds into one line saying what the call did, with its output only in the details, cleaned and masked", () => {
+    const steps = [
+      s(1, "text", { text: "I'll read the recipe." }),
+      s(2, "tool", { name: "Bash", id: "c1", summary: "cat ~/.claude/memory/ios-testflight-recipe.md; ls -l ~/builds ~/runner" }),
+      s(3, "result", { id: "c1", text: note }),
+      s(4, "text", { text: "Done." }),
+    ];
+    const items = calmItems(steps, false);
+    expect(items.map((i) => i.kind)).toEqual(["text", "group", "text"]);
+    const group = items[1] as Group;
+    expect(group.label).toBe("Ran a command");
+    expect(group.calls.map(callLine)).toEqual(["Read ios-testflight-recipe.md, listed ~/builds, ~/runner"]);
+    const details = detailText(group.calls[0]!.result!.text!);
+    expect(details).toContain("unlock [hidden path] with [hidden path]");
+    expect(details).not.toContain("Shell cwd");
+  });
+
+  it("pairs an imported transcript's results that carry no id", () => {
+    const steps = [s(1, "tool", { name: "Bash", summary: "cargo test -p api" }), s(2, "result", { text: "test result: FAILED. 1 failed" })];
+    const group = calmItems(steps, false)[0] as Group;
+    expect(group.calls[0]!.result?.text).toContain("FAILED");
+    expect(group.failed).toBe(1);
+    expect(group.running).toBe(false);
   });
 });
