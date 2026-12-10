@@ -5,7 +5,7 @@
 //! temporary name that no key can have, made with its mode from the start, then renamed over
 //! the key's, so no secret is ever readable by anyone else, even for a moment, and a reader
 //! never sees half of one. Keys are checked with
-//! [`store_key_ok`](emberhut_core::providers::secrets::store_key_ok), so a key never names a
+//! [`store_key_ok`], so a key never names a
 //! file outside the folder.
 
 use std::io::Write as _;

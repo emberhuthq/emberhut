@@ -1,6 +1,6 @@
 //! An owner's full change to an instance, or a new one: its identity, its driver's config
 //! fields, its environment and its access modes, checked against its driver's
-//! [`ProviderDescriptor`](super::ProviderDescriptor).
+//! [`ProviderDescriptor`].
 //!
 //! Working out a change never touches a secret store: [`ProviderRecord::plan_write`] gives the
 //! record as it would be and the [`SecretOp`]s that go with it, and the device carries out both.
