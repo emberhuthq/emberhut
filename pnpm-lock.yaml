@@ -193,6 +193,9 @@ importers:
 
   apps/desktop:
     devDependencies:
+      '@emberhut/connect':
+        specifier: workspace:*
+        version: link:../../packages/connect
       '@emberhut/tool-lines':
         specifier: workspace:*
         version: link:../../packages/tool-lines

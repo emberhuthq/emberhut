@@ -58,6 +58,25 @@ await build({
   logLevel: "warning",
 });
 
+// A Home reached over its sealed relay (the encrypted session, pairing, route racing): loaded by the main process only
+// when the app first opens such a Home, so it stays out of the main bundle.
+await build({
+  absWorkingDir: root,
+  entryPoints: { "sealed-homes": "electron/sealedHomes.ts" },
+  outdir: "dist/main",
+  bundle: true,
+  platform: "node",
+  target: "node22",
+  format: "cjs",
+  outExtension: { ".js": ".cjs" },
+  external: ["electron"],
+  charset: "utf8",
+  legalComments: "none",
+  minify: true,
+  keepNames: true,
+  logLevel: "warning",
+});
+
 await build({
   absWorkingDir: root,
   entryPoints: { index: "electron/preload.ts" },
@@ -75,7 +94,7 @@ await build({
   logLevel: "warning",
 });
 
-const expected = [`${outMain}/index.cjs`, `${outMain}/worker-join.cjs`, `${outPreload}/index.cjs`];
+const expected = [`${outMain}/index.cjs`, `${outMain}/worker-join.cjs`, `${outMain}/sealed-homes.cjs`, `${outPreload}/index.cjs`];
 for (const file of expected) {
   if (!existsSync(file)) {
     throw new Error(`Expected Electron bundle missing: ${file}`);

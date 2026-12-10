@@ -20,7 +20,17 @@ export function normalizeServerKey(serverUrl: string): string {
   const trimmed = serverUrl.trim();
   const parsed = new URL(trimmed);
   const cleanPath = parsed.pathname.replace(/\/+$/, "");
-  return `${parsed.origin}${cleanPath}`;
+  // A sealed Home's address (`emberhut-home://<machine id>`) has no web origin: its scheme and host name it.
+  const origin = parsed.origin === "null" ? `${parsed.protocol}//${parsed.host}` : parsed.origin;
+  return `${origin}${cleanPath}`;
+}
+
+// Vault entries that are not server sessions: named secrets, and the server the person last opened.
+const SECRET_PREFIX = "secret:";
+const LAST_SERVER_KEY = "app:lastServer";
+
+function isServerKey(key: string): boolean {
+  return !key.startsWith(SECRET_PREFIX) && key !== LAST_SERVER_KEY;
 }
 
 /** `safeStorage`-backed session vault writing owner-only (`0600`) encrypted session records. */
@@ -47,18 +57,37 @@ export class CredentialStore {
     fs.renameSync(tmp, this.vaultPath);
   }
 
-  getSession(serverUrl: string): SessionTokens | null {
-    const key = normalizeServerKey(serverUrl);
-    const entry = this.readMap()[key];
+  private open(entry: StoredEnvelope | undefined): string | null {
     if (!entry) return null;
-
     try {
-      const json = entry.encrypted
-        ? this.cipher.isAvailable()
-          ? this.cipher.decrypt(Buffer.from(entry.data, "base64"))
-          : null
-        : Buffer.from(entry.data, "base64").toString("utf8");
-      if (!json) return null;
+      if (!entry.encrypted) return Buffer.from(entry.data, "base64").toString("utf8");
+      return this.cipher.isAvailable() ? this.cipher.decrypt(Buffer.from(entry.data, "base64")) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private seal(plaintext: string): StoredEnvelope {
+    return this.cipher.isAvailable()
+      ? { encrypted: true, data: this.cipher.encrypt(plaintext).toString("base64") }
+      : { encrypted: false, data: Buffer.from(plaintext, "utf8").toString("base64") };
+  }
+
+  private put(key: string, plaintext: string | null): void {
+    const map = this.readMap();
+    if (plaintext === null) {
+      if (!(key in map)) return;
+      delete map[key];
+    } else {
+      map[key] = this.seal(plaintext);
+    }
+    this.writeMap(map);
+  }
+
+  getSession(serverUrl: string): SessionTokens | null {
+    const json = this.open(this.readMap()[normalizeServerKey(serverUrl)]);
+    if (!json) return null;
+    try {
       const parsed = JSON.parse(json) as Partial<SessionTokens>;
       if (typeof parsed.accessToken !== "string" || typeof parsed.serverUrl !== "string") return null;
       return parsed as SessionTokens;
@@ -69,33 +98,50 @@ export class CredentialStore {
 
   setSession(session: SessionTokens): void {
     const key = normalizeServerKey(session.serverUrl);
-    const payload = JSON.stringify({ ...session, serverUrl: key });
-    const map = this.readMap();
-
-    if (this.cipher.isAvailable()) {
-      map[key] = {
-        encrypted: true,
-        data: this.cipher.encrypt(payload).toString("base64"),
-      };
-    } else {
-      map[key] = {
-        encrypted: false,
-        data: Buffer.from(payload, "utf8").toString("base64"),
-      };
-    }
-    this.writeMap(map);
+    this.put(key, JSON.stringify({ ...session, serverUrl: key }));
   }
 
   clearSession(serverUrl: string): void {
-    const key = normalizeServerKey(serverUrl);
-    const map = this.readMap();
-    if (!(key in map)) return;
-    delete map[key];
-    this.writeMap(map);
+    this.put(normalizeServerKey(serverUrl), null);
+  }
+
+  /** A named secret (this computer's device key, a Home's relay pin and routes), encrypted like the sessions. */
+  getSecret(name: string): string | null {
+    return this.open(this.readMap()[`${SECRET_PREFIX}${name}`]);
+  }
+
+  setSecret(name: string, value: string): void {
+    this.put(`${SECRET_PREFIX}${name}`, value);
+  }
+
+  clearSecret(name: string): void {
+    this.put(`${SECRET_PREFIX}${name}`, null);
+  }
+
+  /** The server the person last opened, which the app opens first on its next start. */
+  getLastServer(): string | null {
+    return this.open(this.readMap()[LAST_SERVER_KEY]);
+  }
+
+  setLastServer(serverUrl: string | null): void {
+    this.put(LAST_SERVER_KEY, serverUrl === null ? null : normalizeServerKey(serverUrl));
   }
 
   /** Lists every server URL currently stored in the credential vault. */
   listServers(): string[] {
-    return Object.keys(this.readMap());
+    return Object.keys(this.readMap()).filter(isServerKey);
   }
+}
+
+/** The vault as the key-value storage the sealed Homes keep their keys and routes in (as named secrets). */
+export function vaultStorage(store: CredentialStore): {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  deleteItem(key: string): Promise<void>;
+} {
+  return {
+    getItem: (key) => Promise.resolve(store.getSecret(key)),
+    setItem: (key, value) => Promise.resolve(store.setSecret(key, value)),
+    deleteItem: (key) => Promise.resolve(store.clearSecret(key)),
+  };
 }

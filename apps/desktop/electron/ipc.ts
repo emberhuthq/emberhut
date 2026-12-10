@@ -12,6 +12,7 @@ import {
   type ClaudeProbeOptions,
   type ExportHtmlToPdfRequest,
   type ExportHtmlToPdfResult,
+  type HomePairRequest,
   type HtmlPreviewRegistration,
   type HutKeepLit,
   type MenuSyncState,
@@ -132,6 +133,12 @@ export function normalizeExternalUrl(raw: string): string | null {
   return new URL(raw.trim()).toString();
 }
 
+/** What the IPC handlers ask of the sealed Homes (the main process loads them on first use). */
+export interface SealedHomesApi {
+  /** Pairs by code over the Home's sealed relay; the session it gives, at the Home's `emberhut-home://` address. */
+  pairSession(request: HomePairRequest): Promise<SessionTokens>;
+}
+
 export interface IpcDependencies {
   getWindow: () => BrowserWindow | null;
   appVersion: string;
@@ -144,6 +151,8 @@ export interface IpcDependencies {
   joinHome?: (home: AccountLinkedMachine, token: string) => Promise<AccountJoinHomeResult>;
   snapshotCache?: SnapshotCacheStore;
   htmlPreview?: HtmlPreviewStore;
+  /** The sealed Homes, loaded on first use. */
+  sealedHomes?: () => SealedHomesApi;
   onSyncWindowTheme: (scheme: "light" | "dark", backgroundHex: string) => void;
   onSetCloseToTray?: (enabled: boolean) => void;
   onNotificationClick?: (deepLink?: string) => void;
@@ -240,6 +249,25 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
 
   ipcMain.handle(IPC_CHANNELS.CREDENTIALS_LIST_SERVERS, () => {
     return deps.credentials.listServers();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CREDENTIALS_GET_LAST_SERVER, () => deps.credentials.getLastServer());
+
+  ipcMain.handle(IPC_CHANNELS.CREDENTIALS_SET_LAST_SERVER, (_event, serverUrl: unknown) => {
+    if (serverUrl !== null && (typeof serverUrl !== "string" || !serverUrl.trim())) {
+      throw new Error("serverUrl must be a non-empty string or null");
+    }
+    deps.credentials.setLastServer(serverUrl);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.HOMES_PAIR, async (_event, request: unknown) => {
+    const candidate = request as Partial<HomePairRequest> | null;
+    if (!deps.sealedHomes || typeof candidate?.relayUrl !== "string" || typeof candidate.code !== "string") {
+      throw new Error("Invalid Home pairing request");
+    }
+    const session = await deps.sealedHomes().pairSession(candidate as HomePairRequest);
+    deps.credentials.setSession(session);
+    return session;
   });
 
   ipcMain.handle(IPC_CHANNELS.HUT_STATUS, () => deps.hut.status());

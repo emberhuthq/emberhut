@@ -7,6 +7,8 @@
 // that isn't loopback, private or local: the same rule the server applies to a hut's URL
 // (crates/emberhut-core/src/private_network.rs).
 
+import { SEALED_HOME_PROTOCOL } from "./sealedHome.ts";
+
 export const HTML_PREVIEW_SCHEME = "emberhut-preview";
 export const HTML_PREVIEW_PROTOCOL = `${HTML_PREVIEW_SCHEME}:`;
 
@@ -26,10 +28,10 @@ export const APP_CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: http: https:",
-  "media-src 'self' blob: http: https:",
+  `img-src 'self' data: blob: http: https: ${SEALED_HOME_PROTOCOL}`,
+  `media-src 'self' blob: http: https: ${SEALED_HOME_PROTOCOL}`,
   `frame-src 'self' blob: http: https: ${HTML_PREVIEW_PROTOCOL}`,
-  "connect-src 'self' http: https: ws: wss:",
+  `connect-src 'self' http: https: ws: wss: ${SEALED_HOME_PROTOCOL}`,
   "object-src 'none'",
   "base-uri 'self'",
 ].join("; ");

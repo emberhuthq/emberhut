@@ -43,6 +43,15 @@ export interface SessionTokens {
   pairedAt?: string;
 }
 
+export interface HomePairRequest {
+  /** The Home's sealed relay address, `wss://<relay>/v1/sealed/<machine id>`. */
+  relayUrl: string;
+  /** The pairing code shown on the Home (Settings › Devices). */
+  code: string;
+  /** Direct addresses to try before the relay, when known. */
+  directUrls?: string[];
+}
+
 export interface PickedFile {
   path: string;
   name: string;
@@ -302,6 +311,9 @@ export const IPC_CHANNELS = {
   CREDENTIALS_SET: "emberhut:credentials:set",
   CREDENTIALS_CLEAR: "emberhut:credentials:clear",
   CREDENTIALS_LIST_SERVERS: "emberhut:credentials:listServers",
+  CREDENTIALS_GET_LAST_SERVER: "emberhut:credentials:getLastServer",
+  CREDENTIALS_SET_LAST_SERVER: "emberhut:credentials:setLastServer",
+  HOMES_PAIR: "emberhut:homes:pair",
   HUT_STATUS: "emberhut:hut:status",
   HUT_START: "emberhut:hut:start",
   HUT_PAIR_CODE: "emberhut:hut:pairCode",
@@ -407,6 +419,14 @@ export interface EmberhutBridge {
     setSession: (session: SessionTokens) => Promise<void>;
     clearSession: (serverUrl: string) => Promise<void>;
     listServers: () => Promise<string[]>;
+    /** The server the person last opened: the app opens it first on its next start. */
+    getLastServer?: () => Promise<string | null>;
+    setLastServer?: (serverUrl: string | null) => Promise<void>;
+  };
+  /** Homes reached over their sealed relay (`emberhut-home://<machine id>`), served by the main process. */
+  homes?: {
+    /** Pairs with a Home by its code over its sealed relay; keeps and returns the new session. */
+    pair: (request: HomePairRequest) => Promise<SessionTokens>;
   };
   hut: {
     status: () => Promise<HutStatusSnapshot>;

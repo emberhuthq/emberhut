@@ -33,6 +33,11 @@ const bridge: EmberhutBridge = {
     setSession: (session) => ipcRenderer.invoke(IPC_CHANNELS.CREDENTIALS_SET, session),
     clearSession: (serverUrl) => ipcRenderer.invoke(IPC_CHANNELS.CREDENTIALS_CLEAR, serverUrl),
     listServers: () => ipcRenderer.invoke(IPC_CHANNELS.CREDENTIALS_LIST_SERVERS),
+    getLastServer: () => ipcRenderer.invoke(IPC_CHANNELS.CREDENTIALS_GET_LAST_SERVER),
+    setLastServer: (serverUrl) => ipcRenderer.invoke(IPC_CHANNELS.CREDENTIALS_SET_LAST_SERVER, serverUrl),
+  },
+  homes: {
+    pair: (request) => ipcRenderer.invoke(IPC_CHANNELS.HOMES_PAIR, request),
   },
   hut: {
     status: () => ipcRenderer.invoke(IPC_CHANNELS.HUT_STATUS),

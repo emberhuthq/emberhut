@@ -19,9 +19,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { IPC_CHANNELS, type MenuAction, type MenuSyncState } from "../src/shared/ipc.ts";
 import { APP_CONTENT_SECURITY_POLICY, HTML_PREVIEW_SCHEME, isAppRequestAllowed, isHtmlPreviewUrl } from "../src/shared/netPolicy.ts";
+import { SEALED_HOME_SCHEME } from "../src/shared/sealedHome.ts";
 import { AccountAuthManager, AccountVault, resolveAccountConfig } from "./accountAuth.ts";
 import { createRequire } from "node:module";
-import { CredentialStore } from "./credentials.ts";
+import { CredentialStore, vaultStorage } from "./credentials.ts";
 import { detectLocalClaudeBinary, resolveUserShellPath } from "./claudeCli.ts";
 import { extractDeepLinkFromArgv, isOAuthCallbackDeepLink, normalizeDeepLinkUrl } from "./deepLink.ts";
 import { HtmlPreviewStore, handleHtmlPreviewRequest } from "./htmlPreview.ts";
@@ -60,6 +61,19 @@ protocol.registerSchemesAsPrivileged([
       secure: true,
       supportFetchAPI: false,
       corsEnabled: false,
+      bypassCSP: false,
+    },
+  },
+  // A sealed Home (`emberhut-home://<machine id>`): the app's API calls, event streams, uploads and downloads, which the
+  // main process carries over the Home's encrypted relay session or a direct route.
+  {
+    scheme: SEALED_HOME_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
       bypassCSP: false,
     },
   },
@@ -146,6 +160,14 @@ let workerJoin: typeof import("./workerJoin.ts") | null = null;
 function loadWorkerJoin(): typeof import("./workerJoin.ts") {
   workerJoin ??= createRequire(__filename)(path.join(__dirname, "worker-join.cjs")) as typeof import("./workerJoin.ts");
   return workerJoin;
+}
+/** The sealed Homes are their own chunk too (scripts/build-electron.ts), loaded the first time the app opens one. */
+let sealedHomesModule: typeof import("./sealedHomes.ts") | null = null;
+let sealedHomes: import("./sealedHomes.ts").SealedHomes | null = null;
+function loadSealedHomes(): { module: typeof import("./sealedHomes.ts"); homes: import("./sealedHomes.ts").SealedHomes } {
+  sealedHomesModule ??= createRequire(__filename)(path.join(__dirname, "sealed-homes.cjs")) as typeof import("./sealedHomes.ts");
+  sealedHomes ??= new sealedHomesModule.SealedHomes({ storage: vaultStorage(credentials) });
+  return { module: sealedHomesModule, homes: sealedHomes };
 }
 const serverBinary = findServerBinary({
   platform: process.platform,
@@ -610,6 +632,11 @@ if (!gotSingleInstance) {
         return handleHtmlPreviewRequest(htmlPreviewStore, request);
       });
 
+      session.defaultSession.protocol.handle(SEALED_HOME_SCHEME, (request) => {
+        const { module, homes } = loadSealedHomes();
+        return module.handleHomeRequest(homes, request);
+      });
+
       const allowedPermissions = new Set(["media", "notifications", "clipboard-sanitized-write", "fullscreen"]);
       session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
         const requesterUrl = details?.requestingUrl || webContents.getURL();
@@ -800,6 +827,7 @@ if (!gotSingleInstance) {
           }),
         snapshotCache,
         htmlPreview: htmlPreviewStore,
+        sealedHomes: () => loadSealedHomes().homes,
         consumePendingDeepLink: () => {
           rendererDeepLinkReady = true;
           const link = pendingDeepLink;
@@ -886,6 +914,7 @@ if (!gotSingleInstance) {
     isQuitting = true;
     htmlPreviewStore.clear();
     accountAuth?.dispose();
+    sealedHomes?.close();
     hutSidecar.letGoOnQuit();
   });
 }

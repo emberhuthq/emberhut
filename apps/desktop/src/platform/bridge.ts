@@ -22,6 +22,7 @@ declare global {
 const LOCK_PREFS_STORAGE_KEY = "emberhut.lockPrefs.v1";
 
 const memorySessions = new Map<string, SessionTokens>();
+let memoryLastServer: string | null = null;
 const workspaceSnapshots = new Map<string, SnapshotWorkspaceData>();
 const roomSnapshots = new Map<string, SnapshotRoomData>();
 const lockListeners = new Set<(snapshot: LockSnapshot) => void>();
@@ -141,6 +142,11 @@ const browserFallbackBridge: EmberhutBridge = {
       return Promise.resolve();
     },
     listServers: () => Promise.resolve(Array.from(memorySessions.keys())),
+    getLastServer: () => Promise.resolve(memoryLastServer),
+    setLastServer: (serverUrl) => {
+      memoryLastServer = serverUrl === null ? null : cacheServerKey(serverUrl);
+      return Promise.resolve();
+    },
   },
   hut: {
     status: (): Promise<HutStatusSnapshot> =>
