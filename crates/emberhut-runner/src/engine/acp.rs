@@ -82,14 +82,39 @@ impl Engine for AcpAgent {
         &self,
         launch: &Launch,
     ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), EngineError> {
-        let spawn = Spawn::new(self.command.clone())
-            .args(self.args(launch))
-            .cwd(launch.cwd.clone())
-            .inherit_env(launch.remove_env.clone(), launch.set_env.clone())
-            .stderr(Stderr::Piped);
+        let base_command = launch.program.as_ref().unwrap_or(&self.command);
+        let base_args = self.args(launch);
+        let (program, args) = if let Some(mode) = launch.sandbox {
+            let isolated_home = launch
+                .sandbox_home
+                .clone()
+                .unwrap_or_else(|| launch.cwd.join(".emberhut-sandbox-home"));
+            let spec = super::sandbox::SandboxSpec {
+                program: base_command.clone(),
+                args: base_args,
+                cwd: launch.cwd.clone(),
+                add_dirs: launch.add_dirs.clone(),
+                install_dir: launch.sandbox_install_dir.clone(),
+                isolated_home,
+                mode,
+            };
+            super::sandbox::wrap_command(&spec).map_err(|e| EngineError::Start {
+                command: base_command.display().to_string(),
+                source: std::io::Error::other(e.to_string()),
+            })?
+        } else {
+            (base_command.clone(), base_args)
+        };
+        let spawn = Spawn::new(program).args(args).cwd(launch.cwd.clone());
+        let spawn = if launch.clear_env {
+            spawn.only_env(launch.set_env.clone())
+        } else {
+            spawn.inherit_env(launch.remove_env.clone(), launch.set_env.clone())
+        }
+        .stderr(Stderr::Piped);
         let (client, events) =
             Client::spawn(&spawn, options()).map_err(|e| EngineError::Start {
-                command: self.command.display().to_string(),
+                command: base_command.display().to_string(),
                 source: match e {
                     emberhut_acp::Error::Spawn { source, .. } => source,
                     other => std::io::Error::other(other.to_string()),

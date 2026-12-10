@@ -433,6 +433,7 @@ pub(crate) async fn hut_with(limit_first: bool, pairing: Option<Pairing>) -> Hut
         no_probe: true,
         no_samples: false,
         tmp: Some(dir.path().join("tmp")),
+        ..Options::default()
     };
     let runner = Runner::start(config, options).await.unwrap();
     let base = format!("http://127.0.0.1:{}", runner.port());

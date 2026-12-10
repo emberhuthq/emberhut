@@ -137,11 +137,18 @@ impl Engine for ClaudeCode {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        for k in &launch.remove_env {
-            cmd.env_remove(k);
+        if launch.clear_env {
+            cmd.env_clear();
+        } else {
+            for k in &launch.remove_env {
+                cmd.env_remove(k);
+            }
         }
         for (k, v) in &launch.set_env {
             cmd.env(k, v);
+        }
+        if let Some(window) = launch.auto_compact_window {
+            cmd.env("CLAUDE_CODE_AUTO_COMPACT_WINDOW", window.to_string());
         }
         let mut child = cmd.spawn().map_err(|source| EngineError::Start {
             command: command.display().to_string(),

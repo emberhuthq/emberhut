@@ -10,16 +10,20 @@
 //! secret store at that moment. That environment is set after the runner's own scrubbing, and
 //! a name the rules refuse is never set, whatever the file says.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use emberhut_api::providers::{EngineInfo, ProviderDriver};
 use emberhut_core::providers::{
-    DriverKind, InstanceId, ProviderRecord, acp_instance_for_model, driver_for_model,
+    CompactionPolicy, DriverKind, InstanceId, ProviderRecord, SandboxMode, SecretStore as _,
+    acp_instance_for_model, build_minimal_env, compaction, driver_for_model, instance_for_model,
 };
 use tokio::sync::mpsc;
 
 use super::acp::AcpAgent;
+use super::codex::{CodexEngine, prepare_codex_home};
+use super::opencode::OpenCodeEngine;
+use super::sandbox;
 use super::{Agent, AgentOutput, Engine, EngineError, Launch};
 use crate::providers::Health;
 use crate::providers::store::{ACP_ID, ProviderStore};
@@ -33,14 +37,25 @@ pub enum Route {
     Acp,
     /// On the ACP agent, whose instance (by this label) is turned off.
     AcpOff(String),
+    /// On `OpenAI` Codex CLI.
+    Codex,
+    /// On `OpenCode` HTTP server.
+    OpenCode,
+    /// On a non-Claude instance whose instance (by this label) is turned off.
+    Disabled(String),
 }
 
 /// Where `model` runs, given the runner's `instances` and the models the settings say the ACP
 /// agent runs (`configured`, which count with the `acp` instance's own).
 #[must_use]
 pub fn route(model: &str, instances: &[ProviderRecord], configured: &[String]) -> Route {
-    if acp_instance_for_model(model, instances, ACP_ID).is_some() {
-        return Route::Acp;
+    if let Some(inst) = instance_for_model(model, instances, ACP_ID) {
+        return match inst.driver {
+            DriverKind::Codex => Route::Codex,
+            DriverKind::OpenCode => Route::OpenCode,
+            DriverKind::Acp => Route::Acp,
+            DriverKind::Claude | DriverKind::Http | DriverKind::Other(_) => Route::Claude,
+        };
     }
     // Its models route to a turned-off instance too, so the session is refused, not moved.
     let all_on: Vec<ProviderRecord> = instances
@@ -57,6 +72,15 @@ pub fn route(model: &str, instances: &[ProviderRecord], configured: &[String]) -
     {
         return Route::AcpOff(r.label.clone());
     }
+    if let Some(off) = instance_for_model(model, &all_on, ACP_ID)
+        && let Some(r) = instances.iter().find(|r| r.id == off.id)
+        && !r.enabled
+    {
+        return match r.driver {
+            DriverKind::Acp => Route::AcpOff(r.label.clone()),
+            _ => Route::Disabled(r.label.clone()),
+        };
+    }
     // The configured agent: its families' models and the settings' when no instance takes them.
     let configured_agent = InstanceId::new(ACP_ID).ok().map(|id| {
         let mut r = ProviderRecord::new(id, DriverKind::Acp, "ACP agent");
@@ -65,7 +89,9 @@ pub fn route(model: &str, instances: &[ProviderRecord], configured: &[String]) -
     });
     match driver_for_model(model, configured_agent.iter()) {
         DriverKind::Acp => Route::Acp,
-        _ => Route::Claude,
+        DriverKind::Codex => Route::Codex,
+        DriverKind::OpenCode => Route::OpenCode,
+        DriverKind::Claude | DriverKind::Http | DriverKind::Other(_) => Route::Claude,
     }
 }
 
@@ -138,6 +164,66 @@ impl std::fmt::Debug for AcpFactory {
     }
 }
 
+/// Makes the engine of a Codex instance with its own program and arguments.
+#[derive(Clone)]
+pub struct CodexFactory(Arc<dyn Fn(PathBuf, Vec<String>) -> Arc<dyn Engine> + Send + Sync>);
+
+impl CodexFactory {
+    /// A factory of `make`.
+    #[must_use]
+    pub fn new(
+        make: impl Fn(PathBuf, Vec<String>) -> Arc<dyn Engine> + Send + Sync + 'static,
+    ) -> Self {
+        Self(Arc::new(make))
+    }
+}
+
+impl Default for CodexFactory {
+    fn default() -> Self {
+        Self::new(|command, args| Arc::new(CodexEngine::new(command, args)))
+    }
+}
+
+impl std::fmt::Debug for CodexFactory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CodexFactory")
+    }
+}
+
+type MakeOpenCodeEngine = Arc<
+    dyn Fn(PathBuf, Vec<String>, Option<String>, Option<String>) -> Arc<dyn Engine> + Send + Sync,
+>;
+
+/// Makes the engine of an `OpenCode` instance with its program, args, external URL, and secret
+/// server password.
+#[derive(Clone)]
+pub struct OpenCodeFactory(MakeOpenCodeEngine);
+
+impl OpenCodeFactory {
+    /// A factory of `make`.
+    #[must_use]
+    pub fn new(
+        make: impl Fn(PathBuf, Vec<String>, Option<String>, Option<String>) -> Arc<dyn Engine>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        Self(Arc::new(make))
+    }
+}
+
+impl Default for OpenCodeFactory {
+    fn default() -> Self {
+        Self::new(|command, args, url, pw| Arc::new(OpenCodeEngine::new(command, args, url, pw)))
+    }
+}
+
+impl std::fmt::Debug for OpenCodeFactory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OpenCodeFactory")
+    }
+}
+
 /// The ACP agent and its command, switched on at start or by guided setup.
 #[derive(Debug, Default)]
 struct AcpSlot {
@@ -156,6 +242,8 @@ pub struct Engines {
     extra: Vec<String>,
     /// Claude Code's command and the user's home, to say whether it is installed.
     claude_command: Option<(PathBuf, PathBuf)>,
+    /// Runner home directory (used for ACP registry homes/tools and default fallback paths).
+    runner_home: Option<PathBuf>,
     /// The models the ACP agent said it has, at its last session's start.
     seen: Arc<Mutex<Vec<String>>>,
     /// The provider instances, read for each pick (none: only the configured models).
@@ -164,6 +252,10 @@ pub struct Engines {
     health: Arc<Health>,
     /// Makes an ACP instance's own engine.
     acp_factory: AcpFactory,
+    /// Makes a Codex instance's own engine.
+    codex_factory: CodexFactory,
+    /// Makes an `OpenCode` instance's own engine.
+    opencode_factory: OpenCodeFactory,
 }
 
 impl Engines {
@@ -183,17 +275,41 @@ impl Engines {
             })),
             extra,
             claude_command: None,
+            runner_home: None,
             seen: Arc::default(),
             providers: None,
             health: Arc::new(Health::new(false)),
             acp_factory: AcpFactory::default(),
+            codex_factory: CodexFactory::default(),
+            opencode_factory: OpenCodeFactory::default(),
         }
+    }
+
+    /// Sets the runner home directory for isolated agent homes and registry install roots.
+    #[must_use]
+    pub fn with_runner_home(mut self, home: PathBuf) -> Self {
+        self.runner_home = Some(home);
+        self
     }
 
     /// Makes ACP instances' own engines with `factory`.
     #[must_use]
     pub fn with_acp_factory(mut self, factory: AcpFactory) -> Self {
         self.acp_factory = factory;
+        self
+    }
+
+    /// Makes Codex instances' own engines with `factory`.
+    #[must_use]
+    pub fn with_codex_factory(mut self, factory: CodexFactory) -> Self {
+        self.codex_factory = factory;
+        self
+    }
+
+    /// Makes `OpenCode` instances' own engines with `factory`.
+    #[must_use]
+    pub fn with_opencode_factory(mut self, factory: OpenCodeFactory) -> Self {
+        self.opencode_factory = factory;
         self
     }
 
@@ -217,14 +333,20 @@ impl Engines {
         &self.health
     }
 
-    /// Asks Claude Code and the ACP agent for their versions now (when asking is on).
+    /// Asks Claude Code, the ACP agent, Codex, and `OpenCode` for their versions/health now
+    /// (when asking is on).
     pub async fn check_versions(&self) {
         let acp = self.acp_command().map(PathBuf::from);
         let claude = self
             .claude_command
             .as_ref()
             .map_or_else(|| PathBuf::from("claude"), |(c, _)| c.clone());
-        self.health.check(&claude, acp.as_deref()).await;
+        let user_home = self.user_home();
+        let instances = self.instances();
+        let secrets = self.providers.as_ref().map(ProviderStore::secrets);
+        self.health
+            .check_all(&claude, acp.as_deref(), &user_home, &instances, secrets)
+            .await;
     }
 
     /// Starts [`Engines::check_versions`] on its own when the last answers are over 5 minutes
@@ -372,6 +494,57 @@ impl Engines {
         }
     }
 
+    /// Resolves the provider record for `(instance_id, model)`, if one matches.
+    #[must_use]
+    pub fn record_for(
+        &self,
+        instance_id: Option<&str>,
+        model: Option<&str>,
+    ) -> Option<ProviderRecord> {
+        let instances = self.instances();
+        if let Some(id) = instance_id
+            && let Some(rec) = instances.iter().find(|r| r.id.as_str() == id)
+            && (!rec.driver.is_account()
+                || model.is_none_or(|m| route(m, &instances, &self.extra) == Route::Claude))
+        {
+            return Some(rec.clone());
+        }
+        model
+            .and_then(|m| instance_for_model(m, &instances, ACP_ID))
+            .cloned()
+    }
+
+    /// Returns the configured [`CompactionPolicy`] for `(instance_id, model)`, if any.
+    #[must_use]
+    pub fn compaction_policy(
+        &self,
+        instance_id: Option<&str>,
+        model: Option<&str>,
+    ) -> Option<CompactionPolicy> {
+        self.record_for(instance_id, model)
+            .and_then(|r| r.compaction)
+    }
+
+    fn user_home(&self) -> PathBuf {
+        self.claude_command
+            .as_ref()
+            .map(|(_, u)| u.clone())
+            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+            .or_else(|| self.runner_home.clone())
+            .unwrap_or_else(std::env::temp_dir)
+    }
+
+    fn effective_runner_home(&self, fallback: &Path) -> PathBuf {
+        self.runner_home
+            .clone()
+            .or_else(|| {
+                self.providers
+                    .as_ref()
+                    .and_then(|p| p.file().parent().map(Path::to_path_buf))
+            })
+            .unwrap_or_else(|| fallback.to_path_buf())
+    }
+
     /// `launch` as `record` runs it: its program and arguments (an account's, or an ACP
     /// instance's) and its environment.
     fn as_instance(&self, launch: &Launch, record: &ProviderRecord) -> Launch {
@@ -382,23 +555,114 @@ impl Engines {
         if record.driver.is_account() {
             launch.program = record.command.as_deref().map(|c| self.program(c));
             launch.program_args.clone_from(&record.args);
+            if let Some(window) = record
+                .compaction
+                .as_ref()
+                .and_then(|c| c.auto_compact_window)
+            {
+                let window = window.clamp(
+                    compaction::MIN_AUTO_COMPACT_WINDOW,
+                    compaction::MAX_AUTO_COMPACT_WINDOW,
+                );
+                launch.auto_compact_window = Some(window);
+                set_env(
+                    &mut launch,
+                    vec![(
+                        "CLAUDE_CODE_AUTO_COMPACT_WINDOW".to_owned(),
+                        window.to_string(),
+                    )],
+                );
+            }
         }
         launch
     }
 
-    /// Starts `launch` on the ACP instance that takes its model: its own program, or the
-    /// configured agent.
-    fn start_acp(
+    fn apply_registry_isolation(&self, launch: &mut Launch, record: &ProviderRecord) {
+        let Some(pin) = record.registry.as_ref() else {
+            return;
+        };
+        let home_base = self.effective_runner_home(&launch.cwd);
+        let isolated_home = home_base
+            .join("acp-registry")
+            .join("homes")
+            .join(record.id.as_str());
+        if let Err(e) = create_private_dir(&isolated_home) {
+            tracing::warn!(
+                instance = %record.id,
+                path = %isolated_home.display(),
+                "failed creating isolated ACP home: {e}"
+            );
+        }
+        let version_dir = home_base
+            .join("acp-registry")
+            .join("tools")
+            .join(&pin.agent_id)
+            .join(&pin.version);
+        let install_dir = if version_dir.exists() {
+            Some(version_dir)
+        } else {
+            record
+                .command
+                .as_deref()
+                .and_then(|c| Path::new(c).parent().map(Path::to_path_buf))
+        };
+
+        let uses_bwrap = matches!(pin.sandbox, SandboxMode::Bwrap)
+            || (pin.sandbox == SandboxMode::Auto
+                && sandbox::detect_available() == Some(SandboxMode::Bwrap));
+        let home_in_env = if uses_bwrap {
+            sandbox::BWRAP_SANDBOX_HOME.to_owned()
+        } else {
+            isolated_home.display().to_string()
+        };
+
+        let host_env: Vec<(String, String)> = std::env::vars().collect();
+        let inst_env = self
+            .providers
+            .as_ref()
+            .map_or_else(Vec::new, |store| instance_env(record, store.secrets()));
+        let mut runner_env = launch.set_env.clone();
+        runner_env.push(("HOME".to_owned(), home_in_env.clone()));
+        runner_env.push((
+            "XDG_CONFIG_HOME".to_owned(),
+            format!("{home_in_env}/.config"),
+        ));
+        runner_env.push((
+            "XDG_DATA_HOME".to_owned(),
+            format!("{home_in_env}/.local/share"),
+        ));
+        runner_env.push(("XDG_CACHE_HOME".to_owned(), format!("{home_in_env}/.cache")));
+
+        launch.set_env = build_minimal_env(&host_env, &[], &inst_env, &runner_env);
+        launch.remove_env.clear();
+        launch.clear_env = true;
+        launch.sandbox = Some(pin.sandbox);
+        launch.sandbox_install_dir = install_dir;
+        launch.sandbox_home = Some(isolated_home);
+    }
+
+    /// Starts `launch` on the ACP instance that matches `explicit` or `launch.model`: its own
+    /// program, or the configured agent.
+    fn start_acp_with(
         &self,
         launch: &Launch,
+        explicit: Option<&ProviderRecord>,
     ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), EngineError> {
         let instances = self.instances();
-        let record = launch
-            .model
-            .as_deref()
-            .and_then(|m| acp_instance_for_model(m, &instances, ACP_ID));
-        let launch = record.map_or_else(|| launch.clone(), |r| self.as_instance(launch, r));
-        if let Some(r) = record.filter(|r| r.command.is_some() || !r.args.is_empty()) {
+        let owned_record = explicit.cloned().or_else(|| {
+            launch
+                .model
+                .as_deref()
+                .and_then(|m| acp_instance_for_model(m, &instances, ACP_ID).cloned())
+        });
+        let record = owned_record.as_ref();
+        let mut launch = record.map_or_else(|| launch.clone(), |r| self.as_instance(launch, r));
+        if let Some(r) = record {
+            self.apply_registry_isolation(&mut launch, r);
+        }
+        if let Some(r) =
+            record.filter(|r| r.command.is_some() || !r.args.is_empty() || r.registry.is_some())
+        {
             let command = r
                 .command
                 .as_deref()
@@ -417,9 +681,81 @@ impl Engines {
         acp.start(&launch)
     }
 
+    fn start_codex(
+        &self,
+        launch: &Launch,
+        record: &ProviderRecord,
+    ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), EngineError> {
+        let user_home = self.user_home();
+        let shared_home = record.codex_home.as_deref().map_or_else(
+            || user_home.join(".codex"),
+            |p| crate::config::untilde(p, &user_home),
+        );
+        let effective_home = if let Some(sh) = record.shadow_home.as_deref() {
+            let shadow = crate::config::untilde(sh, &user_home);
+            prepare_codex_home(&shared_home, &shadow).map_err(|source| EngineError::Start {
+                command: record.label.clone(),
+                source,
+            })?;
+            shadow
+        } else {
+            shared_home
+        };
+
+        let mut launch = self.as_instance(launch, record);
+        launch.program_args.clone_from(&record.args);
+        set_env(
+            &mut launch,
+            vec![(
+                "CODEX_HOME".to_owned(),
+                effective_home.display().to_string(),
+            )],
+        );
+        let command = record
+            .command
+            .as_deref()
+            .map_or_else(|| self.program("codex"), |c| self.program(c));
+        launch.program = Some(command.clone());
+        (self.codex_factory.0)(command, record.args.clone()).start(&launch)
+    }
+
+    fn start_opencode(
+        &self,
+        launch: &Launch,
+        record: &ProviderRecord,
+    ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), EngineError> {
+        let mut launch = self.as_instance(launch, record);
+        launch.program_args.clone_from(&record.args);
+        let password = record
+            .server_password_key
+            .as_deref()
+            .and_then(|key| self.providers.as_ref()?.secrets().get(key).ok().flatten());
+        let command = record
+            .command
+            .as_deref()
+            .map_or_else(|| self.program("opencode"), |c| self.program(c));
+        launch.program = Some(command.clone());
+        (self.opencode_factory.0)(
+            command,
+            record.args.clone(),
+            record.server_url.clone(),
+            password,
+        )
+        .start(&launch)
+    }
+
     /// Whether `model` is an ACP agent's (whether or not one is set up or turned on here).
     #[must_use]
     pub fn wants_acp(&self, model: Option<&str>) -> bool {
+        model.is_some_and(|m| matches!(self.route(m), Route::Acp | Route::AcpOff(_)))
+    }
+
+    /// Whether a non-Claude engine (`acp`, `codex`, or `opencode`) handles `(instance, model)`.
+    #[must_use]
+    pub fn wants_non_claude(&self, instance_id: Option<&str>, model: Option<&str>) -> bool {
+        if let Some(rec) = self.record_for(instance_id, model) {
+            return !rec.driver.is_account();
+        }
         model.is_some_and(|m| self.route(m) != Route::Claude)
     }
 
@@ -450,6 +786,7 @@ impl Engines {
             let slot = self.acp.read().unwrap_or_else(PoisonError::into_inner);
             (slot.engine.is_some(), slot.command.clone())
         };
+        let instances = self.instances();
         let claude_installed = self.claude_command.as_ref().map(|(command, user)| {
             let env = |key: &str| std::env::var(key).ok();
             crate::config::resolve_existing_command(command, user, &env).is_some()
@@ -472,47 +809,185 @@ impl Engines {
                 command,
                 models,
             },
+            self.non_claude_summary(
+                &instances,
+                &DriverKind::Codex,
+                ProviderDriver::Codex,
+                "codex",
+                self.health.codex(),
+                false,
+            ),
+            self.non_claude_summary(
+                &instances,
+                &DriverKind::OpenCode,
+                ProviderDriver::OpenCode,
+                "opencode",
+                self.health.opencode(),
+                true,
+            ),
         ]
+    }
+
+    fn non_claude_summary(
+        &self,
+        instances: &[ProviderRecord],
+        driver: &DriverKind,
+        wire_kind: ProviderDriver,
+        default_bin: &str,
+        probed: Option<crate::providers::health::ProgramHealth>,
+        allows_remote_url: bool,
+    ) -> EngineInfo {
+        let matching: Vec<&ProviderRecord> = instances
+            .iter()
+            .filter(|r| &r.driver == driver && r.enabled)
+            .collect();
+        let models = matching
+            .iter()
+            .flat_map(|r| r.acp_models.iter().cloned())
+            .collect();
+        let cmd_str = matching
+            .first()
+            .and_then(|r| r.command.clone())
+            .unwrap_or_else(|| default_bin.to_owned());
+        let installed = probed.as_ref().map(|h| h.installed).or_else(|| {
+            let user = self.user_home();
+            let env = |key: &str| std::env::var(key).ok();
+            Some(
+                crate::config::resolve_existing_command(Path::new(&cmd_str), &user, &env).is_some(),
+            )
+        });
+        let available = !matching.is_empty()
+            && (installed != Some(false)
+                || (allows_remote_url && matching.iter().any(|r| r.server_url.is_some())));
+        EngineInfo {
+            kind: wire_kind,
+            available,
+            installed,
+            version: probed.and_then(|h| h.version),
+            command: matching
+                .first()
+                .and_then(|r| r.command.clone())
+                .or_else(|| available.then(|| default_bin.to_owned())),
+            models,
+        }
     }
 }
 
+fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 impl Engine for Engines {
-    /// Starts the launch's model's engine: the ACP agent's model on it, refused when none is
-    /// set up; any other on Claude Code.
+    /// Starts the launch's instance or model's engine: explicit non-Claude instance or model
+    /// route first, else Claude Code.
     fn start(
         &self,
         launch: &Launch,
     ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), EngineError> {
-        let route = launch
+        let instances = self.instances();
+        let explicit = launch
+            .instance
+            .as_deref()
+            .and_then(|id| instances.iter().find(|r| r.id.as_str() == id));
+
+        if let Some(rec) = explicit
+            && !rec.driver.is_account()
+        {
+            if !rec.enabled {
+                return Err(EngineError::Start {
+                    command: rec.label.clone(),
+                    source: std::io::Error::other(format!(
+                        "{} is turned off on this runner",
+                        rec.label
+                    )),
+                });
+            }
+            return match rec.driver {
+                DriverKind::Acp => self.start_acp_with(launch, Some(rec)),
+                DriverKind::Codex => self.start_codex(launch, rec),
+                DriverKind::OpenCode => self.start_opencode(launch, rec),
+                DriverKind::Other(ref other) => Err(EngineError::Start {
+                    command: rec.label.clone(),
+                    source: std::io::Error::other(format!("unsupported provider driver {other}")),
+                }),
+                DriverKind::Claude | DriverKind::Http => {
+                    self.claude.start(&self.as_instance(launch, rec))
+                }
+            };
+        }
+
+        let picked_route = launch
             .model
             .as_deref()
-            .map_or(Route::Claude, |m| self.route(m));
-        if let Route::AcpOff(label) = route {
-            return Err(EngineError::Start {
+            .map_or(Route::Claude, |m| route(m, &instances, &self.extra));
+        match picked_route {
+            Route::AcpOff(label) | Route::Disabled(label) => Err(EngineError::Start {
                 command: label.clone(),
-                source: std::io::Error::other(format!(
-                    "the ACP agent {label} is turned off on this runner"
-                )),
-            });
-        }
-        if route == Route::Acp {
-            return self.start_acp(launch);
-        }
-        let record = launch.instance.as_deref().and_then(|id| {
-            self.instances()
-                .into_iter()
-                .find(|r| r.id.as_str() == id && r.driver.is_account())
-        });
-        match record {
-            Some(r) => self.claude.start(&self.as_instance(launch, &r)),
-            None => self.claude.start(launch),
+                source: std::io::Error::other(format!("{label} is turned off on this runner")),
+            }),
+            Route::Acp => self.start_acp_with(launch, None),
+            Route::Codex => {
+                let rec = launch
+                    .model
+                    .as_deref()
+                    .and_then(|m| instance_for_model(m, &instances, ACP_ID))
+                    .filter(|r| r.driver == DriverKind::Codex && r.enabled)
+                    .or_else(|| {
+                        instances
+                            .iter()
+                            .find(|r| r.driver == DriverKind::Codex && r.enabled)
+                    });
+                let Some(rec) = rec else {
+                    return Err(EngineError::Start {
+                        command: "codex".to_owned(),
+                        source: std::io::Error::other(
+                            "no Codex instance is enabled on this runner",
+                        ),
+                    });
+                };
+                self.start_codex(launch, rec)
+            }
+            Route::OpenCode => {
+                let rec = launch
+                    .model
+                    .as_deref()
+                    .and_then(|m| instance_for_model(m, &instances, ACP_ID))
+                    .filter(|r| r.driver == DriverKind::OpenCode && r.enabled)
+                    .or_else(|| {
+                        instances
+                            .iter()
+                            .find(|r| r.driver == DriverKind::OpenCode && r.enabled)
+                    });
+                let Some(rec) = rec else {
+                    return Err(EngineError::Start {
+                        command: "opencode".to_owned(),
+                        source: std::io::Error::other(
+                            "no OpenCode instance is enabled on this runner",
+                        ),
+                    });
+                };
+                self.start_opencode(launch, rec)
+            }
+            Route::Claude => match explicit.filter(|r| r.driver.is_account()) {
+                Some(r) => self.claude.start(&self.as_instance(launch, r)),
+                None => self.claude.start(launch),
+            },
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use emberhut_core::providers::{EnvEntry, SecretStore as _};
+    use emberhut_core::providers::{
+        CompactionPolicy, EnvEntry, IdleCompactionMode, RegistryDistributionKind, RegistryPin,
+        SandboxMode,
+    };
 
     use super::*;
 
@@ -556,7 +1031,7 @@ mod tests {
     }
 
     /// A runner home with these instances, the imported `acp` one first.
-    fn store(dir: &std::path::Path, instances: Vec<ProviderRecord>) -> ProviderStore {
+    fn store(dir: &Path, instances: Vec<ProviderRecord>) -> ProviderStore {
         let store = ProviderStore::at(dir.join("providers.json"), dir.join("accounts.json"), None);
         let mut acp = ProviderRecord::new(InstanceId::new(ACP_ID).unwrap(), DriverKind::Acp, "agy");
         acp.env = vec![env("GEMINI_MODE", Some("plain"), None)];
@@ -602,7 +1077,7 @@ mod tests {
         let got = claude.last();
         assert_eq!(
             got.program.as_deref(),
-            Some(std::path::Path::new("/opt/claude-next/bin/claude"))
+            Some(Path::new("/opt/claude-next/bin/claude"))
         );
         assert_eq!(got.program_args, ["--chrome"]);
         let set: Vec<(&str, &str)> = got
@@ -770,5 +1245,182 @@ mod tests {
             serde_json::json!(["gemini-4-neon-high", "qwen-coder"])
         );
         assert!(json[1].get("extra").is_none());
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "verifies registry isolation, Codex shadow home, OpenCode secret, and Claude compaction dispatch"
+    )]
+    #[test]
+    fn registry_acp_isolation_codex_shadow_home_opencode_secret_and_claude_compaction() {
+        let d = tempfile::tempdir().unwrap();
+        let shared_codex = d.path().join("shared-codex");
+        let shadow_codex = d.path().join("shadow-codex");
+        std::fs::create_dir_all(&shared_codex).unwrap();
+        std::fs::write(shared_codex.join("config.toml"), "model = \"gpt-5.4\"\n").unwrap();
+        std::fs::write(shared_codex.join("auth.json"), "{\"shared\":true}").unwrap();
+
+        let mut codex_rec = ProviderRecord::new(
+            InstanceId::new("cdx-work").unwrap(),
+            DriverKind::Codex,
+            "Codex",
+        );
+        codex_rec.codex_home = Some(shared_codex.display().to_string());
+        codex_rec.shadow_home = Some(shadow_codex.display().to_string());
+        codex_rec.acp_models = vec!["gpt-5.4".to_owned()];
+
+        let mut oc_rec = ProviderRecord::new(
+            InstanceId::new("oc-local").unwrap(),
+            DriverKind::OpenCode,
+            "OpenCode",
+        );
+        oc_rec.server_url = Some("http://127.0.0.1:4096".to_owned());
+        oc_rec.server_password_key = Some("provider.oc-local.serverPassword".to_owned());
+        oc_rec.acp_models = vec!["deepseek-r1".to_owned()];
+
+        let mut reg_rec = ProviderRecord::new(
+            InstanceId::new("reg-acp").unwrap(),
+            DriverKind::Acp,
+            "Registry Agent",
+        );
+        let install_bin = d
+            .path()
+            .join("acp-registry")
+            .join("tools")
+            .join("amp")
+            .join("1.0.0")
+            .join("binary")
+            .join("amp");
+        std::fs::create_dir_all(install_bin.parent().unwrap()).unwrap();
+        std::fs::write(&install_bin, "#!/bin/sh\n").unwrap();
+        reg_rec.command = Some(install_bin.display().to_string());
+        reg_rec.acp_models = vec!["amp-1".to_owned()];
+        reg_rec.env = vec![env(
+            "AMP_TOKEN",
+            None,
+            Some("provider.reg-acp.env.AMP_TOKEN"),
+        )];
+        reg_rec.registry = Some(RegistryPin {
+            agent_id: "amp".to_owned(),
+            version: "1.0.0".to_owned(),
+            distribution: RegistryDistributionKind::Binary,
+            sha256: Some("aa".repeat(32)),
+            icon: None,
+            sandbox: SandboxMode::Auto,
+            installed_at: None,
+        });
+
+        let mut claude_rec = ProviderRecord::new(
+            InstanceId::new("c-work").unwrap(),
+            DriverKind::Claude,
+            "Claude Work",
+        );
+        claude_rec.compaction = Some(CompactionPolicy {
+            idle_timeout_minutes: Some(30),
+            auto_compact_window: Some(450_000),
+            idle_compaction: Some(IdleCompactionMode::BeforeCacheExpires),
+        });
+
+        let store = store(d.path(), vec![codex_rec, oc_rec, reg_rec, claude_rec]);
+        store
+            .secrets()
+            .put("provider.oc-local.serverPassword", "oc-pw-99")
+            .unwrap();
+        store
+            .secrets()
+            .put("provider.reg-acp.env.AMP_TOKEN", "amp-secret")
+            .unwrap();
+
+        let claude = Arc::new(Noted::default());
+        let acp_noted = Arc::new(Noted::default());
+        let codex_noted = Arc::new(Noted::default());
+        let oc_noted = Arc::new(Noted::default());
+        let oc_seen_pw = Arc::new(Mutex::new(None::<Option<String>>));
+
+        let acp_noted_c = Arc::clone(&acp_noted);
+        let codex_noted_c = Arc::clone(&codex_noted);
+        let oc_noted_c = Arc::clone(&oc_noted);
+        let oc_seen_pw_c = Arc::clone(&oc_seen_pw);
+
+        let engines = Engines::new(claude.clone(), None, Vec::new(), None)
+            .with_runner_home(d.path().to_path_buf())
+            .with_providers(store)
+            .with_acp_factory(AcpFactory::new(move |_, _| acp_noted_c.clone()))
+            .with_codex_factory(CodexFactory::new(move |_, _| codex_noted_c.clone()))
+            .with_opencode_factory(OpenCodeFactory::new(move |_, _, _, pw| {
+                *oc_seen_pw_c.lock().unwrap_or_else(PoisonError::into_inner) = Some(pw);
+                oc_noted_c.clone()
+            }));
+
+        // Codex shadow home preparation & CODEX_HOME override.
+        drop(engines.start(&Launch {
+            instance: Some("cdx-work".to_owned()),
+            ..Launch::default()
+        }));
+        let cdx_launch = codex_noted.last();
+        assert!(
+            cdx_launch
+                .set_env
+                .contains(&("CODEX_HOME".to_owned(), shadow_codex.display().to_string()))
+        );
+        assert!(shadow_codex.join("config.toml").exists());
+        assert!(!shadow_codex.join("auth.json").exists());
+
+        // OpenCode password fetched from secret store, not args.
+        drop(engines.start(&Launch {
+            instance: Some("oc-local".to_owned()),
+            ..Launch::default()
+        }));
+        assert_eq!(
+            *oc_seen_pw.lock().unwrap_or_else(PoisonError::into_inner),
+            Some(Some("oc-pw-99".to_owned()))
+        );
+
+        // Registry ACP isolation: clear_env, isolated HOME, minimal env, sandbox fields.
+        drop(engines.start(&Launch {
+            instance: Some("reg-acp".to_owned()),
+            set_env: vec![("EMBERHUT_SESSION".to_owned(), "r-001".to_owned())],
+            remove_env: vec!["SHOULD_BE_CLEARED".to_owned()],
+            ..Launch::default()
+        }));
+        let reg_launch = acp_noted.last();
+        assert!(reg_launch.clear_env);
+        assert_eq!(reg_launch.remove_env, Vec::<String>::new());
+        assert_eq!(reg_launch.sandbox, Some(SandboxMode::Auto));
+        assert!(
+            reg_launch
+                .sandbox_home
+                .as_ref()
+                .is_some_and(|p| p.ends_with("homes/reg-acp"))
+        );
+        assert!(
+            reg_launch
+                .sandbox_install_dir
+                .as_ref()
+                .is_some_and(|p| p.ends_with("tools/amp/1.0.0"))
+        );
+        assert!(
+            reg_launch
+                .set_env
+                .contains(&("AMP_TOKEN".to_owned(), "amp-secret".to_owned()))
+        );
+        assert!(
+            reg_launch
+                .set_env
+                .contains(&("EMBERHUT_SESSION".to_owned(), "r-001".to_owned()))
+        );
+        assert!(reg_launch.set_env.iter().any(|(k, _)| k == "HOME"));
+
+        // Claude auto_compact_window propagated to Launch & env.
+        drop(engines.start(&Launch {
+            instance: Some("c-work".to_owned()),
+            ..Launch::default()
+        }));
+        let claude_launch = claude.last();
+        assert_eq!(claude_launch.auto_compact_window, Some(450_000));
+        assert!(claude_launch.set_env.contains(&(
+            "CLAUDE_CODE_AUTO_COMPACT_WINDOW".to_owned(),
+            "450000".to_owned()
+        )));
     }
 }

@@ -16,7 +16,7 @@ use crate::engine::switch::Engines;
 use crate::files::Files;
 use crate::http::{self, Api};
 use crate::machine::{MachineInfo, Sampler, SessionsSummary};
-use crate::providers::Health;
+use crate::providers::{AcpRegistrySource, Health};
 use crate::report::{Link, Reporter};
 use crate::sessions::engine::Sessions;
 use crate::store::{Store, now};
@@ -40,6 +40,8 @@ pub struct Options {
     pub no_samples: bool,
     /// Where files may come from besides the sessions' folders (the system's temporary folder by default).
     pub tmp: Option<std::path::PathBuf>,
+    /// Override the ACP Registry index URL (intended for tests).
+    pub acp_registry_url: Option<String>,
 }
 
 /// Why the runner didn't start.
@@ -128,6 +130,7 @@ impl Runner {
             config.acp.as_ref().map(|a| a.command.display().to_string()),
         )
         .with_claude_command(config.agent_command.clone(), config.user.clone())
+        .with_runner_home(config.home.clone())
         .with_providers(accounts.providers().clone())
         .with_health(Arc::new(Health::new(!o.no_probe)));
         let token_config = Arc::clone(&config);
@@ -166,6 +169,10 @@ impl Runner {
             reporter.load_mcp().await;
         }
         let machine = Arc::new(Mutex::new(None::<Value>));
+        let registry_src = match &o.acp_registry_url {
+            Some(url) => AcpRegistrySource::new(config.home.clone()).with_url(url.clone()),
+            None => AcpRegistrySource::new(config.home.clone()),
+        };
         let api = Arc::new(Api {
             config: Arc::clone(&config),
             store: store.clone(),
@@ -175,6 +182,7 @@ impl Runner {
             machine: Arc::clone(&machine),
             started: now(),
             setup: Arc::default(),
+            registry: Arc::new(registry_src),
         });
         let mut addresses = Vec::new();
         let mut tasks = Vec::new();

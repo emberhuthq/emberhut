@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 axum = { workspace = true, features = ["http1", "json", "query", "tokio"] }
 clap = { workspace = true, features = ["derive", "env"] }
+flate2 = { workspace = true, features = ["rust_backend"] }
 futures-util = { workspace = true }
 log = { workspace = true }
 jiff = { workspace = true, features = ["std"] }
@@ -28,6 +29,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 subtle = { workspace = true }
+tar = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-rustls = { workspace = true }
@@ -37,6 +39,7 @@ tower = { workspace = true, features = ["util"] }
 tracing = { workspace = true, features = ["std"] }
 url = { workspace = true }
 webpki-roots = { workspace = true }
+zip = { workspace = true, features = ["deflate-flate2"] }
 tracing-subscriber = { workspace = true, features = ["ansi", "env-filter", "fmt"] }
 getrandom = { workspace = true }
 emberhut-acp = { workspace = true }
@@ -68,6 +71,7 @@ form_urlencoded = { workspace = true }
 emberhut-core = { workspace = true }
 emberhut-db = { workspace = true }
 emberhut-server = { workspace = true }
+rcgen = { workspace = true, features = ["crypto", "ring"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 

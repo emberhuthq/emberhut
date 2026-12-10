@@ -1988,11 +1988,13 @@ dependencies = [
  "emberhut-db",
  "emberhut-identity",
  "emberhut-server",
+ "flate2",
  "form_urlencoded",
  "futures-util",
  "getrandom 0.2.17",
  "jiff",
  "log",
+ "rcgen",
  "regex",
  "reqwest",
  "rustix",
@@ -2002,6 +2004,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "subtle",
+ "tar",
  "tempfile",
  "thiserror",
  "tokio",
@@ -2015,6 +2018,7 @@ dependencies = [
  "webpki-roots",
  "windows-registry",
  "windows-service",
+ "zip",
 ]
 
 [[package]]

@@ -21,10 +21,17 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 
 pub mod acp;
 pub mod claude;
+pub mod codex;
+pub mod opencode;
+pub mod sandbox;
 pub mod switch;
 
 /// What an agent process is started with.
 #[derive(Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent launch flags matching the runner wire protocol"
+)]
 pub struct Launch {
     /// The folder it works in.
     pub cwd: PathBuf,
@@ -67,6 +74,16 @@ pub struct Launch {
     /// An instance's literal arguments, given before the engine's own (so the runner's own
     /// flags have the last word).
     pub program_args: Vec<String>,
+    /// Clear inherited environment variables, keeping only `set_env`.
+    pub clear_env: bool,
+    /// OS sandbox mode to wrap the spawned process in.
+    pub sandbox: Option<emberhut_core::providers::SandboxMode>,
+    /// Read-only install directory mounted into the sandbox for the tool binaries.
+    pub sandbox_install_dir: Option<PathBuf>,
+    /// Isolated writable home directory mounted into the sandbox.
+    pub sandbox_home: Option<PathBuf>,
+    /// Claude Code auto-compact window in tokens (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`).
+    pub auto_compact_window: Option<u32>,
 }
 
 /// How an agent session starts.

@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use std::fmt::Write as _;
 
+use emberhut_core::providers::{CompactionPolicy, DriverKind, IdleCompactionMode, compaction};
 use serde_json::{Map, Value, json};
 use tokio::sync::{Mutex, mpsc};
 
@@ -32,7 +33,7 @@ use super::live::Watchers;
 use super::prompts;
 use crate::accounts::{self, Account, Accounts, Provider, Work};
 use crate::config::Config;
-use crate::engine::switch::Engines;
+use crate::engine::switch::{Engines, Route};
 use crate::engine::{Agent, AgentOutput, Engine, Launch, SessionStart};
 use crate::files::Files;
 use crate::report::Reporter;
@@ -50,6 +51,10 @@ const WATCH_EVERY: Duration = Duration::from_mins(1);
 const QUIET: Duration = Duration::from_mins(30);
 /// The session meta's key for the ACP agent's id of its conversation.
 const ACP_SESSION: &str = "acpSession";
+/// The session meta's key for the Codex thread id.
+const CODEX_THREAD: &str = "codexThread";
+/// The session meta's key for the `OpenCode` session id.
+const OPENCODE_SESSION: &str = "opencodeSession";
 
 type Boxed<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 
@@ -129,6 +134,9 @@ struct Live {
     permission: Option<String>,
     secret_calls: HashSet<String>,
     context: super::context::ContextTracker,
+    compacting: bool,
+    compacted_while_idle: bool,
+    last_turn_ended_at: Option<Instant>,
 }
 
 impl Live {
@@ -164,6 +172,9 @@ impl Live {
             permission: None,
             secret_calls: HashSet::new(),
             context: super::context::ContextTracker::default(),
+            compacting: false,
+            compacted_while_idle: false,
+            last_turn_ended_at: None,
         }
     }
 
@@ -530,11 +541,17 @@ impl Sessions {
             .as_deref()
             .and_then(|m| serde_json::from_str::<Value>(m).ok())
             .unwrap_or(Value::Null);
+        let engine_word = match self.session_driver(s) {
+            DriverKind::Acp => "acp",
+            DriverKind::Codex => "codex",
+            DriverKind::OpenCode => "opencode",
+            DriverKind::Claude | DriverKind::Http | DriverKind::Other(_) => "claude",
+        };
         let mut map = obj(json!({
             "id": s.id, "title": s.title, "cwd": s.cwd, "project": s.project, "status": s.status, "account": s.account,
             "claude": s.claude, "worktree": s.worktree, "branch": s.branch, "meta": meta, "created": s.created,
             "updated": s.updated, "model": s.model.clone().or_else(|| self.config.model.clone()), "effort": s.effort,
-            "engine": if self.on_acp(s) { "acp" } else { "claude" },
+            "engine": engine_word,
         }));
         if let Some(kind) = meta.get("kind").and_then(Value::as_str) {
             map.insert("kind".to_owned(), Value::String(kind.to_owned()));
@@ -734,15 +751,68 @@ impl Sessions {
         &self.engines
     }
 
-    /// Whether the session runs on the ACP agent: its model (or the runner's) is one.
-    fn on_acp(&self, s: &session::Model) -> bool {
+    /// The driver running `s`.
+    fn session_driver(&self, s: &session::Model) -> DriverKind {
         let model = s.model.as_deref().or(self.config.model.as_deref());
-        self.engines.wants_acp(model)
+        if let Some(rec) = self.engines.record_for(s.account.as_deref(), model) {
+            return rec.driver;
+        }
+        match model.map(|m| self.engines.route(m)) {
+            Some(Route::Acp | Route::AcpOff(_)) => DriverKind::Acp,
+            Some(Route::Codex) => DriverKind::Codex,
+            Some(Route::OpenCode) => DriverKind::OpenCode,
+            _ => DriverKind::Claude,
+        }
     }
 
-    /// Why `model` can't run here: it is an ACP agent's and none is set up, or its instance is
-    /// turned off.
-    fn acp_refusal(&self, model: Option<&str>) -> Option<Refused> {
+    /// Whether the session runs on a non-Claude engine (`acp`, `codex`, or `opencode`).
+    fn is_non_claude(&self, s: &session::Model) -> bool {
+        !self.session_driver(s).is_account()
+    }
+
+    fn claude_compaction_policy(&self, s: &session::Model) -> Option<CompactionPolicy> {
+        let model = s.model.as_deref().or(self.config.model.as_deref());
+        self.engines.compaction_policy(s.account.as_deref(), model)
+    }
+
+    fn idle_timeout(&self, s: Option<&session::Model>) -> Duration {
+        let Some(s) = s else {
+            return IDLE;
+        };
+        if self.is_non_claude(s) {
+            return IDLE;
+        }
+        compaction::effective_idle_timeout(self.claude_compaction_policy(s).as_ref())
+    }
+
+    /// Why `(instance_id, model)` can't run on a non-Claude engine here.
+    fn non_claude_refusal(
+        &self,
+        instance_id: Option<&str>,
+        model: Option<&str>,
+    ) -> Option<Refused> {
+        if let Some(id) = instance_id
+            && let Some(rec) = self.engines.record_for(Some(id), model)
+            && !rec.driver.is_account()
+        {
+            if !rec.enabled {
+                return Some(Refused::conflict(format!(
+                    "{} is turned off on {}",
+                    rec.label, self.config.name
+                )));
+            }
+            if rec.driver == DriverKind::Acp
+                && !self.engines.has_acp()
+                && rec.command.is_none()
+                && rec.registry.is_none()
+            {
+                return Some(Refused::conflict(format!(
+                    "{} runs on an ACP agent, and none is set up on {}",
+                    rec.label, self.config.name
+                )));
+            }
+            return None;
+        }
         if let Some(label) = self.engines.acp_off(model) {
             return Some(Refused::conflict(format!(
                 "{} runs on the ACP agent {label}, which is turned off on {}",
@@ -750,13 +820,22 @@ impl Sessions {
                 self.config.name
             )));
         }
-        (self.engines.wants_acp(model) && !self.engines.can_run_acp(model)).then(|| {
-            Refused::conflict(format!(
+        if let Some(m) = model
+            && let Route::Disabled(label) = self.engines.route(m)
+        {
+            return Some(Refused::conflict(format!(
+                "{m} runs on {label}, which is turned off on {}",
+                self.config.name
+            )));
+        }
+        if self.engines.wants_acp(model) && !self.engines.can_run_acp(model) {
+            return Some(Refused::conflict(format!(
                 "{} runs on an ACP agent, and none is set up on {}",
                 model.unwrap_or("that model"),
                 self.config.name
-            ))
-        })
+            )));
+        }
+        None
     }
 
     /// The MCP servers and skills turned off: the sessions the assistant starts next get them.
@@ -886,8 +965,8 @@ impl Sessions {
             .session(&l.id)
             .await
             .ok_or_else(|| "the session is gone".to_owned())?;
-        if self.on_acp(&s) {
-            return self.open_acp(l, &s).await;
+        if self.is_non_claude(&s) {
+            return self.open_non_claude(l, &s).await;
         }
         let a = self
             .account_for(&s)
@@ -970,6 +1049,7 @@ impl Sessions {
             instance: Some(a.id.clone()),
             program: None,
             program_args: Vec::new(),
+            ..Launch::default()
         };
         let (agent, rx) = self.engines.start(&launch).map_err(|e| e.to_string())?;
         if s.claude.is_none() {
@@ -990,24 +1070,40 @@ impl Sessions {
         Ok(resumed)
     }
 
-    /// Opens the session's agent on the ACP agent: no Claude account, its conversation resumed
-    /// by the id it was given (kept in the session's meta), the same instructions, folders and
-    /// MCP servers as a Claude Code session's.
-    async fn open_acp(&self, l: &mut Live, s: &session::Model) -> Result<bool, String> {
-        if s.account.is_some() {
-            self.change(
-                &l.id,
-                SessionChange {
-                    account: Some(None),
-                    ..SessionChange::default()
-                },
-            )
-            .await;
+    /// Opens the session's agent on a non-Claude engine (`acp`, `codex`, or `opencode`).
+    async fn open_non_claude(&self, l: &mut Live, s: &session::Model) -> Result<bool, String> {
+        let driver = self.session_driver(s);
+        let model = s.model.clone().or_else(|| self.config.model.clone());
+        let resolved_rec = self
+            .engines
+            .record_for(s.account.as_deref(), model.as_deref());
+        // If s.account held a Claude account before switching to a non-Claude model, clear it.
+        if let Some(acc_id) = s.account.as_deref() {
+            let is_claude_account = resolved_rec
+                .as_ref()
+                .is_none_or(|r| r.id.as_str() != acc_id || r.driver.is_account());
+            if is_claude_account {
+                self.change(
+                    &l.id,
+                    SessionChange {
+                        account: Some(None),
+                        ..SessionChange::default()
+                    },
+                )
+                .await;
+            }
         }
         l.moving = false;
         l.reopen = false;
-        let kept = meta_of(s)
-            .get(ACP_SESSION)
+        let meta = meta_of(s);
+        let meta_key = match driver {
+            DriverKind::Codex => CODEX_THREAD,
+            DriverKind::OpenCode => OPENCODE_SESSION,
+            _ => ACP_SESSION,
+        };
+        let kept = meta
+            .get(meta_key)
+            .or_else(|| meta.get(ACP_SESSION))
             .and_then(Value::as_str)
             .filter(|k| !k.is_empty())
             .map(str::to_owned);
@@ -1022,6 +1118,10 @@ impl Sessions {
         {
             set_env.push(("EMBERHUT_MCP_TOKEN".to_owned(), tok.clone()));
         }
+        let instance_id = resolved_rec
+            .as_ref()
+            .filter(|r| !r.driver.is_account())
+            .map(|r| r.id.as_str().to_owned());
         let launch = Launch {
             cwd: cwd.clone(),
             set_env,
@@ -1031,7 +1131,7 @@ impl Sessions {
                 "CLAUDE_CODE_ENTRYPOINT".to_owned(),
                 "CLAUDE_CONFIG_DIR".to_owned(),
             ],
-            model: s.model.clone().or_else(|| self.config.model.clone()),
+            model,
             effort: s.effort.clone(),
             session: kept.map_or(SessionStart::Fresh, SessionStart::Resume),
             append_system_prompt,
@@ -1047,10 +1147,10 @@ impl Sessions {
             permission_mode,
             partial_messages: true,
             strict_mcp: false,
-            // The ACP agent's instance is found by the model.
-            instance: None,
+            instance: instance_id,
             program: None,
             program_args: Vec::new(),
+            ..Launch::default()
         };
         let (agent, rx) = self.engines.start(&launch).map_err(|e| e.to_string())?;
         l.generation = self.generations.fetch_add(1, Ordering::Relaxed);
@@ -1085,6 +1185,11 @@ impl Sessions {
             return;
         }
         l.set_agent(None);
+        if l.compacting {
+            l.compacting = false;
+            self.pump(l).await;
+            return;
+        }
         if l.moving || l.turn.is_none() {
             return;
         }
@@ -1121,7 +1226,12 @@ impl Sessions {
             self.send_context(l, &ctx);
         }
         match (kind, subtype) {
-            ("system", "init") if m.get("engine").and_then(Value::as_str) == Some("acp") => {
+            ("system", "init")
+                if matches!(
+                    m.get("engine").and_then(Value::as_str),
+                    Some("acp" | "codex" | "opencode")
+                ) =>
+            {
                 self.acp_started(l, m).await;
             }
             ("system", "init") => {
@@ -1143,6 +1253,7 @@ impl Sessions {
             ("system", "compact_boundary") => {
                 let ctx = l.context.on_compacted(m, &now());
                 self.send_context(l, &ctx);
+                l.compacted_while_idle = true;
                 let turn = l.turn.clone();
                 self.note(
                     l,
@@ -1197,25 +1308,31 @@ impl Sessions {
         }
     }
 
-    /// The ACP agent's session started: its id is kept (the next process resumes it) and its
-    /// models noted.
+    /// A non-Claude engine's session started: its conversation/thread id is kept in meta
+    /// (for resume) and any advertised ACP models are noted.
     async fn acp_started(&self, l: &mut Live, m: &Value) {
         let Some(s) = self.session(&l.id).await else {
             return;
         };
+        let engine = m.get("engine").and_then(Value::as_str).unwrap_or("acp");
+        let meta_key = match engine {
+            "codex" => CODEX_THREAD,
+            "opencode" => OPENCODE_SESSION,
+            _ => ACP_SESSION,
+        };
         let id = text(m.get("session_id"));
         let mut meta = meta_of(&s);
-        let had_acp = meta
-            .get(ACP_SESSION)
+        let had_session = meta
+            .get(meta_key)
             .and_then(Value::as_str)
             .is_some_and(|v| !v.is_empty());
-        if m.get("resumed").and_then(Value::as_bool) == Some(false) && had_acp {
+        if m.get("resumed").and_then(Value::as_bool) == Some(false) && had_session {
             l.context.clear();
         }
         l.context
             .note_init(m.get("model").and_then(Value::as_str).map(str::to_owned));
-        if !id.is_empty() && meta.get(ACP_SESSION).and_then(Value::as_str) != Some(id.as_str()) {
-            meta.insert(ACP_SESSION.to_owned(), json!(id));
+        if !id.is_empty() && meta.get(meta_key).and_then(Value::as_str) != Some(id.as_str()) {
+            meta.insert(meta_key.to_owned(), json!(id));
         }
         self.change(
             &l.id,
@@ -1235,7 +1352,9 @@ impl Sessions {
                         .map(str::to_owned)
                         .collect()
                 });
-        self.engines.saw_models(models);
+        if engine == "acp" {
+            self.engines.saw_models(models);
+        }
         l.crashes = 0;
     }
 
@@ -1304,6 +1423,9 @@ impl Sessions {
         reason = "the live state, the message and its parts, read side by side"
     )]
     fn streamed(&self, l: &mut Live, m: &Value) {
+        if l.compacting {
+            return;
+        }
         let e = m.get("event").cloned().unwrap_or(Value::Null);
         let et = e.get("type").and_then(Value::as_str).unwrap_or_default();
         let block = e.pointer("/content_block/type").and_then(Value::as_str);
@@ -1366,6 +1488,9 @@ impl Sessions {
         reason = "one message, every kind of block it can hold"
     )]
     async fn assistant(&self, l: &mut Live, m: &Value, account: &str) {
+        if l.compacting {
+            return;
+        }
         if l.turn.is_none() {
             // The agent took a turn on its own (a background job it waited on ended).
             self.self_turn(l).await;
@@ -1557,6 +1682,11 @@ impl Sessions {
     )]
     async fn end_of_turn(&self, l: &mut Live, m: &Value) {
         if l.turn.is_none() {
+            if l.compacting {
+                l.compacting = false;
+                l.last_turn_ended_at = Some(Instant::now());
+                self.pump(l).await;
+            }
             return;
         }
         // A result while this turn's message still waits in the agent's queue isn't this turn's
@@ -1587,7 +1717,7 @@ impl Sessions {
         // An error result saying so, never an answer that talks about limits.
         let limit_text = is_error && accounts::says_limit(&answer);
         let session = self.session(&l.id).await;
-        let acp = session.as_ref().is_some_and(|s| self.on_acp(s));
+        let non_claude = session.as_ref().is_some_and(|s| self.is_non_claude(s));
         let on = match &session {
             Some(s) => self.accounts.get(s.account.as_deref()),
             None => None,
@@ -1603,8 +1733,8 @@ impl Sessions {
                 format!("was refused by its provider ({})", clip(&flat, 120)),
             ));
         }
-        // A session on the ACP agent has no account to move from: its turn fails as it is.
-        if !acp && !l.interrupting && !l.stopping && (l.limit.is_some() || limit_text) {
+        // A non-Claude session has no Claude account to fail over from: its turn fails as it is.
+        if !non_claude && !l.interrupting && !l.stopping && (l.limit.is_some() || limit_text) {
             let (until, why) = l
                 .limit
                 .clone()
@@ -1663,7 +1793,9 @@ impl Sessions {
             .await;
             self.note(l, Some(&id), "end", json!({ "outcome": outcome, "n": t.n }))
                 .await;
+            l.last_turn_ended_at = Some(Instant::now());
             l.turn_ended();
+            l.compacted_while_idle = false;
             let mut extra = obj(json!({ "turn": Self::turn_shape(Some(&t)) }));
             if let Some((tokens, cost)) = l.usage.take() {
                 extra.insert(
@@ -1841,7 +1973,7 @@ impl Sessions {
         let Some(s) = self.session(&l.id).await else {
             return;
         };
-        if self.on_acp(&s) {
+        if self.is_non_claude(&s) {
             return;
         }
         let Some(to) = self.account_for(&s) else {
@@ -1869,22 +2001,95 @@ impl Sessions {
         self.tell(l, ev::ACCOUNT, json!({ "from": s.account, "to": to.id, "why": why, "fromName": from_name, "toName": to.name })).await;
     }
 
+    fn schedule_idle_tasks(&self, s: Option<&session::Model>, l: &Live) {
+        if l.agent.is_none() {
+            return;
+        }
+        let Some(me) = self.me.upgrade() else {
+            return;
+        };
+        let timeout = self.idle_timeout(s);
+        let policy = s
+            .filter(|s| !self.is_non_claude(s))
+            .and_then(|s| self.claude_compaction_policy(s));
+        let id = l.id.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(timeout + Duration::from_secs(1)).await;
+            me.idle_close(&id).await;
+        });
+        if compaction::effective_idle_compaction(policy.as_ref())
+            == IdleCompactionMode::BeforeCacheExpires
+            && !l.compacted_while_idle
+            && let Some(me) = self.me.upgrade()
+        {
+            let id = l.id.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(
+                    compaction::CACHE_EXPIRY_COMPACT_THRESHOLD + Duration::from_millis(50),
+                )
+                .await;
+                me.proactive_compact(&id).await;
+            });
+        }
+    }
+
+    async fn maybe_compact_on_return(&self, l: &mut Live, turn_id: &str) -> bool {
+        let Some(s) = self.session(&l.id).await else {
+            return false;
+        };
+        if self.is_non_claude(&s) || l.compacted_while_idle {
+            return false;
+        }
+        let policy = self.claude_compaction_policy(&s);
+        let idle_elapsed = l
+            .last_turn_ended_at
+            .map_or(Duration::ZERO, |t0| t0.elapsed());
+        if !compaction::should_compact_on_return(
+            policy.as_ref(),
+            idle_elapsed,
+            l.context.used_tokens(),
+        ) {
+            return false;
+        }
+        if l.agent.is_none()
+            && let Err(e) = self.open_agent(l).await
+        {
+            l.set_turn(Some(turn_id.to_owned()));
+            self.finish_turn(l, "failed", &e).await;
+            return true;
+        }
+        l.compacting = true;
+        l.compacted_while_idle = true;
+        if let Err(e) = self.say(l, "/compact").await {
+            tracing::warn!(session = %l.id, "on-return compact failed: {e}");
+            l.compacting = false;
+            return false;
+        }
+        tracing::info!(
+            session = %l.id,
+            idle_secs = idle_elapsed.as_secs(),
+            used_tokens = l.context.used_tokens(),
+            "triggered on-return /compact before queued turn"
+        );
+        true
+    }
+
     /// The next queued turn starts when nothing runs.
     fn pump<'a>(&'a self, l: &'a mut Live) -> Boxed<'a> {
         Box::pin(async move {
-            if l.turn.is_some() {
+            if l.turn.is_some() || l.compacting {
                 return;
             }
             let Ok(Some(mut t)) = self.store.next_turn(&l.id).await else {
-                if let Some(me) = self.me.upgrade() {
-                    let id = l.id.clone();
-                    tokio::spawn(async move {
-                        tokio::time::sleep(IDLE + Duration::from_secs(1)).await;
-                        me.idle_close(&id).await;
-                    });
-                }
+                let s = self.session(&l.id).await;
+                self.schedule_idle_tasks(s.as_ref(), l);
                 return;
             };
+            if self.maybe_compact_on_return(l, &t.id).await {
+                return;
+            }
+            l.compacted_while_idle = false;
+
             self.rehome(l).await;
             l.set_turn(Some(t.id.clone()));
             l.context.begin_turn();
@@ -1919,11 +2124,70 @@ impl Sessions {
     }
 
     async fn idle_close(&self, id: &str) {
+        let s = self.session(id).await;
+        let timeout = self.idle_timeout(s.as_ref());
         let live = self.live(id);
         let mut l = live.lock().await;
-        if l.agent.is_some() && l.turn.is_none() && l.background == 0 && l.used_at.elapsed() >= IDLE
+        if l.agent.is_some()
+            && l.turn.is_none()
+            && !l.compacting
+            && l.background == 0
+            && l.used_at.elapsed() >= timeout
         {
             self.close(&mut l, "idle").await;
+        }
+    }
+
+    async fn proactive_compact(&self, id: &str) {
+        let live = self.live(id);
+        let mut l = live.lock().await;
+        self.maybe_proactive_compact(&mut l).await;
+    }
+
+    async fn maybe_proactive_compact(&self, l: &mut Live) {
+        if l.agent.is_none()
+            || l.turn.is_some()
+            || l.compacting
+            || l.compacted_while_idle
+            || l.background != 0
+            || l.agents.values().any(|a| a.running)
+        {
+            return;
+        }
+        let Some(s) = self.session(&l.id).await else {
+            return;
+        };
+        if self.is_non_claude(&s) {
+            return;
+        }
+        let policy = self.claude_compaction_policy(&s);
+        let timeout = compaction::effective_idle_timeout(policy.as_ref());
+        let idle_elapsed = l
+            .last_turn_ended_at
+            .or(Some(l.used_at))
+            .map_or(Duration::ZERO, |t0| t0.elapsed());
+        if idle_elapsed >= timeout {
+            return;
+        }
+        if !compaction::should_compact_before_cache_expires(
+            policy.as_ref(),
+            idle_elapsed,
+            l.context.used_tokens(),
+        ) {
+            return;
+        }
+        l.compacting = true;
+        l.compacted_while_idle = true;
+        if let Err(e) = self.say(l, "/compact").await {
+            tracing::warn!(session = %l.id, "proactive cache-expiry compact failed: {e}");
+            l.compacting = false;
+        } else {
+            tracing::info!(
+                session = %l.id,
+                idle_secs = idle_elapsed.as_secs(),
+                used_tokens = l.context.used_tokens(),
+                "triggered proactive /compact before prompt cache expiry"
+            );
         }
     }
 
@@ -2223,11 +2487,22 @@ impl Sessions {
         if let Some(why) = self.accounts.refusal(project.as_deref(), Some(&cwd)) {
             return Err(Refused::conflict(why));
         }
+        let asked = text(b.get("account"));
         let wanted = model.clone().or_else(|| self.config.model.clone());
-        if let Some(refused) = self.acp_refusal(wanted.as_deref()) {
+        let explicit_rec = (!asked.is_empty())
+            .then(|| self.engines.record_for(Some(&asked), wanted.as_deref()))
+            .flatten();
+        if let Some(refused) = self.non_claude_refusal(
+            (!asked.is_empty()).then_some(asked.as_str()),
+            wanted.as_deref(),
+        ) {
             return Err(refused);
         }
-        let acp = self.engines.wants_acp(wanted.as_deref());
+        let explicit_non_claude = explicit_rec.filter(|r| !r.driver.is_account());
+        let model_non_claude = wanted
+            .as_deref()
+            .is_some_and(|m| self.engines.route(m) != Route::Claude);
+        let non_claude = explicit_non_claude.is_some() || model_non_claude;
         let id = format!("r-{}", hex(4));
         let first_line: String = first
             .trim()
@@ -2283,18 +2558,34 @@ impl Sessions {
             }
             wt = Some(w);
         }
-        let (account, mut keep) = if acp {
-            // The ACP agent runs on its own sign-in: no Claude account is taken or waited on.
-            (None, meta)
+        let (account_id, mut keep, driver_for_resume) = if let Some(rec) = explicit_non_claude {
+            let driver = rec.driver.clone();
+            (Some(rec.id.as_str().to_owned()), meta, driver)
+        } else if model_non_claude {
+            let rec = wanted
+                .as_deref()
+                .and_then(|m| self.engines.record_for(None, Some(m)));
+            let driver = rec.as_ref().map_or(DriverKind::Acp, |r| r.driver.clone());
+            // Implicit ACP model routing keeps account null; Codex/OpenCode records its instance.
+            let acc_id = match driver {
+                DriverKind::Codex | DriverKind::OpenCode => rec.map(|r| r.id.as_str().to_owned()),
+                _ => None,
+            };
+            (acc_id, meta, driver)
         } else {
             let (a, keep) =
                 self.account_to_open(b, model.as_deref(), project.as_deref(), &cwd, meta)?;
-            (Some(a), keep)
+            (Some(a.id), keep, DriverKind::Claude)
         };
-        if acp && let Some(r) = &resume_id {
-            keep.insert(ACP_SESSION.to_owned(), json!(r));
+        if non_claude && let Some(r) = &resume_id {
+            let meta_key = match driver_for_resume {
+                DriverKind::Codex => CODEX_THREAD,
+                DriverKind::OpenCode => OPENCODE_SESSION,
+                _ => ACP_SESSION,
+            };
+            keep.insert(meta_key.to_owned(), json!(r));
         }
-        let claude_id = if acp {
+        let claude_id = if non_claude {
             Some(uuid())
         } else {
             Some(resume_id.unwrap_or_else(uuid))
@@ -2306,7 +2597,7 @@ impl Sessions {
             project,
             model: model.clone(),
             effort,
-            account: account.as_ref().map(|a| a.id.clone()),
+            account: account_id.clone(),
             claude: claude_id,
             materialized: 0,
             status: if prompt.trim().is_empty() {
@@ -2329,9 +2620,7 @@ impl Sessions {
             .add_session(s.clone())
             .await
             .map_err(|e| db(&e))?;
-        let on = account
-            .as_ref()
-            .map_or_else(|| "the ACP agent".to_owned(), |a| a.id.clone());
+        let on = account_id.unwrap_or_else(|| "a non-Claude engine".to_owned());
         tracing::info!(session = %id, "\"{title}\" in {dir} on {on}{}", if direct { " (the owner's)" } else { "" });
         {
             let live = self.live(&id);
@@ -2697,22 +2986,32 @@ impl Sessions {
             None => s.model.clone(),
         }
         .or_else(|| self.config.model.clone());
-        if let Some(refused) = self.acp_refusal(next.as_deref()) {
+        let account = text(b.get("account"));
+        if let Some(refused) = self.non_claude_refusal(
+            (!account.is_empty()).then_some(account.as_str()),
+            next.as_deref(),
+        ) {
             return Err(refused);
         }
+        let asked_non_claude = (!account.is_empty())
+            .then(|| self.engines.record_for(Some(&account), next.as_deref()))
+            .flatten()
+            .filter(|r| !r.driver.is_account());
         let to_acp = self.engines.wants_acp(next.as_deref());
-        let account = text(b.get("account"));
-        if to_acp && !account.is_empty() {
+        let to_non_claude = asked_non_claude.is_some()
+            || next
+                .as_deref()
+                .is_some_and(|m| self.engines.route(m) != Route::Claude);
+        if to_acp && !account.is_empty() && asked_non_claude.is_none() {
             return Err(Refused::bad(
                 "a session on the ACP agent runs on its own sign-in, not an account",
             ));
         }
-        if to_acp != self.on_acp(&s) {
-            let words = if to_acp {
+        if to_non_claude != self.is_non_claude(&s) {
+            let words = if to_non_claude {
                 format!(
-                    "Now on {} (the ACP agent): its next turn starts a conversation there; the \
-                     transcript so far stays here",
-                    next.as_deref().unwrap_or("an ACP model")
+                    "Now on {}: its next turn starts a conversation there; the transcript so far stays here",
+                    next.as_deref().unwrap_or("non-Claude engine")
                 )
             } else {
                 "Back on Claude Code: its next turn carries on its Claude conversation".to_owned()
@@ -2720,7 +3019,7 @@ impl Sessions {
             self.note(&mut l, None, "system", json!({ "text": words }))
                 .await;
         }
-        let to = if account.is_empty() {
+        let to = if account.is_empty() || asked_non_claude.is_some() {
             None
         } else {
             Some(
@@ -2746,7 +3045,16 @@ impl Sessions {
             },
         )
         .await;
-        if let Some(to) = to {
+        if let Some(rec) = asked_non_claude {
+            self.change(
+                id,
+                SessionChange {
+                    account: Some(Some(rec.id.as_str().to_owned())),
+                    ..SessionChange::default()
+                },
+            )
+            .await;
+        } else if let Some(to) = to {
             let mut meta = meta_of(&s);
             meta.remove("optIn");
             meta.remove("pin");
@@ -2893,7 +3201,7 @@ impl Sessions {
     /// Sessions waiting for a free account carry on when one is.
     async fn resume_due(&self) {
         for s in self.store.sessions_due(&now()).await.unwrap_or_default() {
-            if !self.on_acp(&s) && self.accounts.pick(&self.work(&s)).is_none() {
+            if !self.is_non_claude(&s) && self.accounts.pick(&self.work(&s)).is_none() {
                 continue;
             }
             self.change(
@@ -2915,6 +3223,10 @@ impl Sessions {
     async fn watchdog(&self) {
         for live in self.all_lives() {
             let Ok(mut l) = live.try_lock() else { continue };
+            if l.turn.is_none() {
+                self.maybe_proactive_compact(&mut l).await;
+                continue;
+            }
             let quiet = l.turn.is_some()
                 && l.background == 0
                 && !l.agents.values().any(|a| a.running)
@@ -3044,6 +3356,7 @@ pub fn started_at() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::Control;
 
     #[test]
     fn a_sessions_flags_follow_its_turn_and_agent() {
@@ -3188,5 +3501,380 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[derive(Debug)]
+    struct CaptureAgent {
+        said: Arc<StdMutex<Vec<String>>>,
+    }
+
+    impl Control for CaptureAgent {
+        fn say<'a>(
+            &'a self,
+            text: &'a str,
+        ) -> futures_util::future::BoxFuture<'a, Result<(), crate::engine::EngineError>> {
+            self.said
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(text.to_owned());
+            Box::pin(async move { Ok(()) })
+        }
+
+        fn request(
+            &self,
+            _request: Value,
+            _within: Duration,
+        ) -> futures_util::future::BoxFuture<'_, Result<Value, crate::engine::EngineError>>
+        {
+            Box::pin(async move { Ok(json!({})) })
+        }
+
+        fn interrupt(
+            &self,
+        ) -> futures_util::future::BoxFuture<'_, Result<(), crate::engine::EngineError>> {
+            Box::pin(async move { Ok(()) })
+        }
+
+        fn answer<'a>(
+            &'a self,
+            _request_id: &'a str,
+            _allow: Result<Value, String>,
+        ) -> futures_util::future::BoxFuture<'a, Result<(), crate::engine::EngineError>> {
+            Box::pin(async move { Ok(()) })
+        }
+
+        fn close(&self) -> futures_util::future::BoxFuture<'_, ()> {
+            Box::pin(async move {})
+        }
+    }
+
+    #[derive(Debug)]
+    struct CaptureEngine {
+        said: Arc<StdMutex<Vec<String>>>,
+    }
+
+    impl Engine for CaptureEngine {
+        fn start(
+            &self,
+            _launch: &Launch,
+        ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), crate::engine::EngineError>
+        {
+            let (_tx, rx) = mpsc::unbounded_channel();
+            Ok((
+                Agent::new(Arc::new(CaptureAgent {
+                    said: Arc::clone(&self.said),
+                })),
+                rx,
+            ))
+        }
+    }
+
+    async fn make_test_sessions(
+        dir: &Path,
+        records: Vec<emberhut_core::providers::ProviderRecord>,
+        claude_engine: Arc<dyn Engine>,
+        codex_engine: Arc<dyn Engine>,
+        oc_engine: Arc<dyn Engine>,
+    ) -> Arc<Sessions> {
+        use crate::accounts::Logins;
+        use crate::engine::switch::{CodexFactory, OpenCodeFactory};
+        use crate::providers::ProviderStore;
+        use crate::report::Link;
+
+        let home = dir.join("runner-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            home.join("config.json"),
+            json!({ "name": "test-runner", "server": "http://127.0.0.1:19999", "port": 0 })
+                .to_string(),
+        )
+        .unwrap();
+        let h_str = home.display().to_string();
+        let u_str = dir.display().to_string();
+        let env = move |k: &str| match k {
+            "EMBERHUT_RUNNER_HOME" => Some(h_str.clone()),
+            "HOME" => Some(u_str.clone()),
+            _ => None,
+        };
+        let config = Arc::new(Config::load(&env, "test-runner").unwrap());
+        let pstore = ProviderStore::at(
+            config.providers_file.clone(),
+            config.accounts_file.clone(),
+            config.acp.clone(),
+        );
+        pstore.write(&records).unwrap();
+
+        let store = Store::open(&config.home).await.unwrap();
+        let logins = Logins::new(config.user.clone(), config.secrets_dir(), false);
+        let accounts = Arc::new(
+            Accounts::open(&config, logins, Arc::clone(&claude_engine))
+                .await
+                .unwrap(),
+        );
+        let engines = Engines::new(claude_engine, None, Vec::new(), None)
+            .with_runner_home(config.home.clone())
+            .with_providers(accounts.providers().clone())
+            .with_codex_factory(CodexFactory::new(move |_, _| Arc::clone(&codex_engine)))
+            .with_opencode_factory(OpenCodeFactory::new(move |_, _, _, _| {
+                Arc::clone(&oc_engine)
+            }));
+        let link = Link {
+            server: config.server.clone(),
+            token: Arc::new(|| None),
+            name: config.name.clone(),
+            http: crate::client::client().unwrap(),
+        };
+        let reporter = Reporter::new(store.clone(), link);
+        let files = Arc::new(Files::new(
+            store.clone(),
+            config.home.clone(),
+            config.name.clone(),
+            config.max_file_bytes,
+            dir.join("tmp"),
+        ));
+        Sessions::new(store, accounts, reporter, files, config, engines)
+    }
+
+    fn seed_claude_context(l: &mut Live, used_tokens: u64) {
+        l.context.on_assistant(
+            &json!({
+                "message": {
+                    "model": "claude-sonnet-4-6",
+                    "usage": { "input_tokens": used_tokens, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0 }
+                }
+            }),
+            "2026-01-01T00:00:00Z",
+        );
+    }
+
+    #[tokio::test]
+    async fn non_claude_codex_and_opencode_sessions_open_without_claude_accounts() {
+        use emberhut_core::providers::{DriverKind, InstanceId, ProviderRecord};
+
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+
+        let mut codex = ProviderRecord::new(
+            InstanceId::new("cdx-1").unwrap(),
+            DriverKind::Codex,
+            "Codex Work",
+        );
+        codex.acp_models = vec!["gpt-5.4".to_owned()];
+
+        let mut oc = ProviderRecord::new(
+            InstanceId::new("oc-1").unwrap(),
+            DriverKind::OpenCode,
+            "OpenCode Local",
+        );
+        oc.server_url = Some("http://127.0.0.1:4096".to_owned());
+
+        let said_cdx = Arc::new(StdMutex::default());
+        let cdx_engine = Arc::new(CaptureEngine {
+            said: Arc::clone(&said_cdx),
+        });
+        let said_oc = Arc::new(StdMutex::default());
+        let oc_engine = Arc::new(CaptureEngine {
+            said: Arc::clone(&said_oc),
+        });
+        let claude_engine = Arc::new(CaptureEngine {
+            said: Arc::default(),
+        });
+
+        let sessions = make_test_sessions(
+            dir.path(),
+            vec![codex, oc],
+            claude_engine,
+            cdx_engine,
+            oc_engine,
+        )
+        .await;
+
+        let opened_cdx = sessions
+            .open(&obj(json!({
+                "cwd": work.display().to_string(),
+                "account": "cdx-1",
+                "model": "gpt-5.4",
+                "prompt": "Hello Codex"
+            })))
+            .await
+            .unwrap();
+        assert_eq!(opened_cdx["engine"], "codex");
+        assert_eq!(opened_cdx["account"], "cdx-1");
+        assert_eq!(*said_cdx.lock().unwrap(), vec!["Hello Codex".to_owned()]);
+
+        let opened_oc = sessions
+            .open(&obj(json!({
+                "cwd": work.display().to_string(),
+                "account": "oc-1",
+                "prompt": "Hello OpenCode"
+            })))
+            .await
+            .unwrap();
+        assert_eq!(opened_oc["engine"], "opencode");
+        assert_eq!(opened_oc["account"], "oc-1");
+        assert_eq!(*said_oc.lock().unwrap(), vec!["Hello OpenCode".to_owned()]);
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "verifies idle timeout and all three IdleCompactionMode behaviors"
+    )]
+    #[tokio::test]
+    async fn claude_compaction_modes_and_idle_timeout_enforced() {
+        use emberhut_core::providers::{CompactionPolicy, DriverKind, InstanceId, ProviderRecord};
+
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let cred_dir = dir.path().join("claude-cfg");
+        std::fs::create_dir_all(&cred_dir).unwrap();
+        std::fs::write(cred_dir.join(".credentials.json"), "{}").unwrap();
+
+        let mk_claude = |id: &str, mode: IdleCompactionMode, timeout_m: u32| {
+            let mut rec = ProviderRecord::new(InstanceId::new(id).unwrap(), DriverKind::Claude, id);
+            rec.config_dir = Some(cred_dir.display().to_string());
+            rec.compaction = Some(CompactionPolicy {
+                idle_timeout_minutes: Some(timeout_m),
+                auto_compact_window: Some(200_000),
+                idle_compaction: Some(mode),
+            });
+            rec
+        };
+
+        let said = Arc::new(StdMutex::new(Vec::<String>::new()));
+        let claude_engine = Arc::new(CaptureEngine {
+            said: Arc::clone(&said),
+        });
+        let dummy = Arc::new(CaptureEngine {
+            said: Arc::default(),
+        });
+        let records = vec![
+            mk_claude("c-ret", IdleCompactionMode::OnReturn, 1),
+            mk_claude("c-cache", IdleCompactionMode::BeforeCacheExpires, 15),
+            mk_claude("c-never", IdleCompactionMode::Never, 5),
+        ];
+        let sessions =
+            make_test_sessions(dir.path(), records, claude_engine, dummy.clone(), dummy).await;
+
+        // 1. Per-instance idle_timeout_minutes and idle_close enforcement.
+        let s_ret = sessions
+            .open(&obj(
+                json!({ "cwd": work.display().to_string(), "account": "c-ret" }),
+            ))
+            .await
+            .unwrap();
+        let ret_id = s_ret["id"].as_str().unwrap().to_owned();
+        let ret_row = sessions.session(&ret_id).await.unwrap();
+        assert_eq!(
+            sessions.idle_timeout(Some(&ret_row)),
+            Duration::from_mins(1)
+        );
+        {
+            let live = sessions.live(&ret_id);
+            let mut l = live.lock().await;
+            l.set_agent(Some(Agent::new(Arc::new(CaptureAgent {
+                said: Arc::clone(&said),
+            }))));
+            l.used_at = Instant::now().checked_sub(Duration::from_secs(70)).unwrap();
+        }
+        sessions.idle_close(&ret_id).await;
+        assert!(sessions.live(&ret_id).lock().await.agent.is_none());
+
+        // 2. OnReturn triggers /compact before delivering queued turn, then proceeds on result.
+        let (tx_ret, rx_ret) = mpsc::unbounded_channel();
+        let gen_ret = 99_u64;
+        {
+            let live = sessions.live(&ret_id);
+            let mut l = live.lock().await;
+            l.generation = gen_ret;
+            l.set_agent(Some(Agent::new(Arc::new(CaptureAgent {
+                said: Arc::clone(&said),
+            }))));
+            l.last_turn_ended_at = Some(
+                Instant::now()
+                    .checked_sub(Duration::from_secs(360))
+                    .unwrap(),
+            );
+            seed_claude_context(&mut l, 150_000);
+        }
+        tokio::spawn(listen(
+            Arc::clone(&sessions),
+            ret_id.clone(),
+            gen_ret,
+            rx_ret,
+            "c-ret".to_owned(),
+        ));
+        sessions
+            .send(&ret_id, "After return", "owner", None)
+            .await
+            .unwrap();
+        assert_eq!(*said.lock().unwrap(), vec!["/compact".to_owned()]);
+        tx_ret
+            .send(AgentOutput::Message(
+                json!({ "type": "result", "subtype": "success", "is_error": false, "result": "" }),
+            ))
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        assert_eq!(
+            *said.lock().unwrap(),
+            vec!["/compact".to_owned(), "After return".to_owned()]
+        );
+
+        // 3. BeforeCacheExpires triggers proactive /compact once after 240s idle.
+        said.lock().unwrap().clear();
+        let s_cache = sessions
+            .open(&obj(
+                json!({ "cwd": work.display().to_string(), "account": "c-cache" }),
+            ))
+            .await
+            .unwrap();
+        let cache_id = s_cache["id"].as_str().unwrap().to_owned();
+        {
+            let live = sessions.live(&cache_id);
+            let mut l = live.lock().await;
+            l.set_agent(Some(Agent::new(Arc::new(CaptureAgent {
+                said: Arc::clone(&said),
+            }))));
+            l.last_turn_ended_at = Some(
+                Instant::now()
+                    .checked_sub(Duration::from_secs(250))
+                    .unwrap(),
+            );
+            seed_claude_context(&mut l, 150_000);
+            sessions.maybe_proactive_compact(&mut l).await;
+            sessions.maybe_proactive_compact(&mut l).await;
+        }
+        assert_eq!(*said.lock().unwrap(), vec!["/compact".to_owned()]);
+
+        // 4. Never mode disables both proactive and on-return auto compaction.
+        said.lock().unwrap().clear();
+        let s_never = sessions
+            .open(&obj(
+                json!({ "cwd": work.display().to_string(), "account": "c-never" }),
+            ))
+            .await
+            .unwrap();
+        let never_id = s_never["id"].as_str().unwrap().to_owned();
+        {
+            let live = sessions.live(&never_id);
+            let mut l = live.lock().await;
+            l.set_agent(Some(Agent::new(Arc::new(CaptureAgent {
+                said: Arc::clone(&said),
+            }))));
+            l.last_turn_ended_at = Some(
+                Instant::now()
+                    .checked_sub(Duration::from_secs(400))
+                    .unwrap(),
+            );
+            seed_claude_context(&mut l, 150_000);
+            sessions.maybe_proactive_compact(&mut l).await;
+        }
+        assert!(said.lock().unwrap().is_empty());
+        sessions
+            .send(&never_id, "Direct prompt", "owner", None)
+            .await
+            .unwrap();
+        assert_eq!(*said.lock().unwrap(), vec!["Direct prompt".to_owned()]);
     }
 }

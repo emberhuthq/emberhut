@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 
 use emberhut_api::providers as wire_types;
+use emberhut_api::providers::registry::{ProviderRegistryInfo, RegistryDistribution, SandboxMode};
 use emberhut_api::providers::{
     AccessMode, EnvView, ProviderAuth, ProviderDriver, ProviderHealth, ProviderInstance,
     ProviderSource, SecretState,
@@ -29,10 +30,12 @@ use crate::engine::switch::Engines;
 #[cfg(test)]
 mod contract;
 pub mod health;
+pub mod registry;
 pub mod secrets;
 pub mod store;
 
 pub use health::Health;
+pub use registry::{AcpRegistrySource, RegistryError};
 pub use secrets::FileSecretStore;
 pub use store::{ProviderStore, ProvidersError, UpdateError};
 
@@ -71,8 +74,16 @@ pub fn health_of(record: &ProviderRecord, accounts: &Accounts, engines: &Engines
             );
             health::runtime(programs.claude().as_ref(), auth)
         }
-        DriverKind::Acp => health::runtime(programs.acp().as_ref(), AuthState::Unknown),
-        DriverKind::Codex | DriverKind::OpenCode | DriverKind::Other(_) => RuntimeHealth::default(),
+        DriverKind::Acp => programs
+            .instance_health(record.id.as_str())
+            .unwrap_or_else(|| health::runtime(programs.acp().as_ref(), AuthState::Unknown)),
+        DriverKind::Codex => programs
+            .instance_health(record.id.as_str())
+            .unwrap_or_else(|| health::runtime(programs.codex().as_ref(), AuthState::Unknown)),
+        DriverKind::OpenCode => programs
+            .instance_health(record.id.as_str())
+            .unwrap_or_else(|| health::runtime(programs.opencode().as_ref(), AuthState::Unknown)),
+        DriverKind::Other(_) => RuntimeHealth::default(),
     }
 }
 
@@ -123,10 +134,44 @@ pub fn instance(
     engines: &Engines,
     device: &str,
 ) -> ProviderInstance {
+    instance_with_registry(record, accounts, engines, device, None)
+}
+
+/// One instance of this runner (`device`) with its health and registry update metadata.
+#[must_use]
+pub fn instance_with_registry(
+    record: &ProviderRecord,
+    accounts: &Accounts,
+    engines: &Engines,
+    device: &str,
+    registry: Option<&AcpRegistrySource>,
+) -> ProviderInstance {
     let health = health_of(record, accounts, engines);
     let mut out = wire(ProviderInstanceView::of(record, device, health));
     with_config(&mut out, record, accounts.providers().secrets());
+    out.registry = registry_info(record, registry);
     out
+}
+
+fn registry_info(
+    record: &ProviderRecord,
+    registry: Option<&AcpRegistrySource>,
+) -> Option<ProviderRegistryInfo> {
+    let pin = record.registry.as_ref()?;
+    let latest_version = registry.and_then(|src| src.latest_version(&pin.agent_id));
+    let update_available = latest_version
+        .as_deref()
+        .is_some_and(|latest| latest != pin.version);
+    Some(ProviderRegistryInfo {
+        agent_id: pin.agent_id.clone(),
+        installed_version: pin.version.clone(),
+        latest_version,
+        update_available,
+        distribution: RegistryDistribution::from(pin.distribution.as_str()),
+        sha256: pin.sha256.clone(),
+        icon: pin.icon.clone(),
+        sandbox: SandboxMode::from(pin.sandbox.word()),
+    })
 }
 
 /// Fills `out`'s config, secrets, environment and modes from `record`, each secret's state read
@@ -244,11 +289,25 @@ pub fn instances(
     engines: &Engines,
     device: &str,
 ) -> Result<Vec<ProviderInstance>, ProvidersError> {
+    instances_with_registry(accounts, engines, device, None)
+}
+
+/// Every instance of this runner (`device`), in failover order, with its health and registry
+/// update metadata.
+///
+/// # Errors
+/// The providers file is wrong.
+pub fn instances_with_registry(
+    accounts: &Accounts,
+    engines: &Engines,
+    device: &str,
+    registry: Option<&AcpRegistrySource>,
+) -> Result<Vec<ProviderInstance>, ProvidersError> {
     let records = accounts.providers().read()?;
     let default = accounts.default_account();
     Ok(failover_order(records, default.as_deref())
         .iter()
-        .map(|r| instance(r, accounts, engines, device))
+        .map(|r| instance_with_registry(r, accounts, engines, device, registry))
         .collect())
 }
 

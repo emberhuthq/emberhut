@@ -84,6 +84,12 @@ impl Logins {
         self.home.join(".claude")
     }
 
+    /// The OS user's home directory.
+    #[must_use]
+    pub fn user_home(&self) -> &Path {
+        &self.home
+    }
+
     /// An account's configuration folder.
     #[must_use]
     pub fn dir_of(&self, a: &Account) -> PathBuf {

@@ -250,6 +250,45 @@ impl ProviderStore {
         Ok(record)
     }
 
+    /// Atomically inserts a pre-validated registry provider record if its id is not taken.
+    ///
+    /// # Errors
+    /// Returns [`UpdateError::Write`] with [`WriteError::Taken`] when the id already exists, or
+    /// [`UpdateError::File`] when the store file cannot be read or written.
+    pub fn install_registry_record(
+        &self,
+        record: ProviderRecord,
+    ) -> Result<ProviderRecord, UpdateError> {
+        self.change(|list| {
+            if list.iter().any(|r| r.id == record.id) {
+                return Err(UpdateError::Write(WriteError::Taken(record.id.to_string())));
+            }
+            list.push(record.clone());
+            Ok((record, true))
+        })
+    }
+
+    /// Atomically mutates an existing provider record under the store lock.
+    ///
+    /// # Errors
+    /// Returns [`UpdateError::Missing`] when `id` is absent or the closure / persistence errors.
+    pub fn update_record(
+        &self,
+        id: &str,
+        f: impl FnOnce(&mut ProviderRecord) -> Result<(), UpdateError>,
+    ) -> Result<ProviderRecord, UpdateError> {
+        self.change(|list| {
+            let r = list
+                .iter_mut()
+                .find(|r| r.id.as_str() == id)
+                .ok_or_else(|| UpdateError::Missing(id.to_owned()))?;
+            let before = r.clone();
+            f(r)?;
+            let changed = *r != before;
+            Ok((r.clone(), changed))
+        })
+    }
+
     /// Changes one instance as `write` says. A write of only the quick switches (its label,
     /// accent and whether it may be picked) changes only those, as a patch does. New secrets
     /// are stored before the file is written and old ones removed after. Returns the instance

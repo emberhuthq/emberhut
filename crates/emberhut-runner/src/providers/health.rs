@@ -6,16 +6,20 @@
 //! A version is asked with nothing to read on stdin, the runner's logins and tokens taken out
 //! of its environment, and 5 seconds to answer; the program ends with it.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
-use emberhut_core::providers::{AuthState, RuntimeHealth};
+use emberhut_core::providers::{
+    AuthState, DriverKind, ProviderRecord, RuntimeHealth, SecretStore as _,
+};
 use jiff::Timestamp;
 use regex::Regex;
 
+use super::secrets::FileSecretStore;
 use crate::accounts::{Account, NOT_LOGGED_IN, Use, WRONG};
 
 /// How long a program has to say its version.
@@ -154,6 +158,119 @@ pub fn runtime(program: Option<&ProgramHealth>, auth: AuthState) -> RuntimeHealt
     }
 }
 
+/// Probes a Codex CLI instance: runs `<command> --version` and checks whether
+/// `<effective_codex_home>/auth.json` exists (non-empty) or `OPENAI_API_KEY` is configured.
+pub async fn probe_codex(
+    command: &Path,
+    effective_codex_home: &Path,
+    has_api_key: bool,
+) -> RuntimeHealth {
+    let prog = version_of(command).await;
+    if !prog.installed {
+        return runtime(Some(&prog), AuthState::Unknown);
+    }
+    let auth_path = effective_codex_home.join("auth.json");
+    let has_auth_json = std::fs::metadata(&auth_path).is_ok_and(|m| m.is_file() && m.len() > 0);
+    let auth = if has_auth_json || has_api_key {
+        AuthState::Authenticated(None)
+    } else {
+        AuthState::Unauthenticated(Some(format!(
+            "missing {} or OPENAI_API_KEY",
+            auth_path.display()
+        )))
+    };
+    runtime(Some(&prog), auth)
+}
+
+/// Probes an `OpenCode` instance: queries `GET {server_url}/global/health` (with HTTP Basic auth
+/// when a server password is configured) or falls back to `<command> --version` for managed local
+/// `opencode serve` instances.
+pub async fn probe_opencode(
+    command: &Path,
+    server_url: Option<&str>,
+    server_password: Option<&str>,
+) -> RuntimeHealth {
+    if let Some(raw_url) = server_url.map(str::trim).filter(|u| !u.is_empty()) {
+        let checked_at = Some(Timestamp::now());
+        let http = match crate::client::client() {
+            Ok(c) => c,
+            Err(e) => {
+                return RuntimeHealth {
+                    installed: false,
+                    version: None,
+                    auth: AuthState::Unknown,
+                    checked_at,
+                    error: Some(format!("HTTP client setup failed: {e}")),
+                };
+            }
+        };
+        let url = format!("{}/global/health", raw_url.trim_end_matches('/'));
+        let mut req = http.get(&url).timeout(ANSWER_WITHIN);
+        if let Some(pw) = server_password.filter(|s| !s.is_empty()) {
+            req = req.basic_auth("opencode", Some(pw));
+        }
+        return match req.send().await {
+            Ok(resp) if resp.status().is_success() => {
+                let body = resp.json::<serde_json::Value>().await.ok();
+                let healthy = body
+                    .as_ref()
+                    .and_then(|v| v.get("healthy"))
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(true);
+                let version = body
+                    .as_ref()
+                    .and_then(|v| v.get("version"))
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|s| {
+                        parse_version(s).or_else(|| (!s.is_empty()).then(|| s.to_owned()))
+                    });
+                RuntimeHealth {
+                    installed: true,
+                    version,
+                    auth: AuthState::Authenticated(None),
+                    checked_at,
+                    error: (!healthy).then(|| "OpenCode server reported unhealthy".to_owned()),
+                }
+            }
+            Ok(resp)
+                if resp.status() == reqwest::StatusCode::UNAUTHORIZED
+                    || resp.status() == reqwest::StatusCode::FORBIDDEN =>
+            {
+                let msg = format!(
+                    "OpenCode /global/health rejected credentials ({})",
+                    resp.status()
+                );
+                RuntimeHealth {
+                    installed: true,
+                    version: None,
+                    auth: AuthState::Unauthenticated(Some(msg.clone())),
+                    checked_at,
+                    error: Some(msg),
+                }
+            }
+            Ok(resp) => RuntimeHealth {
+                installed: true,
+                version: None,
+                auth: AuthState::Unknown,
+                checked_at,
+                error: Some(format!(
+                    "OpenCode /global/health returned {}",
+                    resp.status()
+                )),
+            },
+            Err(e) => RuntimeHealth {
+                installed: false,
+                version: None,
+                auth: AuthState::Unknown,
+                checked_at,
+                error: Some(format!("cannot reach OpenCode server {url}: {e}")),
+            },
+        };
+    }
+    let prog = version_of(command).await;
+    runtime(Some(&prog), AuthState::Unknown)
+}
+
 /// The programs' last answers. Asking is off for a runner told not to look (a test's), so it
 /// never starts a process then.
 #[derive(Debug, Default)]
@@ -161,6 +278,9 @@ pub struct Health {
     on: bool,
     claude: Mutex<Option<ProgramHealth>>,
     acp: Mutex<Option<ProgramHealth>>,
+    codex: Mutex<Option<ProgramHealth>>,
+    opencode: Mutex<Option<ProgramHealth>>,
+    instances: Mutex<HashMap<String, RuntimeHealth>>,
     asking: AtomicBool,
 }
 
@@ -192,6 +312,34 @@ impl Health {
             .clone()
     }
 
+    /// What the default Codex CLI last said.
+    #[must_use]
+    pub fn codex(&self) -> Option<ProgramHealth> {
+        self.codex
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// What the default `OpenCode` CLI last said.
+    #[must_use]
+    pub fn opencode(&self) -> Option<ProgramHealth> {
+        self.opencode
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// What a specific provider instance last reported, when probed per instance.
+    #[must_use]
+    pub fn instance_health(&self, id: &str) -> Option<RuntimeHealth> {
+        self.instances
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
     /// Whether it asks, and the last answer is missing or over [`STALE_AFTER`] old.
     #[must_use]
     pub fn stale(&self) -> bool {
@@ -219,6 +367,103 @@ impl Health {
         let (c, a) = tokio::join!(version_of(claude), acp_answer);
         *self.claude.lock().unwrap_or_else(PoisonError::into_inner) = Some(c);
         *self.acp.lock().unwrap_or_else(PoisonError::into_inner) = a;
+        self.asking.store(false, Ordering::Release);
+    }
+
+    /// Probes default programs plus per-instance health for Codex, `OpenCode`, and custom ACP
+    /// providers.
+    pub async fn check_all(
+        &self,
+        claude: &Path,
+        acp: Option<&Path>,
+        user_home: &Path,
+        records: &[ProviderRecord],
+        secrets: Option<&FileSecretStore>,
+    ) {
+        if !self.on || self.asking.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let env = |key: &str| std::env::var(key).ok();
+        let resolve = |raw: Option<&str>, fallback: &str| -> PathBuf {
+            let candidate = raw.unwrap_or(fallback);
+            crate::config::resolve_command(candidate, user_home, &env)
+        };
+        let codex_cmd = records
+            .iter()
+            .find(|r| r.driver == DriverKind::Codex && r.enabled)
+            .and_then(|r| r.command.as_deref());
+        let oc_cmd = records
+            .iter()
+            .find(|r| r.driver == DriverKind::OpenCode && r.enabled)
+            .and_then(|r| r.command.as_deref());
+
+        let acp_fut = async {
+            match acp {
+                Some(c) => Some(version_of(c).await),
+                None => None,
+            }
+        };
+        let codex_path = resolve(codex_cmd, "codex");
+        let oc_path = resolve(oc_cmd, "opencode");
+        let codex_fut = version_of(&codex_path);
+        let oc_fut = version_of(&oc_path);
+        let (c, a, cdx, oc) = tokio::join!(version_of(claude), acp_fut, codex_fut, oc_fut);
+        *self.claude.lock().unwrap_or_else(PoisonError::into_inner) = Some(c);
+        *self.acp.lock().unwrap_or_else(PoisonError::into_inner) = a;
+        *self.codex.lock().unwrap_or_else(PoisonError::into_inner) = Some(cdx);
+        *self.opencode.lock().unwrap_or_else(PoisonError::into_inner) = Some(oc);
+
+        let mut per_instance = HashMap::new();
+        for rec in records {
+            match rec.driver {
+                DriverKind::Codex => {
+                    let cmd = resolve(rec.command.as_deref(), "codex");
+                    let home = rec
+                        .shadow_home
+                        .as_deref()
+                        .or(rec.codex_home.as_deref())
+                        .map_or_else(
+                            || user_home.join(".codex"),
+                            |p| crate::config::untilde(p, user_home),
+                        );
+                    let has_key = rec.env.iter().any(|e| {
+                        e.name == "OPENAI_API_KEY"
+                            && (e.value.as_deref().is_some_and(|v| !v.is_empty())
+                                || e.secret.as_deref().is_some_and(|k| {
+                                    secrets.is_some_and(|s| s.get(k).ok().flatten().is_some())
+                                }))
+                    });
+                    per_instance.insert(
+                        rec.id.as_str().to_owned(),
+                        probe_codex(&cmd, &home, has_key).await,
+                    );
+                }
+                DriverKind::OpenCode => {
+                    let cmd = resolve(rec.command.as_deref(), "opencode");
+                    let pw = rec
+                        .server_password_key
+                        .as_deref()
+                        .and_then(|k| secrets.and_then(|s| s.get(k).ok().flatten()));
+                    per_instance.insert(
+                        rec.id.as_str().to_owned(),
+                        probe_opencode(&cmd, rec.server_url.as_deref(), pw.as_deref()).await,
+                    );
+                }
+                DriverKind::Acp if rec.command.is_some() => {
+                    let cmd = resolve(rec.command.as_deref(), "agy");
+                    let prog = version_of(&cmd).await;
+                    per_instance.insert(
+                        rec.id.as_str().to_owned(),
+                        runtime(Some(&prog), AuthState::Unknown),
+                    );
+                }
+                _ => {}
+            }
+        }
+        *self
+            .instances
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = per_instance;
         self.asking.store(false, Ordering::Release);
     }
 }
@@ -314,5 +559,66 @@ mod tests {
         let off = Health::new(false);
         off.check(&fake, None).await;
         assert!(off.claude().is_none() && !off.stale());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probes_codex_auth_and_opencode_health() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        async fn oc_handler(req: axum::extract::Request) -> axum::response::Response {
+            let authed = req
+                .headers()
+                .get(axum::http::header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                == Some("Basic b3BlbmNvZGU6c2VjcmV0");
+            if !authed {
+                return axum::response::IntoResponse::into_response(
+                    axum::http::StatusCode::UNAUTHORIZED,
+                );
+            }
+            axum::response::IntoResponse::into_response((
+                axum::http::StatusCode::OK,
+                axum::Json(serde_json::json!({ "healthy": true, "version": "1.4.2" })),
+            ))
+        }
+
+        let d = tempfile::tempdir().unwrap();
+        let fake_codex = d.path().join("codex");
+        std::fs::write(&fake_codex, "#!/bin/sh\necho 'codex-cli 0.99.1'\n").unwrap();
+        std::fs::set_permissions(&fake_codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let codex_home = d.path().join("codex-home");
+        std::fs::create_dir_all(&codex_home).unwrap();
+        let missing_auth = probe_codex(&fake_codex, &codex_home, false).await;
+        assert!(missing_auth.installed);
+        assert_eq!(missing_auth.version.as_deref(), Some("0.99.1"));
+        assert_eq!(missing_auth.auth.word(), "unauthenticated");
+
+        let api_key_auth = probe_codex(&fake_codex, &codex_home, true).await;
+        assert_eq!(api_key_auth.auth.word(), "authenticated");
+
+        std::fs::write(codex_home.join("auth.json"), "{\"token\":\"ok\"}").unwrap();
+        let json_auth = probe_codex(&fake_codex, &codex_home, false).await;
+        assert_eq!(json_auth.auth.word(), "authenticated");
+
+        let app = axum::Router::new().fallback(oc_handler);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            drop(axum::serve(listener, app).await);
+        });
+        let url = format!("http://{addr}");
+
+        let bad_pw = probe_opencode(Path::new("opencode"), Some(&url), Some("wrong")).await;
+        assert!(bad_pw.installed);
+        assert_eq!(bad_pw.auth.word(), "unauthenticated");
+
+        let good_pw = probe_opencode(Path::new("opencode"), Some(&url), Some("secret")).await;
+        assert!(good_pw.installed);
+        assert_eq!(good_pw.version.as_deref(), Some("1.4.2"));
+        assert_eq!(good_pw.auth.word(), "authenticated");
+
+        task.abort();
     }
 }

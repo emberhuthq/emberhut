@@ -39,6 +39,15 @@ impl ContextTracker {
         self.snapshot.clone()
     }
 
+    #[must_use]
+    pub(super) fn used_tokens(&self) -> u64 {
+        self.snapshot
+            .as_ref()
+            .and_then(|s| s.get("usedTokens"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    }
+
     /// Records an explicit context snapshot emitted by the ACP translator (`system/context_usage`).
     pub(super) fn on_context_usage(&mut self, msg: &Value, at: &str) -> Option<Value> {
         let used = msg.get("used").and_then(Value::as_u64)?;
