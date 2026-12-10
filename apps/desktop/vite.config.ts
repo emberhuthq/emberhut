@@ -196,12 +196,19 @@ export default defineConfig({
     target: "es2022",
     emptyOutDir: true,
     sourcemap: false,
+    // Terser shrinks the renderer about 1% more than esbuild's minifier after gzip, which keeps it inside its size budget.
+    minify: "terser",
+    terserOptions: { compress: { passes: 2 }, format: { comments: false } },
     // The app loads its chunks from disk: preloading a lazy chunk's imports ahead buys nothing, and the
     // preload lists and polyfill cost bundle size.
     modulePreload: false,
     assetsInlineLimit: (filePath) => (filePath.endsWith(".woff2") ? false : undefined),
     rollupOptions: {
       output: {
+        // Fewer tiny chunks and no hoisted imports of a lazy chunk's dependencies into the entry: both cost
+        // bundle size (every file is compressed on its own) and buy nothing when chunks load from disk.
+        experimentalMinChunkSize: 2_000,
+        hoistTransitiveImports: false,
         manualChunks(id) {
           if (id.includes("node_modules/@phosphor-icons/") || id.includes("virtual:phosphor-path")) return "vendor-icons";
           if (id.includes("node_modules/katex/")) return "vendor-katex";
