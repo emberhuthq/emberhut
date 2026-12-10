@@ -1,4 +1,7 @@
 /target
+# `nix build`'s links to what it built.
+/result
+/result-*
 *.profraw
 lcov.info
 .DS_Store

@@ -48,6 +48,9 @@ pnpm install --frozen-lockfile
 pnpm --filter @emberhut/desktop run dev:electron    # the desktop app
 ```
 
+The repository is also a Nix flake: `nix run github:emberhuthq/emberhut#emberhut-server`, a NixOS module for the server
+and the runner, and a Home Manager module; see [NixOS and Nix](https://emberhut.com/docs/nixos/).
+
 The Rust and Node/pnpm toolchains and the quality bar every change passes are in
 [CONTRIBUTING.md](CONTRIBUTING.md); the repository's layout is in [docs/architecture.md](docs/architecture.md).
 

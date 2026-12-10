@@ -1,0 +1,53 @@
+name: Nix
+
+# The flake (flake.nix, nix/): `nix flake check` evaluates its packages for every system and both
+# NixOS services as a NixOS system. It builds no package, so it takes a few minutes. Runs only
+# when something the flake reads changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "nix/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/nix.yml"
+  pull_request:
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "nix/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/nix.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Runners: see ci.yml.
+jobs:
+  flake-check:
+    name: nix flake check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: nix flake check (Nix 2.36.0, image pinned by digest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo -e GH_TOKEN \
+            nixos/nix@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470 \
+            sh -c 'git config --global --add safe.directory /repo &&
+              nix --extra-experimental-features "nix-command flakes" \
+                --option access-tokens "github.com=$GH_TOKEN" \
+                flake check --all-systems --print-build-logs'

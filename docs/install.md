@@ -117,7 +117,8 @@ EMBERHUT_AGENT_COMMAND=claude ./emberhut-server   # serve; Claude Code must be i
 By default it listens on `127.0.0.1:18990` only. Every setting is a flag with an `EMBERHUT_*`
 environment variable; `emberhut-server --help` lists them. How your devices reach it (your
 network, a VPN or your own HTTPS address) is in [connect.md](connect.md), the API in
-[api.md](api.md), and how the parts fit together in [architecture.md](architecture.md).
+[api.md](api.md), and how the parts fit together in [architecture.md](architecture.md). On NixOS,
+the repository's flake has a module for the server and the runner: [nixos.md](nixos.md).
 
 ## The phone
 
