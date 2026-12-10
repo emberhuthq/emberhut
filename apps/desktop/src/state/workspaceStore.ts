@@ -483,6 +483,17 @@ function applyRoomNotificationPrefsToState(
   };
 }
 
+/** The server opened last is the one the app opens first on its next start. */
+function rememberLastServer(serverUrl: string): void {
+  try {
+    getDesktopBridge()
+      .credentials.setLastServer?.(serverUrl)
+      .catch(() => undefined);
+  } catch {
+    // A bridge with no credentials (a test's, a preview's) keeps no last server.
+  }
+}
+
 export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}): StoreApi<WorkspaceState> {
   const liveStore = createLiveStore();
   let client: EmberhutApiClient | null = null;
@@ -1108,6 +1119,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         connectGeneration += 1;
         const myConnectGen = connectGeneration;
         liveStateArrived = false;
+        rememberLastServer(normalizedNext);
 
         const sessionUrl = session?.serverUrl ?? normalizedNext;
         // The session with the primary server: renewed on a 401 that asks for a sign-in, kept when the server turns it over.

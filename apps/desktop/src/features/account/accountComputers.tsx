@@ -30,10 +30,14 @@ const muted = "text-caption text-[var(--eh-text-muted)]";
 export function ComputerList({
   machines,
   onOpen,
+  openingId = null,
   onUnlink,
 }: {
   machines: readonly AccountLinkedMachine[];
+  /** Opens a Home (a Device runs work for its Home and is opened through it, so it has no Open). */
   onOpen?: (machine: AccountLinkedMachine) => void;
+  /** The Home being opened, shown loading. */
+  openingId?: string | null;
   onUnlink?: (machine: AccountLinkedMachine) => void;
 }) {
   const [asking, setAsking] = useState<string | null>(null);
@@ -59,8 +63,15 @@ export function ComputerList({
               </div>
             </div>
             <Badge tone={home ? "accent" : "neutral"}>{home ? "Home" : "Device"}</Badge>
-            {onOpen && asking !== m.id && (
-              <Button size="sm" variant="subtle" onClick={() => onOpen(m)}>
+            {onOpen && home && asking !== m.id && (
+              <Button
+                size="sm"
+                variant="subtle"
+                data-testid={`open-home-${m.id}`}
+                loading={openingId === m.id}
+                disabled={openingId !== null && openingId !== m.id}
+                onClick={() => onOpen(m)}
+              >
                 Open
               </Button>
             )}

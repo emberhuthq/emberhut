@@ -34,12 +34,12 @@ export function formatMachineLastSeen(lastSeenMs: number | null, nowMs: number =
   return `${days}d ago`;
 }
 
-/** Derives an HTTPS connection candidate for a linked machine when selectable in Connect flow. */
+/**
+ * Where to open a linked machine: its sealed relay address (`wss://<relay>/v1/sealed/<machine id>`) as it is, since the
+ * machine id in the path is what the relay routes by; any other address unchanged.
+ */
 export function relayConnectHint(machine: AccountLinkedMachine): string {
-  if (machine.relayUrl.startsWith("wss://")) {
-    return `https://${machine.relayUrl.slice(6).replace(/\/v1\/sealed\/.*$/, "")}`;
-  }
-  return machine.relayUrl;
+  return machine.relayUrl.trim();
 }
 
 /** Renderer client facade over the Electron main-process cloud account vault & OIDC manager. */

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { cloudAccountApi, isLoopbackServerUrl, linkLocalHutToAccount, relayConnectHint } from "@/api/account.ts";
+import { cloudAccountApi, isLoopbackServerUrl, linkLocalHutToAccount } from "@/api/account.ts";
 import type { EmberhutApiClient } from "@/api/client.ts";
 import {
   Badge,
@@ -17,14 +17,17 @@ import {
 } from "@/design-system/index.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { ComputerList } from "@/features/account/accountComputers.tsx";
-import type { AccountAuthState, AccountLinkedMachine, AccountProviderConfig, AccountSignInProvider } from "@/shared/ipc.ts";
+import { useOpenHome } from "@/features/account/useOpenHome.tsx";
+import type { AccountAuthState, AccountProviderConfig, AccountSignInProvider, SessionTokens } from "@/shared/ipc.ts";
+import { useOptionalWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 export interface AccountSignInPanelProps {
   /** `devices`: only the account's computers, for Settings › Devices (nothing while signed out). */
   variant?: "settings" | "connect" | "onboarding" | "devices";
   activeServerUrl?: string | null;
   getClient?: () => EmberhutApiClient | null;
-  onSelectServerUrl?: (url: string) => void;
+  /** Opens a Home's session (Open on a Home row); without it, the workspace connects to it and shows its chats. */
+  onOpenSession?: (session: SessionTokens) => void | Promise<void>;
   onAuthChange?: (state: AccountAuthState) => void;
   onSkip?: () => void;
 }
@@ -96,13 +99,32 @@ export function AccountSignInPanel({
   variant = "settings",
   activeServerUrl = null,
   getClient,
-  onSelectServerUrl,
+  onOpenSession,
   onAuthChange,
   onSkip,
 }: AccountSignInPanelProps) {
   const bridge = useMemo(() => getDesktopBridge(), []);
-  const { scheme } = useTheme();
+  const { scheme, applyServerThemePage } = useTheme();
   const { pushToast } = useToast();
+  const store = useOptionalWorkspaceStoreApi();
+
+  // Open on a Home: the caller's way, or straight into that Home's workspace.
+  const openSession = async (session: SessionTokens) => {
+    if (onOpenSession) {
+      await onOpenSession(session);
+      return;
+    }
+    if (!store) return;
+    store.getState().navigate({ kind: "room", roomId: 1 });
+    await store.getState().connect({
+      primaryUrl: session.serverUrl,
+      accessToken: session.accessToken,
+      session,
+      onThemePage: applyServerThemePage,
+    });
+  };
+  const homeOpener = useOpenHome(openSession);
+  const canOpenHomes = variant !== "onboarding" && (onOpenSession !== undefined || store !== null);
 
   const onAuthChangeRef = useRef(onAuthChange);
   onAuthChangeRef.current = onAuthChange;
@@ -248,8 +270,9 @@ export function AccountSignInPanel({
           <div className="text-caption text-[var(--eh-text-muted)]">
             A Home keeps your chats and tasks; a Device runs work for its Home.
           </div>
-          <ComputerList machines={auth.machines} />
+          <ComputerList machines={auth.machines} {...(canOpenHomes ? { onOpen: homeOpener.open, openingId: homeOpener.openingId } : {})} />
         </CardBody>
+        {homeOpener.dialog}
       </Card>
     ) : null;
   }
@@ -592,9 +615,7 @@ export function AccountSignInPanel({
               ) : (
                 <ComputerList
                   machines={auth.machines}
-                  {...(onSelectServerUrl
-                    ? { onOpen: (machine: AccountLinkedMachine) => onSelectServerUrl(relayConnectHint(machine)) }
-                    : {})}
+                  {...(canOpenHomes ? { onOpen: homeOpener.open, openingId: homeOpener.openingId } : {})}
                   onUnlink={(machine) => {
                     cloudAccountApi.unlinkMachine(machine.id).catch((err) => {
                       pushToast({
@@ -630,6 +651,8 @@ export function AccountSignInPanel({
           </div>
         )}
       </CardBody>
+
+      {homeOpener.dialog}
 
       <Dialog
         open={deleteDialogOpen}

@@ -16,3 +16,8 @@ export function useWorkspace<T>(selector: (state: WorkspaceState) => T): T {
   const store = useWorkspaceStoreApi();
   return useStore(store, selector);
 }
+
+/** The workspace store when there is one (a panel shown inside and outside the workspace), else null. */
+export function useOptionalWorkspaceStoreApi(): StoreApi<WorkspaceState> | null {
+  return useContext(WorkspaceStoreContext);
+}

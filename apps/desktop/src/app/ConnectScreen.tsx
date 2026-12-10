@@ -15,6 +15,9 @@ import {
   useToast,
 } from "@/design-system/index.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
+import { pairHomeByCode } from "@/features/account/openHome.ts";
+import { getDesktopBridge } from "@/platform/bridge.ts";
+import { relayUrlMachineId } from "@/shared/sealedHome.ts";
 import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { EmberMark } from "@/ui/EmberMark.tsx";
 import type { AppRoute } from "./TitleBar.tsx";
@@ -178,6 +181,13 @@ export function ConnectScreen({
     setPairing(true);
     setErrorMessage(null);
     try {
+      // A Home's sealed relay address: pair over its encrypted session (the main process keeps the session).
+      if (relayUrlMachineId(serverUrl)) {
+        const sealed = await pairHomeByCode(serverUrl.trim(), code, getDesktopBridge());
+        pushToast({ title: "Connected to your Home device", tone: "success" });
+        onConnected(sealed.serverUrl, sealed);
+        return;
+      }
       const client = new EmberhutApiClient({ baseUrl: serverUrl });
       const reply = await client.pair({ code, name: "Emberhut Desktop (Electron)", model: "desktop" });
       if (!reply.ok || !reply.access) {
@@ -413,11 +423,7 @@ export function ConnectScreen({
               <AccountSignInPanel
                 variant="connect"
                 activeServerUrl={serverUrl}
-                onSelectServerUrl={(url) => {
-                  setServerUrl(url);
-                  setRemoteOpen(true);
-                  setStatusMessage(`Selected ${url}. Click Check or enter a pairing code.`);
-                }}
+                onOpenSession={(session) => onConnected(session.serverUrl, session)}
               />
             </div>
           )}

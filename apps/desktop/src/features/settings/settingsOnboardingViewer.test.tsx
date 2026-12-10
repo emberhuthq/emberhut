@@ -385,7 +385,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     });
   });
 
-  it("resolves Home and remote device roles, hides single-device clutter, and opens pairing in SettingsDevicesPane", async () => {
+  it("resolves Home and remote device roles, hides single-device clutter but keeps Switch Device, and opens pairing in SettingsDevicesPane", async () => {
     expect(
       resolveMachineRole({
         connectionMode: "live",
@@ -499,11 +499,14 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
       expect(screen.getByTestId("machine-role-badge")).toHaveTextContent("Home");
     });
     expect(screen.getByTestId("pair-runner-guidance")).toHaveTextContent("Add another computer");
-    expect(screen.queryByTestId("settings-switch-hut")).not.toBeInTheDocument();
     expect(screen.queryByText(/Failover/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("settings-pair-runner-btn"));
     expect(await screen.findByText("PAIR-7788")).toBeInTheDocument();
+
+    // With only this computer, Switch Device still shows: the way to another Home without a shortcut.
+    fireEvent.click(screen.getByTestId("settings-switch-hut"));
+    expect(store.getState().route).toEqual({ kind: "connect" });
     store.getState().dispose();
   });
 

@@ -164,16 +164,15 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {!singleLocalDevice && (
-            <Button
-              size="sm"
-              variant="secondary"
-              data-testid="settings-switch-hut"
-              onClick={() => store.getState().navigate({ kind: "connect" })}
-            >
-              Switch Device
-            </Button>
-          )}
+          {/* Always here, even with only this computer: the way to open another Home without a shortcut. */}
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid="settings-switch-hut"
+            onClick={() => store.getState().navigate({ kind: "connect" })}
+          >
+            Switch Device
+          </Button>
           <Button
             size="sm"
             variant="secondary"

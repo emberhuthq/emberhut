@@ -9,6 +9,7 @@ import type { PlatformInfo, SessionTokens } from "@/shared/ipc.ts";
 import { WorkspaceStoreProvider, useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { parseDeepLink, type DesktopRoute } from "./routes.ts";
+import { startupServerOrder } from "./startupServers.ts";
 import { TitleBar, type AppRoute } from "./TitleBar.tsx";
 import { WorkspaceShell } from "./WorkspaceShell.tsx";
 
@@ -143,7 +144,8 @@ function AppInner({ startup }: { startup: StartupParams }) {
 
       try {
         const savedUrls = await bridge.credentials.listServers();
-        const candidateUrls = [...(hut?.url ? [hut.url] : []), ...savedUrls.filter((u) => u !== hut?.url)];
+        const lastServer = await (bridge.credentials.getLastServer?.() ?? Promise.resolve(null)).catch(() => null);
+        const candidateUrls = startupServerOrder(lastServer, hut?.url, savedUrls);
         for (const url of candidateUrls) {
           const saved = await bridge.credentials.getSession(url).catch(() => null);
           if (saved && saved.accessToken) {
