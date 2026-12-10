@@ -471,7 +471,7 @@ export const PREVIEW_MODELS: EmberModel = {
   options: [
     { provider: "claude", model: "claude-opus-4-5", label: "Claude Opus 4.5", accounts: ["primary"], available: true },
     { provider: "claude", model: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", accounts: ["primary"], available: true },
-    { provider: "gemini", model: "gemini-2.5-pro", label: "Gemini 2.5 Pro", accounts: ["acp"], available: false },
+    { provider: "gemini", model: "gemini-4-neon", label: "Gemini 4 Neon", accounts: ["acp"], available: false },
   ],
   rooms: PREVIEW_ROOMS.map((r) => ({
     room: r.id,
@@ -494,7 +494,7 @@ export const PREVIEW_ROOM_TARGET: RoomTargetPage = {
   ],
   unavailable: [
     {
-      model: "gemini-2.5-pro",
+      model: "gemini-4-neon",
       why: "Gemini isn't set up on Workstation yet",
       missingEngine: "acp",
       machine: "workstation-1",

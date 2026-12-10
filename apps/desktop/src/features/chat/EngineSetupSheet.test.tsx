@@ -12,7 +12,7 @@ import { EngineSetupSheet } from "./EngineSetupSheet.tsx";
 import { RuntimeCapsule } from "./RuntimeCapsule.tsx";
 
 const ITEM: UnavailableModel = {
-  model: "gemini-2.5-pro",
+  model: "gemini-4-neon",
   why: "Gemini isn't set up on Workstation yet",
   missingEngine: "acp",
   machine: "workstation-1",
@@ -166,10 +166,10 @@ describe("RuntimeCapsule unavailable models", () => {
     );
     fireEvent.click(await screen.findByRole("tab", { name: /Gemini \(agy\)/ }));
     expect(screen.getByTestId("model-picker")).toHaveTextContent("Gemini isn't set up on Workstation yet");
-    const row = screen.getByRole("option", { name: /Gemini 2.5 Pro/ });
+    const row = screen.getByRole("option", { name: /Gemini 4 Neon/ });
     expect(row).toHaveTextContent("Set up");
     expect(row).toBeEnabled();
-    expect(screen.getByRole("option", { name: /Gemini 2.5 Flash/ })).toBeDisabled();
+    expect(screen.getByRole("option", { name: /Gemini 4 Carbon/ })).toBeDisabled();
     fireEvent.click(row);
     expect(await screen.findByRole("button", { name: "Set up automatically" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Use Home PC instead" })).toBeInTheDocument();
