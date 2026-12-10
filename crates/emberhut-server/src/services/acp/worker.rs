@@ -33,16 +33,20 @@
 //! folders, and an ultra run, whose lead's sub-agents are counted from the CLI's stream, run
 //! on the agent CLI.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use emberhut_acp::{Client, Event, Events, PendingPrompt, PromptAnswer, StopReason, text_block};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
-use super::protocol::{self, Heard, Rpc};
+use super::wire;
 use crate::services::claude::worker::{AgentWorker, DENY, WORKER_RULES};
 use crate::services::claude::{CliPipes, CliSpawner, Launch, SpawnError};
 
@@ -69,6 +73,9 @@ const FOLLOW_UPS: usize = 3;
 
 /// What the gate says when it can't be asked in time.
 const GATE_DOWN: &str = "The server didn't answer the gate; wait a minute and try again.";
+
+/// The agent's request for a step's permission.
+const PERMISSION: &str = "session/request_permission";
 
 /// What an ACP worker is told about refusals, after [`WORKER_RULES`].
 const ACP_RULES: &str = "A tool call the server refuses fails with no reason given: it was \
@@ -427,53 +434,38 @@ pub struct AcpRun {
     pub policy: AcpPolicy,
 }
 
-/// Where the session's start is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Phase {
-    Initializing(u64),
-    Opening { request: u64, resuming: bool },
-    Choosing(u64),
-    Prompting(u64),
-    Ended,
-}
-
-/// A worker's run on the ACP agent: its steps as the agent CLI's stream-json lines.
+/// A worker's run on the ACP agent: its steps as the agent CLI's stream-json lines, written by
+/// a task of its own that drives the agent.
 pub struct AcpWorkerSession {
-    pipes: CliPipes,
-    rpc: Rpc,
-    phase: Phase,
-    run: AcpRun,
-    mcp_url: String,
-    cwd: String,
-    gate: Arc<dyn WorkerGate>,
-    session: Option<String>,
-    /// Lines written and not yet read.
-    queue: VecDeque<String>,
-    /// The words since the last tool call.
-    text: String,
-    /// The last words written: the run's answer.
-    answer: String,
-    /// The tool calls whose end has not been written.
-    open_calls: HashSet<String>,
-    /// The steps held back in the turn under way: what each was and why.
-    held: Vec<String>,
-    /// The follow-up prompts sent so far.
-    follow_ups: usize,
-    started: tokio::time::Instant,
+    /// The run's lines as they are written; they end with the run.
+    lines: mpsc::UnboundedReceiver<String>,
+    /// Cancelled to stop the run's turn.
+    stop: CancellationToken,
+    /// The task driving the agent.
+    driver: Option<JoinHandle<()>>,
+    /// The agent's process: closing them stops it.
+    pipes: Option<CliPipes>,
 }
 
 impl fmt::Debug for AcpWorkerSession {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AcpWorkerSession")
-            .field("session", &self.session)
-            .field("phase", &self.phase)
+            .field("stopped", &self.stop.is_cancelled())
             .finish_non_exhaustive()
+    }
+}
+
+impl Drop for AcpWorkerSession {
+    fn drop(&mut self) {
+        if let Some(driver) = self.driver.take() {
+            driver.abort();
+        }
     }
 }
 
 impl AcpWorkerSession {
     /// Starts the agent for `run` on `workers`, its steps asked of `gate`; the session itself
-    /// starts as its lines are read.
+    /// starts on a task of its own, its lines read with [`Self::line`].
     ///
     /// # Errors
     ///
@@ -488,102 +480,282 @@ impl AcpWorkerSession {
             .cwd
             .as_ref()
             .map_or_else(|| ".".to_owned(), |dir| dir.display().to_string());
-        let pipes = workers.spawner.spawn(&launch)?;
-        let mut rpc = Rpc::default();
-        let phase = rpc
-            .request(&pipes, "initialize", &protocol::initialize())
-            .map_or(Phase::Ended, Phase::Initializing);
-        let mut session = Self {
-            pipes,
-            rpc,
-            phase,
+        let mut pipes = workers.spawner.spawn(&launch)?;
+        let (client, events) = wire::connect(&mut pipes);
+        let (out, lines) = mpsc::unbounded_channel();
+        let stop = CancellationToken::new();
+        let driver = Driver {
+            client,
+            events,
+            out,
             run,
             mcp_url: workers.config.mcp_url.clone(),
             cwd,
             gate,
             session: None,
-            queue: VecDeque::new(),
             text: String::new(),
             answer: String::new(),
             open_calls: HashSet::new(),
             held: Vec::new(),
             follow_ups: 0,
-            started: tokio::time::Instant::now(),
         };
-        if session.phase == Phase::Ended {
-            session.fail("it ended before it was set up");
-        }
-        Ok(session)
+        let driver = tokio::spawn(driver.drive(stop.clone()));
+        Ok(Self {
+            lines,
+            stop,
+            driver: Some(driver),
+            pipes: Some(pipes),
+        })
     }
 
     /// The next line of its run, as the agent CLI's stream-json; none once it has ended. A
-    /// permission it asks for is answered as it passes.
+    /// permission it asks for is answered as it comes.
     pub async fn line(&mut self) -> Option<String> {
-        loop {
-            if let Some(line) = self.queue.pop_front() {
-                return Some(line);
-            }
-            if self.phase == Phase::Ended {
-                return None;
-            }
-            let heard = if matches!(self.phase, Phase::Prompting(_)) {
-                self.pipes.output.recv().await
-            } else if let Ok(heard) =
-                tokio::time::timeout_at(self.started + START_WITHIN, self.pipes.output.recv()).await
-            {
-                heard
-            } else {
-                self.fail("it didn't start in time");
-                continue;
-            };
-            match heard {
-                Some(line) => self.take(&line).await,
-                None => self.fail("it stopped answering"),
-            }
-        }
+        self.lines.recv().await
     }
 
     /// Stops it: a turn under way is cancelled and given a few seconds to end, then the
     /// agent's process group is ended. Resolves once it has exited.
     pub async fn close(mut self) {
-        if let Phase::Prompting(request) = self.phase
-            && let Some(id) = self.session.clone()
-            && self.pipes.send(protocol::cancel(&id))
+        self.stop.cancel();
+        if let Some(driver) = self.driver.take()
+            && let Err(error) = driver.await
         {
-            let ended = tokio::time::timeout(CANCEL_GRACE, async {
-                while let Some(line) = self.pipes.output.recv().await {
-                    match protocol::hear(&line) {
-                        Heard::Response { id, .. } if id == request => return,
-                        Heard::Request { id, method, params } => {
-                            let answer = if method == "session/request_permission" {
-                                protocol::permission(&id, &params, false)
-                            } else {
-                                protocol::not_offered(&method, &id)
-                            };
-                            let _sent = self.pipes.send(answer.to_string());
-                        }
-                        _ => {}
+            tracing::debug!(%error, "the ACP worker's run ended badly");
+        }
+        if let Some(pipes) = self.pipes.take() {
+            pipes.close().await;
+        }
+    }
+}
+
+/// How a turn ended.
+enum TurnEnd {
+    /// The agent answered the prompt, or why it couldn't.
+    Answered(Result<PromptAnswer, String>),
+    /// The run was stopped.
+    Stopped,
+}
+
+/// The agent's own words for a failure, else the failure's.
+fn words(error: &emberhut_acp::Error) -> String {
+    error
+        .rpc_message()
+        .map_or_else(|| error.to_string(), str::to_owned)
+}
+
+/// Why a request failed, in a few words: the agent stopped answering (it ended, or isn't
+/// taking input), else `refused` with its own words.
+fn said(error: &emberhut_acp::Error, refused: impl FnOnce(&str) -> String) -> String {
+    match error {
+        e if e.is_ended() => "it stopped answering".to_owned(),
+        emberhut_acp::Error::Io(_) | emberhut_acp::Error::Timeout { .. } => {
+            "it stopped answering".to_owned()
+        }
+        e => refused(&words(e)),
+    }
+}
+
+/// The run on its own task: the session started, the brief sent, the agent's updates written
+/// as the CLI's lines and its permission requests answered by the server's rules.
+struct Driver {
+    client: Client,
+    events: Events,
+    /// Where the run's lines go.
+    out: mpsc::UnboundedSender<String>,
+    run: AcpRun,
+    mcp_url: String,
+    cwd: String,
+    gate: Arc<dyn WorkerGate>,
+    session: Option<String>,
+    /// The words since the last tool call.
+    text: String,
+    /// The last words written: the run's answer.
+    answer: String,
+    /// The tool calls whose end has not been written.
+    open_calls: HashSet<String>,
+    /// The steps held back in the turn under way: what each was and why.
+    held: Vec<String>,
+    /// The follow-up prompts sent so far.
+    follow_ups: usize,
+}
+
+impl Driver {
+    /// Runs the session to its end, or until `stop`.
+    async fn drive(mut self, stop: CancellationToken) {
+        let started = tokio::select! {
+            () = stop.cancelled() => return,
+            started = tokio::time::timeout(START_WITHIN, self.open()) => started,
+        };
+        match started {
+            Ok(Ok(())) => {}
+            Ok(Err(why)) => return self.fail(&why),
+            Err(_) => return self.fail("it didn't start in time"),
+        }
+        loop {
+            match self.turn(&stop).await {
+                TurnEnd::Answered(Ok(done)) => {
+                    if done.stop_reason == StopReason::EndTurn
+                        && !self.held.is_empty()
+                        && self.follow_ups < FOLLOW_UPS
+                    {
+                        self.follow_up();
+                    } else {
+                        return self.end(&done);
                     }
                 }
-            })
-            .await;
-            if ended.is_err() {
-                tracing::info!(session = %id, "the ACP worker didn't end its stopped turn in time");
+                TurnEnd::Answered(Err(why)) => return self.fail(&why),
+                TurnEnd::Stopped => return,
             }
         }
-        self.phase = Phase::Ended;
-        self.pipes.close().await;
     }
 
-    /// Takes one line from the agent.
-    async fn take(&mut self, line: &str) {
-        match protocol::hear(line) {
-            Heard::Request { id, method, params } if method == "session/request_permission" => {
-                let held = self.decide(&params).await;
-                let answer = protocol::permission(&id, &params, held.is_none());
-                if !self.pipes.send(answer.to_string()) {
-                    tracing::debug!("the ACP worker was gone before its permission was answered");
+    /// Writes one of the run's lines.
+    fn push(&self, line: String) {
+        if self.out.send(line).is_err() {
+            tracing::debug!("a line of an ACP worker's run had no reader");
+        }
+    }
+
+    /// Starts the session: initialized, the kept one resumed or a new one, on its model.
+    async fn open(&mut self) -> Result<(), String> {
+        self.client
+            .initialize()
+            .await
+            .map_err(|e| said(&e, |w| format!("it couldn't start ({w})")))?;
+        let params = wire::session_params(
+            &self.cwd,
+            &self.mcp_url,
+            Some(&self.run.token),
+            &format!("{WORKER_RULES}\n\n{ACP_RULES}"),
+        );
+        let mut id = None;
+        if let Some(kept) = self.run.resume.clone() {
+            match self.client.resume_session(&kept, &params).await {
+                Ok(_) => id = Some(kept),
+                Err(e) if e.rpc_message().is_some() => {
+                    let message = words(&e);
+                    tracing::info!(%message, "the ACP worker's session wasn't resumed: a new one");
+                    self.run.brief = format!(
+                        "(Your earlier session couldn't be resumed: read your task with the task \
+                         tool first.)\n\n{}",
+                        self.run.brief
+                    );
                 }
+                Err(e) => return Err(said(&e, |w| format!("it couldn't open a session ({w})"))),
+            }
+        }
+        let id = match id {
+            Some(id) => id,
+            None => match self.client.new_session(&params).await {
+                Ok(made) => made.id,
+                Err(emberhut_acp::Error::Protocol(_)) => {
+                    return Err("it gave no session id".to_owned());
+                }
+                Err(e) => return Err(said(&e, |w| format!("it couldn't open a session ({w})"))),
+            },
+        };
+        self.push(
+            json!({
+                "type": "system",
+                "subtype": "init",
+                "session_id": format!("{SESSION_PREFIX}{id}"),
+                "model": self.run.model,
+                "engine": "acp",
+            })
+            .to_string(),
+        );
+        if let Some(model) = &self.run.model {
+            self.client
+                .set_model(&id, model)
+                .await
+                .map_err(|e| said(&e, |w| format!("it couldn't run on {model} ({w})")))?;
+        }
+        self.session = Some(id);
+        Ok(())
+    }
+
+    /// Sends the brief and reads the session until the prompt's end, or until `stop`.
+    async fn turn(&mut self, stop: &CancellationToken) -> TurnEnd {
+        let Some(id) = self.session.clone() else {
+            return TurnEnd::Answered(Err("it gave no session id".to_owned()));
+        };
+        let prompt = vec![text_block(&self.run.brief)];
+        let mut answer = match self.client.send_prompt(&id, prompt).await {
+            Ok(answer) => answer,
+            Err(e) => return TurnEnd::Answered(Err(said(&e, str::to_owned))),
+        };
+        // Once the agent's events end, only the prompt's answer (its failure) is left.
+        let mut listening = true;
+        loop {
+            tokio::select! {
+                biased;
+                () = stop.cancelled() => {
+                    self.cancel(&id, answer).await;
+                    return TurnEnd::Stopped;
+                }
+                event = self.events.recv(), if listening => match event {
+                    Some(event) => self.on_event(event, stop).await,
+                    None => listening = false,
+                },
+                done = &mut answer => {
+                    // What the agent sent before its answer is read first.
+                    while let Ok(event) = self.events.try_recv() {
+                        self.on_event(event, stop).await;
+                    }
+                    self.flush();
+                    return TurnEnd::Answered(done.map_err(|e| said(&e, str::to_owned)));
+                }
+            }
+        }
+    }
+
+    /// Stops session `id`'s turn: `session/cancel`, then a few seconds for the agent to end
+    /// it, every step it asks about meanwhile refused.
+    async fn cancel(&mut self, id: &str, mut answer: PendingPrompt) {
+        if let Err(error) = self.client.cancel(id).await {
+            tracing::debug!(%error, "the ACP worker was gone when its run was stopped");
+            return;
+        }
+        let ended = tokio::time::timeout(CANCEL_GRACE, async {
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = &mut answer => return,
+                    event = self.events.recv() => match event {
+                        Some(Event::Request(r)) if r.method() == PERMISSION => {
+                            wire::answer_permission(r, false).await;
+                        }
+                        Some(Event::Request(r)) => wire::not_offered(r).await,
+                        Some(_) => {}
+                        None => {
+                            drop((&mut answer).await);
+                            return;
+                        }
+                    },
+                }
+            }
+        })
+        .await;
+        if ended.is_err() {
+            tracing::info!(session = %id, "the ACP worker didn't end its stopped turn in time");
+        }
+    }
+
+    /// Takes one thing the agent sent on its own.
+    async fn on_event(&mut self, event: Event, stop: &CancellationToken) {
+        match event {
+            Event::Update { update, .. } => self.update(&update),
+            Event::Request(request) if request.method() == PERMISSION => {
+                let params = request.params().clone();
+                let held = tokio::select! {
+                    held = self.decide(&params) => held,
+                    () = stop.cancelled() => {
+                        wire::answer_permission(request, false).await;
+                        return;
+                    }
+                };
+                wire::answer_permission(request, held.is_none()).await;
                 if let Some(why) = held {
                     let call = params
                         .pointer("/toolCall/toolCallId")
@@ -593,24 +765,11 @@ impl AcpWorkerSession {
                     tracing::info!(%why, "a step of an ACP worker was held back");
                     self.held.push(format!("{}: {why}", step_title(&params)));
                     self.open_calls.remove(&call);
-                    self.queue
-                        .push_back(tool_result(&call, &format!("Held back: {why}"), true));
+                    self.push(tool_result(&call, &format!("Held back: {why}"), true));
                 }
             }
-            Heard::Request { id, method, .. } => {
-                if !self
-                    .pipes
-                    .send(protocol::not_offered(&method, &id).to_string())
-                {
-                    tracing::debug!(
-                        method,
-                        "the ACP worker was gone before its request was answered"
-                    );
-                }
-            }
-            Heard::Response { id, result } => self.answered(id, result),
-            Heard::Update(update) => self.update(&update),
-            Heard::Other => {}
+            Event::Request(request) => wire::not_offered(request).await,
+            _ => {}
         }
     }
 
@@ -633,127 +792,6 @@ impl AcpWorkerSession {
         }
     }
 
-    /// The agent answered the server's request `id`: the session's start goes on, or its run
-    /// ends.
-    fn answered(&mut self, id: u64, result: Result<Value, String>) {
-        match self.phase {
-            Phase::Initializing(request) if request == id => match result {
-                Ok(_) => self.open(self.run.resume.is_some()),
-                Err(message) => self.fail(&format!("it couldn't start ({message})")),
-            },
-            Phase::Opening { request, resuming } if request == id => match result {
-                Ok(made) => {
-                    let id = if resuming {
-                        self.run.resume.clone()
-                    } else {
-                        made.get("sessionId")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned)
-                    };
-                    let Some(id) = id else {
-                        self.fail("it gave no session id");
-                        return;
-                    };
-                    self.queue.push_back(
-                        json!({
-                            "type": "system",
-                            "subtype": "init",
-                            "session_id": format!("{SESSION_PREFIX}{id}"),
-                            "model": self.run.model,
-                            "engine": "acp",
-                        })
-                        .to_string(),
-                    );
-                    self.session = Some(id.clone());
-                    match self.run.model.clone() {
-                        Some(model) => {
-                            let params = json!({ "sessionId": id, "modelId": model });
-                            self.phase = self
-                                .rpc
-                                .request(&self.pipes, "session/set_model", &params)
-                                .map_or(Phase::Ended, Phase::Choosing);
-                        }
-                        None => self.prompt(),
-                    }
-                    if self.phase == Phase::Ended {
-                        self.fail("it stopped answering");
-                    }
-                }
-                Err(message) if resuming => {
-                    tracing::info!(%message, "the ACP worker's session wasn't resumed: a new one");
-                    self.run.brief = format!(
-                        "(Your earlier session couldn't be resumed: read your task with the task \
-                         tool first.)\n\n{}",
-                        self.run.brief
-                    );
-                    self.open(false);
-                }
-                Err(message) => self.fail(&format!("it couldn't open a session ({message})")),
-            },
-            Phase::Choosing(request) if request == id => match result {
-                Ok(_) => self.prompt(),
-                Err(message) => self.fail(&format!(
-                    "it couldn't run on {} ({message})",
-                    self.run.model.as_deref().unwrap_or("its model")
-                )),
-            },
-            Phase::Prompting(request) if request == id => {
-                self.flush();
-                match result {
-                    Ok(done) => {
-                        let stop = done.get("stopReason").and_then(Value::as_str);
-                        if matches!(stop, None | Some("end_turn"))
-                            && !self.held.is_empty()
-                            && self.follow_ups < FOLLOW_UPS
-                        {
-                            self.follow_up();
-                        } else {
-                            self.end(&done);
-                        }
-                    }
-                    Err(message) => self.fail(&message),
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// Asks for the session: the kept one resumed, or a new one.
-    fn open(&mut self, resuming: bool) {
-        let servers = protocol::mcp_servers(&self.mcp_url, Some(&self.run.token));
-        let meta = protocol::system_prompt(&format!("{WORKER_RULES}\n\n{ACP_RULES}"));
-        let (method, params) = match (&self.run.resume, resuming) {
-            (Some(kept), true) => (
-                "session/resume",
-                json!({ "sessionId": kept, "cwd": self.cwd, "mcpServers": servers, "_meta": meta }),
-            ),
-            _ => (
-                "session/new",
-                json!({ "cwd": self.cwd, "mcpServers": servers, "_meta": meta }),
-            ),
-        };
-        match self.rpc.request(&self.pipes, method, &params) {
-            Some(request) => self.phase = Phase::Opening { request, resuming },
-            None => self.fail("it stopped answering"),
-        }
-    }
-
-    /// Sends the brief.
-    fn prompt(&mut self) {
-        let Some(id) = self.session.clone() else {
-            self.fail("it gave no session id");
-            return;
-        };
-        let params = json!({
-            "sessionId": id,
-            "prompt": [{ "type": "text", "text": self.run.brief }],
-        });
-        match self.rpc.request(&self.pipes, "session/prompt", &params) {
-            Some(request) => self.phase = Phase::Prompting(request),
-            None => self.fail("it stopped answering"),
-        }
-    }
-
     /// The turn ended after the server held steps back: the agent ends its turn at a refusal,
     /// without its reason, so the same session is told what was held back and why, to carry
     /// on with the rest.
@@ -771,17 +809,13 @@ impl AcpWorkerSession {
              stop here.",
             held.join("\n")
         );
-        self.prompt();
     }
 
-    /// The prompt ended (`done`, its result): the run's `result` line.
-    fn end(&mut self, done: &Value) {
-        let stop = done
-            .get("stopReason")
-            .and_then(Value::as_str)
-            .unwrap_or("end_turn");
-        let usage = done.get("usage").cloned().unwrap_or(Value::Null);
-        let line = if stop == "end_turn" {
+    /// The prompt ended (`done`): the run's `result` line.
+    fn end(&self, done: &PromptAnswer) {
+        let stop = done.stop_reason.as_str();
+        let usage = done.raw.get("usage").cloned().unwrap_or(Value::Null);
+        let line = if done.stop_reason == StopReason::EndTurn {
             json!({
                 "type": "result",
                 "subtype": "success",
@@ -792,12 +826,12 @@ impl AcpWorkerSession {
                 "usage": usage,
             })
         } else {
-            let why = match stop {
-                "cancelled" => "it was stopped".to_owned(),
-                "max_tokens" => "it reached its output limit".to_owned(),
-                "max_turn_requests" => "it reached its limit of steps".to_owned(),
-                "refusal" => "the model refused to carry on".to_owned(),
-                other => format!("it stopped ({other})"),
+            let why = match &done.stop_reason {
+                StopReason::Cancelled => "it was stopped".to_owned(),
+                StopReason::MaxTokens => "it reached its output limit".to_owned(),
+                StopReason::MaxTurnRequests => "it reached its limit of steps".to_owned(),
+                StopReason::Refusal => "the model refused to carry on".to_owned(),
+                other => format!("it stopped ({})", other.as_str()),
             };
             json!({
                 "type": "result",
@@ -809,14 +843,13 @@ impl AcpWorkerSession {
                 "usage": usage,
             })
         };
-        self.queue.push_back(line.to_string());
-        self.phase = Phase::Ended;
+        self.push(line.to_string());
     }
 
     /// The run fails (`why`, in a few words): its `result` line says so.
     fn fail(&mut self, why: &str) {
         self.flush();
-        self.queue.push_back(
+        self.push(
             json!({
                 "type": "result",
                 "subtype": "error_during_execution",
@@ -826,7 +859,6 @@ impl AcpWorkerSession {
             })
             .to_string(),
         );
-        self.phase = Phase::Ended;
     }
 
     fn kept_id(&self) -> Value {
@@ -840,7 +872,7 @@ impl AcpWorkerSession {
         let words = self.text.trim();
         if !words.is_empty() {
             self.answer = words.to_owned();
-            self.queue.push_back(
+            self.push(
                 json!({
                     "type": "assistant",
                     "message": { "role": "assistant", "content": [{ "type": "text", "text": words }] },
@@ -876,7 +908,7 @@ impl AcpWorkerSession {
                     return;
                 }
                 let (name, input) = tool_view(update);
-                self.queue.push_back(
+                self.push(
                     json!({
                         "type": "assistant",
                         "message": { "role": "assistant", "content": [{
@@ -908,8 +940,7 @@ impl AcpWorkerSession {
             return;
         }
         let text = result_text(update);
-        self.queue
-            .push_back(tool_result(&id, &text, status == Some("failed")));
+        self.push(tool_result(&id, &text, status == Some("failed")));
     }
 }
 

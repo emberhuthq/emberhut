@@ -481,7 +481,7 @@ async fn a_session_that_cant_be_resumed_starts_anew_with_a_note() {
         .unwrap();
     let mut wire = next_wire(&mut wires).await;
     let init = wire.expect("initialize").await;
-    wire.reply(&init, &json!({}));
+    wire.reply(&init, &json!({ "protocolVersion": 1 }));
     let resume = wire.expect("session/resume").await;
     wire.send(&json!({ "jsonrpc": "2.0", "id": resume["id"],
         "error": { "code": -32000, "message": "no such session" } }));

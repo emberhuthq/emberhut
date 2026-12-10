@@ -19,10 +19,13 @@
 //!   arguments); a permission request that comes anyway is answered with its first allowing
 //!   option, and requests for the client's files or terminal (which it is told it hasn't) are
 //!   refused.
+//!
+//! The protocol itself (its framing, requests and answers, versions) is the shared client's,
+//! [`emberhut_acp`], spoken over the started agent's pipes.
 
 pub mod engine;
-mod protocol;
 mod transcript;
+mod wire;
 pub mod worker;
 
 use std::collections::{HashMap, HashSet};
@@ -32,6 +35,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
+use emberhut_acp::{Client, Event, Events, PendingPrompt, PromptAnswer, StopReason};
 use emberhut_api::live::{LiveStepKind, StepDetail};
 use emberhut_core::room_context::fallback_context_window;
 use emberhut_core::upload::FileKind;
@@ -41,7 +45,6 @@ use jiff::Timestamp;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use self::protocol::{Incoming, Rpc};
 use self::transcript::{SubagentWatcher, TranscriptUpdate, default_transcripts_dir};
 use crate::services::claude::{CliPipes, CliSpawner, Launch, SpawnError};
 use crate::services::live_steps::detail::{ToolOutcome, extract_acp_call};
@@ -131,8 +134,11 @@ fn kept_key(room: RoomId) -> SettingKey<String> {
 
 /// A running session.
 struct Session {
+    client: Client,
+    /// What the agent sends on its own: its updates and requests.
+    events: Events,
+    /// The agent's process: closing them stops it.
     pipes: CliPipes,
-    rpc: Rpc,
     id: String,
     /// The prompt and token it started with (a hash), to tell when either changed.
     made_with: u64,
@@ -146,6 +152,20 @@ impl fmt::Debug for Session {
         f.debug_struct("Session")
             .field("id", &self.id)
             .finish_non_exhaustive()
+    }
+}
+
+impl Session {
+    /// Ends the connection and stops the agent; resolves once it has exited.
+    async fn close(self) {
+        let Self {
+            client,
+            events,
+            pipes,
+            ..
+        } = self;
+        drop((client, events));
+        pipes.close().await;
     }
 }
 
@@ -306,7 +326,7 @@ impl AcpAssistant {
             }
             other => {
                 if let Some(old) = other {
-                    old.pipes.close().await;
+                    old.close().await;
                 }
                 self.make_room().await;
                 self.start(room, prompt, token.as_deref(), made_with)
@@ -320,14 +340,9 @@ impl AcpAssistant {
         if session.model != wanted
             && let Some(model) = &wanted
         {
-            let params = json!({ "sessionId": session.id, "modelId": model });
-            if let Err(error) = session
-                .rpc
-                .call(&mut session.pipes, "session/set_model", params)
-                .await
-            {
-                session.pipes.close().await;
-                return Err(Failed::before(error));
+            if let Err(error) = session.client.set_model(&session.id, model).await {
+                session.close().await;
+                return Err(Failed::before(wire::acp_error("session/set_model", &error)));
             }
             session.model = wanted;
         }
@@ -342,7 +357,7 @@ impl AcpAssistant {
             // Stopped: the turn ends without a reply.
             Ok(None) => {
                 if session.pipes.exited.is_cancelled() {
-                    session.pipes.close().await;
+                    session.close().await;
                 } else {
                     session.used_at = self.clock.now();
                     self.state().open.insert(room, session);
@@ -350,7 +365,7 @@ impl AcpAssistant {
                 Ok(None)
             }
             Err(failed) => {
-                session.pipes.close().await;
+                session.close().await;
                 Err(failed)
             }
         }
@@ -375,93 +390,85 @@ impl AcpAssistant {
             bridge: None,
         };
         let mut pipes = self.spawner.spawn(&launch)?;
-        let mut rpc = Rpc::default();
-        let started = tokio::time::timeout(START_WITHIN, async {
-            rpc.call(&mut pipes, "initialize", protocol::initialize())
-                .await?;
-            let cwd = self
-                .config
-                .workdir
-                .as_ref()
-                .map_or_else(|| ".".to_owned(), |dir| dir.display().to_string());
-            let servers = protocol::mcp_servers(&self.config.mcp_url, token);
-            let meta = protocol::system_prompt(prompt);
-            let kept = self.settings.get(&kept_key(room)).await?;
-            let mut id = None;
-            let mut current_model = None;
-            let mut replaced_kept = false;
-            if let Some(kept) = kept {
-                let params = json!({
-                    "sessionId": kept, "cwd": cwd, "mcpServers": servers, "_meta": meta,
-                });
-                match rpc.call(&mut pipes, "session/resume", params).await {
-                    Ok(resumed) => {
-                        current_model = resumed
-                            .pointer("/models/currentModelId")
-                            .and_then(Value::as_str)
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_owned);
-                        id = Some(kept);
-                    }
-                    Err(AcpError::Refused { message, .. }) => {
-                        replaced_kept = true;
-                        tracing::info!(%room, %message, "the kept ACP session wasn't resumed: a new one");
-                    }
-                    Err(error) => return Err(error),
-                }
-            }
-            let id = if let Some(id) = id {
-                id
-            } else {
-                let params = json!({ "cwd": cwd, "mcpServers": servers, "_meta": meta });
-                let made = rpc.call(&mut pipes, "session/new", params).await?;
-                current_model = made
-                    .pointer("/models/currentModelId")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned);
-                let id = made
-                    .get("sessionId")
-                    .and_then(Value::as_str)
-                    .ok_or(AcpError::Refused {
-                        method: "session/new",
-                        message: "no session id".to_owned(),
-                    })?
-                    .to_owned();
-                self.settings.set(&kept_key(room), &id).await?;
-                if replaced_kept
-                    && let Some(ctx) = self.room_context.get()
-                    && let Err(error) = ctx.clear(room).await
-                {
-                    tracing::warn!(%room, %error, "failed clearing stale ACP room context");
-                }
-                id
-            };
-            Ok::<_, AcpError>((id, current_model))
-        })
-        .await;
+        let (client, events) = wire::connect(&mut pipes);
+        let started =
+            tokio::time::timeout(START_WITHIN, self.open(&client, room, prompt, token)).await;
         let (id, current_model) = match started {
             Ok(Ok(found)) => found,
             Ok(Err(error)) => {
+                drop((client, events));
                 pipes.close().await;
                 return Err(error);
             }
             Err(_) => {
+                drop((client, events));
                 pipes.close().await;
                 return Err(AcpError::Ended);
             }
         };
         tracing::info!(%room, session = %id, "the room's ACP session started");
         Ok(Session {
+            client,
+            events,
             pipes,
-            rpc,
             id,
             made_with,
             model: current_model,
             used_at: self.clock.now(),
         })
+    }
+
+    /// Opens `room`'s session on `client`: initialized, then the conversation kept for the
+    /// room resumed (or a new one, kept), with `prompt` and the server's MCP endpoint on
+    /// `token`. Its id and the model it says it runs on.
+    async fn open(
+        &self,
+        client: &Client,
+        room: RoomId,
+        prompt: &str,
+        token: Option<&str>,
+    ) -> Result<(String, Option<String>), AcpError> {
+        client
+            .initialize()
+            .await
+            .map_err(|e| wire::acp_error("initialize", &e))?;
+        let cwd = self
+            .config
+            .workdir
+            .as_ref()
+            .map_or_else(|| ".".to_owned(), |dir| dir.display().to_string());
+        let params = wire::session_params(&cwd, &self.config.mcp_url, token, prompt);
+        let named = |model: Option<&str>| {
+            model
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        let mut replaced_kept = false;
+        if let Some(kept) = self.settings.get(&kept_key(room)).await? {
+            match client.resume_session(&kept, &params).await {
+                Ok(resumed) => return Ok((kept, named(resumed.current_model()))),
+                Err(error) if error.rpc_message().is_some() => {
+                    replaced_kept = true;
+                    let message = error.rpc_message().unwrap_or_default();
+                    tracing::info!(%room, %message, "the kept ACP session wasn't resumed: a new one");
+                }
+                Err(error) => return Err(wire::acp_error("session/resume", &error)),
+            }
+        }
+        let made = client
+            .new_session(&params)
+            .await
+            .map_err(|e| wire::acp_error("session/new", &e))?;
+        self.settings.set(&kept_key(room), &made.id).await?;
+        if replaced_kept
+            && let Some(ctx) = self.room_context.get()
+            && let Err(error) = ctx.clear(room).await
+        {
+            tracing::warn!(%room, %error, "failed clearing stale ACP room context");
+        }
+        let model = named(made.current_model());
+        Ok((made.id, model))
     }
 
     /// Sends the turn's prompt and reads the session until its end: what it wrote, or none
@@ -473,13 +480,10 @@ impl AcpAssistant {
         live: &LiveSink,
         blocks: Vec<Value>,
     ) -> Result<Option<Reading>, Failed> {
-        let request = session.rpc.request(
-            &session.pipes,
-            "session/prompt",
-            &json!({ "sessionId": session.id, "prompt": blocks }),
-        );
-        let Some(request) = request else {
-            return Err(Failed::before(AcpError::Ended));
+        let mut answer: PendingPrompt = match session.client.send_prompt(&session.id, blocks).await
+        {
+            Ok(answer) => answer,
+            Err(error) => return Err(Failed::before(wire::acp_error("session/prompt", &error))),
         };
         let stop_watcher = CancellationToken::new();
         let watcher = SubagentWatcher::prepare(
@@ -491,24 +495,31 @@ impl AcpAssistant {
         let model = session.model.clone().or_else(|| self.config.model.clone());
         let mut reading = Reading::new(activity, Some(watcher), model);
         let mut cancelled_at: Option<tokio::time::Instant> = None;
+        // Once the agent's events end, only the prompt's answer (its failure) is left.
+        let mut listening = true;
         loop {
             let heard = if let Some(at) = cancelled_at {
-                let Ok(heard) =
-                    tokio::time::timeout_at(at + CANCEL_GRACE, session.pipes.output.recv()).await
-                else {
-                    tracing::warn!(room = %turn.room, "the ACP agent didn't end a stopped turn: closing its session");
-                    stop_watcher.cancel();
-                    session.pipes.stop.cancel();
-                    return Ok(None);
-                };
-                heard
+                let deadline = at + CANCEL_GRACE;
+                tokio::select! {
+                    biased;
+                    event = session.events.recv(), if listening => Heard::Event(event),
+                    done = &mut answer => Heard::Done(done),
+                    () = tokio::time::sleep_until(deadline) => {
+                        tracing::warn!(room = %turn.room, "the ACP agent didn't end a stopped turn: closing its session");
+                        stop_watcher.cancel();
+                        session.pipes.stop.cancel();
+                        return Ok(None);
+                    }
+                }
             } else {
                 let watcher_active = reading
                     .watcher
                     .as_ref()
                     .is_some_and(SubagentWatcher::is_active);
                 tokio::select! {
-                    heard = session.pipes.output.recv() => heard,
+                    biased;
+                    event = session.events.recv(), if listening => Heard::Event(event),
+                    done = &mut answer => Heard::Done(done),
                     update = async {
                         if let Some(w) = reading.watcher.as_mut() {
                             w.recv().await
@@ -523,63 +534,68 @@ impl AcpAssistant {
                     }
                     () = stopped(turn) => {
                         stop_watcher.cancel();
-                        if !session.pipes.send(protocol::cancel(&session.id)) {
-                            tracing::info!(room = %turn.room, "the ACP agent was gone when its turn was stopped");
+                        if let Err(error) = session.client.cancel(&session.id).await {
+                            tracing::info!(room = %turn.room, %error, "the ACP agent was gone when its turn was stopped");
                         }
                         cancelled_at = Some(tokio::time::Instant::now());
                         continue;
                     }
                 }
             };
-            let Some(said) = heard else {
-                stop_watcher.cancel();
-                return Err(Failed {
-                    error: AcpError::Ended,
-                    acted: reading.acted,
-                });
-            };
-            match Rpc::read(&session.pipes, &said) {
-                Incoming::Response { id, result } if id == request => {
+            match heard {
+                Heard::Event(Some(event)) => self.on_event(turn.room, event, &mut reading).await,
+                Heard::Event(None) => listening = false,
+                Heard::Done(done) => {
                     stop_watcher.cancel();
+                    // What the agent sent before its answer is read first.
+                    while let Ok(event) = session.events.try_recv() {
+                        self.on_event(turn.room, event, &mut reading).await;
+                    }
                     return self
-                        .finish_prompt_response(turn.room, result, cancelled_at.is_some(), reading)
+                        .finish_prompt_response(turn.room, done, cancelled_at.is_some(), reading)
                         .await;
                 }
-                Incoming::Update(update) => {
-                    if update.get("sessionUpdate").and_then(Value::as_str) == Some("usage_update") {
-                        self.on_usage_update(turn.room, &update, &mut reading).await;
-                    } else {
-                        on_update(&update, &mut reading);
-                    }
-                }
-                Incoming::Response { .. } | Incoming::Other => {}
             }
+        }
+    }
+
+    /// Takes one thing the agent sent during a turn into its reading.
+    async fn on_event(&self, room: RoomId, event: Event, reading: &mut Reading) {
+        match event {
+            Event::Update { update, .. } => {
+                if update.get("sessionUpdate").and_then(Value::as_str) == Some("usage_update") {
+                    self.on_usage_update(room, &update, reading).await;
+                } else {
+                    on_update(&update, reading);
+                }
+            }
+            Event::Request(request) if request.method() == "session/request_permission" => {
+                wire::answer_permission(request, true).await;
+            }
+            Event::Request(request) => wire::not_offered(request).await,
+            _ => {}
         }
     }
 
     async fn finish_prompt_response(
         &self,
         room: RoomId,
-        result: Result<Value, String>,
+        result: Result<PromptAnswer, emberhut_acp::Error>,
         cancelled: bool,
         mut reading: Reading,
     ) -> Result<Option<Reading>, Failed> {
         match result {
             Ok(done) => {
-                self.on_prompt_usage(room, &done, &reading).await;
-                let stop = done.get("stopReason").and_then(Value::as_str);
-                if stop == Some("cancelled") || cancelled {
+                self.on_prompt_usage(room, &done.raw, &reading).await;
+                if done.stop_reason == StopReason::Cancelled || cancelled {
                     Ok(None)
                 } else {
                     reading.activity.finish();
                     Ok(Some(reading))
                 }
             }
-            Err(message) => Err(Failed {
-                error: AcpError::Refused {
-                    method: "session/prompt",
-                    message,
-                },
+            Err(error) => Err(Failed {
+                error: wire::acp_error("session/prompt", &error),
                 acted: reading.acted,
             }),
         }
@@ -602,7 +618,7 @@ impl AcpAssistant {
             }
         };
         if let Some(session) = closing {
-            session.pipes.close().await;
+            session.close().await;
         }
     }
 
@@ -629,7 +645,7 @@ impl AcpAssistant {
     pub async fn close_all(&self) {
         let sessions: Vec<Session> = self.state().open.drain().map(|(_, s)| s).collect();
         for session in sessions {
-            session.pipes.close().await;
+            session.close().await;
         }
     }
 
@@ -833,6 +849,14 @@ fn parse_acp_prompt_usage(done: &Value) -> Option<AcpPromptUsage> {
         total,
         size,
     })
+}
+
+/// What a turn's reading heard next.
+enum Heard {
+    /// Something the agent sent on its own; none once its events have ended.
+    Event(Option<Event>),
+    /// The prompt's answer.
+    Done(Result<PromptAnswer, emberhut_acp::Error>),
 }
 
 /// Marks a room in a turn while it lives.

@@ -67,6 +67,7 @@ utoipa-axum = { workspace = true }
 webpki-roots = { workspace = true }
 # The uplink's streams, and each sealed session's inner streams.
 yamux = { workspace = true }
+emberhut-acp = { workspace = true }
 emberhut-api = { workspace = true, features = ["openapi", "validate"] }
 emberhut-core = { workspace = true }
 emberhut-db = { workspace = true }
