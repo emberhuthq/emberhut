@@ -1,12 +1,17 @@
 //! An agent that speaks the Agent Client Protocol (ACP) over its standard input and output,
-//! such as `agy acp`: JSON-RPC 2.0, one message per line, one process per open session.
+//! such as `agy acp`: JSON-RPC 2.0, one message per line, one process per open session. The
+//! process, the protocol's handshake and its calls are emberhut-acp's [`Client`]; this module
+//! drives a session's life on it and translates what the agent streams.
 //!
-//! - **Starting.** `initialize`, then `session/resume` of the session's kept id (a new one
-//!   with `session/new` when there is none, or it can't be resumed), with the session's folder,
-//!   its MCP servers (an `http` one with its headers, the runner's session variable filled in,
-//!   and flat tool schemas asked for) and the runner's system prompt appended to the agent's own
-//!   (`_meta.antigravity.systemPrompt.append`). Then `session/set_model` when the session names
-//!   a model (with its effort, when the agent has that model at that effort).
+//! - **Starting.** `initialize`, then the session's kept id taken up again: `session/resume`
+//!   (or `session/load` when the agent loads sessions but doesn't say it resumes them, its
+//!   replay set aside), and a new one with `session/new` when there is no kept id, or it can't
+//!   be taken up. The session gets its folder, its MCP servers (an `http` one with its headers,
+//!   the runner's session variable filled in, and flat tool schemas asked for) and the runner's
+//!   system prompt appended to the agent's own (`_meta.antigravity.systemPrompt.append`). Then
+//!   `session/set_model` when the session names a model (with its effort, when the agent has
+//!   that model at that effort). An agent that wants a sign-in first fails the start with the
+//!   sign-in methods it offers; the runner doesn't sign in for it.
 //! - **Turns.** Each user message is one `session/prompt`, queued behind a running one. What
 //!   the agent streams (`session/update`) is translated into Claude Code's stream-json shapes
 //!   ([`Translator`]), so the session store, its transcript and the live head read it as they
@@ -20,20 +25,19 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+use emberhut_acp::{
+    AuthMethod, Client, Event, Events, IncomingRequest, METHOD_NOT_FOUND, Options, PendingPrompt,
+    PromptAnswer, SessionParams, Spawn, Stderr, permission, text_block,
+};
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
-use tokio::process::Command;
 use tokio::sync::{Mutex, mpsc, oneshot};
 
-use super::{Agent, AgentOutput, Control, Engine, EngineError, Input, Launch, SessionStart};
+use super::{Agent, AgentOutput, Control, Engine, EngineError, Launch, SessionStart};
 
-/// JSON-RPC's code for a method the receiver doesn't have.
-const NO_METHOD: i64 = -32601;
 /// How long the agent gets to start a session (initialize, then new or resume, and its model).
 const START_WITHIN: Duration = Duration::from_mins(2);
 /// The most of a line the runner reads.
@@ -68,49 +72,47 @@ impl AcpAgent {
     }
 }
 
+/// The client's name and version, and the longest line it reads.
+fn options() -> Options {
+    Options::new("emberhut-runner", crate::version()).max_line(MAX_LINE)
+}
+
 impl Engine for AcpAgent {
     fn start(
         &self,
         launch: &Launch,
     ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), EngineError> {
-        let mut cmd = Command::new(&self.command);
-        cmd.args(self.args(launch))
-            .current_dir(&launch.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        for k in &launch.remove_env {
-            cmd.env_remove(k);
-        }
-        for (k, v) in &launch.set_env {
-            cmd.env(k, v);
-        }
-        let mut child = cmd.spawn().map_err(|source| EngineError::Start {
-            command: self.command.display().to_string(),
-            source,
-        })?;
-        let (Some(stdin), Some(stdout), Some(stderr)) =
-            (child.stdin.take(), child.stdout.take(), child.stderr.take())
-        else {
-            return Err(EngineError::Start {
+        let spawn = Spawn::new(self.command.clone())
+            .args(self.args(launch))
+            .cwd(launch.cwd.clone())
+            .inherit_env(launch.remove_env.clone(), launch.set_env.clone())
+            .stderr(Stderr::Piped);
+        let (client, events) =
+            Client::spawn(&spawn, options()).map_err(|e| EngineError::Start {
                 command: self.command.display().to_string(),
-                source: std::io::Error::other("no pipes"),
-            });
-        };
-        let tail = super::keep_tail(stderr);
+                source: match e {
+                    emberhut_acp::Error::Spawn { source, .. } => source,
+                    other => std::io::Error::other(other.to_string()),
+                },
+            })?;
+        let tail = client
+            .take_stderr()
+            .map_or_else(|| Arc::new(Mutex::new(String::new())), super::keep_tail);
+        let client = Arc::new(client);
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (kill_tx, kill_rx) = oneshot::channel::<()>();
-        let driver = Driver::new(Box::new(stdin), out_tx.clone(), launch);
-        let mut driving = tokio::spawn(driver.run(stdout, cmd_rx));
+        let driver = Driver::new(Arc::clone(&client), out_tx.clone(), launch);
+        let mut driving = tokio::spawn(driver.run(events, cmd_rx));
         tokio::spawn(async move {
             tokio::select! {
                 // The driver ends when the agent's output does, or when it failed (then the
                 // process is stopped here).
                 ended = &mut driving => {
-                    drop(child.start_kill());
-                    let status = child.wait().await;
+                    let status = client
+                        .kill()
+                        .await
+                        .unwrap_or_else(|| Err(std::io::Error::other("no process")));
                     let why = match ended {
                         Ok(Err(why)) => why,
                         _ => super::exit_words(status, &tail).await,
@@ -118,8 +120,7 @@ impl Engine for AcpAgent {
                     drop(out_tx.send(AgentOutput::Exited { why }));
                 }
                 _ = kill_rx => {
-                    drop(child.start_kill());
-                    drop(child.wait().await);
+                    drop(client.kill().await);
                     driving.abort();
                 }
             }
@@ -142,11 +143,13 @@ where
     W: tokio::io::AsyncWrite + Send + Unpin + 'static,
     R: tokio::io::AsyncRead + Send + Unpin + 'static,
 {
+    let (client, events) = Client::over(input, output, options());
+    let client = Arc::new(client);
     let (out_tx, out_rx) = mpsc::unbounded_channel();
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let (kill_tx, kill_rx) = oneshot::channel::<()>();
-    let driver = Driver::new(Box::new(input), out_tx.clone(), launch);
-    let mut driving = tokio::spawn(driver.run(output, cmd_rx));
+    let driver = Driver::new(Arc::clone(&client), out_tx.clone(), launch);
+    let mut driving = tokio::spawn(driver.run(events, cmd_rx));
     tokio::spawn(async move {
         tokio::select! {
             ended = &mut driving => {
@@ -156,7 +159,10 @@ where
                 };
                 drop(out_tx.send(AgentOutput::Exited { why }));
             }
-            _ = kill_rx => driving.abort(),
+            _ = kill_rx => {
+                drop(client.kill().await);
+                driving.abort();
+            }
         }
     });
     (
@@ -176,7 +182,7 @@ enum Cmd {
     },
 }
 
-/// The runner's side of an ACP agent: its asks go to the driver, which owns the pipes.
+/// The runner's side of an ACP agent: its asks go to the driver, which owns the client.
 struct AcpControl {
     cmds: mpsc::UnboundedSender<Cmd>,
     kill: Mutex<Option<oneshot::Sender<()>>>,
@@ -249,104 +255,13 @@ impl Control for AcpControl {
 /// A permission question the runner was asked to answer.
 #[derive(Debug)]
 struct Asked {
-    id: Value,
+    request: IncomingRequest,
     options: Vec<Value>,
-}
-
-/// One line read from the agent.
-#[derive(Debug, PartialEq)]
-enum Line {
-    /// The answer to the runner's request `id`: its result, or its error's message.
-    Response {
-        id: u64,
-        result: Result<Value, String>,
-    },
-    /// A `session/update` notification's update.
-    Update(Value),
-    /// A request from the agent.
-    Request {
-        id: Value,
-        method: String,
-        params: Value,
-    },
-    /// Anything else.
-    Other,
-}
-
-/// Reads one line of JSON-RPC.
-fn parse(line: &[u8]) -> Line {
-    let Ok(message) = serde_json::from_slice::<Value>(line) else {
-        return Line::Other;
-    };
-    let method = message.get("method").and_then(Value::as_str);
-    let id = message.get("id").cloned().filter(|id| !id.is_null());
-    match (method, id) {
-        (Some(method), Some(id)) => Line::Request {
-            id,
-            method: method.to_owned(),
-            params: message.get("params").cloned().unwrap_or(Value::Null),
-        },
-        (Some("session/update"), None) => message
-            .pointer("/params/update")
-            .cloned()
-            .map_or(Line::Other, Line::Update),
-        (None, Some(id)) => {
-            let Some(id) = id.as_u64() else {
-                return Line::Other;
-            };
-            let result = match message.get("error") {
-                Some(error) => Err(error
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("an error")
-                    .to_owned()),
-                None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
-            };
-            Line::Response { id, result }
-        }
-        _ => Line::Other,
-    }
-}
-
-/// The options' first that allows (once, if it can), or that rejects.
-fn option_of(options: &[Value], allow: bool) -> Option<Value> {
-    let kind = |o: &Value| {
-        o.get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned()
-    };
-    let (once, any) = if allow {
-        ("allow_once", "allow")
-    } else {
-        ("reject_once", "reject")
-    };
-    options
-        .iter()
-        .find(|o| kind(o) == once)
-        .or_else(|| options.iter().find(|o| kind(o).starts_with(any)))
-        .and_then(|o| o.get("optionId"))
-        .cloned()
 }
 
 /// A permission request's answer.
 fn permission_answer(options: &[Value], allow: bool) -> Value {
-    option_of(options, allow).map_or_else(
-        || json!({ "outcome": { "outcome": "cancelled" } }),
-        |option| json!({ "outcome": { "outcome": "selected", "optionId": option } }),
-    )
-}
-
-/// What the client tells the agent it is: no files or terminal of its own to lend.
-fn initialize() -> Value {
-    json!({
-        "protocolVersion": 1,
-        "clientCapabilities": {
-            "fs": { "readTextFile": false, "writeTextFile": false },
-            "terminal": false,
-        },
-        "clientInfo": { "name": "emberhut-runner", "version": crate::version() },
-    })
+    permission::answer(options, allow)
 }
 
 /// `${NAME}` in `value` as the launch's variable `NAME` (left as it is when it has none).
@@ -422,24 +337,158 @@ pub fn model_at(model: &str, effort: Option<&str>, available: &[String]) -> Stri
     model.to_owned()
 }
 
-/// The pipes' owner: it starts the agent's session, sends each turn's prompt, answers its
-/// requests and translates what it streams.
-struct Driver {
-    stdin: Input,
-    out: mpsc::UnboundedSender<AgentOutput>,
-    next: u64,
-    cwd: String,
+/// What a session starts with: its parameters, the kept id to take up, its model and effort.
+#[derive(Debug, Clone)]
+struct Plan {
+    params: SessionParams,
     session: SessionStart,
     model: Option<String>,
     effort: Option<String>,
-    prompt: Option<String>,
-    mcp: Value,
+}
+
+/// A started session: its id, the agent's models, the one it runs on, whether it was taken up
+/// again, and whether a kept one couldn't be (so this one is new).
+#[derive(Debug)]
+struct Opened {
+    id: String,
+    available: Vec<String>,
+    model: Option<String>,
+    resumed: bool,
+    lost_kept: bool,
+}
+
+/// The agent's own words for a failure (its error's message), else the failure's.
+fn words(e: &emberhut_acp::Error) -> String {
+    e.rpc_message().map_or_else(|| e.to_string(), str::to_owned)
+}
+
+/// Whether a failure is the connection's (the agent ended, or isn't taking input), not an
+/// answer.
+const fn broken(e: &emberhut_acp::Error) -> bool {
+    e.is_ended() || matches!(e, emberhut_acp::Error::Io(_))
+}
+
+/// Why `method` failed to start the session: the agent ended or isn't taking input, else
+/// `refused` with its own words.
+fn failed(method: &str, e: &emberhut_acp::Error, refused: impl FnOnce(&str) -> String) -> String {
+    match e {
+        e if e.is_ended() => format!("the agent ended before answering {method}"),
+        emberhut_acp::Error::Io(_) => e.to_string(),
+        e => refused(&words(e)),
+    }
+}
+
+/// Why a session can't start until someone signs the agent in, with the ways it offers.
+fn sign_in_needed(methods: &[AuthMethod], e: &emberhut_acp::Error) -> String {
+    let ways: Vec<String> = methods
+        .iter()
+        .map(|m| format!("{} ({})", m.name, m.id))
+        .collect();
+    format!(
+        "the agent needs signing in before it opens a session ({}): sign in with the agent's own \
+         command on this machine, then start the session again ({})",
+        ways.join(", "),
+        words(e)
+    )
+}
+
+/// What a write to the agent comes to: nothing when it has ended (its end is reported when its
+/// output ends), else why it failed.
+fn sent(written: Result<(), emberhut_acp::Error>) -> Result<(), String> {
+    match written {
+        Ok(()) => Ok(()),
+        Err(e) if e.is_ended() => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Starts the agent's session: initialized, taken up again (or new), on its model.
+async fn open(client: Arc<Client>, plan: Plan) -> Result<Opened, String> {
+    let init = client.initialize().await.map_err(|e| {
+        failed("initialize", &e, |w| {
+            format!("the agent refused to start: {w}")
+        })
+    })?;
+    let mut kept_answer = None;
+    let mut lost_kept = false;
+    if let SessionStart::Resume(kept) = &plan.session {
+        // An agent that says neither is still asked to resume: some resume without saying.
+        let (method, tried) = if init.load_session && !init.resume {
+            let loaded = client.load_session(kept, &plan.params).await;
+            ("session/load", loaded.map(|l| l.session))
+        } else {
+            let resumed = client.resume_session(kept, &plan.params).await;
+            ("session/resume", resumed)
+        };
+        match tried {
+            Ok(answer) => kept_answer = Some(answer),
+            Err(e) if broken(&e) => return Err(failed(method, &e, str::to_owned)),
+            Err(e) => {
+                tracing::info!(
+                    "the kept ACP session {kept} wasn't taken up ({}): a new one",
+                    words(&e)
+                );
+                lost_kept = true;
+            }
+        }
+    }
+    let (answer, resumed) = match kept_answer {
+        Some(answer) => (answer, true),
+        None => match client.new_session(&plan.params).await {
+            Ok(answer) => (answer, false),
+            Err(e) if e.is_auth_required() && !init.auth_methods.is_empty() => {
+                return Err(sign_in_needed(&init.auth_methods, &e));
+            }
+            Err(e) => {
+                return Err(failed("session/new", &e, |w| {
+                    format!("the agent refused a new session: {w}")
+                }));
+            }
+        },
+    };
+    let available = answer.available_models();
+    let mut model = None;
+    if let Some(asked) = &plan.model {
+        let m = model_at(asked, plan.effort.as_deref(), &available);
+        client.set_model(&answer.id, &m).await.map_err(|e| {
+            failed("session/set_model", &e, |w| {
+                format!("the agent has no model {m}: {w}")
+            })
+        })?;
+        model = Some(m);
+    }
+    let model = model.or_else(|| answer.current_model().map(str::to_owned));
+    Ok(Opened {
+        id: answer.id,
+        available,
+        model,
+        resumed,
+        lost_kept,
+    })
+}
+
+/// The running prompt's answer, when there is one; never otherwise.
+async fn turn_end(
+    running: &mut Option<PendingPrompt>,
+) -> Result<PromptAnswer, emberhut_acp::Error> {
+    match running {
+        Some(prompt) => prompt.await,
+        None => std::future::pending().await,
+    }
+}
+
+/// The client's owner: it starts the agent's session, sends each turn's prompt, answers its
+/// requests and translates what it streams.
+struct Driver {
+    client: Arc<Client>,
+    out: mpsc::UnboundedSender<AgentOutput>,
+    plan: Plan,
     ask_runner: bool,
     refuse_permissions: bool,
     asked: HashMap<String, Asked>,
     queue: VecDeque<String>,
-    /// The running prompt's request id.
-    running: Option<u64>,
+    /// The running prompt.
+    running: Option<PendingPrompt>,
     /// Words put before the next prompt (the earlier conversation couldn't be resumed).
     preface: Option<String>,
     id: String,
@@ -451,22 +500,33 @@ fn acp_tool_allowed_dont_ask(tool: &str) -> bool {
 }
 
 impl Driver {
-    fn new(stdin: Input, out: mpsc::UnboundedSender<AgentOutput>, launch: &Launch) -> Self {
+    fn new(client: Arc<Client>, out: mpsc::UnboundedSender<AgentOutput>, launch: &Launch) -> Self {
         let servers: Vec<String> = launch
             .mcp_servers
             .as_ref()
             .and_then(Value::as_object)
             .map_or_else(Vec::new, |m| m.keys().cloned().collect());
+        let list = match mcp_servers(launch.mcp_servers.as_ref(), &launch.set_env) {
+            Value::Array(list) => list,
+            _ => Vec::new(),
+        };
+        let mut params = SessionParams::new(launch.cwd.clone()).mcp_servers(list);
+        if let Some(p) = launch
+            .append_system_prompt
+            .as_ref()
+            .filter(|p| !p.is_empty())
+        {
+            params = params.meta(json!({ "antigravity": { "systemPrompt": { "append": p } } }));
+        }
         Self {
-            stdin,
+            client,
             out,
-            next: 0,
-            cwd: launch.cwd.display().to_string(),
-            session: launch.session.clone(),
-            model: launch.model.clone(),
-            effort: launch.effort.clone(),
-            prompt: launch.append_system_prompt.clone(),
-            mcp: mcp_servers(launch.mcp_servers.as_ref(), &launch.set_env),
+            plan: Plan {
+                params,
+                session: launch.session.clone(),
+                model: launch.model.clone(),
+                effort: launch.effort.clone(),
+            },
             ask_runner: launch.ask_runner,
             refuse_permissions: launch.permission_mode.as_deref() == Some("dontAsk"),
             asked: HashMap::new(),
@@ -478,197 +538,65 @@ impl Driver {
         }
     }
 
-    async fn write(&mut self, line: &Value) -> Result<(), String> {
-        let mut bytes = line.to_string().into_bytes();
-        bytes.push(b'\n');
-        self.stdin
-            .write_all(&bytes)
-            .await
-            .map_err(|e| format!("the agent isn't taking input: {e}"))?;
-        self.stdin
-            .flush()
-            .await
-            .map_err(|e| format!("the agent isn't taking input: {e}"))
-    }
-
-    async fn request(&mut self, method: &str, params: Value) -> Result<u64, String> {
-        self.next += 1;
-        let id = self.next;
-        self.write(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
-            .await?;
-        Ok(id)
-    }
-
-    /// Sends request `method` and reads until its answer, answering the agent's own requests
-    /// meanwhile.
-    async fn call<R>(
-        &mut self,
-        lines: &mut BufReader<R>,
-        method: &str,
-        params: Value,
-    ) -> Result<Result<Value, String>, String>
-    where
-        R: tokio::io::AsyncRead + Unpin,
-    {
-        let id = self.request(method, params).await?;
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            match lines.read_until(b'\n', &mut line).await {
-                Ok(0) | Err(_) => return Err(format!("the agent ended before answering {method}")),
-                Ok(_) if line.len() > MAX_LINE => continue,
-                Ok(_) => {}
-            }
-            match parse(&line) {
-                Line::Response { id: got, result } if got == id => return Ok(result),
-                Line::Request { id, method, params } => {
-                    self.on_request(id, &method, &params).await?;
-                }
-                _ => {}
-            }
-        }
-    }
-
-    /// Starts the agent's session: initialized, resumed (or new), on its model.
-    async fn start<R>(&mut self, lines: &mut BufReader<R>) -> Result<(), String>
-    where
-        R: tokio::io::AsyncRead + Unpin,
-    {
-        self.call(lines, "initialize", initialize())
-            .await?
-            .map_err(|e| format!("the agent refused to start: {e}"))?;
-        let mut base = Map::new();
-        base.insert("cwd".to_owned(), json!(self.cwd));
-        base.insert("mcpServers".to_owned(), self.mcp.clone());
-        if let Some(p) = self.prompt.as_ref().filter(|p| !p.is_empty()) {
-            base.insert(
-                "_meta".to_owned(),
-                json!({ "antigravity": { "systemPrompt": { "append": p } } }),
-            );
-        }
-        let mut made = None;
-        if let SessionStart::Resume(kept) = self.session.clone() {
-            let mut params = base.clone();
-            params.insert("sessionId".to_owned(), json!(kept));
-            match self
-                .call(lines, "session/resume", Value::Object(params))
-                .await?
-            {
-                Ok(answer) => made = Some((kept, answer)),
-                Err(why) => {
-                    tracing::info!("the kept ACP session {kept} wasn't resumed ({why}): a new one");
-                    self.preface = Some(
-                        "(This session's earlier conversation couldn't be resumed; this is a new \
-                         one. Its transcript is in the session's history.)"
-                            .to_owned(),
-                    );
-                }
-            }
-        }
-        let (id, answer, resumed) = if let Some(made) = made {
-            (made.0, made.1, true)
-        } else {
-            let answer = self
-                .call(lines, "session/new", Value::Object(base))
-                .await?
-                .map_err(|e| format!("the agent refused a new session: {e}"))?;
-            let id = answer
-                .get("sessionId")
-                .and_then(Value::as_str)
-                .ok_or("the agent gave no session id")?
-                .to_owned();
-            (id, answer, false)
-        };
-        self.id = id;
-        let available: Vec<String> = answer
-            .pointer("/models/availableModels")
-            .and_then(Value::as_array)
-            .map_or_else(Vec::new, |a| {
-                a.iter()
-                    .filter_map(|m| m.get("modelId").and_then(Value::as_str))
-                    .map(str::to_owned)
-                    .collect()
-            });
-        let mut model = None;
-        if let Some(asked) = self.model.clone() {
-            let m = model_at(&asked, self.effort.as_deref(), &available);
-            let params = json!({ "sessionId": self.id, "modelId": m });
-            self.call(lines, "session/set_model", params)
-                .await?
-                .map_err(|e| format!("the agent has no model {m}: {e}"))?;
-            model = Some(m);
-        }
-        let model = model.or_else(|| {
-            answer
-                .pointer("/models/currentModelId")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        });
-        self.translator.set_model(model.clone());
-        self.emit(json!({
-            "type": "system", "subtype": "init", "engine": "acp", "session_id": self.id,
-            "model": model, "models": available, "resumed": resumed,
-        }));
-        Ok(())
-    }
-
     fn emit(&self, m: Value) {
         drop(self.out.send(AgentOutput::Message(m)));
     }
 
+    /// Takes one thing the agent sent on its own: a running turn's update, or a request.
+    async fn on_event(&mut self, event: Event) -> Result<(), String> {
+        match event {
+            Event::Update { update, .. } if self.running.is_some() => {
+                for m in self.translator.update(&update) {
+                    self.emit(m);
+                }
+                Ok(())
+            }
+            Event::Request(request) => self.on_request(request).await,
+            _ => Ok(()),
+        }
+    }
+
     /// Answers a request from the agent: a permission question goes to the runner (when it
     /// asks for them) or gets its first allowing option; anything else is refused.
-    async fn on_request(&mut self, id: Value, method: &str, params: &Value) -> Result<(), String> {
-        if method == "session/request_permission" {
-            let options = params
-                .get("options")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            if self.ask_runner {
-                let call = params.get("toolCall").cloned().unwrap_or(Value::Null);
-                let (tool, input) = self.translator.tool_of(&call);
-                let request_id = match &id {
-                    Value::String(s) => s.clone(),
-                    other => other.to_string(),
-                };
-                self.asked.insert(
-                    request_id.clone(),
-                    Asked {
-                        id: id.clone(),
-                        options,
-                    },
-                );
-                drop(
-                    self.out.send(AgentOutput::Permission {
-                        request_id,
-                        tool,
-                        input,
-                        tool_use_id: call
-                            .get("toolCallId")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned),
-                    }),
-                );
-                return Ok(());
-            }
-            let allow = if !self.ask_runner && self.refuse_permissions {
-                let call = params.get("toolCall").cloned().unwrap_or(Value::Null);
-                let (tool, _) = self.translator.tool_of(&call);
-                acp_tool_allowed_dont_ask(&tool)
-            } else {
-                true
-            };
-            let result = permission_answer(&options, allow);
-            return self
-                .write(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
-                .await;
+    async fn on_request(&mut self, request: IncomingRequest) -> Result<(), String> {
+        if request.method() != "session/request_permission" {
+            let said = format!("{} is not offered", request.method());
+            return sent(request.respond_error(METHOD_NOT_FOUND, &said).await);
         }
-        self.write(&json!({
-            "jsonrpc": "2.0", "id": id,
-            "error": { "code": NO_METHOD, "message": format!("{method} is not offered") },
-        }))
-        .await
+        let options = permission::options_of(request.params());
+        let call = request
+            .params()
+            .get("toolCall")
+            .cloned()
+            .unwrap_or(Value::Null);
+        if self.ask_runner {
+            let (tool, input) = self.translator.tool_of(&call);
+            let request_id = match request.id() {
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            self.asked
+                .insert(request_id.clone(), Asked { request, options });
+            drop(
+                self.out.send(AgentOutput::Permission {
+                    request_id,
+                    tool,
+                    input,
+                    tool_use_id: call
+                        .get("toolCallId")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                }),
+            );
+            return Ok(());
+        }
+        let allow = if self.refuse_permissions {
+            let (tool, _) = self.translator.tool_of(&call);
+            acp_tool_allowed_dont_ask(&tool)
+        } else {
+            true
+        };
+        sent(request.respond(permission_answer(&options, allow)).await)
     }
 
     /// Sends the next queued prompt when none runs.
@@ -684,9 +612,42 @@ impl Driver {
             None => text,
         };
         self.translator.begin();
-        let params = json!({ "sessionId": self.id, "prompt": [{ "type": "text", "text": text }] });
-        self.running = Some(self.request("session/prompt", params).await?);
-        Ok(())
+        match self
+            .client
+            .send_prompt(&self.id, vec![text_block(&text)])
+            .await
+        {
+            Ok(prompt) => {
+                self.running = Some(prompt);
+                Ok(())
+            }
+            Err(e) => sent(Err(e)),
+        }
+    }
+
+    /// Ends the running turn with its prompt's answer, after what the agent sent before the
+    /// answer; whether the agent goes on (it hasn't ended).
+    async fn end_turn(
+        &mut self,
+        answer: Result<PromptAnswer, emberhut_acp::Error>,
+        events: &mut Events,
+    ) -> Result<bool, String> {
+        // The client queues what the agent sent before it hands over the answer.
+        while let Ok(event) = events.try_recv() {
+            self.on_event(event).await?;
+        }
+        self.running = None;
+        let result = match answer {
+            Ok(answer) => Ok(answer.raw),
+            Err(e) if e.is_ended() => return Ok(false),
+            Err(e @ emberhut_acp::Error::Io(_)) => return Err(e.to_string()),
+            Err(e) => Err(words(&e)),
+        };
+        for m in self.translator.end(&result) {
+            self.emit(m);
+        }
+        self.next_prompt().await?;
+        Ok(true)
     }
 
     async fn on_cmd(&mut self, cmd: Cmd) -> Result<(), String> {
@@ -699,68 +660,73 @@ impl Driver {
                 if self.running.is_none() || self.id.is_empty() {
                     return Ok(());
                 }
-                let id = self.id.clone();
-                self.write(&json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": { "sessionId": id } }))
-                    .await
+                sent(self.client.cancel(&self.id).await)
             }
             Cmd::Answer { request_id, allow } => {
                 let Some(asked) = self.asked.remove(&request_id) else {
                     return Ok(());
                 };
                 let result = permission_answer(&asked.options, allow.is_ok());
-                self.write(&json!({ "jsonrpc": "2.0", "id": asked.id, "result": result }))
-                    .await
+                sent(asked.request.respond(result).await)
             }
         }
     }
 
     /// Drives the agent until its output ends or the runner lets it go; why it failed, when it
     /// did.
-    async fn run<R>(
+    async fn run(
         mut self,
-        output: R,
+        mut events: Events,
         mut cmds: mpsc::UnboundedReceiver<Cmd>,
-    ) -> Result<(), String>
-    where
-        R: tokio::io::AsyncRead + Send + Unpin,
-    {
-        let mut lines = BufReader::with_capacity(1 << 16, output);
-        match tokio::time::timeout(START_WITHIN, self.start(&mut lines)).await {
-            Ok(Ok(())) => {}
+    ) -> Result<(), String> {
+        let opening = tokio::time::timeout(
+            START_WITHIN,
+            open(Arc::clone(&self.client), self.plan.clone()),
+        );
+        tokio::pin!(opening);
+        let mut listening = true;
+        // The agent's requests are answered while the session starts.
+        let opened = loop {
+            tokio::select! {
+                opened = &mut opening => break opened,
+                event = events.recv(), if listening => match event {
+                    Some(event) => self.on_event(event).await?,
+                    // Its output ended: the start fails with that.
+                    None => listening = false,
+                },
+            }
+        };
+        let opened = match opened {
+            Ok(Ok(opened)) => opened,
             Ok(Err(why)) => return Err(why),
             Err(_) => return Err("the agent didn't start its session in time".to_owned()),
+        };
+        self.id = opened.id;
+        if opened.lost_kept {
+            self.preface = Some(
+                "(This session's earlier conversation couldn't be resumed; this is a new \
+                 one. Its transcript is in the session's history.)"
+                    .to_owned(),
+            );
         }
-        let mut line = Vec::new();
+        self.translator.set_model(opened.model.clone());
+        self.emit(json!({
+            "type": "system", "subtype": "init", "engine": "acp", "session_id": self.id,
+            "model": opened.model, "models": opened.available, "resumed": opened.resumed,
+        }));
         loop {
-            line.clear();
             tokio::select! {
                 cmd = cmds.recv() => match cmd {
                     Some(cmd) => self.on_cmd(cmd).await?,
                     None => return Ok(()),
                 },
-                read = lines.read_until(b'\n', &mut line) => {
-                    match read {
-                        Ok(0) | Err(_) => return Ok(()),
-                        Ok(_) if line.len() > MAX_LINE => continue,
-                        Ok(_) => {}
-                    }
-                    match parse(&line) {
-                        Line::Response { id, result } if Some(id) == self.running => {
-                            self.running = None;
-                            for m in self.translator.end(&result) {
-                                self.emit(m);
-                            }
-                            self.next_prompt().await?;
-                        }
-                        Line::Update(update) if self.running.is_some() => {
-                            for m in self.translator.update(&update) {
-                                self.emit(m);
-                            }
-                        }
-                        Line::Request { id, method, params } => {
-                            self.on_request(id, &method, &params).await?;
-                        }
-                        _ => {}
+                event = events.recv() => match event {
+                    Some(event) => self.on_event(event).await?,
+                    None => return Ok(()),
+                },
+                answer = turn_end(&mut self.running) => {
+                    if !self.end_turn(answer, &mut events).await? {
+                        return Ok(());
                     }
                 }
             }
@@ -1567,5 +1533,381 @@ mod tests {
         let res = end.last().unwrap();
         assert_eq!(res["model"], "gemini-pro-orchestrator-neon");
         assert_eq!(res["usage"]["total_tokens"], 2150);
+    }
+
+    /// The agent's side of a piped ACP agent: what the runner sent, and a way to answer.
+    struct StandIn {
+        from_runner: tokio::io::Lines<tokio::io::BufReader<tokio::io::DuplexStream>>,
+        to_runner: tokio::io::DuplexStream,
+    }
+
+    impl StandIn {
+        async fn recv(&mut self) -> Value {
+            let line = tokio::time::timeout(Duration::from_secs(5), self.from_runner.next_line())
+                .await
+                .expect("the runner sent nothing")
+                .unwrap()
+                .expect("the runner's input ended");
+            serde_json::from_str(&line).unwrap()
+        }
+
+        /// The next request, which must be `method`: its id and params.
+        async fn expect(&mut self, method: &str) -> (Value, Value) {
+            let m = self.recv().await;
+            assert_eq!(m["method"], method, "{m}");
+            (m["id"].clone(), m["params"].clone())
+        }
+
+        async fn send(&mut self, m: Value) {
+            use tokio::io::AsyncWriteExt as _;
+            let mut b = m.to_string().into_bytes();
+            b.push(b'\n');
+            self.to_runner.write_all(&b).await.unwrap();
+        }
+
+        async fn answer(&mut self, id: &Value, result: Value) {
+            self.send(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+                .await;
+        }
+
+        async fn fail(&mut self, id: &Value, code: i64, message: &str) {
+            self.send(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }))
+                .await;
+        }
+
+        async fn update(&mut self, update: Value) {
+            self.send(json!({ "jsonrpc": "2.0", "method": "session/update",
+                "params": { "sessionId": "s-1", "update": update } }))
+                .await;
+        }
+
+        /// Answers `initialize` with `answer`, and the new session with `s-1`.
+        async fn start(&mut self, answer: Value) {
+            let (id, params) = self.expect("initialize").await;
+            assert_eq!(params["protocolVersion"], 2);
+            assert_eq!(params["clientInfo"]["name"], "emberhut-runner");
+            self.answer(&id, answer).await;
+            let (id, _) = self.expect("session/new").await;
+            self.answer(
+                &id,
+                json!({ "sessionId": "s-1",
+                "models": { "currentModelId": "m", "availableModels": [{ "modelId": "m" }] } }),
+            )
+            .await;
+        }
+    }
+
+    fn launched(launch: &Launch) -> (Agent, mpsc::UnboundedReceiver<AgentOutput>, StandIn) {
+        use tokio::io::AsyncBufReadExt as _;
+        let (runner_in, agent_in) = tokio::io::duplex(1 << 16);
+        let (agent_out, runner_out) = tokio::io::duplex(1 << 16);
+        let (agent, out) = piped(runner_in, runner_out, launch);
+        let stand_in = StandIn {
+            from_runner: tokio::io::BufReader::new(agent_in).lines(),
+            to_runner: agent_out,
+        };
+        (agent, out, stand_in)
+    }
+
+    async fn next(out: &mut mpsc::UnboundedReceiver<AgentOutput>) -> AgentOutput {
+        tokio::time::timeout(Duration::from_secs(5), out.recv())
+            .await
+            .expect("the runner heard nothing")
+            .expect("the output ended")
+    }
+
+    async fn message(out: &mut mpsc::UnboundedReceiver<AgentOutput>) -> Value {
+        match next(out).await {
+            AgentOutput::Message(m) => m,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_kept_session_that_cant_be_resumed_is_new_with_a_preface() {
+        let launch = Launch {
+            cwd: PathBuf::from("/w"),
+            session: SessionStart::Resume("old".to_owned()),
+            model: Some("gemini-4-neon".to_owned()),
+            effort: Some("high".to_owned()),
+            append_system_prompt: Some("Be brief.".to_owned()),
+            ..Launch::default()
+        };
+        let (agent, mut out, mut a) = launched(&launch);
+        let (id, _) = a.expect("initialize").await;
+        a.answer(&id, json!({ "protocolVersion": 1 })).await;
+        let (id, p) = a.expect("session/resume").await;
+        assert_eq!(p["sessionId"], "old");
+        assert_eq!(p["cwd"], "/w");
+        assert_eq!(
+            p["_meta"]["antigravity"]["systemPrompt"]["append"],
+            "Be brief."
+        );
+        a.fail(&id, -32002, "no such session").await;
+        let (id, p) = a.expect("session/new").await;
+        assert!(p.get("sessionId").is_none());
+        a.answer(&id, json!({ "sessionId": "s-1", "models": { "currentModelId": "gemini-4-neon",
+            "availableModels": [{ "modelId": "gemini-4-neon-high" }, { "modelId": "gemini-4-neon" }] } }))
+            .await;
+        let (id, p) = a.expect("session/set_model").await;
+        assert_eq!(
+            p,
+            json!({ "sessionId": "s-1", "modelId": "gemini-4-neon-high" })
+        );
+        a.answer(&id, json!({})).await;
+        let init = message(&mut out).await;
+        assert_eq!(init["subtype"], "init");
+        assert_eq!(init["session_id"], "s-1");
+        assert_eq!(init["resumed"], false);
+        assert_eq!(init["model"], "gemini-4-neon-high");
+        assert_eq!(
+            init["models"],
+            json!(["gemini-4-neon-high", "gemini-4-neon"])
+        );
+        agent.say("Hello").await.unwrap();
+        let (_, p) = a.expect("session/prompt").await;
+        let text = p["prompt"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("(This session's earlier conversation couldn't be resumed"));
+        assert!(text.ends_with("\n\nHello"));
+    }
+
+    #[tokio::test]
+    async fn a_kept_session_is_loaded_when_the_agent_loads_but_doesnt_resume() {
+        let launch = Launch {
+            session: SessionStart::Resume("old".to_owned()),
+            ..Launch::default()
+        };
+        let (agent, mut out, mut a) = launched(&launch);
+        let (id, _) = a.expect("initialize").await;
+        a.answer(
+            &id,
+            json!({ "protocolVersion": 2, "agentCapabilities": { "loadSession": true } }),
+        )
+        .await;
+        let (id, p) = a.expect("session/load").await;
+        assert_eq!(p["sessionId"], "old");
+        a.send(json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "old",
+            "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "from before" } } } }))
+            .await;
+        a.answer(&id, json!({ "models": { "currentModelId": "m" } }))
+            .await;
+        let init = message(&mut out).await;
+        assert_eq!(init["session_id"], "old");
+        assert_eq!(init["resumed"], true);
+        assert_eq!(init["model"], "m");
+        // The replay isn't a turn: the next message is the new turn's.
+        agent.say("Next").await.unwrap();
+        let (id, p) = a.expect("session/prompt").await;
+        assert_eq!(p["prompt"][0]["text"], "Next", "no preface after a load");
+        a.answer(&id, json!({ "stopReason": "end_turn" })).await;
+        let result = message(&mut out).await;
+        assert_eq!(result["type"], "result");
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_says_it_resumes_is_resumed() {
+        let launch = Launch {
+            session: SessionStart::Resume("old".to_owned()),
+            ..Launch::default()
+        };
+        let (_agent, mut out, mut a) = launched(&launch);
+        let (id, _) = a.expect("initialize").await;
+        a.answer(
+            &id,
+            json!({ "protocolVersion": 1, "agentCapabilities": {
+            "loadSession": true, "sessionCapabilities": { "resume": {} } } }),
+        )
+        .await;
+        let (id, _) = a.expect("session/resume").await;
+        a.answer(&id, json!({})).await;
+        let init = message(&mut out).await;
+        assert_eq!(init["resumed"], true);
+    }
+
+    #[tokio::test]
+    async fn a_session_that_needs_signing_in_names_the_ways() {
+        let (_agent, mut out, mut a) = launched(&Launch::default());
+        let (id, _) = a.expect("initialize").await;
+        a.answer(
+            &id,
+            json!({ "protocolVersion": 1, "authMethods": [
+            { "id": "oauth-personal", "name": "Log in with Google" }] }),
+        )
+        .await;
+        let (id, _) = a.expect("session/new").await;
+        a.fail(&id, emberhut_acp::AUTH_REQUIRED, "Authentication required")
+            .await;
+        let AgentOutput::Exited { why } = next(&mut out).await else {
+            panic!("the agent didn't end");
+        };
+        assert!(why.contains("signing in"), "{why}");
+        assert!(why.contains("Log in with Google (oauth-personal)"), "{why}");
+        // No sign-in is attempted for it.
+        let sent =
+            tokio::time::timeout(Duration::from_millis(100), a.from_runner.next_line()).await;
+        assert!(!matches!(sent, Ok(Ok(Some(_)))), "{sent:?}");
+    }
+
+    #[tokio::test]
+    async fn a_refused_start_says_why() {
+        let (_agent, mut out, mut a) = launched(&Launch::default());
+        let (id, _) = a.expect("initialize").await;
+        a.answer(&id, json!({ "protocolVersion": 7 })).await;
+        let AgentOutput::Exited { why } = next(&mut out).await else {
+            panic!("the agent didn't end");
+        };
+        assert!(why.starts_with("the agent refused to start:"), "{why}");
+        assert!(why.contains("version 7"), "{why}");
+
+        let (_agent, mut out, mut a) = launched(&Launch::default());
+        a.start(json!({ "protocolVersion": 1 })).await;
+        drop(message(&mut out).await);
+        drop(a);
+        let AgentOutput::Exited { why } = next(&mut out).await else {
+            panic!("the agent didn't end");
+        };
+        assert_eq!(why, "its output ended");
+    }
+
+    #[tokio::test]
+    async fn a_turn_streams_then_ends_and_an_interrupt_cancels_it() {
+        let (agent, mut out, mut a) = launched(&Launch::default());
+        a.start(json!({ "protocolVersion": 1 })).await;
+        assert_eq!(message(&mut out).await["model"], "m");
+        // Updates outside a turn are not the turn's.
+        a.update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "stray" } }))
+            .await;
+        // A request answered after it: the driver has taken the update before the turn begins.
+        a.send(json!({ "jsonrpc": "2.0", "id": "sync", "method": "_x/ping", "params": {} }))
+            .await;
+        assert_eq!(a.recv().await["id"], "sync");
+        agent.say("Go").await.unwrap();
+        agent.say("Then this").await.unwrap();
+        let (id, _) = a.expect("session/prompt").await;
+        a.update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Working" } }))
+            .await;
+        agent.interrupt().await.unwrap();
+        let cancel = a.recv().await;
+        assert_eq!(cancel["method"], "session/cancel");
+        assert_eq!(cancel["params"]["sessionId"], "s-1");
+        a.update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": " stopped" } }))
+            .await;
+        a.answer(&id, json!({ "stopReason": "cancelled" })).await;
+        let mut seen = Vec::new();
+        loop {
+            let m = message(&mut out).await;
+            let done = m["type"] == "result";
+            seen.push(m);
+            if done {
+                break;
+            }
+        }
+        let text: String = seen
+            .iter()
+            .filter_map(|m| m.pointer("/event/delta/text").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            text, "Working stopped",
+            "every update before the answer, none before the turn"
+        );
+        let result = seen.last().unwrap();
+        assert_eq!(result["subtype"], "success");
+        assert_eq!(result["stop_reason"], "cancelled");
+        assert_eq!(result["result"], "Working stopped");
+        // The queued message is the next turn.
+        let (id, p) = a.expect("session/prompt").await;
+        assert_eq!(p["prompt"][0]["text"], "Then this");
+        a.fail(&id, -32603, "quota exhausted").await;
+        let result = message(&mut out).await;
+        assert_eq!(result["is_error"], true);
+        assert_eq!(result["stop_reason"], "quota exhausted");
+    }
+
+    #[tokio::test]
+    async fn permissions_follow_the_launch() {
+        let permission = |id: u64, tool: &str| {
+            json!({ "jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": {
+                "sessionId": "s-1", "toolCall": { "toolCallId": format!("c{id}"), "name": tool, "kind": "other" },
+                "options": [{ "optionId": "yes", "kind": "allow_once" }, { "optionId": "no", "kind": "reject_once" }] } })
+        };
+        // Bypassing: every tool is allowed.
+        let (_agent, mut out, mut a) = launched(&Launch::default());
+        a.start(json!({ "protocolVersion": 1 })).await;
+        drop(message(&mut out).await);
+        a.send(permission(1, "run_command")).await;
+        assert_eq!(a.recv().await["result"]["outcome"]["optionId"], "yes");
+        // Files and terminals are refused, and so is a request the runner doesn't know.
+        for (id, method) in [
+            (2, "fs/read_text_file"),
+            (3, "terminal/create"),
+            (4, "_x/ask"),
+        ] {
+            a.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": {} }))
+                .await;
+            let m = a.recv().await;
+            assert_eq!(m["id"], id);
+            assert_eq!(m["error"]["code"], METHOD_NOT_FOUND);
+        }
+
+        // Don't ask: only emberhut's tools.
+        let launch = Launch {
+            permission_mode: Some("dontAsk".to_owned()),
+            mcp_servers: Some(json!({ "emberhut": { "type": "http", "url": "http://s" } })),
+            ..Launch::default()
+        };
+        let (_agent, mut out, mut a) = launched(&launch);
+        a.start(json!({ "protocolVersion": 1 })).await;
+        drop(message(&mut out).await);
+        a.send(permission(1, "run_command")).await;
+        assert_eq!(a.recv().await["result"]["outcome"]["optionId"], "no");
+        a.send(permission(2, "mcp_emberhut_task_note")).await;
+        assert_eq!(a.recv().await["result"]["outcome"]["optionId"], "yes");
+
+        // Asking the runner: the question goes out, and its answer comes back.
+        let launch = Launch {
+            ask_runner: true,
+            ..Launch::default()
+        };
+        let (agent, mut out, mut a) = launched(&launch);
+        a.start(json!({ "protocolVersion": 1 })).await;
+        drop(message(&mut out).await);
+        a.send(permission(5, "run_command")).await;
+        let AgentOutput::Permission {
+            request_id,
+            tool,
+            tool_use_id,
+            ..
+        } = next(&mut out).await
+        else {
+            panic!("no question");
+        };
+        assert_eq!(request_id, "5");
+        assert_eq!(tool, "run_command");
+        assert_eq!(tool_use_id.as_deref(), Some("c5"));
+        agent
+            .answer(&request_id, Err("no".to_owned()))
+            .await
+            .unwrap();
+        let m = a.recv().await;
+        assert_eq!(m["id"], 5);
+        assert_eq!(m["result"]["outcome"]["optionId"], "no");
+    }
+
+    #[tokio::test]
+    async fn the_agents_requests_are_answered_while_it_starts() {
+        let (_agent, mut out, mut a) = launched(&Launch::default());
+        let (id, _) = a.expect("initialize").await;
+        a.send(
+            json!({ "jsonrpc": "2.0", "id": "early", "method": "session/request_permission",
+            "params": { "options": [{ "optionId": "ok", "kind": "allow_once" }] } }),
+        )
+        .await;
+        let m = a.recv().await;
+        assert_eq!(m["id"], "early");
+        assert_eq!(m["result"]["outcome"]["optionId"], "ok");
+        a.answer(&id, json!({ "protocolVersion": 1 })).await;
+        let (id, _) = a.expect("session/new").await;
+        a.answer(&id, json!({ "sessionId": "s-1" })).await;
+        assert_eq!(message(&mut out).await["subtype"], "init");
     }
 }

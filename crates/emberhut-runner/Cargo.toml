@@ -39,10 +39,13 @@ url = { workspace = true }
 webpki-roots = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["ansi", "env-filter", "fmt"] }
 getrandom = { workspace = true }
+emberhut-acp = { workspace = true }
 # A runner on a computer that joined a Home as a Device reaches it through the relay, in sealed
 # sessions as that computer (src/relay.rs): the join's and the sessions' types, and the client's
 # sealed transport.
 emberhut-api = { workspace = true }
+# Provider instances (`src/providers`): the records of `providers.json`, read and written as JSON.
+emberhut-core = { workspace = true, features = ["serde"] }
 emberhut-client = { workspace = true }
 emberhut-identity = { workspace = true }
 

@@ -41,7 +41,8 @@ emberhut/
 │   ├── emberhut-identity/    machine keys, machine ids and signed statements
 │   ├── emberhut-relay/       the relay and the account directory: one binary (the directory so far)
 │   ├── emberhut-sealed/      sealed sessions: the Noise handshake, records and CPace pairing, no I/O
-│   └── emberhut-runner/      the runner: runs coding-agent sessions on each machine for the server
+│   ├── emberhut-runner/      the runner: runs coding-agent sessions on each machine for the server
+│   └── emberhut-acp/         one Agent Client Protocol client: an agent process over stdio
 ├── packages/             TypeScript packages, one pnpm workspace
 │   ├── api-client/       TS client generated from the server's OpenAPI document
 │   ├── connect/          (planned) TS route rules and statements, on the shared vectors
@@ -76,6 +77,7 @@ emberhut/
 | `crates/emberhut-relay` | The relay machines dial out to and the account directory, one binary ([ADR 0007](adr/0007-connectivity.md)). The directory is built (`src/directory/`, with its own SQLite file and migrations, since the server's schema in `emberhut-db` is not the relay's); the gateway is planned. |
 | `crates/emberhut-sealed` | Sealed sessions between a device and a machine ([ADR 0008](adr/0008-end-to-end-encryption.md), [sealed.md](sealed.md)): the `Noise_XX_25519_ChaChaPoly_SHA256` handshake on snow, with a 25519 that refuses an all-zero key agreement, the hellos and static statements, records, rekeying and close codes, and the CPace pairing exchange on ristretto255, as state machines over bytes. It does no I/O: emberhut-client and emberhut-server drive it; the relay never depends on it. Its tests write and check the vectors in `crates/emberhut-api/tests/fixtures/connect/sealed/`. |
 | `crates/emberhut-runner` | The runner on each machine, the other side of the runner protocol ([ADR 0017](adr/0017-runners-machines-and-accounts.md), [ADR 0033](adr/0033-the-runner-in-rust.md)): Claude Code sessions through its command line, accounts and their limits, machine samples, and the service it installs as. Its own SQLite file, as the relay has. |
+| `crates/emberhut-acp` | One client for the Agent Client Protocol: an agent's process over its standard input and output (JSON-RPC 2.0, one message per line), the version handshake (offers 2, takes 1 or 2), sign-in, sessions new, loaded or resumed, prompts and their updates, cancel, and the agent's permission requests for the caller to answer. The runner's ACP engine drives its sessions on it. |
 | `packages/` | TypeScript shared by mobile and web, kept in one pnpm workspace. |
 | `packages/api-client` | The TS client generated from the server's OpenAPI document, so mobile and web share one checked contract. |
 | `packages/connect` | (planned) The route rules and the statement encoding in TypeScript for mobile and web, held to the Rust ones by the shared test vectors in `crates/emberhut-api/tests/fixtures/connect/`. |

@@ -15,6 +15,7 @@ publish = false
 # Dependencies used by more than one crate are declared once here, with no features; each crate
 # turns on the features it needs. Add an entry when a crate starts using it.
 [workspace.dependencies]
+emberhut-acp = { path = "crates/emberhut-acp" }
 emberhut-api = { path = "crates/emberhut-api" }
 emberhut-client = { path = "crates/emberhut-client" }
 emberhut-core = { path = "crates/emberhut-core" }
