@@ -59,6 +59,7 @@ mod pins;
 mod plugins;
 mod plugins_external;
 mod proposals;
+mod providers;
 mod push;
 mod room_account;
 mod room_notifications;
@@ -107,6 +108,7 @@ const BEARER: &str = "bearer";
         (name = "auth", description = "Pairing a device and renewing its session"),
         (name = "setup", description = "What the server has set up, for the apps' onboarding"),
         (name = "agent", description = "The model provider the agent runs on"),
+        (name = "providers", description = "Provider instances on every device, their health, and the owner's changes to them"),
         (name = "connect", description = "The machine's identity, and linking it to an account"),
         (name = "state", description = "What the app shows for a room"),
         (name = "rooms", description = "Per-room execution target and configuration"),
@@ -234,6 +236,8 @@ fn api() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(agent_provider::test))
         .routes(routes!(agent_provider::claude_status))
+        .routes(routes!(providers::list))
+        .routes(routes!(providers::change))
         .routes(routes!(agent_accounts::accounts))
         .routes(routes!(agent_permissions::status, agent_permissions::save))
         .routes(routes!(waitlist::lists))

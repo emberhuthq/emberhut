@@ -79,6 +79,7 @@ mod mac_routes;
 mod memory;
 mod memory_trust;
 mod openapi;
+mod providers;
 mod room_accounts;
 mod room_notifications;
 mod room_target_and_trace;

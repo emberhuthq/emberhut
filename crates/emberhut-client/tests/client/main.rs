@@ -24,6 +24,8 @@ mod live;
 #[cfg(test)]
 mod pairing;
 #[cfg(test)]
+mod providers;
+#[cfg(test)]
 mod releases;
 #[cfg(test)]
 mod renewal;

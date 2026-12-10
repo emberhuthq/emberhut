@@ -78,6 +78,7 @@ mod error;
 mod exchange;
 mod file_store;
 mod live;
+mod providers;
 mod releases;
 mod renewal;
 pub mod routes;

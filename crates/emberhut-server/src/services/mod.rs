@@ -63,6 +63,7 @@ pub mod presence;
 pub mod private;
 pub mod profile;
 pub mod proposals;
+pub mod providers;
 pub mod push;
 pub mod recall;
 pub mod refs;

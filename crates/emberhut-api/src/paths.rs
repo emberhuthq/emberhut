@@ -23,6 +23,13 @@ pub const AGENT_PROVIDER_TEST: &str = "/api/agent/provider/test";
 /// `configDir` probe a candidate executable or `CLAUDE_CONFIG_DIR` before saving. A signed-in
 /// device only.
 pub const AGENT_PROVIDER_CLAUDE: &str = "/api/agent/provider/claude";
+/// `GET`: every provider instance on every device, with its health
+/// ([`crate::providers::ProvidersPage`]). A signed-in device only.
+pub const PROVIDERS: &str = "/api/providers";
+/// `PATCH`: change one instance's label, accent or enabled switch
+/// ([`crate::providers::ProviderPatch`]), answered with the instance
+/// ([`crate::providers::ProviderInstance`]). One is [`provider`]. A signed-in device only.
+pub const PROVIDER: &str = "/api/providers/{device}/{id}";
 /// `GET`: the agent CLI accounts the sessions run on and whether each can take work
 /// ([`crate::agent_accounts::AgentAccounts`]).
 pub const AGENT_CLI_ACCOUNTS: &str = "/api/agent/accounts";
@@ -128,6 +135,13 @@ pub const ROOM_LINKS: &str = "/api/rooms/{id}/links";
 
 /// `DELETE`: remove a sideways link (`{id}` is the room, `{link_id}` is the link row id).
 pub const ROOM_LINK: &str = "/api/rooms/{id}/links/{link_id}";
+
+/// The instance `id` on `device` ([`PROVIDER`]). A runner's name and an instance's id need no
+/// escaping (letters, digits, `-` and `_`).
+#[must_use]
+pub fn provider(device: &str, id: &str) -> String {
+    format!("{PROVIDERS}/{device}/{id}")
+}
 
 /// The target of room `id`.
 #[must_use]

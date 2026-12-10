@@ -120,6 +120,13 @@ fn the_list_says_where_each_runner_comes_from() {
             .map(emberhut_api::time::Timestamp::as_str),
         Some("2026-11-28T10:02:00.000Z")
     );
+    assert_eq!(paired.engines.len(), 2);
+    assert_eq!(
+        paired.engines[1].kind,
+        emberhut_api::providers::ProviderDriver::Acp
+    );
+    assert_eq!(paired.engines[1].models, ["gemini-pro-orchestrator-neon"]);
+    assert!(flag.engines.is_empty(), "no engines before the runner says");
     let dials_out = page.runner("laptop").unwrap();
     assert!(dials_out.url.is_empty() && !dials_out.connected && dials_out.last_seen.is_none());
     assert!(page.runner("elsewhere").is_none());

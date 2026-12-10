@@ -260,6 +260,8 @@ pub struct RunnerEngines {
     /// Whether Claude Code is installed there (`Some(false)`: the runner looked and didn't
     /// find it; `None`: it didn't say).
     pub claude_installed: Option<bool>,
+    /// Every engine it said it has, as `GET /api/runners` lists them.
+    pub advert: Vec<api::providers::EngineInfo>,
 }
 
 /// Late-bound dependencies for mirroring runner session turns and traces into linked task
@@ -1834,7 +1836,8 @@ impl RunnerService {
         let Some(model) = self.parts.models.model_for(asked).await? else {
             return Ok(None);
         };
-        if !is_acp_model(&model) || self.runs_acp(machine).await {
+        if !is_acp_model(&model, &self.engines(machine).acp_models) || self.runs_acp(machine).await
+        {
             return Ok(Some(model));
         }
         if asked.is_some() {
@@ -2150,40 +2153,68 @@ fn account_of(machine: &str, item: &Value) -> Option<AccountUse> {
 }
 
 fn parse_engines(answer: &Value, accounts: &[AccountUse]) -> RunnerEngines {
-    let mut acp = false;
-    let mut acp_models = Vec::new();
-    let mut claude_installed = None;
-    if let Some(engines) = answer.get("engines").and_then(Value::as_array) {
-        for engine in engines {
-            if engine.get("kind").and_then(Value::as_str) == Some("claude") {
-                claude_installed = engine.get("installed").and_then(Value::as_bool);
-            }
-            if engine.get("kind").and_then(Value::as_str) != Some("acp") {
-                continue;
-            }
-            acp = engine
-                .get("available")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            for key in ["models", "extra"] {
-                if let Some(list) = engine.get(key).and_then(Value::as_array) {
-                    for model in list.iter().filter_map(Value::as_str) {
-                        let owned = model.to_owned();
-                        if !acp_models.contains(&owned) {
-                            acp_models.push(owned);
-                        }
-                    }
-                }
+    let advert = engine_infos(answer);
+    let acp = advert
+        .iter()
+        .rfind(|engine| engine.kind == api::providers::ProviderDriver::Acp);
+    let claude_installed = advert
+        .iter()
+        .rfind(|engine| engine.kind == api::providers::ProviderDriver::Claude)
+        .and_then(|engine| engine.installed);
+    let has_claude = accounts.iter().any(|a| a.enabled && a.logged_in);
+    RunnerEngines {
+        acp: acp.is_some_and(|engine| engine.available),
+        acp_models: acp.map_or_default(|engine| engine.models.clone()),
+        claude_accounts: Some(has_claude),
+        claude_installed,
+        advert,
+    }
+}
+
+/// The engines a runner's info or accounts answer says it has (its `engines`), read leniently:
+/// today's [`api::providers::EngineInfo`] rows, and an older runner's, whose ACP agent lists
+/// its configured models apart (`extra`, read as more `models`). A row with no `kind` is
+/// left out.
+#[must_use]
+pub fn engine_infos(answer: &Value) -> Vec<api::providers::EngineInfo> {
+    answer
+        .get("engines")
+        .and_then(Value::as_array)
+        .map_or_default(|engines| engines.iter().filter_map(engine_info).collect())
+}
+
+/// One row of a runner's `engines`, read leniently ([`engine_infos`]).
+fn engine_info(engine: &Value) -> Option<api::providers::EngineInfo> {
+    let kind = engine
+        .get("kind")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|kind| !kind.is_empty())?;
+    let word = |key: &str| {
+        engine
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|word| !word.is_empty())
+            .map(str::to_owned)
+    };
+    let mut models: Vec<String> = Vec::new();
+    for key in ["models", "extra"] {
+        let listed = engine.get(key).and_then(Value::as_array);
+        for model in listed.into_iter().flatten().filter_map(Value::as_str) {
+            if !model.is_empty() && !models.iter().any(|known| known == model) {
+                models.push(model.to_owned());
             }
         }
     }
-    let has_claude = accounts.iter().any(|a| a.enabled && a.logged_in);
-    RunnerEngines {
-        acp,
-        acp_models,
-        claude_accounts: Some(has_claude),
-        claude_installed,
-    }
+    Some(api::providers::EngineInfo {
+        kind: api::providers::ProviderDriver::from(kind),
+        available: engine.get("available").and_then(Value::as_bool) == Some(true),
+        installed: engine.get("installed").and_then(Value::as_bool),
+        version: word("version"),
+        command: word("command"),
+        models,
+    })
 }
 
 /// The account `id`'s name: `machine`'s runner's, else another runner's, else the id.
@@ -2268,10 +2299,12 @@ fn direct_body(ask: &DirectSession) -> Map<String, Value> {
     body
 }
 
-/// Whether `model` runs on a runner's ACP agent (Gemini's), not Claude Code.
+/// Whether `model` runs on an ACP agent, not Claude Code, when `acp_models` are the models
+/// the ACP agent in question lists: one of them, or one of the ACP driver's families
+/// ([`emberhut_core::providers::driver_for_model`]).
 #[must_use]
-pub fn is_acp_model(model: &str) -> bool {
-    model.starts_with("gemini-")
+pub fn is_acp_model(model: &str, acp_models: &[String]) -> bool {
+    crate::services::providers::runs_on_acp(model, acp_models)
 }
 
 /// A task call's failure as a session operation's.

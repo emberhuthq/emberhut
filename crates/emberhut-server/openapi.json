@@ -4231,6 +4231,148 @@
         ]
       }
     },
+    "/api/providers": {
+      "get": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "The drivers this server knows and every provider instance: the server's own agent accounts\nfirst, then each runner's (runners by name, each in its own order), each with its health. A\nrunner that doesn't answer within a few seconds is named in `unreachable`.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "The drivers and every instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/providers/{device}/{id}": {
+      "patch": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Changes a runner's instance: each field given replaces the instance's (its id, driver and\nlogin never change). The runner that holds it writes the change, and the server reads that\nrunner's accounts again. The server's own instances can't be changed here.",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "device",
+            "in": "path",
+            "description": "The runner the instance is on",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The instance's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The instance as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderInstance"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a change an instance takes (a label 1 to 60 characters, an accent #rrggbb or empty); nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device, or no such instance on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The instance is one of the server's own, set in its configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The runner didn't answer, or can't change its providers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/agent/accounts": {
       "get": {
         "tags": [
@@ -6459,7 +6601,7 @@
         "tags": [
           "runners"
         ],
-        "summary": "Every runner the server knows: the ones its configuration names, in their order, then the\npaired ones, by name, each with whether it is connected now and when the server last heard\nfrom it. No token is listed.",
+        "summary": "Every runner the server knows: the ones its configuration names, in their order, then the\npaired ones, by name, each with whether it is connected now, when the server last heard\nfrom it, and the engines it last said it has. No token is listed.",
         "operationId": "list",
         "responses": {
           "200": {
@@ -21333,6 +21475,52 @@
           }
         }
       },
+      "EngineInfo": {
+        "type": "object",
+        "description": "One engine a runner has, as its info and `GET /api/runners` say.",
+        "required": [
+          "kind",
+          "available"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ProviderDriver",
+            "description": "Its driver."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether sessions can run on it now."
+          },
+          "installed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether its program is installed; left out when the runner can't say."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its program's version; left out when not known."
+          },
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its command, as configured (ACP)."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The models it said it has, or is configured to run."
+          }
+        }
+      },
       "EngineSetupJob": {
         "type": "object",
         "description": "A guided setup job.",
@@ -33725,6 +33913,178 @@
           }
         }
       },
+      "ProviderAuth": {
+        "type": "string",
+        "description": "One of: authenticated, unauthenticated, unknown. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "authenticated",
+          "unauthenticated",
+          "unknown"
+        ]
+      },
+      "ProviderDescriptor": {
+        "type": "object",
+        "description": "What a driver is, for the apps to render.",
+        "required": [
+          "driver",
+          "label",
+          "multiInstance"
+        ],
+        "properties": {
+          "driver": {
+            "$ref": "#/components/schemas/ProviderDriver",
+            "description": "The driver."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name in words."
+          },
+          "multiInstance": {
+            "type": "boolean",
+            "description": "Whether a device may hold more than one instance of it."
+          },
+          "modelPrefixes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Model-id prefixes its agent runs without an instance listing them."
+          }
+        }
+      },
+      "ProviderDriver": {
+        "type": "string",
+        "description": "One of: claude, acp, http. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "claude",
+          "acp",
+          "http"
+        ]
+      },
+      "ProviderHealth": {
+        "type": "object",
+        "description": "What a device last found out about an instance's runtime.",
+        "required": [
+          "installed",
+          "auth"
+        ],
+        "properties": {
+          "installed": {
+            "type": "boolean",
+            "description": "Whether its program is installed."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its program's version, as the program says it."
+          },
+          "auth": {
+            "$ref": "#/components/schemas/ProviderAuth",
+            "description": "Its login."
+          },
+          "authDetail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A word on the login: its plan, or why it isn't signed in."
+          },
+          "checkedAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When it was looked at; left out when not yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What went wrong the last time, in words."
+          }
+        }
+      },
+      "ProviderInstance": {
+        "type": "object",
+        "description": "One provider instance on one device. Never a key, a folder or a token.",
+        "required": [
+          "id",
+          "driver",
+          "device",
+          "label",
+          "initials",
+          "enabled",
+          "health",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id, stable: how sessions and the apps name it."
+          },
+          "driver": {
+            "$ref": "#/components/schemas/ProviderDriver",
+            "description": "Its driver."
+          },
+          "device": {
+            "type": "string",
+            "description": "The device it runs on: a runner's name, or `server`."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name in words."
+          },
+          "initials": {
+            "type": "string",
+            "description": "Its badge letters, from its label."
+          },
+          "accent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its colour, `#rrggbb`; left out for a neutral badge."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether it may be picked."
+          },
+          "order": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its place in the failover order (lower first; left out: after every numbered one)."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The work groups it takes."
+          },
+          "groupsOnly": {
+            "type": "boolean",
+            "description": "Whether it takes only its groups' work."
+          },
+          "health": {
+            "$ref": "#/components/schemas/ProviderHealth",
+            "description": "Its health."
+          },
+          "source": {
+            "$ref": "#/components/schemas/ProviderSource",
+            "description": "Where its record is kept."
+          }
+        }
+      },
       "ProviderKind": {
         "type": "string",
         "description": "One of: claude, anthropic, deepseek, openrouter, ollama, anthropic-compatible, openai, openai-compatible. A newer server may send another word; clients keep it as it is.",
@@ -33756,6 +34116,33 @@
               "null"
             ],
             "description": "Its name for people, when the provider gives one."
+          }
+        }
+      },
+      "ProviderPatch": {
+        "type": "object",
+        "description": "`PATCH /api/providers/{device}/{id}` (and a runner's `PUT /providers/{id}`): each field\ngiven replaces the instance's. Its id, driver and login never change.",
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it may be picked."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name in words, 1 to 60 characters."
+          },
+          "accent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its colour, `#rrggbb`; an empty string clears it."
           }
         }
       },
@@ -33814,6 +34201,14 @@
           }
         }
       },
+      "ProviderSource": {
+        "type": "string",
+        "description": "One of: runner, server. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "runner",
+          "server"
+        ]
+      },
       "ProviderStatus": {
         "type": "string",
         "description": "One of: connected, limited, expired, unconfigured. A newer server may send another word; clients keep it as it is.",
@@ -33853,6 +34248,37 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "ProvidersPage": {
+        "type": "object",
+        "description": "`GET /api/providers`.",
+        "required": [
+          "descriptors",
+          "instances"
+        ],
+        "properties": {
+          "descriptors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderDescriptor"
+            },
+            "description": "The drivers this server knows, in the order the apps list them."
+          },
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderInstance"
+            },
+            "description": "Every instance: the server's own first, then each runner's by its name, each in its\nfailover order."
+          },
+          "unreachable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Devices that didn't answer, by name; their instances are missing from the list."
           }
         }
       },
@@ -36065,6 +36491,13 @@
                 "type": "null"
               }
             ]
+          },
+          "engines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EngineInfo"
+            },
+            "description": "The engines it said it has, the last time the server read its accounts; left out\nbefore it has said."
           }
         }
       },
@@ -36236,7 +36669,7 @@
       },
       "RunnersPage": {
         "type": "object",
-        "description": "`GET /api/runners`: the runners the server's configuration names, in its order, then the\npaired ones, by name. A paired runner whose name the configuration also gives is left out:\nthe configured one is the one the server reaches.",
+        "description": "`GET /api/runners`:the runners the server's configuration names, in its order, then the\npaired ones, by name. A paired runner whose name the configuration also gives is left out:\nthe configured one is the one the server reaches.",
         "required": [
           "runners"
         ],
@@ -42550,6 +42983,10 @@
     {
       "name": "agent",
       "description": "The model provider the agent runs on"
+    },
+    {
+      "name": "providers",
+      "description": "Provider instances on every device, their health, and the owner's changes to them"
     },
     {
       "name": "connect",

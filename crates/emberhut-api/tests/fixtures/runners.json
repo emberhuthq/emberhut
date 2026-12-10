@@ -17,7 +17,16 @@
       "version": "1.4.0",
       "created": "2026-11-28T10:01:00.000Z",
       "connected": true,
-      "lastSeen": "2026-11-28T10:02:00.000Z"
+      "lastSeen": "2026-11-28T10:02:00.000Z",
+      "engines": [
+        { "kind": "claude", "available": true, "installed": true, "version": "2.1.341" },
+        {
+          "kind": "acp",
+          "available": true,
+          "command": "agy",
+          "models": ["gemini-pro-orchestrator-neon"]
+        }
+      ]
     },
     {
       "name": "laptop",

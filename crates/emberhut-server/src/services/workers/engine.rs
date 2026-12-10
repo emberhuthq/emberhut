@@ -156,8 +156,10 @@ impl WorkerService {
     ) -> Result<Wanted, DbError> {
         let acp = self.inner.parts.acp.as_ref();
         if let Some(model) = t.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
-            let on_acp =
-                acp.map_or_else(|| model.starts_with("gemini"), |acp| acp.config.runs(model));
+            let on_acp = acp.map_or_else(
+                || crate::services::providers::runs_on_acp(model, &[]),
+                |acp| acp.config.runs(model),
+            );
             return Ok(if on_acp {
                 Wanted::Acp(Some(model.to_owned()))
             } else {

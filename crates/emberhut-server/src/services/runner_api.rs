@@ -3,8 +3,8 @@
 //! A runner is a program on one of the person's machines that runs coding-agent sessions and
 //! serves a small HTTP API of its own: `POST /sessions` (a new session), `POST
 //! /sessions/{id}/send|stop|interrupt|settings`, `GET /sessions/{id}/transcript|live`, `GET
-//! /folders`, `GET /branches`, `GET /accounts`, `POST /accounts/check`, `GET /health`, `GET
-//! /files` and `PUT /sessions/{id}/files`. Every request carries that runner's token as
+//! /folders`, `GET /branches`, `GET /accounts`, `POST /accounts/check`, `GET /providers`, `PUT
+//! /providers/{id}`, `GET /health`, `GET /files` and `PUT /sessions/{id}/files`. Every request carries that runner's token as
 //! `Authorization: Bearer <token>`; the runner presents the same token when it reports back to
 //! the server (`POST /api/runner/events`, `POST /api/runner/machine`), which is how the server
 //! knows which runner it is.
@@ -105,6 +105,8 @@ pub enum Verb {
     Get,
     /// `POST`.
     Post,
+    /// `PUT`.
+    Put,
     /// `DELETE`.
     Delete,
 }
@@ -487,6 +489,7 @@ impl RunnerApi for HttpRunners {
             let method = match verb {
                 Verb::Get => reqwest::Method::GET,
                 Verb::Post => reqwest::Method::POST,
+                Verb::Put => reqwest::Method::PUT,
                 Verb::Delete => reqwest::Method::DELETE,
             };
             let mut request = self

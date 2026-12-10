@@ -408,6 +408,7 @@ impl RunnerLink {
         let method = match verb {
             Verb::Get => "GET",
             Verb::Post => "POST",
+            Verb::Put => "PUT",
             Verb::Delete => "DELETE",
         };
         let mut asked = request(method, path, token);

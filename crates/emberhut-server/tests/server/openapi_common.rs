@@ -139,6 +139,8 @@ const ROUTES_SHARD_PATHS: &[&str] = &[
     paths::RUNNER_PAIR,
     paths::RUNNERS,
     "/api/runners/{name}",
+    paths::PROVIDERS,
+    paths::PROVIDER,
     paths::MCP_RUNNER,
     paths::MCP_WORKER,
     "/api/runner/events",

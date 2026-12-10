@@ -114,10 +114,11 @@ pub struct AcpWorkerConfig {
 }
 
 impl AcpWorkerConfig {
-    /// Whether `model` is the ACP agent's: one of its models, or a Gemini one.
+    /// Whether `model` is the ACP agent's: one of its models, or one of the ACP driver's
+    /// families ([`crate::services::providers::runs_on_acp`]).
     #[must_use]
     pub fn runs(&self, model: &str) -> bool {
-        self.models.iter().any(|known| known == model) || model.starts_with("gemini")
+        crate::services::providers::runs_on_acp(model, &self.models)
     }
 
     /// Whether the permission mode lets through the steps the gate does.

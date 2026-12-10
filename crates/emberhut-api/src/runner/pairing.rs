@@ -353,9 +353,13 @@ pub struct RunnerRow {
     /// yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen: Option<Timestamp>,
+    /// The engines it said it has, the last time the server read its accounts; left out
+    /// before it has said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub engines: Vec<crate::providers::EngineInfo>,
 }
 
-/// `GET /api/runners`: the runners the server's configuration names, in its order, then the
+/// `GET /api/runners`:the runners the server's configuration names, in its order, then the
 /// paired ones, by name. A paired runner whose name the configuration also gives is left out:
 /// the configured one is the one the server reaches.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

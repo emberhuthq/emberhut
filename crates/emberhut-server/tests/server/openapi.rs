@@ -129,6 +129,8 @@ fn the_document_lists_the_slice_s_routes() {
         ("DELETE", paths::AGENT_PROVIDER),
         ("POST", paths::AGENT_PROVIDER_TEST),
         ("GET", paths::AGENT_PROVIDER_CLAUDE),
+        ("GET", paths::PROVIDERS),
+        ("PATCH", paths::PROVIDER),
         ("GET", paths::AGENT_CLI_ACCOUNTS),
         ("GET", paths::AGENT_PERMISSIONS),
         ("PUT", paths::AGENT_PERMISSIONS),

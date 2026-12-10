@@ -888,12 +888,12 @@ How you work:
     ) -> Result<(Option<String>, Option<String>), DbError> {
         let (model, on_acp) = match t.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
             Some(m) => {
-                let is_acp = self
-                    .inner
-                    .parts
-                    .acp
-                    .as_ref()
-                    .map_or_else(|| m.starts_with("gemini"), |acp| acp.config.runs(m));
+                // The hut's own ACP agent's models count, beside the server's.
+                let mut acp_models = self.inner.parts.runners.engines(machine).acp_models;
+                if let Some(acp) = self.inner.parts.acp.as_ref() {
+                    acp_models.extend(acp.config.models.iter().cloned());
+                }
+                let is_acp = crate::services::providers::runs_on_acp(m, &acp_models);
                 (Some(m.to_owned()), is_acp)
             }
             None => match rt.models.of(thread_room).await? {

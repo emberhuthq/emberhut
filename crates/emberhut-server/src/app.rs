@@ -224,6 +224,7 @@ struct Inner {
     direct_scheme: Scheme,
     setup: SetupService,
     agent_provider: AgentProviderService,
+    providers: crate::services::providers::ProviderService,
     agents: AgentService,
     approvals: ApprovalService,
     agent_conversations: AgentConversations,
@@ -1117,6 +1118,17 @@ impl AppState {
             },
         );
         tasks.hand_answers_to(Arc::new(WhatsAppAnswers(messaging.whatsapp().clone())));
+        let providers = crate::services::providers::ProviderService::new(
+            crate::services::providers::ProviderParts {
+                runners: runner_service.clone(),
+                prefs: db.prefs(),
+                probe: Arc::clone(&claude_probe),
+                clock: Arc::clone(&clock),
+                accounts: worker_runtime
+                    .as_ref()
+                    .map_or_else(Vec::new, |runtime| runtime.config.accounts.clone()),
+            },
+        );
         let agent_provider = AgentProviderService::new(ProviderParts {
             store: provider_store,
             clock: Arc::clone(&clock),
@@ -1270,6 +1282,7 @@ impl AppState {
                 direct_scheme,
                 setup,
                 agent_provider,
+                providers,
                 agents,
                 approvals,
                 agent_conversations,
@@ -1348,6 +1361,12 @@ impl AppState {
     #[must_use]
     pub fn agent_provider(&self) -> &AgentProviderService {
         &self.inner.agent_provider
+    }
+
+    /// Provider instances on every device, and changes to a runner's.
+    #[must_use]
+    pub fn providers(&self) -> &crate::services::providers::ProviderService {
+        &self.inner.providers
     }
 
     /// Agents, approvers and trusted requesters, as the owner configures them.

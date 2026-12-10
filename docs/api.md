@@ -285,6 +285,43 @@ provider: an account is out once a turn on it ran out of usage, until the time t
 that can take work. `on` marks the account the main room runs on now. With no account
 configured, `accounts` is empty and `moves` is `false`.
 
+## Providers
+
+A provider instance is one configured agent runtime on one device: a Claude login in its
+folder, the ACP agent, an API key. Its `id` is stable and is how sessions and the apps name it;
+`driver` (`claude`, `acp`, `http`, or a word a client keeps as sent) says what kind it is. Each
+runner keeps its instances in its own `providers.json` and reports them with their health.
+
+### GET /api/providers
+
+The drivers this server knows and every instance (`ProvidersPage`), on a signed-in device: the
+server's own agent accounts first (device `server`), then each runner's, by runner name, each
+in its failover order. A runner that doesn't answer in time is named in `unreachable`.
+
+```json
+{ "descriptors": [ { "driver": "acp", "label": "ACP agent", "multiInstance": false,
+                     "modelPrefixes": ["gemini-"] } ],
+  "instances": [
+    { "id": "personal", "driver": "claude", "device": "runner", "label": "Personal",
+      "initials": "PE", "accent": "#c2410c", "enabled": true, "order": 4,
+      "health": { "installed": true, "version": "2.1.341", "auth": "authenticated",
+                  "authDetail": "max", "checkedAt": "<instant>" },
+      "source": "runner" } ],
+  "unreachable": ["build"] }
+```
+
+`auth` is `authenticated`, `unauthenticated` or `unknown`. A model id goes to the ACP agent
+when an enabled ACP instance lists it or it starts with one of the ACP descriptor's
+`modelPrefixes`; to Claude Code otherwise.
+
+### PATCH /api/providers/{device}/{id}
+
+Changes an instance's `label` (1 to 60 characters), `accent` (`#rrggbb`; `""` clears it) or
+`enabled`, on a signed-in device; each field given replaces the instance's, and its id, driver
+and login never change. The runner holding it writes the change and the answer is the updated
+instance. 400 for a bad body, 404 for an unknown device or instance, 409 for the server's own
+accounts (its configuration), 502 when the runner can't be reached.
+
 ## Waitlists
 
 What the owner asked to hear about once it exists. Only one list is known: `cloud-home`, a home
@@ -868,6 +905,8 @@ order, then the paired ones by name.
 ] }
 ```
 
+`engines`, when the runner has said, lists what it runs sessions on: `kind` (a driver word),
+`available`, and when known `installed`, `version`, `command` and `models`.
 `source` is `flag` or `paired` (a client keeps a word it doesn't know). `url` is empty for a
 paired runner that only dials out. `connected` (always written) is `true` while the runner has
 a live connection (`GET /api/runner/connect`); a runner with an empty `url` is reached only

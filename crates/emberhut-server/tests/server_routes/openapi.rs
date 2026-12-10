@@ -7,6 +7,62 @@ use crate::openapi_common::{Covered, OpenApiShard, assert_shard_covered};
 
 const COVERED: &[Covered] = &[
     Covered {
+        method: "GET",
+        path: paths::PROVIDERS,
+        status: 200,
+        name: "the_list_has_the_server_s_accounts_then_each_runner_s_by_name",
+        test: crate::providers::the_list_has_the_server_s_accounts_then_each_runner_s_by_name,
+    },
+    Covered {
+        method: "GET",
+        path: paths::PROVIDERS,
+        status: 401,
+        name: "the_list_and_a_change_need_a_signed_in_device",
+        test: crate::providers::the_list_and_a_change_need_a_signed_in_device,
+    },
+    Covered {
+        method: "PATCH",
+        path: paths::PROVIDER,
+        status: 200,
+        name: "a_change_goes_to_the_runner_that_holds_the_instance",
+        test: crate::providers::a_change_goes_to_the_runner_that_holds_the_instance,
+    },
+    Covered {
+        method: "PATCH",
+        path: paths::PROVIDER,
+        status: 400,
+        name: "a_change_that_breaks_a_rule_is_refused",
+        test: crate::providers::a_change_that_breaks_a_rule_is_refused,
+    },
+    Covered {
+        method: "PATCH",
+        path: paths::PROVIDER,
+        status: 401,
+        name: "the_list_and_a_change_need_a_signed_in_device",
+        test: crate::providers::the_list_and_a_change_need_a_signed_in_device,
+    },
+    Covered {
+        method: "PATCH",
+        path: paths::PROVIDER,
+        status: 404,
+        name: "an_unknown_device_or_instance_is_not_found",
+        test: crate::providers::an_unknown_device_or_instance_is_not_found,
+    },
+    Covered {
+        method: "PATCH",
+        path: paths::PROVIDER,
+        status: 409,
+        name: "the_server_s_own_instances_are_not_changed_here",
+        test: crate::providers::the_server_s_own_instances_are_not_changed_here,
+    },
+    Covered {
+        method: "PATCH",
+        path: paths::PROVIDER,
+        status: 502,
+        name: "a_runner_that_cant_change_its_providers_is_the_gateway_s_fault",
+        test: crate::providers::a_runner_that_cant_change_its_providers_is_the_gateway_s_fault,
+    },
+    Covered {
         method: "POST",
         path: paths::RUNNER_CODES,
         status: 200,
