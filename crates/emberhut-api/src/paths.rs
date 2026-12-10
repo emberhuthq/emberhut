@@ -33,6 +33,18 @@ pub const PROVIDERS: &str = "/api/providers";
 /// ([`crate::providers::ProviderInstance`]); `DELETE`: remove it and its secrets. One is
 /// [`provider`]. A signed-in device only.
 pub const PROVIDER: &str = "/api/providers/{device}/{id}";
+/// `GET`: search the host-compatible ACP Registry catalog
+/// ([`crate::providers::registry::AcpRegistryQuery`] →
+/// [`crate::providers::registry::AcpRegistryPage`]). A signed-in device only.
+pub const ACP_REGISTRY: &str = "/api/acp-registry";
+/// `POST`: Proof-gated (`install_agent`) installation of an ACP Registry agent onto `device`
+/// ([`crate::providers::registry::RegistryInstallRequest`] →
+/// [`crate::providers::registry::RegistryInstallReply`]). A signed-in device only.
+pub const PROVIDER_REGISTRY_INSTALL: &str = "/api/providers/{device}/registry";
+/// `POST`: Proof-gated (`install_agent`) version update of an installed ACP Registry agent
+/// ([`crate::providers::registry::RegistryUpdateRequest`] →
+/// [`crate::providers::registry::RegistryInstallReply`]). A signed-in device only.
+pub const PROVIDER_REGISTRY_UPDATE: &str = "/api/providers/{device}/{id}/update";
 /// `GET`: the agent CLI accounts the sessions run on and whether each can take work
 /// ([`crate::agent_accounts::AgentAccounts`]).
 pub const AGENT_CLI_ACCOUNTS: &str = "/api/agent/accounts";
@@ -149,6 +161,18 @@ pub const ROOM_LINK: &str = "/api/rooms/{id}/links/{link_id}";
 #[must_use]
 pub fn provider(device: &str, id: &str) -> String {
     format!("{PROVIDERS}/{device}/{id}")
+}
+
+/// Proof-gated ACP Registry install route for `device` ([`PROVIDER_REGISTRY_INSTALL`]).
+#[must_use]
+pub fn provider_registry_install(device: &str) -> String {
+    format!("{PROVIDERS}/{device}/registry")
+}
+
+/// Proof-gated ACP Registry update route for `id` on `device` ([`PROVIDER_REGISTRY_UPDATE`]).
+#[must_use]
+pub fn provider_registry_update(device: &str, id: &str) -> String {
+    format!("{PROVIDERS}/{device}/{id}/update")
 }
 
 /// The target of room `id`.

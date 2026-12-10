@@ -139,6 +139,14 @@ pub const ACP_LEVELS: [(&str, &str); 5] = [
     ("xhigh", "Extra"),
 ];
 
+/// Codex effort levels, least first, and the default.
+pub const CODEX_EFFORT: [(&str, &str); 4] = [
+    ("low", "Low"),
+    ("medium", "Medium"),
+    ("high", "High"),
+    ("xhigh", "Extra high"),
+];
+
 /// The options a model of `driver` takes. `levels` are the thinking levels an ACP agent reports
 /// for it (see [`acp_models`]); Claude's effort is the same for every Claude model.
 #[must_use]
@@ -148,6 +156,19 @@ pub fn options_for(driver: &DriverKind, levels: &[String]) -> Vec<OptionDescript
             id: REASONING.to_owned(),
             label: "Effort".to_owned(),
             choices: CLAUDE_EFFORT
+                .iter()
+                .map(|(v, l)| OptionChoice {
+                    value: (*v).to_owned(),
+                    label: (*l).to_owned(),
+                })
+                .collect(),
+            default: Some(CLAUDE_DEFAULT_EFFORT.to_owned()),
+            role: Some(OptionRole::Reasoning),
+        }],
+        DriverKind::Codex => vec![OptionDescriptor::Select {
+            id: REASONING.to_owned(),
+            label: "Effort".to_owned(),
+            choices: CODEX_EFFORT
                 .iter()
                 .map(|(v, l)| OptionChoice {
                     value: (*v).to_owned(),

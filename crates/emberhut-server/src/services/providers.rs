@@ -435,6 +435,7 @@ impl ProviderService {
                 secrets: BTreeMap::new(),
                 env: Vec::new(),
                 modes: Vec::new(),
+                registry: None,
             })
             .collect()
     }
@@ -879,8 +880,8 @@ mod tests {
         let listed = descriptors();
         assert_eq!(
             listed.iter().map(|d| d.driver.as_str()).collect::<Vec<_>>(),
-            ["claude", "acp", "http"]
+            ["claude", "codex", "opencode", "acp", "http"]
         );
-        assert_eq!(listed[1].model_prefixes, ["gemini-"]);
+        assert_eq!(listed[3].model_prefixes, ["gemini-"]);
     }
 }

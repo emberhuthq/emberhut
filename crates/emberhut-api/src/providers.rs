@@ -28,6 +28,7 @@ use crate::open_enum::open_enum;
 use crate::time::Timestamp;
 
 pub mod picker;
+pub mod registry;
 
 open_enum! {
     /// A kind of agent runtime.
@@ -36,6 +37,10 @@ open_enum! {
         Claude = "claude",
         /// An agent spoken to over the Agent Client Protocol.
         Acp = "acp",
+        /// `OpenAI` Codex CLI (`codex app-server`).
+        Codex = "codex",
+        /// `OpenCode` server (`opencode serve`).
+        OpenCode = "opencode",
         /// Claude Code paid per token (an API key, AWS Bedrock).
         Http = "http",
     }
@@ -301,6 +306,10 @@ pub struct ProviderInstance {
     /// The access modes it may run with; left out: all of its driver's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modes: Vec<AccessMode>,
+    /// ACP Registry provenance, pinned version, and update status, when installed from the
+    /// registry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry: Option<registry::ProviderRegistryInfo>,
 }
 
 /// What a driver is, for the apps to render.
@@ -540,8 +549,8 @@ mod tests {
     #[test]
     fn an_unknown_driver_is_kept() {
         let e: EngineInfo =
-            serde_json::from_value(json!({ "kind": "codex", "available": false })).unwrap();
-        assert_eq!(e.kind.as_str(), "codex");
+            serde_json::from_value(json!({ "kind": "muse", "available": false })).unwrap();
+        assert_eq!(e.kind.as_str(), "muse");
         assert!(!e.kind.is_known());
     }
 

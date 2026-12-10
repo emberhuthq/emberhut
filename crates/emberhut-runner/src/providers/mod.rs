@@ -72,7 +72,7 @@ pub fn health_of(record: &ProviderRecord, accounts: &Accounts, engines: &Engines
             health::runtime(programs.claude().as_ref(), auth)
         }
         DriverKind::Acp => health::runtime(programs.acp().as_ref(), AuthState::Unknown),
-        DriverKind::Other(_) => RuntimeHealth::default(),
+        DriverKind::Codex | DriverKind::OpenCode | DriverKind::Other(_) => RuntimeHealth::default(),
     }
 }
 
@@ -109,6 +109,7 @@ pub fn wire(view: ProviderInstanceView) -> ProviderInstance {
         secrets: BTreeMap::new(),
         env: Vec::new(),
         modes: Vec::new(),
+        registry: None,
     }
 }
 

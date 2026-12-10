@@ -317,7 +317,7 @@ impl PickerService {
                 model.id.clone(),
                 Some(offer.instance.id.clone()),
             ),
-            DriverKind::Other(_) => {
+            DriverKind::Codex | DriverKind::OpenCode | DriverKind::Other(_) => {
                 return Err(PickerError::Invalid(format!(
                     "{} can't run a room yet.",
                     offer.instance.label
@@ -465,7 +465,7 @@ impl PickerService {
                     .map(|(at, (id, levels))| models::describe(&driver, id, levels, at == 0))
                     .collect()
             }
-            DriverKind::Other(_) => Vec::new(),
+            DriverKind::Codex | DriverKind::OpenCode | DriverKind::Other(_) => Vec::new(),
         };
         let driver_modes: Vec<RuntimeMode> =
             descriptor(&driver).map_or_else(Vec::new, |d| d.modes.to_vec());

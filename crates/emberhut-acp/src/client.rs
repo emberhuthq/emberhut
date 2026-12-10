@@ -188,6 +188,12 @@ impl Spawn {
         self
     }
 
+    /// The same, clearing inherited host variables and passing only `env`.
+    #[must_use]
+    pub fn exact_env(self, env: Vec<(String, String)>) -> Self {
+        self.only_env(env)
+    }
+
     /// The same, inheriting this process's environment without `remove` and with `set`.
     #[must_use]
     pub fn inherit_env(mut self, remove: Vec<String>, set: Vec<(String, String)>) -> Self {

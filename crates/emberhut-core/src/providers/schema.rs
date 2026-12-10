@@ -155,6 +155,25 @@ const ALL_MODES: &[RuntimeMode] = &[
     RuntimeMode::Full,
 ];
 
+const IDLE_COMPACTION_MODES: &[Choice] = &[
+    Choice {
+        value: "default",
+        label: "Use default",
+    },
+    Choice {
+        value: "on-return",
+        label: "When you return",
+    },
+    Choice {
+        value: "before-cache-expires",
+        label: "Before the cache expires",
+    },
+    Choice {
+        value: "never",
+        label: "Never",
+    },
+];
+
 const CLAUDE_FIELDS: &[FieldSpec] = &[
     FieldSpec {
         key: "command",
@@ -187,12 +206,148 @@ const CLAUDE_FIELDS: &[FieldSpec] = &[
         visible_when: None,
     },
     FieldSpec {
+        key: "idleTimeoutMinutes",
+        title: "Idle close timeout (minutes)",
+        help: "Minutes idle before closing the process (1–240). Empty: 10 minutes.",
+        placeholder: Some("10"),
+        control: Control::Text,
+        scope: FieldScope::Device,
+        required: false,
+        visible_when: None,
+    },
+    FieldSpec {
+        key: "autoCompactWindow",
+        title: "Auto-compact after",
+        help: "Context tokens before auto-compaction runs (100000–1000000).",
+        placeholder: Some("e.g. 300000"),
+        control: Control::Text,
+        scope: FieldScope::Device,
+        required: false,
+        visible_when: None,
+    },
+    FieldSpec {
+        key: "idleCompaction",
+        title: "Compact idle threads",
+        help: "When an open session compacts context automatically after sitting idle.",
+        placeholder: None,
+        control: Control::Select(IDLE_COMPACTION_MODES),
+        scope: FieldScope::Device,
+        required: false,
+        visible_when: None,
+    },
+    FieldSpec {
         key: "args",
         title: "Launch arguments",
         help: "Added to every start of the program, one literal argument per row.",
         placeholder: Some("e.g. --chrome"),
         control: Control::Args,
         scope: FieldScope::Device,
+        required: false,
+        visible_when: None,
+    },
+];
+
+const CODEX_FIELDS: &[FieldSpec] = &[
+    FieldSpec {
+        key: "command",
+        title: "Binary path",
+        help: "The Codex CLI program. Empty: codex, found on the device's PATH.",
+        placeholder: Some("codex"),
+        control: Control::Path,
+        scope: FieldScope::Device,
+        required: false,
+        visible_when: None,
+    },
+    FieldSpec {
+        key: "codexHome",
+        title: "CODEX_HOME path",
+        help: "Shared Codex directory holding config, sessions and state.",
+        placeholder: Some("~/.codex"),
+        control: Control::Path,
+        scope: FieldScope::Device,
+        required: false,
+        visible_when: None,
+    },
+    FieldSpec {
+        key: "shadowHome",
+        title: "Shadow home path",
+        help: "Account-specific Codex home. Keeps auth.json separate while sharing CODEX_HOME state.",
+        placeholder: Some("~/.codex-emberhut/personal"),
+        control: Control::Path,
+        scope: FieldScope::Device,
+        required: false,
+        visible_when: None,
+    },
+    FieldSpec {
+        key: "args",
+        title: "Launch arguments",
+        help: "Additional CLI arguments passed to codex app-server on session start.",
+        placeholder: Some("e.g. --oss"),
+        control: Control::Args,
+        scope: FieldScope::Device,
+        required: false,
+        visible_when: None,
+    },
+    FieldSpec {
+        key: "models",
+        title: "Models",
+        help: "Model ids offered by this Codex instance.",
+        placeholder: Some("e.g. gpt-5.4"),
+        control: Control::List,
+        scope: FieldScope::Shared,
+        required: false,
+        visible_when: None,
+    },
+];
+
+const OPENCODE_FIELDS: &[FieldSpec] = &[
+    FieldSpec {
+        key: "command",
+        title: "Binary path",
+        help: "The OpenCode program. Empty: opencode, found on the device's PATH.",
+        placeholder: Some("opencode"),
+        control: Control::Path,
+        scope: FieldScope::Device,
+        required: false,
+        visible_when: None,
+    },
+    FieldSpec {
+        key: "serverUrl",
+        title: "Server URL",
+        help: "Address of an existing OpenCode server. Empty: the runner starts opencode serve.",
+        placeholder: Some("http://127.0.0.1:4096"),
+        control: Control::Text,
+        scope: FieldScope::Device,
+        required: false,
+        visible_when: None,
+    },
+    FieldSpec {
+        key: "serverPassword",
+        title: "Server password",
+        help: "Stored on the device only; sent via OPENCODE_SERVER_PASSWORD or Basic auth.",
+        placeholder: Some("Not set"),
+        control: Control::Secret,
+        scope: FieldScope::Device,
+        required: false,
+        visible_when: None,
+    },
+    FieldSpec {
+        key: "args",
+        title: "Launch arguments",
+        help: "Literal arguments passed when starting opencode serve.",
+        placeholder: Some("e.g. --print-logs"),
+        control: Control::Args,
+        scope: FieldScope::Device,
+        required: false,
+        visible_when: None,
+    },
+    FieldSpec {
+        key: "models",
+        title: "Models",
+        help: "Model ids offered by this OpenCode instance.",
+        placeholder: Some("e.g. anthropic/claude-sonnet-4-5"),
+        control: Control::List,
+        scope: FieldScope::Shared,
         required: false,
         visible_when: None,
     },
@@ -293,7 +448,7 @@ const HTTP_FIELDS: &[FieldSpec] = &[
 ];
 
 /// The drivers this version knows, in the order the apps list them.
-pub const DRIVERS: [ProviderDescriptor; 3] = [
+pub const DRIVERS: [ProviderDescriptor; 5] = [
     ProviderDescriptor {
         kind: DriverKind::Claude,
         label: "Claude Code",
@@ -302,6 +457,28 @@ pub const DRIVERS: [ProviderDescriptor; 3] = [
         multi_instance: true,
         model_prefixes: &[],
         fields: CLAUDE_FIELDS,
+        env: true,
+        modes: ALL_MODES,
+    },
+    ProviderDescriptor {
+        kind: DriverKind::Codex,
+        label: "Codex",
+        description: "OpenAI Codex CLI over app-server JSON-RPC with isolated shadow homes.",
+        featured: true,
+        multi_instance: true,
+        model_prefixes: &["gpt-", "o1", "o3", "o4", "codex-"],
+        fields: CODEX_FIELDS,
+        env: true,
+        modes: ALL_MODES,
+    },
+    ProviderDescriptor {
+        kind: DriverKind::OpenCode,
+        label: "OpenCode",
+        description: "OpenCode server (`opencode serve`) over HTTP API with local secret auth.",
+        featured: false,
+        multi_instance: true,
+        model_prefixes: &[],
+        fields: OPENCODE_FIELDS,
         env: true,
         modes: ALL_MODES,
     },

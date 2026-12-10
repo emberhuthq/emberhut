@@ -664,7 +664,7 @@ mod processes {
     #[tokio::test]
     async fn only_the_given_environment_reaches_it() {
         let script = r#"read l; printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"env":"%s|%s"}}\n' "$ONLY" "$HOME"; read l; exit 0"#;
-        let spawn = sh(script).only_env(vec![
+        let spawn = sh(script).exact_env(vec![
             ("ONLY".to_owned(), "this".to_owned()),
             ("PATH".to_owned(), std::env::var("PATH").unwrap_or_default()),
         ]);

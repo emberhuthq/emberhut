@@ -8,6 +8,10 @@
 
 use std::collections::BTreeMap;
 
+use super::compaction::{
+    IdleCompactionMode, MAX_AUTO_COMPACT_WINDOW, MAX_IDLE_TIMEOUT_MINUTES, MIN_AUTO_COMPACT_WINDOW,
+    MIN_IDLE_TIMEOUT_MINUTES,
+};
 use super::modes::RuntimeMode;
 use super::schema::{Control, FieldSpec, descriptor};
 use super::secrets::{
@@ -191,11 +195,37 @@ impl ProviderRecord {
         let text = |v: &Option<String>| v.clone().map(ConfigValue::Text);
         let list = |v: &Vec<String>| (!v.is_empty()).then(|| ConfigValue::List(v.clone()));
         match (&self.driver, key) {
-            (DriverKind::Claude | DriverKind::Acp, "command") => text(&self.command),
-            (DriverKind::Claude | DriverKind::Acp, "args") => list(&self.args),
+            (
+                DriverKind::Claude | DriverKind::Acp | DriverKind::Codex | DriverKind::OpenCode,
+                "command",
+            ) => text(&self.command),
+            (
+                DriverKind::Claude | DriverKind::Acp | DriverKind::Codex | DriverKind::OpenCode,
+                "args",
+            ) => list(&self.args),
             (DriverKind::Claude, "configDir") => text(&self.config_dir),
             (DriverKind::Claude, "email") => text(&self.email),
-            (DriverKind::Acp, "models") => list(&self.acp_models),
+            (DriverKind::Claude, "idleTimeoutMinutes") => self
+                .compaction
+                .as_ref()
+                .and_then(|c| c.idle_timeout_minutes)
+                .map(|m| ConfigValue::Text(m.to_string())),
+            (DriverKind::Claude, "autoCompactWindow") => self
+                .compaction
+                .as_ref()
+                .and_then(|c| c.auto_compact_window)
+                .map(|w| ConfigValue::Text(w.to_string())),
+            (DriverKind::Claude, "idleCompaction") => self
+                .compaction
+                .as_ref()
+                .and_then(|c| c.idle_compaction)
+                .map(|m| ConfigValue::Text(m.word().to_owned())),
+            (DriverKind::Acp | DriverKind::Codex | DriverKind::OpenCode, "models") => {
+                list(&self.acp_models)
+            }
+            (DriverKind::Codex, "codexHome") => text(&self.codex_home),
+            (DriverKind::Codex, "shadowHome") => text(&self.shadow_home),
+            (DriverKind::OpenCode, "serverUrl") => text(&self.server_url),
             (DriverKind::Http, "endpoint") => Some(ConfigValue::Text(
                 match self.endpoint.unwrap_or_default() {
                     HttpEndpoint::Api => "api",
@@ -230,6 +260,11 @@ impl ProviderRecord {
             && let Some(k) = &self.key_file
         {
             out.insert("apiKey".to_owned(), k.clone());
+        }
+        if self.driver == DriverKind::OpenCode
+            && let Some(k) = &self.server_password_key
+        {
+            out.insert("serverPassword".to_owned(), k.clone());
         }
         out
     }
@@ -365,26 +400,28 @@ impl ProviderRecord {
         }
         let opt = || (!text.is_empty()).then(|| text.clone());
         if let Control::Select(choices) = field.control
+            && (!text.is_empty() || field.required)
             && !choices.iter().any(|c| c.value == text)
         {
             return Err(field_err(key, "not one of its choices"));
         }
         match (&self.driver, key) {
-            (DriverKind::Claude | DriverKind::Acp, "command") => self.command = opt(),
-            (DriverKind::Claude | DriverKind::Acp, "args") => self.args = list,
-            (DriverKind::Claude, "configDir") => self.config_dir = opt(),
-            (DriverKind::Claude, "email") => self.email = opt(),
-            (DriverKind::Acp, "models") => {
-                let mut models: Vec<String> = Vec::new();
-                for m in list.iter().map(|m| m.trim()).filter(|m| !m.is_empty()) {
-                    if m.chars().any(char::is_whitespace) {
-                        return Err(field_err(key, "model ids have no spaces"));
-                    }
-                    if !models.iter().any(|x| x == m) {
-                        models.push(m.to_owned());
-                    }
-                }
-                self.acp_models = models;
+            (
+                DriverKind::Claude | DriverKind::Acp | DriverKind::Codex | DriverKind::OpenCode,
+                "command",
+            ) => self.command = opt(),
+            (
+                DriverKind::Claude | DriverKind::Acp | DriverKind::Codex | DriverKind::OpenCode,
+                "args",
+            ) => self.args = list,
+            (DriverKind::Claude, _) => self.set_claude_field(key, opt())?,
+            (DriverKind::Acp | DriverKind::Codex | DriverKind::OpenCode, "models") => {
+                self.acp_models = parse_models(key, &list)?;
+            }
+            (DriverKind::Codex, "codexHome") => self.codex_home = opt(),
+            (DriverKind::Codex, "shadowHome") => self.shadow_home = opt(),
+            (DriverKind::OpenCode, "serverUrl" | "serverPassword") => {
+                self.set_opencode_field(key, &text, ops)?;
             }
             (DriverKind::Http, "endpoint") => {
                 self.endpoint = Some(if text == "bedrock" {
@@ -407,18 +444,138 @@ impl ProviderRecord {
                     .key_file
                     .clone()
                     .unwrap_or_else(|| secret_key(&self.id, key));
-                if text.is_empty() {
-                    if self.key_file.take().is_some() {
-                        ops.push(SecretOp::Remove(store_key));
-                    }
-                } else {
-                    self.key_file = Some(store_key.clone());
-                    ops.push(SecretOp::Put(store_key, text));
-                }
+                set_secret_field(&mut self.key_file, &store_key, &text, ops);
             }
             _ => return Err(WriteError::UnknownField(key.to_owned())),
         }
         Ok(())
+    }
+
+    fn set_claude_field(&mut self, key: &str, value: Option<String>) -> Result<(), WriteError> {
+        match key {
+            "configDir" => self.config_dir = value,
+            "email" => self.email = value,
+            "idleTimeoutMinutes" => {
+                let mut policy = self.compaction.take().unwrap_or_default();
+                policy.idle_timeout_minutes = match value {
+                    None => None,
+                    Some(raw) => {
+                        let mins: u32 = raw
+                            .parse()
+                            .map_err(|_| field_err(key, "a whole number of minutes"))?;
+                        if !(MIN_IDLE_TIMEOUT_MINUTES..=MAX_IDLE_TIMEOUT_MINUTES).contains(&mins) {
+                            return Err(field_err(
+                                key,
+                                format!(
+                                    "between {MIN_IDLE_TIMEOUT_MINUTES} and {MAX_IDLE_TIMEOUT_MINUTES} minutes"
+                                ),
+                            ));
+                        }
+                        Some(mins)
+                    }
+                };
+                self.compaction = (!policy.is_empty()).then_some(policy);
+            }
+            "autoCompactWindow" => {
+                let mut policy = self.compaction.take().unwrap_or_default();
+                policy.auto_compact_window = match value {
+                    None => None,
+                    Some(raw) => {
+                        let tokens: u32 = raw
+                            .parse()
+                            .map_err(|_| field_err(key, "a whole number of tokens"))?;
+                        if !(MIN_AUTO_COMPACT_WINDOW..=MAX_AUTO_COMPACT_WINDOW).contains(&tokens) {
+                            return Err(field_err(
+                                key,
+                                format!(
+                                    "between {MIN_AUTO_COMPACT_WINDOW} and {MAX_AUTO_COMPACT_WINDOW} tokens"
+                                ),
+                            ));
+                        }
+                        Some(tokens)
+                    }
+                };
+                self.compaction = (!policy.is_empty()).then_some(policy);
+            }
+            "idleCompaction" => {
+                let mut policy = self.compaction.take().unwrap_or_default();
+                policy.idle_compaction = match value {
+                    None => None,
+                    Some(raw) => match IdleCompactionMode::parse(&raw) {
+                        Some(IdleCompactionMode::Default) => None,
+                        Some(mode) => Some(mode),
+                        None => return Err(field_err(key, "not one of its choices")),
+                    },
+                };
+                self.compaction = (!policy.is_empty()).then_some(policy);
+            }
+            _ => return Err(WriteError::UnknownField(key.to_owned())),
+        }
+        Ok(())
+    }
+
+    fn set_opencode_field(
+        &mut self,
+        key: &str,
+        text: &str,
+        ops: &mut Vec<SecretOp>,
+    ) -> Result<(), WriteError> {
+        match key {
+            "serverUrl" => {
+                if text.is_empty() {
+                    self.server_url = None;
+                } else {
+                    let parsed =
+                        url::Url::parse(text).map_err(|_| field_err(key, "an http(s) address"))?;
+                    if !matches!(parsed.scheme(), "http" | "https")
+                        || parsed.host_str().is_none_or(str::is_empty)
+                        || !parsed.username().is_empty()
+                        || parsed.password().is_some()
+                    {
+                        return Err(field_err(key, "an http(s) address without credentials"));
+                    }
+                    self.server_url = Some(text.to_owned());
+                }
+            }
+            "serverPassword" => {
+                let store_key = self
+                    .server_password_key
+                    .clone()
+                    .unwrap_or_else(|| secret_key(&self.id, key));
+                set_secret_field(&mut self.server_password_key, &store_key, text, ops);
+            }
+            _ => return Err(WriteError::UnknownField(key.to_owned())),
+        }
+        Ok(())
+    }
+}
+
+fn parse_models(key: &str, list: &[String]) -> Result<Vec<String>, WriteError> {
+    let mut models: Vec<String> = Vec::new();
+    for m in list.iter().map(|m| m.trim()).filter(|m| !m.is_empty()) {
+        if m.chars().any(char::is_whitespace) {
+            return Err(field_err(key, "model ids have no spaces"));
+        }
+        if !models.iter().any(|x| x == m) {
+            models.push(m.to_owned());
+        }
+    }
+    Ok(models)
+}
+
+fn set_secret_field(
+    slot: &mut Option<String>,
+    store_key: &str,
+    text: &str,
+    ops: &mut Vec<SecretOp>,
+) {
+    if text.is_empty() {
+        if slot.take().is_some() {
+            ops.push(SecretOp::Remove(store_key.to_owned()));
+        }
+    } else {
+        *slot = Some(store_key.to_owned());
+        ops.push(SecretOp::Put(store_key.to_owned(), text.to_owned()));
     }
 }
 
@@ -675,5 +832,82 @@ mod tests {
             })
             .unwrap();
         assert_eq!(n.modes, []);
+    }
+
+    #[test]
+    fn claude_compaction_codex_and_opencode_fields_validate_and_persist() {
+        let claude = ProviderRecord::new(id("c"), DriverKind::Claude, "C");
+        let (c, _) = claude
+            .plan_write(&ProviderWrite {
+                config: Some(config(&[
+                    ("idleTimeoutMinutes", text("30")),
+                    ("autoCompactWindow", text("350000")),
+                    ("idleCompaction", text("before-cache-expires")),
+                ])),
+                ..ProviderWrite::default()
+            })
+            .unwrap();
+        let comp = c.compaction.as_ref().unwrap();
+        assert_eq!(comp.idle_timeout_minutes, Some(30));
+        assert_eq!(comp.auto_compact_window, Some(350_000));
+        assert_eq!(
+            comp.idle_compaction,
+            Some(IdleCompactionMode::BeforeCacheExpires)
+        );
+        assert!(
+            claude
+                .plan_write(&ProviderWrite {
+                    config: Some(config(&[("autoCompactWindow", text("50000"))])),
+                    ..ProviderWrite::default()
+                })
+                .is_err()
+        );
+
+        let (codex, _) = ProviderRecord::create(
+            id("codex-work"),
+            DriverKind::Codex,
+            &ProviderWrite {
+                label: Some("Codex Work".to_owned()),
+                config: Some(config(&[
+                    ("codexHome", text("/tmp/codex-shared")),
+                    ("shadowHome", text("/tmp/codex-shadow")),
+                    ("models", ConfigValue::List(vec!["gpt-5.4".to_owned()])),
+                ])),
+                ..ProviderWrite::default()
+            },
+            &[],
+        )
+        .unwrap();
+        assert_eq!(codex.codex_home.as_deref(), Some("/tmp/codex-shared"));
+        assert_eq!(codex.shadow_home.as_deref(), Some("/tmp/codex-shadow"));
+        assert_eq!(codex.acp_models, ["gpt-5.4"]);
+
+        let (oc, ops) = ProviderRecord::create(
+            id("oc"),
+            DriverKind::OpenCode,
+            &ProviderWrite {
+                label: Some("OpenCode".to_owned()),
+                config: Some(config(&[
+                    ("serverUrl", text("http://127.0.0.1:4096")),
+                    ("serverPassword", text("opencode-pass-1234")),
+                ])),
+                ..ProviderWrite::default()
+            },
+            &[],
+        )
+        .unwrap();
+        assert_eq!(oc.server_url.as_deref(), Some("http://127.0.0.1:4096"));
+        assert_eq!(
+            oc.server_password_key.as_deref(),
+            Some("provider.oc.serverPassword")
+        );
+        assert_eq!(
+            ops,
+            [SecretOp::Put(
+                "provider.oc.serverPassword".to_owned(),
+                "opencode-pass-1234".to_owned()
+            )]
+        );
+        assert!(!oc.config_values().contains_key("serverPassword"));
     }
 }

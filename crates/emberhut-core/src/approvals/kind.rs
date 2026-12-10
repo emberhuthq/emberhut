@@ -4,7 +4,7 @@ use crate::wire::wire_enum;
 
 wire_enum! {
     /// The kind of action an approval is for. The first six are configurable per agent; the
-    /// last five are the fixed core ([`ActionKind::is_fixed_core`]), always the owner's.
+    /// last six are the fixed core ([`ActionKind::is_fixed_core`]), always the owner's.
     pub enum ActionKind {
         /// Publishing: a social post, a comment, a public page.
         Post = "post",
@@ -28,6 +28,8 @@ wire_enum! {
         AccountSecurity = "account_security",
         /// Anything said or sent in the owner's name.
         AsOwner = "as_owner",
+        /// Installing or updating a third-party agent binary or package on a runner.
+        InstallAgent = "install_agent",
     }
 }
 
@@ -37,7 +39,12 @@ impl ActionKind {
     pub const fn is_fixed_core(self) -> bool {
         matches!(
             self,
-            Self::Payment | Self::Credential | Self::Secret | Self::AccountSecurity | Self::AsOwner
+            Self::Payment
+                | Self::Credential
+                | Self::Secret
+                | Self::AccountSecurity
+                | Self::AsOwner
+                | Self::InstallAgent
         )
     }
 }
@@ -61,7 +68,8 @@ mod tests {
                 "credential",
                 "secret",
                 "account_security",
-                "as_owner"
+                "as_owner",
+                "install_agent"
             ]
         );
         for kind in ActionKind::ALL {
@@ -83,7 +91,8 @@ mod tests {
                 "credential",
                 "secret",
                 "account_security",
-                "as_owner"
+                "as_owner",
+                "install_agent"
             ]
         );
     }

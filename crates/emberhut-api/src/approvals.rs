@@ -28,7 +28,7 @@ use crate::time::Timestamp;
 pub const APPROVALS_EVENT: &str = "approvals";
 
 open_enum! {
-    /// What an approval is for. The last five are the fixed core: always the owner's.
+    /// What an approval is for. The last six are the fixed core: always the owner's.
     pub enum ActionKind {
         /// Publishing: a post, a comment, a public page.
         Post = "post",
@@ -53,6 +53,8 @@ open_enum! {
         AccountSecurity = "account_security",
         /// Anything said or sent in the owner's name.
         AsOwner = "as_owner",
+        /// Installing or updating a third-party agent binary or package on a runner.
+        InstallAgent = "install_agent",
     }
 }
 
@@ -62,7 +64,12 @@ impl ActionKind {
     pub fn is_fixed_core(&self) -> bool {
         matches!(
             self,
-            Self::Payment | Self::Credential | Self::Secret | Self::AccountSecurity | Self::AsOwner
+            Self::Payment
+                | Self::Credential
+                | Self::Secret
+                | Self::AccountSecurity
+                | Self::AsOwner
+                | Self::InstallAgent
         )
     }
 }
@@ -382,6 +389,7 @@ mod tests {
     #[test]
     fn the_fixed_core() {
         assert!(ActionKind::AsOwner.is_fixed_core());
+        assert!(ActionKind::InstallAgent.is_fixed_core());
         assert!(!ActionKind::Post.is_fixed_core());
         assert!(!ActionKind::from("refund").is_fixed_core());
     }

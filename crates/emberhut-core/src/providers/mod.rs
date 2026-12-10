@@ -18,15 +18,22 @@ use std::fmt;
 
 use jiff::Timestamp;
 
+pub mod compaction;
 pub mod models;
 pub mod modes;
+pub mod registry;
 pub mod schema;
 pub mod secrets;
 pub mod write;
 
+pub use compaction::{CompactionPolicy, IdleCompactionMode};
 pub use modes::{ModePolicy, ModeRefusal, ModeScope, RuntimeMode};
+pub use registry::{
+    DEFAULT_REGISTRY_URL, REGISTRY_CDN_HOST, RegistryAgent, RegistryDistributionKind,
+    RegistryIntegrity, RegistryManifest, RegistryPin, ResolvedDistribution, SandboxMode,
+};
 pub use schema::{Control, DRIVERS, FieldScope, FieldSpec, ProviderDescriptor, descriptor};
-pub use secrets::{EnvEntry, EnvRefusal, SecretOp, SecretStore};
+pub use secrets::{EnvEntry, EnvRefusal, SecretOp, SecretStore, build_minimal_env};
 pub use write::{ConfigValue, EnvWrite, ProviderWrite, WriteError};
 
 /// An instance's id: a letter or digit, then up to 63 letters, digits, `-` and `_`. Account ids
@@ -98,6 +105,10 @@ pub enum DriverKind {
     Claude,
     /// An agent spoken to over the Agent Client Protocol on stdio.
     Acp,
+    /// `OpenAI` Codex CLI (`codex app-server`), with optional shadow home isolation.
+    Codex,
+    /// `OpenCode` HTTP server (`opencode serve` or external URL).
+    OpenCode,
     /// Claude Code paid per token: an API key, or AWS Bedrock.
     Http,
     /// A kind this version doesn't know, as written.
@@ -111,6 +122,8 @@ impl DriverKind {
         match self {
             Self::Claude => "claude",
             Self::Acp => "acp",
+            Self::Codex => "codex",
+            Self::OpenCode => "opencode",
             Self::Http => "http",
             Self::Other(w) => w,
         }
@@ -128,6 +141,8 @@ impl From<String> for DriverKind {
         match w.as_str() {
             "claude" => Self::Claude,
             "acp" => Self::Acp,
+            "codex" => Self::Codex,
+            "opencode" => Self::OpenCode,
             "http" => Self::Http,
             _ => Self::Other(w),
         }
@@ -152,26 +167,96 @@ impl fmt::Display for DriverKind {
     }
 }
 
-/// The driver that runs `model`: an ACP agent when an enabled ACP instance lists the model, or
-/// its id is in the ACP driver's families; Claude Code otherwise. A `[1m]`-style ending is not
-/// part of the id. This is the one place a model id is matched to a driver.
+/// The driver that runs `model`: an enabled instance (`acp`, `codex`, `opencode`) that lists
+/// the model, else an ACP agent when the model matches its driver's families, else Codex when an
+/// enabled Codex instance exists and the model matches Codex families; Claude Code otherwise. A
+/// `[1m]`-style ending is not part of the id.
 #[must_use]
 pub fn driver_for_model<'a>(
     model: &str,
     instances: impl IntoIterator<Item = &'a ProviderRecord>,
 ) -> DriverKind {
     let id = model.split('[').next().unwrap_or(model);
-    let listed = instances.into_iter().any(|i| {
-        i.driver == DriverKind::Acp
-            && i.enabled
+    let collected: Vec<&ProviderRecord> = instances.into_iter().collect();
+    if let Some(found) = collected.iter().copied().find(|i| {
+        i.enabled
+            && matches!(
+                i.driver,
+                DriverKind::Acp | DriverKind::Codex | DriverKind::OpenCode
+            )
             && i.acp_models.iter().any(|m| m == model || m == id)
-    });
-    let family = descriptor(&DriverKind::Acp)
+    }) {
+        return found.driver.clone();
+    }
+    let acp_family = descriptor(&DriverKind::Acp)
         .is_some_and(|d| d.model_prefixes.iter().any(|p| id.starts_with(p)));
-    if listed || family {
-        DriverKind::Acp
+    if acp_family {
+        return DriverKind::Acp;
+    }
+    let has_codex = collected
+        .iter()
+        .any(|i| i.enabled && i.driver == DriverKind::Codex);
+    let codex_family = has_codex
+        && descriptor(&DriverKind::Codex)
+            .is_some_and(|d| d.model_prefixes.iter().any(|p| id.starts_with(p)));
+    if codex_family {
+        DriverKind::Codex
     } else {
         DriverKind::Claude
+    }
+}
+
+/// The enabled non-Claude instance that runs `model`, if any.
+#[must_use]
+pub fn instance_for_model<'a>(
+    model: &str,
+    instances: &'a [ProviderRecord],
+    default_acp: &str,
+) -> Option<&'a ProviderRecord> {
+    let id = model.split('[').next().unwrap_or(model);
+    if let Some(listed) = instances.iter().find(|i| {
+        i.enabled
+            && matches!(
+                i.driver,
+                DriverKind::Acp | DriverKind::Codex | DriverKind::OpenCode
+            )
+            && i.acp_models.iter().any(|m| m == model || m == id)
+    }) {
+        return Some(listed);
+    }
+    if let Some(acp) = acp_instance_for_model(model, instances, default_acp) {
+        return Some(acp);
+    }
+    let codex_family = descriptor(&DriverKind::Codex)
+        .is_some_and(|d| d.model_prefixes.iter().any(|p| id.starts_with(p)));
+    if codex_family {
+        return instances
+            .iter()
+            .find(|i| i.enabled && i.driver == DriverKind::Codex);
+    }
+    None
+}
+
+/// Stable continuation family key for transcript/resume compatibility across pool members.
+#[must_use]
+pub fn continuation_family(record: &ProviderRecord) -> String {
+    match &record.driver {
+        DriverKind::Codex => {
+            format!(
+                "codex:{}",
+                record.codex_home.as_deref().unwrap_or("~/.codex")
+            )
+        }
+        DriverKind::Claude | DriverKind::Http => format!(
+            "claude:{}",
+            record.config_dir.as_deref().unwrap_or("~/.claude")
+        ),
+        DriverKind::OpenCode => format!(
+            "opencode:{}",
+            record.server_url.as_deref().unwrap_or("local")
+        ),
+        DriverKind::Acp => format!("acp:{}", record.id),
+        DriverKind::Other(w) => format!("{w}:{}", record.id),
     }
 }
 
@@ -381,13 +466,49 @@ pub struct ProviderRecord {
         serde(default, skip_serializing_if = "BTreeMap::is_empty")
     )]
     pub model_map: BTreeMap<String, String>,
-    /// `acp`: models its agent runs beyond its driver's families.
+    /// `acp` / `codex` / `opencode`: models its agent runs beyond its driver's families.
     #[cfg_attr(
         feature = "serde",
         serde(default, skip_serializing_if = "Vec::is_empty")
     )]
     pub acp_models: Vec<String>,
-    /// `claude` and `acp`: the program (none: the driver's own, found on the device).
+    /// `codex`: shared `CODEX_HOME` directory (none: `~/.codex`).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub codex_home: Option<String>,
+    /// `codex`: account-specific shadow home directory keeping auth separate while symlinking shared state.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub shadow_home: Option<String>,
+    /// `opencode`: optional running server base URL (none: runner spawns `opencode serve`).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub server_url: Option<String>,
+    /// `opencode`: key in the device secret store for `OPENCODE_SERVER_PASSWORD`.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub server_password_key: Option<String>,
+    /// `claude`: per-instance idle timeout and auto-compaction settings.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub compaction: Option<CompactionPolicy>,
+    /// `acp`: ACP Registry provenance, pinned version, checksum, and sandbox policy.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub registry: Option<RegistryPin>,
+    /// `claude`, `acp`, `codex`, `opencode`: the program (none: the driver's own, found on the device).
     #[cfg_attr(
         feature = "serde",
         serde(default, skip_serializing_if = "Option::is_none")
@@ -459,6 +580,12 @@ impl ProviderRecord {
             region: None,
             model_map: BTreeMap::new(),
             acp_models: Vec::new(),
+            codex_home: None,
+            shadow_home: None,
+            server_url: None,
+            server_password_key: None,
+            compaction: None,
+            registry: None,
             command: None,
             args: Vec::new(),
             env: Vec::new(),

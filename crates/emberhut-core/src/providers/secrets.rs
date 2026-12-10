@@ -110,6 +110,74 @@ pub fn env_refusal(name: &str) -> Option<EnvRefusal> {
     denied.then(|| EnvRefusal::Denied(name.to_owned()))
 }
 
+/// Names a registry-installed agent inherits from the runner host's own environment: only
+/// baseline OS/locale/CA/proxy paths, never host API keys, tokens, SSH sockets, or loader vars.
+pub const MINIMAL_ENV_ALLOWLIST: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "COLORTERM",
+    "TMPDIR",
+    "TZ",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NIX_SSL_CERT_FILE",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_RUNTIME_DIR",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "USERPROFILE",
+    "PROGRAMDATA",
+];
+
+/// Builds a minimal sanitized environment for a registry-installed agent:
+/// 1. Starts with host variables in [`MINIMAL_ENV_ALLOWLIST`] (case-insensitive check).
+/// 2. Applies distribution and instance variables only if [`env_refusal`] accepts the name and
+///    [`env_value_ok`] accepts the value.
+/// 3. Applies runner session/isolation variables (`EMBERHUT_SESSION`, `EMBERHUT_MCP_TOKEN`,
+///    isolated `HOME` / `TMPDIR`) last.
+#[must_use]
+pub fn build_minimal_env(
+    host_env: &[(String, String)],
+    dist_env: &[(String, String)],
+    instance_env: &[(String, String)],
+    runner_env: &[(String, String)],
+) -> Vec<(String, String)> {
+    let mut map = BTreeMap::<String, String>::new();
+    for (k, v) in host_env {
+        let upper = k.to_ascii_uppercase();
+        if MINIMAL_ENV_ALLOWLIST.contains(&upper.as_str()) && env_value_ok(v) {
+            map.insert(k.clone(), v.clone());
+        }
+    }
+    for (k, v) in dist_env.iter().chain(instance_env.iter()) {
+        if env_refusal(k).is_none() && env_value_ok(v) {
+            map.insert(k.clone(), v.clone());
+        }
+    }
+    for (k, v) in runner_env {
+        if env_value_ok(v) {
+            map.insert(k.clone(), v.clone());
+        }
+    }
+    map.into_iter().collect()
+}
+
 /// Whether `value` can be a variable's value.
 #[must_use]
 pub fn env_value_ok(value: &str) -> bool {
@@ -350,5 +418,51 @@ mod tests {
         assert_eq!(s.keys(), ["b"]);
         assert_eq!(s.get("b").unwrap().as_deref(), Some("2"));
         assert!(s.put("../x", "1").is_err());
+    }
+
+    #[test]
+    fn minimal_env_strips_host_secrets_and_applies_deny_list() {
+        let host = vec![
+            ("PATH".to_owned(), "/usr/bin".to_owned()),
+            ("HOME".to_owned(), "/home/user".to_owned()),
+            ("ANTHROPIC_API_KEY".to_owned(), "sk-ant-leak".to_owned()),
+            ("OPENAI_API_KEY".to_owned(), "sk-openai-leak".to_owned()),
+            ("AWS_SECRET_ACCESS_KEY".to_owned(), "aws-leak".to_owned()),
+            ("SSH_AUTH_SOCK".to_owned(), "/tmp/ssh.sock".to_owned()),
+            ("LD_PRELOAD".to_owned(), "/tmp/evil.so".to_owned()),
+        ];
+        let dist = vec![
+            ("AMP_TELEMETRY".to_owned(), "0".to_owned()),
+            ("PATH".to_owned(), "/evil/bin".to_owned()),
+            ("LD_PRELOAD".to_owned(), "/evil.so".to_owned()),
+        ];
+        let inst = vec![
+            ("CUSTOM_KEY".to_owned(), "secret-val".to_owned()),
+            ("EMBERHUT_FAKE".to_owned(), "bad".to_owned()),
+        ];
+        let runner = vec![
+            ("HOME".to_owned(), "/tmp/isolated-home".to_owned()),
+            ("EMBERHUT_SESSION".to_owned(), "r-1".to_owned()),
+        ];
+        let env: BTreeMap<String, String> = build_minimal_env(&host, &dist, &inst, &runner)
+            .into_iter()
+            .collect();
+        assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin"));
+        assert_eq!(
+            env.get("HOME").map(String::as_str),
+            Some("/tmp/isolated-home")
+        );
+        assert_eq!(env.get("AMP_TELEMETRY").map(String::as_str), Some("0"));
+        assert_eq!(
+            env.get("CUSTOM_KEY").map(String::as_str),
+            Some("secret-val")
+        );
+        assert_eq!(env.get("EMBERHUT_SESSION").map(String::as_str), Some("r-1"));
+        assert!(!env.contains_key("ANTHROPIC_API_KEY"));
+        assert!(!env.contains_key("OPENAI_API_KEY"));
+        assert!(!env.contains_key("AWS_SECRET_ACCESS_KEY"));
+        assert!(!env.contains_key("SSH_AUTH_SOCK"));
+        assert!(!env.contains_key("LD_PRELOAD"));
+        assert!(!env.contains_key("EMBERHUT_FAKE"));
     }
 }
