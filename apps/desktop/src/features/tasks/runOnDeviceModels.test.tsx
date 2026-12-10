@@ -34,8 +34,8 @@ describe("Run on device models", () => {
       within(list)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["Device default", "Claude Opus 4.5", "Claude Sonnet 4.5", "Claude Haiku 4.5", "Gemini 2.5 Pro", "Gemini 2.5 Flash"]);
-    fireEvent.click(within(list).getByRole("option", { name: "Gemini 2.5 Pro" }));
+    ).toEqual(["Device default", "Claude Opus 5.5", "Claude Sonnet 5.5", "Claude Haiku 5.5", "Gemini 4 Neon", "Gemini 4 Carbon"]);
+    fireEvent.click(within(list).getByRole("option", { name: "Gemini 4 Neon" }));
     const levels = screen.getByRole("radiogroup", { name: "Thinking level" });
     expect(
       within(levels)

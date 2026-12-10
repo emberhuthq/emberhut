@@ -193,7 +193,7 @@ export function previewProvidersPage(now = Date.now()): ProvidersPage {
         accent: hue(4),
         order: null,
         health: { ...health, version: "agy 1.5.22", authDetail: "oauth-personal" },
-        config: { command: "agy", args: ["acp", "--sandbox"], models: ["gemini-2.5-flash"] },
+        config: { command: "agy", args: ["acp", "--sandbox"], models: ["gemini-4-carbon"] },
         env: [
           { name: "GEMINI_API_KEY", sensitive: true, secret: { set: true, hint: "AIza••••" } },
           { name: "AGY_LOG", sensitive: false, value: "warn" },
@@ -215,7 +215,7 @@ export function previewProvidersPage(now = Date.now()): ProvidersPage {
 }
 
 const claudeModels = (): PickerModel[] =>
-  ["Opus 4.5", "Sonnet 4.5", "Haiku 4.5"].map((short, i) => ({
+  ["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"].map((short, i) => ({
     id: `claude-${lower(short)}`,
     name: `Claude ${short}`,
     shortName: short,
@@ -275,13 +275,13 @@ export function previewPickerPage(): PickerPage {
         available: true,
         models: [
           {
-            id: "gemini-2.5-pro",
-            name: "Gemini 2.5 Pro",
-            shortName: "2.5 Pro",
+            id: "gemini-4-neon",
+            name: "Gemini 4 Neon",
+            shortName: "4 Neon",
             isDefault: true,
             options: [{ kind: "select", id: "effort", label: "Thinking level", role: "reasoning", choices: thinking, default: "medium" }],
           },
-          { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", shortName: "2.5 Flash", isDefault: false },
+          { id: "gemini-4-carbon", name: "Gemini 4 Carbon", shortName: "4 Carbon", isDefault: false },
         ],
         modes: modes(2, ["supervised", "auto-edits", "full"]),
       },
@@ -293,10 +293,10 @@ export function previewPickerPage(): PickerPage {
       }),
     ],
     favorites: [
-      { instanceId: "primary", model: "claude-opus-4-5" },
-      { instanceId: "acp", model: "gemini-2.5-pro" },
+      { instanceId: "primary", model: "claude-opus-5-5" },
+      { instanceId: "acp", model: "gemini-4-neon" },
     ],
-    selection: { instanceId: "primary", model: "claude-sonnet-4-5", options: [{ id: "effort", value: "high" }], mode: "auto" },
+    selection: { instanceId: "primary", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }], mode: "auto" },
     ceiling: "auto",
   };
 }

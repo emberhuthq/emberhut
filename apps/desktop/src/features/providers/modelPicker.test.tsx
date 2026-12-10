@@ -51,7 +51,7 @@ describe("composer chip", () => {
   it("shows the selected instance's badge, the model's short name and its effort", async () => {
     renderCapsule(pickerClient(), false);
     const chip = screen.getByTestId("room-runtime-capsule");
-    await waitFor(() => expect(chip).toHaveTextContent("Sonnet 4.5 · High"));
+    await waitFor(() => expect(chip).toHaveTextContent("Sonnet 5.5 · High"));
     expect(within(chip).getByTestId("provider-badge")).toHaveTextContent("PC");
   });
 
@@ -84,7 +84,7 @@ describe("model picker", () => {
     expect(within(tabs[4]!).getByTestId("provider-badge").style.backgroundColor).toBe("");
 
     const options = within(picker).getAllByRole("option");
-    expect(options.map((o) => o.textContent)).toEqual(["Claude Opus 4.5Ctrl+1", "Claude Sonnet 4.5Ctrl+2", "Claude Haiku 4.5Ctrl+3"]);
+    expect(options.map((o) => o.textContent)).toEqual(["Claude Opus 5.5Ctrl+1", "Claude Sonnet 5.5Ctrl+2", "Claude Haiku 5.5Ctrl+3"]);
     expect(options[1]).toHaveAttribute("aria-selected", "true");
 
     const effort = within(screen.getByTestId("model-options")).getByRole("radiogroup", { name: "Effort" });
@@ -106,11 +106,11 @@ describe("model picker", () => {
   it("writes the room's selection when a model, an effort or a mode is picked", async () => {
     const client = pickerClient();
     renderCapsule(client);
-    fireEvent.click(await screen.findByRole("option", { name: /Claude Opus 4.5/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Claude Opus 5.5/ }));
     await waitFor(() =>
       expect(lastSelection(client)).toEqual({
         instanceId: "primary",
-        model: "claude-opus-4-5",
+        model: "claude-opus-5-5",
         options: [{ id: "effort", value: "high" }],
         mode: "auto",
       }),
@@ -128,7 +128,7 @@ describe("model picker", () => {
     const client = pickerClient();
     renderCapsule(client);
     fireEvent.click(await screen.findByRole("tab", { name: "Gemini (agy) · Home (PC)" }));
-    fireEvent.mouseEnter(screen.getByRole("option", { name: /Gemini 2.5 Pro/ }).parentElement!);
+    fireEvent.mouseEnter(screen.getByRole("option", { name: /Gemini 4 Neon/ }).parentElement!);
     const levels = screen.getByRole("radiogroup", { name: "Thinking level" });
     expect(
       within(levels)
@@ -137,8 +137,8 @@ describe("model picker", () => {
     ).toEqual(["Low", "Medium", "High"]);
     expect(within(levels).getByRole("radio", { name: "Medium" })).toHaveAttribute("aria-checked", "true");
 
-    fireEvent.mouseEnter(screen.getByRole("option", { name: /Gemini 2.5 Flash/ }).parentElement!);
-    expect(screen.getByTestId("model-options")).toHaveTextContent("Gemini 2.5 Flash takes no options.");
+    fireEvent.mouseEnter(screen.getByRole("option", { name: /Gemini 4 Carbon/ }).parentElement!);
+    expect(screen.getByTestId("model-options")).toHaveTextContent("Gemini 4 Carbon takes no options.");
 
     fireEvent.click(screen.getByRole("radio", { name: "Auto-accept edits" }));
     await waitFor(() => expect(lastSelection(client)?.mode).toBe("auto-edits"));
@@ -147,11 +147,11 @@ describe("model picker", () => {
   it("picks the visible rows with Ctrl+1 to Ctrl+8 while open (Cmd on a Mac)", async () => {
     const client = pickerClient();
     renderCapsule(client, true, true);
-    expect(await screen.findByRole("option", { name: /Claude Haiku 4.5/ })).toHaveTextContent("⌘3");
+    expect(await screen.findByRole("option", { name: /Claude Haiku 5.5/ })).toHaveTextContent("⌘3");
     fireEvent.keyDown(window, { key: "3", ctrlKey: true });
     expect(client.putPicker).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: "3", metaKey: true });
-    await waitFor(() => expect(lastSelection(client)?.model).toBe("claude-haiku-4-5"));
+    await waitFor(() => expect(lastSelection(client)?.model).toBe("claude-haiku-5-5"));
     fireEvent.keyDown(window, { key: "9", metaKey: true });
     expect(client.putPicker).toHaveBeenCalledTimes(1);
   });
@@ -160,15 +160,15 @@ describe("model picker", () => {
     const client = pickerClient();
     renderCapsule(client);
     fireEvent.change(await screen.findByRole("textbox", { name: "Search models" }), { target: { value: "hai" } });
-    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Claude Haiku 4.5Ctrl+1"]);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Claude Haiku 5.5Ctrl+1"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Star Claude Haiku 4.5" }));
+    fireEvent.click(screen.getByRole("button", { name: "Star Claude Haiku 5.5" }));
     await waitFor(() =>
       expect(client.putPicker).toHaveBeenLastCalledWith(1, {
         favorites: [
-          { instanceId: "primary", model: "claude-opus-4-5" },
-          { instanceId: "acp", model: "gemini-2.5-pro" },
-          { instanceId: "primary", model: "claude-haiku-4-5" },
+          { instanceId: "primary", model: "claude-opus-5-5" },
+          { instanceId: "acp", model: "gemini-4-neon" },
+          { instanceId: "primary", model: "claude-haiku-5-5" },
         ],
       }),
     );
@@ -176,8 +176,8 @@ describe("model picker", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search models" }), { target: { value: "" } });
     fireEvent.click(screen.getByRole("tab", { name: "Favorites" }));
     const rows = screen.getAllByRole("option");
-    expect(rows.map((o) => o.textContent)).toEqual(["PCClaude Opus 4.5Ctrl+1", "GAGemini 2.5 ProCtrl+2", "PCClaude Haiku 4.5Ctrl+3"]);
-    fireEvent.click(screen.getByRole("button", { name: "Unstar Gemini 2.5 Pro" }));
+    expect(rows.map((o) => o.textContent)).toEqual(["PCClaude Opus 5.5Ctrl+1", "GAGemini 4 NeonCtrl+2", "PCClaude Haiku 5.5Ctrl+3"]);
+    fireEvent.click(screen.getByRole("button", { name: "Unstar Gemini 4 Neon" }));
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
   });
 
@@ -209,14 +209,14 @@ describe("picker store", () => {
 
   it("derives the chip, the model list and the reasoning option from the page", () => {
     const page = previewPickerPage();
-    expect(pickedOf(page)).toMatchObject({ instance: { id: "primary" }, model: { shortName: "Sonnet 4.5" }, reasoning: "High" });
+    expect(pickedOf(page)).toMatchObject({ instance: { id: "primary" }, model: { shortName: "Sonnet 5.5" }, reasoning: "High" });
     expect(pickedOf({ ...page, selection: undefined })).toBeNull();
     expect(modelChoices(page).map((m) => m.value)).toEqual([
-      "claude-opus-4-5",
-      "claude-sonnet-4-5",
-      "claude-haiku-4-5",
-      "gemini-2.5-pro",
-      "gemini-2.5-flash",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
+      "gemini-4-neon",
+      "gemini-4-carbon",
     ]);
     expect(modelChoices(page, "MacBook")).toHaveLength(3);
     expect(reasoningOf(page.instances[2]!.models[0])?.label).toBe("Thinking level");
