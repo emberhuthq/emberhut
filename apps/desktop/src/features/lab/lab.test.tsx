@@ -1,0 +1,125 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EmberhutApiClient } from "@/api/client.ts";
+import type { ChatMsg, LabReplay, LabReplayRequest, LabTrace } from "@/api/types.ts";
+import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
+import { SettingsAdvancedPane } from "@/features/settings/SettingsPrivacyUpdatesShortcutsPanes.tsx";
+import { WorkspaceSidebar } from "@/features/shell/WorkspaceSidebar.tsx";
+import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
+import { createWorkspaceStore, readDeveloperMode } from "@/state/workspaceStore.ts";
+import { LabPage } from "./LabPage.tsx";
+import { formatNumber, isUnit, numberLabel, verdictChoices } from "./labFormat.ts";
+import { previewReplay, previewTrace } from "./labPreview.ts";
+import { promptOf } from "./MathReceipt.tsx";
+
+type Store = ReturnType<typeof createWorkspaceStore>;
+
+function renderIn(store: Store, ui: React.ReactNode) {
+  return render(
+    <ThemeProvider>
+      <ToastProvider>
+        <WorkspaceStoreProvider value={store}>{ui}</WorkspaceStoreProvider>
+      </ToastProvider>
+    </ThemeProvider>,
+  );
+}
+
+function liveStore(client: Partial<EmberhutApiClient>): Store {
+  const store = createWorkspaceStore({ demoMode: null });
+  store.setState({ connectionMode: "live", getClient: () => client as unknown as EmberhutApiClient });
+  return store;
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(() => cleanup());
+
+describe("Developer Mode", () => {
+  it("is off by default, shows no Lab, and turning it on in Advanced adds the Lab and persists", () => {
+    expect(readDeveloperMode()).toBe(false);
+    const store = createWorkspaceStore({ demoMode: null });
+    expect(store.getState().developerMode).toBe(false);
+    renderIn(
+      store,
+      <>
+        <WorkspaceSidebar isMac={false} />
+        <SettingsAdvancedPane isMac={false} />
+      </>,
+    );
+    expect(screen.queryByTestId("sidebar-nav-lab")).toBeNull();
+
+    fireEvent.click(screen.getByRole("switch", { name: "Show the Lab" }));
+    expect(store.getState().developerMode).toBe(true);
+    expect(readDeveloperMode()).toBe(true);
+    fireEvent.click(screen.getByTestId("sidebar-nav-lab"));
+    expect(store.getState().route).toEqual({ kind: "lab" });
+
+    // Turning it off leaves the Lab and forgets the choice.
+    fireEvent.click(screen.getByRole("switch", { name: "Show the Lab" }));
+    expect(store.getState().route.kind).not.toBe("lab");
+    expect(screen.queryByTestId("sidebar-nav-lab")).toBeNull();
+    expect(localStorage.getItem("emberhut:developer-mode")).toBeNull();
+  });
+});
+
+describe("Lab", () => {
+  it("lists real receipts with their math and keeps a one-click label", async () => {
+    const trace: LabTrace = previewTrace({});
+    const getLabTrace = vi.fn().mockResolvedValue(trace);
+    const labelLabReceipt = vi.fn().mockResolvedValue({ receiptId: trace.receipts[0]!.id, verdict: "right", at: 1 });
+    renderIn(liveStore({ getLabTrace, labelLabReceipt }), <LabPage />);
+
+    const first = await screen.findByTestId(`lab-receipt-${trace.receipts[0]!.id}`);
+    expect(getLabTrace).toHaveBeenCalledWith({ days: 7, decisions: true }, expect.any(AbortSignal));
+    expect(screen.getByText(`${trace.total} matching · last 7 days`)).toBeInTheDocument();
+    // The newest receipt opens with its numbers.
+    expect(first).toHaveTextContent(/Perceive|Focus|Revision/);
+
+    const right = first.querySelector("button[aria-pressed]") as HTMLButtonElement;
+    fireEvent.click(right);
+    await waitFor(() => expect(labelLabReceipt).toHaveBeenCalledWith({ receiptId: trace.receipts[0]!.id, verdict: "right" }));
+    await waitFor(() => expect(right).toHaveAttribute("aria-pressed", "true"));
+  });
+
+  it("asks the server for anomalies in the Breakage Queue and replays on a slider move", async () => {
+    const getLabTrace = vi.fn().mockImplementation((q: { anomalies?: boolean }) => Promise.resolve(previewTrace(q)));
+    const replayLab = vi.fn().mockImplementation((req: LabReplayRequest) => Promise.resolve<LabReplay>(previewReplay(req)));
+    renderIn(liveStore({ getLabTrace, replayLab }), <LabPage />);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Breakage Queue" }));
+    await waitFor(() => expect(getLabTrace).toHaveBeenCalledWith({ days: 7, anomalies: true, unlabeled: true }, expect.any(AbortSignal)));
+
+    fireEvent.click(screen.getByRole("tab", { name: "7-Day Replay" }));
+    await waitFor(() => expect(replayLab).toHaveBeenCalledWith({ days: 7 }));
+    const tauHigh = await screen.findByRole("slider", { name: "τ high" });
+    await waitFor(() => expect(tauHigh).not.toBeDisabled());
+    fireEvent.change(tauHigh, { target: { value: "0.6" } });
+    await waitFor(() => expect(replayLab).toHaveBeenLastCalledWith(expect.objectContaining({ tauHigh: 0.6, days: 7 })));
+    expect(await screen.findByText(/receipts decided differently/)).toBeInTheDocument();
+  });
+});
+
+describe("Lab formatting", () => {
+  it("names and formats the gates' numbers", () => {
+    expect(numberLabel("posterior:task-12")).toBe("P(task-12)");
+    expect(numberLabel("calibrated_confidence")).toBe("Calibrated confidence");
+    expect(formatNumber({ key: "latency_ms", value: 212.4 })).toBe("212 ms");
+    expect(formatNumber({ key: "mutated_claims", value: 2 })).toBe("2");
+    expect(isUnit({ key: "calibrated_confidence", value: 0.4 })).toBe(true);
+    expect(isUnit({ key: "stickiness_kappa", value: 0.4 })).toBe(false);
+    expect(verdictChoices("focus").map((c) => c.verdict)).not.toContain("wrong_revision");
+    expect(verdictChoices("perceive").map((c) => c.verdict)).not.toContain("wrong_cluster");
+    expect(verdictChoices("revision").map((c) => c.verdict)).toContain("wrong_revision");
+  });
+
+  it("finds the message a reply answered", () => {
+    const chat = [
+      { id: 1, mine: true },
+      { id: 2, mine: false },
+      { id: 3, mine: true },
+      { id: 4, mine: false },
+    ] as ChatMsg[];
+    expect(promptOf(chat, 4)).toBe(3);
+    expect(promptOf(chat, 2)).toBe(1);
+    expect(promptOf(undefined, 4)).toBeNull();
+  });
+});

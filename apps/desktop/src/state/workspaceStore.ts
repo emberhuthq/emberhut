@@ -132,6 +132,28 @@ function writeShowAllSidebarSections(value: boolean): void {
   }
 }
 
+/** Local persistence key for Developer Mode (the Lab and its math receipts); off unless turned on. */
+const DEVELOPER_MODE_KEY = "emberhut:developer-mode";
+
+/** Whether Developer Mode is on (only an explicit `"true"` turns it on). */
+export function readDeveloperMode(): boolean {
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem(DEVELOPER_MODE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function writeDeveloperMode(value: boolean): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (value) localStorage.setItem(DEVELOPER_MODE_KEY, "true");
+    else localStorage.removeItem(DEVELOPER_MODE_KEY);
+  } catch {
+    // Ignore storage unavailability in restricted contexts.
+  }
+}
+
 /** Local persistence key for the sidebar's open (260px) or rail (52px) state. */
 const SIDEBAR_OPEN_KEY = "emberhut:sidebar-open";
 
@@ -205,6 +227,8 @@ export interface WorkspaceState {
   sidebarOpen: boolean;
   sidebarWidth: number;
   showAllSidebarSections: boolean;
+  /** Developer Mode: shows the Lab and the math behind each gate. Off by default. */
+  developerMode: boolean;
   spotlightOpen: boolean;
   runtimePopoverOpen: boolean;
 
@@ -257,6 +281,7 @@ export interface WorkspaceState {
   closeSettings: () => void;
   setSidebarWidth: (width: number) => void;
   setShowAllSidebarSections: (showAll: boolean) => void;
+  setDeveloperMode: (on: boolean) => void;
   setSpotlightOpen: (open: boolean) => void;
   setRuntimePopoverOpen: (open: boolean) => void;
 
@@ -868,6 +893,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       sidebarOpen: readSidebarOpen(),
       sidebarWidth: 244,
       showAllSidebarSections: readShowAllSidebarSections(),
+      developerMode: readDeveloperMode(),
       spotlightOpen: options.demoMode === "spotlight",
       runtimePopoverOpen: false,
 
@@ -932,6 +958,14 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       setShowAllSidebarSections: (showAllSidebarSections) => {
         writeShowAllSidebarSections(showAllSidebarSections);
         set({ showAllSidebarSections });
+      },
+      setDeveloperMode: (developerMode) => {
+        writeDeveloperMode(developerMode);
+        set((s) => ({
+          developerMode,
+          // Leaving Developer Mode leaves the Lab too.
+          ...(!developerMode && s.route.kind === "lab" ? { route: { kind: "room" as const, roomId: s.activeRoom } } : {}),
+        }));
       },
       setSpotlightOpen: (spotlightOpen) => set({ spotlightOpen }),
       setRuntimePopoverOpen: (runtimePopoverOpen) => set({ runtimePopoverOpen }),

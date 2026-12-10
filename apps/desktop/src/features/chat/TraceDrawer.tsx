@@ -1,11 +1,16 @@
+import { Suspense, lazy } from "react";
 import { Drawer } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { TraceStepsList, formatTraceSummary } from "./TraceStepsList.tsx";
+
+// Developer Mode only: the gates' math for the turn, in the Lab's own chunk.
+const LazyMathReceipt = lazy(() => import("@/features/lab/MathReceipt.tsx").then((m) => ({ default: m.MathReceipt })));
 
 /** Slide-over drawer inspecting a message's tool steps, touched files, commands, and exits. */
 export function TraceDrawer() {
   const store = useWorkspaceStoreApi();
   const drawer = useWorkspace((s) => s.traceDrawer);
+  const developerMode = useWorkspace((s) => s.developerMode);
 
   return (
     <Drawer
@@ -29,6 +34,11 @@ export function TraceDrawer() {
             store.getState().navigate({ kind: "session", sessionId });
           }}
         />
+      )}
+      {drawer && developerMode && (
+        <Suspense fallback={null}>
+          <LazyMathReceipt messageId={drawer.messageId} />
+        </Suspense>
       )}
     </Drawer>
   );

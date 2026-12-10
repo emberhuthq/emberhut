@@ -12,6 +12,8 @@ const LazyDesignSystemGallery = import.meta.env.DEV
   ? lazy(() => import("@/features/gallery/DesignSystemGallery.tsx").then((m) => ({ default: m.DesignSystemGallery })))
   : null;
 const LazyConnectScreen = lazy(() => import("./ConnectScreen.tsx").then((m) => ({ default: m.ConnectScreen })));
+// Developer Mode's Lab: its own chunk (and stylesheet), never loaded unless opened.
+const LazyLabPage = lazy(() => import("@/features/lab/LabPage.tsx").then((m) => ({ default: m.LabPage })));
 
 function RouteLoadingFallback() {
   return (
@@ -45,6 +47,7 @@ export function RouteOutlet({
 }: RouteOutletProps) {
   const store = useWorkspaceStoreApi();
   const hutStatus = useWorkspace((s) => s.hutStatus);
+  const developerMode = useWorkspace((s) => s.developerMode);
 
   if (route.kind === "room") {
     return <ChatRoomView roomId={route.roomId} isMac={isMac} onOpenExternal={onOpenExternal} />;
@@ -85,6 +88,10 @@ export function RouteOutlet({
           }}
         />
       );
+      break;
+
+    case "lab":
+      view = developerMode ? <LazyLabPage /> : <PhasePlaceholderView route={route} />;
       break;
 
     case "needs":

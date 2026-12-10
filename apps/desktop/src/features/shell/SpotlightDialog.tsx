@@ -37,6 +37,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
   const roomNotificationsByRoom = useWorkspace((s) => s.roomNotificationsByRoom);
   const busySendMode = useWorkspace((s) => s.busySendMode);
   const showContextIndicator = useWorkspace((s) => s.showContextIndicator);
+  const developerMode = useWorkspace((s) => s.developerMode);
   const { scheme, setAppearance } = useTheme();
 
   const [query, setQuery] = useState("");
@@ -311,6 +312,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
       { kind: "browser", route: { kind: "browser" } },
       { kind: "onboarding", route: { kind: "onboarding" } },
       { kind: "settings", route: { kind: "settings" } },
+      ...(developerMode ? [{ kind: "lab" as const, route: { kind: "lab" as const } }] : []),
     ];
     for (const view of simpleViews) {
       const meta = PHASE_ROUTE_META[view.kind];
@@ -333,7 +335,19 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
     }
 
     return items;
-  }, [state, roomNotificationsByRoom, isMac, scheme, busySendMode, showContextIndicator, setAppearance, store, close, devToolsEnabled]);
+  }, [
+    state,
+    roomNotificationsByRoom,
+    isMac,
+    scheme,
+    busySendMode,
+    showContextIndicator,
+    setAppearance,
+    store,
+    close,
+    devToolsEnabled,
+    developerMode,
+  ]);
 
   const filtered = useMemo(() => {
     const trimmed = query.trim();

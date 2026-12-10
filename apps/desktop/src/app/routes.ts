@@ -46,7 +46,9 @@ export type DesktopRoute =
   | { kind: "browser" }
   | { kind: "onboarding" }
   | { kind: "connect" }
-  | { kind: "gallery" };
+  | { kind: "gallery" }
+  /** Developer Mode's Lab: gate receipts, scoreboard, breakage queue and replay. */
+  | { kind: "lab" };
 
 export type RouteKind = DesktopRoute["kind"];
 
@@ -66,6 +68,12 @@ export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
     summary: "Local background service, remote device pairing, and credentials vault.",
   },
   gallery: { kind: "gallery", label: "Design System", phase: 1, summary: "Live design tokens and primitive component gallery." },
+  lab: {
+    kind: "lab",
+    label: "Lab",
+    phase: 4,
+    summary: "Developer Mode: the math behind each gate, the scoreboard, labels and a 7-day replay.",
+  },
   needs: {
     kind: "needs",
     label: "Needs You",
@@ -402,6 +410,8 @@ export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
       return { route: { kind: "connect" } };
     case "gallery":
       return { route: { kind: "gallery" } };
+    case "lab":
+      return { route: { kind: "lab" } };
     default:
       return null;
   }

@@ -958,6 +958,7 @@ interface ShortcutItem {
 export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
   const store = useWorkspaceStoreApi();
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const developerMode = useWorkspace((s) => s.developerMode);
 
   const [filter, setFilter] = useState("");
   const [loop, setLoop] = useState<LoopReport | null>(null);
@@ -1015,6 +1016,24 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
           Complete desktop keymap plus server event-loop and connection diagnostics.
         </p>
       </div>
+
+      {/* Developer Mode */}
+      <Card>
+        <CardBody className="flex flex-col gap-3 py-3.5">
+          <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
+            <Icon name="activity" className="h-4 w-4 text-[var(--eh-text-muted)]" />
+            <span>Developer Mode</span>
+          </div>
+          <div data-testid="settings-developer-mode">
+            <Switch
+              checked={developerMode}
+              onCheckedChange={(checked) => store.getState().setDeveloperMode(checked)}
+              label="Show the Lab"
+              description="Adds the Lab to the sidebar: the numbers behind each Focus, Perceive and Beliefs decision, a scoreboard, one-click labels and a 7-day replay. Also shows a Math receipt in message traces."
+            />
+          </div>
+        </CardBody>
+      </Card>
 
       {/* Shortcuts */}
       <Card>

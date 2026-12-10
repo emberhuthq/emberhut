@@ -142,6 +142,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const lastError = useWorkspace((s) => s.lastError);
   const roomNotificationsByRoom = useWorkspace((s) => s.roomNotificationsByRoom);
   const showAllSidebarSections = useWorkspace((s) => s.showAllSidebarSections);
+  const developerMode = useWorkspace((s) => s.developerMode);
   const { openTaskCount, needsCount } = useShellCounts();
 
   const [roomFilter, setRoomFilter] = useState("");
@@ -299,6 +300,15 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             trailing={<Count value={openTaskCount} />}
             onClick={() => navigateTo({ kind: "tasks" })}
           />
+          {developerMode && (
+            <NavRow
+              data-testid="sidebar-nav-lab"
+              title={PHASE_ROUTE_META.lab.label}
+              selected={route.kind === "lab"}
+              leading={<Icon name="activity" className={ICON} />}
+              onClick={() => navigateTo({ kind: "lab" })}
+            />
+          )}
         </div>
 
         {(showAllSidebarSections || regularRooms.length > 0) && (

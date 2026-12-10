@@ -45,6 +45,14 @@ import type {
   BuiltinAiTestResult,
   BuiltinAiUpdate,
   BuiltinAiView,
+  LabLabel,
+  LabLabelRequest,
+  LabLabels,
+  LabReplay,
+  LabReplayRequest,
+  LabScoreboard,
+  LabTrace,
+  LabTraceQuery,
   BrowserInput,
   BrowserSession,
   CalendarPage,
@@ -641,6 +649,28 @@ export class EmberhutApiClient {
     const query: Record<string, string | number> = {};
     if (params?.limit !== undefined) query.limit = params.limit;
     return this.get<DarkRevisionsResponse>("/api/plugins/dark/revisions", query, signal ? { signal } : undefined);
+  }
+
+  /** Developer mode's Lab: the gates' receipts in the window (`GET /api/lab/trace`). */
+  getLabTrace(query: LabTraceQuery = {}, signal?: AbortSignal): Promise<LabTrace> {
+    return this.get<LabTrace>("/api/lab/trace", { ...query }, signal && { signal });
+  }
+
+  getLabLabels(signal?: AbortSignal): Promise<LabLabels> {
+    return this.get<LabLabels>("/api/lab/labels", undefined, signal && { signal });
+  }
+
+  labelLabReceipt(request: LabLabelRequest): Promise<LabLabel> {
+    return this.post<LabLabel>("/api/lab/labels", request);
+  }
+
+  getLabScoreboard(days?: number, signal?: AbortSignal): Promise<LabScoreboard> {
+    return this.get<LabScoreboard>("/api/lab/scoreboard", { days }, signal && { signal });
+  }
+
+  /** Re-decides the window under candidate thresholds; nothing live changes. */
+  replayLab(request: LabReplayRequest): Promise<LabReplay> {
+    return this.post<LabReplay>("/api/lab/replay", request);
   }
 
   getPerceivePluginSummary(signal?: AbortSignal): Promise<PerceiveSummaryResponse> {
