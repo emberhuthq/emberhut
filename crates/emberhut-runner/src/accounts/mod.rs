@@ -412,6 +412,12 @@ impl Accounts {
             let changed = gone.is_some();
             Ok::<_, AccountsError>((gone, changed))
         })?;
+        self.forget(id).await;
+        Ok(gone)
+    }
+
+    /// Forgets an account's use (it was taken off the list).
+    pub async fn forget(&self, id: &str) {
         if let Ok(mut m) = self.uses.lock() {
             m.remove(id);
         }
@@ -423,7 +429,6 @@ impl Accounts {
         if let Err(e) = self.db.execute_raw(stmt).await {
             tracing::warn!(account = %id, "cannot forget its use: {e}");
         }
-        Ok(gone)
     }
 
     /// Its use as last seen.
@@ -569,6 +574,7 @@ impl Accounts {
             remove_env: env.remove,
             strict_mcp: true,
             model: Some("haiku".to_owned()),
+            instance: Some(a.id.clone()),
             ..Launch::default()
         };
         let within = Duration::from_secs(30);

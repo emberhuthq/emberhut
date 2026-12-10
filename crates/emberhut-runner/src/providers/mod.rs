@@ -3,15 +3,24 @@
 //! instances of the `claude` and `http` drivers; the ACP agent is the `acp` instance.
 //!
 //! They live in one file, `providers.json` ([`store`]), which the runner serves as
-//! `GET /providers` with each instance's health ([`health`]) and changes with
-//! `PUT /providers/{id}` (its label, accent and whether it may be picked).
+//! `GET /providers` with each instance's health ([`health`]), adds to with `POST /providers`,
+//! changes with `PUT /providers/{id}` (a whole configuration, or only its label, accent and
+//! whether it may be picked) and takes from with `DELETE /providers/{id}`. Their secrets are in
+//! the runner's secrets folder ([`secrets`]), never in the file and never on the wire.
 
+use std::collections::BTreeMap;
+
+use emberhut_api::providers as wire_types;
 use emberhut_api::providers::{
-    ProviderAuth, ProviderDriver, ProviderHealth, ProviderInstance, ProviderSource,
+    AccessMode, EnvView, ProviderAuth, ProviderDriver, ProviderHealth, ProviderInstance,
+    ProviderSource, SecretState,
 };
 use emberhut_api::time::Timestamp as WireTime;
+use emberhut_core::providers::schema::Control;
+use emberhut_core::providers::secrets::{SecretStore as _, hint};
 use emberhut_core::providers::{
-    AuthState, DriverKind, InstanceSource, ProviderInstanceView, ProviderRecord, RuntimeHealth,
+    AuthState, ConfigValue, DriverKind, EnvWrite, InstanceSource, ProviderInstanceView,
+    ProviderRecord, ProviderWrite, RuntimeHealth, RuntimeMode,
 };
 
 use crate::accounts::{Account, Accounts};
@@ -20,9 +29,11 @@ use crate::engine::switch::Engines;
 #[cfg(test)]
 mod contract;
 pub mod health;
+pub mod secrets;
 pub mod store;
 
 pub use health::Health;
+pub use secrets::FileSecretStore;
 pub use store::{ProviderStore, ProvidersError, UpdateError};
 
 /// The instances in failover order: accounts first (opt-in ones last of them, the default
@@ -94,14 +105,16 @@ pub fn wire(view: ProviderInstanceView) -> ProviderInstance {
             InstanceSource::Runner => "runner",
             InstanceSource::Server => "server",
         }),
-        config: std::collections::BTreeMap::new(),
-        secrets: std::collections::BTreeMap::new(),
+        config: BTreeMap::new(),
+        secrets: BTreeMap::new(),
         env: Vec::new(),
         modes: Vec::new(),
     }
 }
 
-/// One instance of this runner (`device`) with its health, as the wire carries it.
+/// One instance of this runner (`device`) with its health, as the wire carries it: its config
+/// fields, whether each secret is set (with a masked hint), its environment (a sensitive
+/// variable's state only) and its modes. Never a secret's value.
 #[must_use]
 pub fn instance(
     record: &ProviderRecord,
@@ -110,7 +123,115 @@ pub fn instance(
     device: &str,
 ) -> ProviderInstance {
     let health = health_of(record, accounts, engines);
-    wire(ProviderInstanceView::of(record, device, health))
+    let mut out = wire(ProviderInstanceView::of(record, device, health));
+    with_config(&mut out, record, accounts.providers().secrets());
+    out
+}
+
+/// Fills `out`'s config, secrets, environment and modes from `record`, each secret's state read
+/// from `secrets`.
+pub fn with_config(out: &mut ProviderInstance, record: &ProviderRecord, secrets: &FileSecretStore) {
+    let state = |key: Option<&str>| {
+        let value = key.and_then(|k| {
+            secrets.get(k).unwrap_or_else(|e| {
+                tracing::warn!("providers: {e}");
+                None
+            })
+        });
+        SecretState {
+            set: value.is_some(),
+            hint: value.as_deref().map(hint),
+        }
+    };
+    out.config = record
+        .config_values()
+        .into_iter()
+        .map(|(k, v)| (k, config_to_wire(v)))
+        .collect();
+    let stored = record.secret_fields();
+    out.secrets = record.descriptor().map_or_else(
+        |_| BTreeMap::new(),
+        |d| {
+            d.fields
+                .iter()
+                .filter(|f| f.control == Control::Secret)
+                .map(|f| {
+                    (
+                        f.key.to_owned(),
+                        state(stored.get(f.key).map(String::as_str)),
+                    )
+                })
+                .collect()
+        },
+    );
+    out.env = record
+        .env
+        .iter()
+        .map(|e| EnvView {
+            name: e.name.clone(),
+            sensitive: e.sensitive(),
+            value: if e.sensitive() { None } else { e.value.clone() },
+            secret: e.secret.as_deref().map(|k| state(Some(k))),
+        })
+        .collect();
+    out.modes = record
+        .modes
+        .iter()
+        .map(|m| AccessMode::from(m.word()))
+        .collect();
+}
+
+fn config_to_wire(v: ConfigValue) -> wire_types::ConfigValue {
+    match v {
+        ConfigValue::Text(t) => wire_types::ConfigValue::Text(t),
+        ConfigValue::List(l) => wire_types::ConfigValue::List(l),
+    }
+}
+
+/// A write as the wire carries it, as the rules take it.
+///
+/// # Errors
+/// A mode isn't one this runner knows, in words.
+pub fn write_of(w: &wire_types::ProviderWrite) -> Result<ProviderWrite, String> {
+    let modes = w
+        .modes
+        .as_ref()
+        .map(|modes| {
+            modes
+                .iter()
+                .map(|m| {
+                    RuntimeMode::parse(m.as_str())
+                        .ok_or_else(|| format!("{} is not an access mode", m.as_str()))
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
+    Ok(ProviderWrite {
+        enabled: w.enabled,
+        label: w.label.clone(),
+        accent: w.accent.clone(),
+        config: w.config.as_ref().map(|c| {
+            c.iter()
+                .map(|(k, v)| {
+                    let v = match v {
+                        wire_types::ConfigValue::Text(t) => ConfigValue::Text(t.clone()),
+                        wire_types::ConfigValue::List(l) => ConfigValue::List(l.clone()),
+                    };
+                    (k.clone(), v)
+                })
+                .collect()
+        }),
+        env: w.env.as_ref().map(|env| {
+            env.iter()
+                .map(|e| EnvWrite {
+                    name: e.name.clone(),
+                    value: e.value.clone(),
+                    sensitive: e.sensitive,
+                })
+                .collect()
+        }),
+        modes,
+    })
 }
 
 /// Every instance of this runner (`device`), in failover order, with its health.

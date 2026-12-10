@@ -58,6 +58,15 @@ pub struct Launch {
     pub partial_messages: bool,
     /// Only the MCP servers given here, none of the folder's or the account's (a probe).
     pub strict_mcp: bool,
+    /// The provider instance it runs as: an account's id (none: the ACP agent's instance is
+    /// found by its model). [`switch::Engines`] gives it that instance's program, arguments and
+    /// environment.
+    pub instance: Option<String>,
+    /// The program to start in place of the engine's own (an instance's).
+    pub program: Option<PathBuf>,
+    /// An instance's literal arguments, given before the engine's own (so the runner's own
+    /// flags have the last word).
+    pub program_args: Vec<String>,
 }
 
 /// How an agent session starts.

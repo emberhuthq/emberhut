@@ -17,8 +17,8 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use emberhut_api::providers::RunnerProviders;
-use emberhut_core::providers::ProviderPatch;
+use emberhut_api::providers::{NewProvider, ProviderWrite, RunnerProviders};
+use emberhut_core::providers::{DriverKind, InstanceId};
 use futures_util::StreamExt as _;
 use serde_json::{Map, Value, json};
 use subtle::ConstantTimeEq as _;
@@ -223,15 +223,8 @@ async fn route(
                 &json!({ "ok": true, "removed": gone.is_some(), "accounts": api.accounts.summary() }),
             ))
         }
-        ("GET", "/providers") => {
-            let engines = api.sessions.engines();
-            engines.refresh_versions();
-            let instances = crate::providers::instances(&api.accounts, engines, name)
-                .map_err(|e| Refused::new(500, e.0))?;
-            Ok(ok(&json!(RunnerProviders { instances })))
-        }
-        ("PUT", p) if p.starts_with("/providers/") => {
-            update_provider(api, &p["/providers/".len()..], body).await
+        (_, p) if p == "/providers" || p.starts_with("/providers/") => {
+            providers(api, method, p, body).await
         }
         (_, p) if p.starts_with("/engines/") => engines(api, method, p, body).await,
         ("GET", "/jobs") => Ok(ok(&crate::jobs::scan(api.config.job_labels.as_ref()).await)),
@@ -268,27 +261,87 @@ async fn route(
     }
 }
 
-/// An owner's change to one provider instance (`PUT /providers/{id}`): its label, accent or
-/// whether it may be picked. Answers the instance as it is now.
-async fn update_provider(api: &Api, id: &str, body: Body) -> Result<Response, Refused> {
-    let patch: ProviderPatch = serde_json::from_value(Value::Object(json_body(body).await?))
-        .map_err(|e| Refused::bad(format!("not a provider change: {e}")))?;
-    let record = api
-        .accounts
-        .providers()
-        .update(id, &patch)
-        .map_err(|e| match e {
-            UpdateError::Missing(_) => Refused::missing(e.to_string()),
-            UpdateError::Patch(_) => Refused::bad(e.to_string()),
-            UpdateError::File(f) => Refused::new(500, f.0),
-        })?;
-    let instance = crate::providers::instance(
-        &record,
+/// The provider instances: the list (`GET /providers`), a new one (`POST`), a change to one
+/// (`PUT /providers/{id}`) and its removal (`DELETE`).
+async fn providers(
+    api: &Api,
+    method: &Method,
+    path: &str,
+    body: Body,
+) -> Result<Response, Refused> {
+    match (method.as_str(), path.strip_prefix("/providers/")) {
+        ("GET", None) => {
+            let engines = api.sessions.engines();
+            engines.refresh_versions();
+            let instances = crate::providers::instances(&api.accounts, engines, &api.config.name)
+                .map_err(|e| Refused::new(500, e.0))?;
+            Ok(ok(&json!(RunnerProviders { instances })))
+        }
+        ("POST", None) => create_provider(api, body).await,
+        ("PUT", Some(id)) => update_provider(api, id, body).await,
+        ("DELETE", Some(id)) => delete_provider(api, id).await,
+        _ => Err(Refused::missing("not found")),
+    }
+}
+
+/// A provider store's refusal as the runner says it: no such instance (404), a write that
+/// breaks a rule (400), or a file or secret that can't be written (500).
+fn store_refusal(e: UpdateError) -> Refused {
+    match e {
+        UpdateError::Missing(_) => Refused::missing(e.to_string()),
+        UpdateError::Patch(_) | UpdateError::Write(_) => Refused::bad(e.to_string()),
+        UpdateError::File(f) => Refused::new(500, f.0),
+        UpdateError::Secret(_) => Refused::new(500, e.to_string()),
+    }
+}
+
+/// The instance `record` as the wire carries it, with its health.
+fn provider_answer(api: &Api, record: &emberhut_core::providers::ProviderRecord) -> Value {
+    json!(crate::providers::instance(
+        record,
         &api.accounts,
         api.sessions.engines(),
         &api.config.name,
-    );
-    Ok(ok(&json!(instance)))
+    ))
+}
+
+/// A new provider instance (`POST /providers`): its id, driver, label and configuration; its
+/// secrets go to the runner's secret store. Answers the instance, 201.
+async fn create_provider(api: &Api, body: Body) -> Result<Response, Refused> {
+    let new: NewProvider = serde_json::from_value(Value::Object(json_body(body).await?))
+        .map_err(|e| Refused::bad(format!("not a new provider: {e}")))?;
+    let id = InstanceId::new(new.id).map_err(|e| Refused::bad(e.to_string()))?;
+    let write = crate::providers::write_of(&new.write).map_err(Refused::bad)?;
+    let record = api
+        .accounts
+        .providers()
+        .create(id, DriverKind::from(new.driver.as_str()), &write)
+        .map_err(store_refusal)?;
+    Ok(reply(StatusCode::CREATED, &provider_answer(api, &record)))
+}
+
+/// An owner's change to one provider instance (`PUT /providers/{id}`): its whole configuration,
+/// or only its label, accent or whether it may be picked. Answers the instance as it is now.
+async fn update_provider(api: &Api, id: &str, body: Body) -> Result<Response, Refused> {
+    let write: ProviderWrite = serde_json::from_value(Value::Object(json_body(body).await?))
+        .map_err(|e| Refused::bad(format!("not a provider change: {e}")))?;
+    let write = crate::providers::write_of(&write).map_err(Refused::bad)?;
+    let record = api
+        .accounts
+        .providers()
+        .configure(id, &write)
+        .map_err(store_refusal)?;
+    Ok(ok(&provider_answer(api, &record)))
+}
+
+/// Takes a provider instance off (`DELETE /providers/{id}`) with its secrets; an account's use
+/// is forgotten too. Its agent folder (and any login in it) stays on disk.
+async fn delete_provider(api: &Api, id: &str) -> Result<Response, Refused> {
+    let gone = api.accounts.providers().delete(id).map_err(store_refusal)?;
+    if gone.driver.is_account() {
+        api.accounts.forget(id).await;
+    }
+    Ok(ok(&json!({ "ok": true, "removed": gone.id.as_str() })))
 }
 
 /// Guided engine setup: the machine's report, starting a setup, and following one.

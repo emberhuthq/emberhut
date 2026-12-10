@@ -750,7 +750,7 @@ impl Sessions {
                 self.config.name
             )));
         }
-        (self.engines.wants_acp(model) && !self.engines.has_acp()).then(|| {
+        (self.engines.wants_acp(model) && !self.engines.can_run_acp(model)).then(|| {
             Refused::conflict(format!(
                 "{} runs on an ACP agent, and none is set up on {}",
                 model.unwrap_or("that model"),
@@ -967,6 +967,9 @@ impl Sessions {
             permission_mode,
             partial_messages: true,
             strict_mcp: false,
+            instance: Some(a.id.clone()),
+            program: None,
+            program_args: Vec::new(),
         };
         let (agent, rx) = self.engines.start(&launch).map_err(|e| e.to_string())?;
         if s.claude.is_none() {
@@ -1044,6 +1047,10 @@ impl Sessions {
             permission_mode,
             partial_messages: true,
             strict_mcp: false,
+            // The ACP agent's instance is found by the model.
+            instance: None,
+            program: None,
+            program_args: Vec::new(),
         };
         let (agent, rx) = self.engines.start(&launch).map_err(|e| e.to_string())?;
         l.generation = self.generations.fetch_add(1, Ordering::Relaxed);

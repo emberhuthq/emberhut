@@ -1,16 +1,25 @@
 //! The engines one runner runs sessions on, and which one a session's model takes: an ACP
-//! agent's model (one its driver's families hold, or one its instance lists) runs on the ACP
-//! agent, any other on Claude Code ([`emberhut_core::providers::driver_for_model`] over the
-//! runner's provider instances). Both kinds run side by side in one runner; a session on the
-//! ACP agent takes no Claude account.
+//! agent's model (one its driver's families hold, or one an ACP instance lists) runs on that
+//! ACP instance, any other on Claude Code ([`emberhut_core::providers::driver_for_model`] and
+//! [`emberhut_core::providers::acp_instance_for_model`] over the runner's provider instances).
+//! Both kinds run side by side in one runner; a session on an ACP agent takes no Claude account.
+//!
+//! Each start takes its instance's runtime configuration: an ACP instance's own program and
+//! arguments (the imported `acp` instance, which names none, runs the configured agent), an
+//! account's program and arguments, and the instance's environment, its secrets read from the
+//! secret store at that moment. That environment is set after the runner's own scrubbing, and
+//! a name the rules refuse is never set, whatever the file says.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use emberhut_api::providers::{EngineInfo, ProviderDriver};
-use emberhut_core::providers::{DriverKind, InstanceId, ProviderRecord, driver_for_model};
+use emberhut_core::providers::{
+    DriverKind, InstanceId, ProviderRecord, acp_instance_for_model, driver_for_model,
+};
 use tokio::sync::mpsc;
 
+use super::acp::AcpAgent;
 use super::{Agent, AgentOutput, Engine, EngineError, Launch};
 use crate::providers::Health;
 use crate::providers::store::{ACP_ID, ProviderStore};
@@ -27,26 +36,105 @@ pub enum Route {
 }
 
 /// Where `model` runs, given the runner's `instances` and the models the settings say the ACP
-/// agent runs (`configured`, which count with its instance's own).
+/// agent runs (`configured`, which count with the `acp` instance's own).
 #[must_use]
 pub fn route(model: &str, instances: &[ProviderRecord], configured: &[String]) -> Route {
-    let acp = instances.iter().find(|r| r.driver == DriverKind::Acp);
-    // Its models route to it even when it is off, so the session is refused, not moved.
-    let on = acp
+    if acp_instance_for_model(model, instances, ACP_ID).is_some() {
+        return Route::Acp;
+    }
+    // Its models route to a turned-off instance too, so the session is refused, not moved.
+    let all_on: Vec<ProviderRecord> = instances
+        .iter()
         .cloned()
-        .or_else(|| {
-            let id = InstanceId::new(ACP_ID).ok()?;
-            Some(ProviderRecord::new(id, DriverKind::Acp, "ACP agent"))
-        })
         .map(|mut r| {
             r.enabled = true;
-            r.acp_models.extend_from_slice(configured);
             r
-        });
-    match (driver_for_model(model, on.iter()), acp) {
-        (DriverKind::Acp, Some(r)) if !r.enabled => Route::AcpOff(r.label.clone()),
-        (DriverKind::Acp, _) => Route::Acp,
+        })
+        .collect();
+    if let Some(off) = acp_instance_for_model(model, &all_on, ACP_ID)
+        && let Some(r) = instances.iter().find(|r| r.id == off.id)
+        && !r.enabled
+    {
+        return Route::AcpOff(r.label.clone());
+    }
+    // The configured agent: its families' models and the settings' when no instance takes them.
+    let configured_agent = InstanceId::new(ACP_ID).ok().map(|id| {
+        let mut r = ProviderRecord::new(id, DriverKind::Acp, "ACP agent");
+        r.acp_models = configured.to_vec();
+        r
+    });
+    match driver_for_model(model, configured_agent.iter()) {
+        DriverKind::Acp => Route::Acp,
         _ => Route::Claude,
+    }
+}
+
+/// An instance's environment as a start sets it: plain values, and secrets read from `secrets`
+/// now. A name the rules refuse (a hand-edited file may hold one) and a secret that can't be
+/// read are left out, and logged.
+#[must_use]
+pub fn instance_env(
+    record: &ProviderRecord,
+    secrets: &impl emberhut_core::providers::SecretStore,
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for e in &record.env {
+        if let Some(why) = emberhut_core::providers::secrets::env_refusal(&e.name) {
+            tracing::warn!(instance = %record.id, "providers: not setting a variable: {why}");
+            continue;
+        }
+        let value = match (&e.value, &e.secret) {
+            (_, Some(key)) => match secrets.get(key) {
+                Ok(Some(v)) => v,
+                Ok(None) => {
+                    tracing::warn!(instance = %record.id, variable = %e.name, "providers: its secret is not stored");
+                    continue;
+                }
+                Err(err) => {
+                    tracing::warn!(instance = %record.id, variable = %e.name, "providers: {err}");
+                    continue;
+                }
+            },
+            (Some(v), None) => v.clone(),
+            (None, None) => String::new(),
+        };
+        out.push((e.name.clone(), value));
+    }
+    out
+}
+
+/// Sets `env` on `launch`, after its own: what it would have removed and these name is set.
+fn set_env(launch: &mut Launch, env: Vec<(String, String)>) {
+    launch
+        .remove_env
+        .retain(|k| !env.iter().any(|(name, _)| name == k));
+    launch.set_env.extend(env);
+}
+
+/// Makes the engine of an ACP instance with its own program and arguments.
+#[derive(Clone)]
+pub struct AcpFactory(Arc<dyn Fn(PathBuf, Vec<String>) -> Arc<dyn Engine> + Send + Sync>);
+
+impl AcpFactory {
+    /// A factory of `make`.
+    #[must_use]
+    pub fn new(
+        make: impl Fn(PathBuf, Vec<String>) -> Arc<dyn Engine> + Send + Sync + 'static,
+    ) -> Self {
+        Self(Arc::new(make))
+    }
+}
+
+impl Default for AcpFactory {
+    /// The agent at the program, over ACP on its stdio.
+    fn default() -> Self {
+        Self::new(|command, args| Arc::new(AcpAgent::new(command, args)))
+    }
+}
+
+impl std::fmt::Debug for AcpFactory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AcpFactory")
     }
 }
 
@@ -74,6 +162,8 @@ pub struct Engines {
     providers: Option<ProviderStore>,
     /// The programs' versions.
     health: Arc<Health>,
+    /// Makes an ACP instance's own engine.
+    acp_factory: AcpFactory,
 }
 
 impl Engines {
@@ -96,7 +186,15 @@ impl Engines {
             seen: Arc::default(),
             providers: None,
             health: Arc::new(Health::new(false)),
+            acp_factory: AcpFactory::default(),
         }
+    }
+
+    /// Makes ACP instances' own engines with `factory`.
+    #[must_use]
+    pub fn with_acp_factory(mut self, factory: AcpFactory) -> Self {
+        self.acp_factory = factory;
+        self
     }
 
     /// Routes models by the instances in `providers` (each pick reads it again).
@@ -251,6 +349,74 @@ impl Engines {
             .is_some()
     }
 
+    /// Whether an ACP agent can run `model` here: the configured one is set up, or the
+    /// instance that takes the model names a program of its own.
+    #[must_use]
+    pub fn can_run_acp(&self, model: Option<&str>) -> bool {
+        self.has_acp()
+            || model.is_some_and(|m| {
+                acp_instance_for_model(m, &self.instances(), ACP_ID)
+                    .is_some_and(|r| r.command.is_some())
+            })
+    }
+
+    /// The program an instance names, found as the runner finds its own (`~`, bare names on
+    /// the `PATH`).
+    fn program(&self, raw: &str) -> PathBuf {
+        match &self.claude_command {
+            Some((_, user)) => {
+                let env = |key: &str| std::env::var(key).ok();
+                crate::config::resolve_command(raw, user, &env)
+            }
+            None => PathBuf::from(raw),
+        }
+    }
+
+    /// `launch` as `record` runs it: its program and arguments (an account's, or an ACP
+    /// instance's) and its environment.
+    fn as_instance(&self, launch: &Launch, record: &ProviderRecord) -> Launch {
+        let mut launch = launch.clone();
+        if let Some(store) = &self.providers {
+            set_env(&mut launch, instance_env(record, store.secrets()));
+        }
+        if record.driver.is_account() {
+            launch.program = record.command.as_deref().map(|c| self.program(c));
+            launch.program_args.clone_from(&record.args);
+        }
+        launch
+    }
+
+    /// Starts `launch` on the ACP instance that takes its model: its own program, or the
+    /// configured agent.
+    fn start_acp(
+        &self,
+        launch: &Launch,
+    ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), EngineError> {
+        let instances = self.instances();
+        let record = launch
+            .model
+            .as_deref()
+            .and_then(|m| acp_instance_for_model(m, &instances, ACP_ID));
+        let launch = record.map_or_else(|| launch.clone(), |r| self.as_instance(launch, r));
+        if let Some(r) = record.filter(|r| r.command.is_some() || !r.args.is_empty()) {
+            let command = r
+                .command
+                .as_deref()
+                .map(|c| self.program(c))
+                .or_else(|| self.acp_command().map(PathBuf::from));
+            if let Some(command) = command {
+                return (self.acp_factory.0)(command, r.args.clone()).start(&launch);
+            }
+        }
+        let Some(acp) = self.acp_engine() else {
+            return Err(EngineError::Start {
+                command: "an ACP agent".to_owned(),
+                source: std::io::Error::other("no ACP agent is set up on this runner"),
+            });
+        };
+        acp.start(&launch)
+    }
+
     /// Whether `model` is an ACP agent's (whether or not one is set up or turned on here).
     #[must_use]
     pub fn wants_acp(&self, model: Option<&str>) -> bool {
@@ -330,21 +496,213 @@ impl Engine for Engines {
             });
         }
         if route == Route::Acp {
-            let Some(acp) = self.acp_engine() else {
-                return Err(EngineError::Start {
-                    command: "an ACP agent".to_owned(),
-                    source: std::io::Error::other("no ACP agent is set up on this runner"),
-                });
-            };
-            return acp.start(launch);
+            return self.start_acp(launch);
         }
-        self.claude.start(launch)
+        let record = launch.instance.as_deref().and_then(|id| {
+            self.instances()
+                .into_iter()
+                .find(|r| r.id.as_str() == id && r.driver.is_account())
+        });
+        match record {
+            Some(r) => self.claude.start(&self.as_instance(launch, &r)),
+            None => self.claude.start(launch),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use emberhut_core::providers::{EnvEntry, SecretStore as _};
+
     use super::*;
+
+    /// The programs and arguments an ACP factory was asked for.
+    type Made = Mutex<Vec<(PathBuf, Vec<String>)>>;
+
+    /// An engine that notes each launch and starts nothing.
+    #[derive(Debug, Default)]
+    struct Noted(Mutex<Vec<Launch>>);
+
+    impl Engine for Noted {
+        fn start(
+            &self,
+            launch: &Launch,
+        ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), EngineError> {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(launch.clone());
+            Err(EngineError::Ended)
+        }
+    }
+
+    impl Noted {
+        fn last(&self) -> Launch {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .last()
+                .cloned()
+                .unwrap()
+        }
+    }
+
+    fn env(name: &str, value: Option<&str>, secret: Option<&str>) -> EnvEntry {
+        EnvEntry {
+            name: name.to_owned(),
+            value: value.map(str::to_owned),
+            secret: secret.map(str::to_owned),
+        }
+    }
+
+    /// A runner home with these instances, the imported `acp` one first.
+    fn store(dir: &std::path::Path, instances: Vec<ProviderRecord>) -> ProviderStore {
+        let store = ProviderStore::at(dir.join("providers.json"), dir.join("accounts.json"), None);
+        let mut acp = ProviderRecord::new(InstanceId::new(ACP_ID).unwrap(), DriverKind::Acp, "agy");
+        acp.env = vec![env("GEMINI_MODE", Some("plain"), None)];
+        let mut all = vec![acp];
+        all.extend(instances);
+        store.write(&all).unwrap();
+        store
+    }
+
+    #[test]
+    fn an_account_starts_with_its_program_arguments_and_environment() {
+        let d = tempfile::tempdir().unwrap();
+        let mut dev =
+            ProviderRecord::new(InstanceId::new("dev").unwrap(), DriverKind::Claude, "Dev");
+        dev.command = Some("/opt/claude-next/bin/claude".to_owned());
+        dev.args = vec!["--chrome".to_owned()];
+        dev.env = vec![
+            env("PLAIN", Some("1"), None),
+            env(
+                "OPENAI_API_KEY",
+                None,
+                Some("provider.dev.env.OPENAI_API_KEY"),
+            ),
+            env("MISSING", None, Some("provider.dev.env.MISSING")),
+            // A hand-edited file: never set, whatever it says.
+            env("LD_PRELOAD", Some("/tmp/evil.so"), None),
+            env("ANTHROPIC_API_KEY", Some("its-own"), None),
+        ];
+        let store = store(d.path(), vec![dev]);
+        store
+            .secrets()
+            .put("provider.dev.env.OPENAI_API_KEY", "sk-secret-value")
+            .unwrap();
+        let claude = Arc::new(Noted::default());
+        let engines = Engines::claude_only(claude.clone()).with_providers(store);
+        let launch = Launch {
+            instance: Some("dev".to_owned()),
+            set_env: vec![("CLAUDE_CONFIG_DIR".to_owned(), "/x".to_owned())],
+            remove_env: vec!["ANTHROPIC_API_KEY".to_owned(), "CLAUDECODE".to_owned()],
+            ..Launch::default()
+        };
+        assert!(engines.start(&launch).is_err());
+        let got = claude.last();
+        assert_eq!(
+            got.program.as_deref(),
+            Some(std::path::Path::new("/opt/claude-next/bin/claude"))
+        );
+        assert_eq!(got.program_args, ["--chrome"]);
+        let set: Vec<(&str, &str)> = got
+            .set_env
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        assert_eq!(
+            set,
+            [
+                ("CLAUDE_CONFIG_DIR", "/x"),
+                ("PLAIN", "1"),
+                ("OPENAI_API_KEY", "sk-secret-value"),
+                ("ANTHROPIC_API_KEY", "its-own"),
+            ],
+            "after the runner's own, without a refused name or a missing secret"
+        );
+        assert_eq!(
+            got.remove_env,
+            ["CLAUDECODE"],
+            "what the instance sets is no longer removed"
+        );
+        let args = crate::engine::claude::ClaudeCode::args(&got);
+        assert_eq!(
+            args[..2],
+            ["--chrome", "-p"],
+            "its arguments before the runner's own"
+        );
+
+        // A start with no instance, or one of another, is as it was.
+        let plain = Launch::default();
+        drop(engines.start(&plain));
+        assert!(claude.last().set_env.is_empty() && claude.last().program.is_none());
+    }
+
+    #[test]
+    fn each_acp_instance_starts_its_own_program_and_the_imported_one_the_configured_agent() {
+        let d = tempfile::tempdir().unwrap();
+        let mut dsh = ProviderRecord::new(
+            InstanceId::new("dsh").unwrap(),
+            DriverKind::Acp,
+            "Dev shell",
+        );
+        dsh.command = Some("/usr/local/bin/dsh".to_owned());
+        dsh.args = vec!["acp".to_owned(), "--fast".to_owned()];
+        dsh.acp_models = vec!["qwen-coder".to_owned()];
+        dsh.env = vec![env("DSH_KEY", None, Some("provider.dsh.env.DSH_KEY"))];
+        let store = store(d.path(), vec![dsh]);
+        store
+            .secrets()
+            .put("provider.dsh.env.DSH_KEY", "dsh-secret")
+            .unwrap();
+        let configured = Arc::new(Noted::default());
+        let own = Arc::new(Noted::default());
+        let made: Arc<Made> = Arc::default();
+        let factory = {
+            let (own, made) = (Arc::clone(&own), Arc::clone(&made));
+            AcpFactory::new(move |command, args| {
+                made.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push((command, args));
+                let engine: Arc<dyn Engine> = own.clone();
+                engine
+            })
+        };
+        let engines = Engines::new(
+            Arc::new(Noted::default()),
+            Some(configured.clone() as Arc<dyn Engine>),
+            Vec::new(),
+            Some("agy".to_owned()),
+        )
+        .with_providers(store)
+        .with_acp_factory(factory);
+
+        let on = |model: &str| Launch {
+            model: Some(model.to_owned()),
+            ..Launch::default()
+        };
+        drop(engines.start(&on("qwen-coder")));
+        assert_eq!(
+            made.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            [(
+                PathBuf::from("/usr/local/bin/dsh"),
+                vec!["acp".to_owned(), "--fast".to_owned()]
+            )]
+        );
+        assert_eq!(
+            own.last().set_env,
+            [("DSH_KEY".to_owned(), "dsh-secret".to_owned())]
+        );
+        assert!(engines.can_run_acp(Some("qwen-coder")));
+
+        // A family model goes to the imported instance, which runs the configured agent.
+        drop(engines.start(&on("gemini-4-neon")));
+        assert_eq!(
+            configured.last().set_env,
+            [("GEMINI_MODE".to_owned(), "plain".to_owned())]
+        );
+        assert_eq!(made.lock().unwrap_or_else(PoisonError::into_inner).len(), 1);
+    }
 
     #[test]
     fn gemini_and_configured_models_are_the_acp_agents() {

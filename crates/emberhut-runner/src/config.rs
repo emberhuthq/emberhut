@@ -214,7 +214,7 @@ fn is_bare_command(raw: &str) -> bool {
 }
 
 /// Resolves a configured or default command string (`claude`, `agy`, or a path).
-fn resolve_command(raw: &str, user: &Path, env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+pub fn resolve_command(raw: &str, user: &Path, env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
     if is_bare_command(raw) {
         find_binary(raw, user, env).unwrap_or_else(|| PathBuf::from(raw))
     } else {

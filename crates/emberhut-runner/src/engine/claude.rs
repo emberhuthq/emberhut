@@ -36,17 +36,19 @@ impl ClaudeCode {
     /// The arguments a launch becomes.
     #[must_use]
     pub fn args(launch: &Launch) -> Vec<String> {
-        let mut a: Vec<String> = [
-            "-p",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--input-format",
-            "stream-json",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+        let mut a: Vec<String> = launch.program_args.clone();
+        a.extend(
+            [
+                "-p",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--input-format",
+                "stream-json",
+            ]
+            .into_iter()
+            .map(str::to_owned),
+        );
         match launch.permission_mode.as_deref() {
             Some("dontAsk") => {
                 a.extend([
@@ -127,7 +129,8 @@ impl Engine for ClaudeCode {
         &self,
         launch: &Launch,
     ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), EngineError> {
-        let mut cmd = Command::new(&self.command);
+        let command = launch.program.as_ref().unwrap_or(&self.command);
+        let mut cmd = Command::new(command);
         cmd.args(Self::args(launch))
             .current_dir(&launch.cwd)
             .stdin(Stdio::piped())
@@ -141,14 +144,14 @@ impl Engine for ClaudeCode {
             cmd.env(k, v);
         }
         let mut child = cmd.spawn().map_err(|source| EngineError::Start {
-            command: self.command.display().to_string(),
+            command: command.display().to_string(),
             source,
         })?;
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
             return Err(EngineError::Start {
-                command: self.command.display().to_string(),
+                command: command.display().to_string(),
                 source: std::io::Error::other("no pipes"),
             });
         };

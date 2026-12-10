@@ -12,9 +12,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use emberhut_core::providers::{DriverKind, InstanceId, PatchError, ProviderPatch, ProviderRecord};
+use emberhut_core::providers::{
+    DriverKind, InstanceId, PatchError, ProviderPatch, ProviderRecord, ProviderWrite, SecretOp,
+    SecretStore as _, WriteError,
+};
 use serde::{Deserialize, Serialize};
 
+use super::secrets::FileSecretStore;
 use crate::accounts::list::{self, Account};
 use crate::config::{AcpSetup, Config};
 
@@ -47,9 +51,15 @@ pub enum UpdateError {
     /// The change can't be made.
     #[error(transparent)]
     Patch(#[from] PatchError),
+    /// The write breaks a rule of its driver's (a field, a variable, a mode, a taken id).
+    #[error(transparent)]
+    Write(#[from] WriteError),
     /// The file can't be read or written.
     #[error(transparent)]
     File(#[from] ProvidersError),
+    /// A secret can't be written or removed.
+    #[error(transparent)]
+    Secret(#[from] super::secrets::SecretError),
 }
 
 /// What the one-time import made, for its log line.
@@ -68,6 +78,7 @@ pub struct ProviderStore {
     file: PathBuf,
     accounts_file: PathBuf,
     acp: Option<AcpSetup>,
+    secrets: FileSecretStore,
     lock: Arc<Mutex<()>>,
 }
 
@@ -80,17 +91,44 @@ impl ProviderStore {
             config.accounts_file.clone(),
             config.acp.clone(),
         )
+        .with_secrets(config.secrets_dir())
     }
 
-    /// The providers file `file`, imported (when missing) from `accounts_file` and `acp`.
+    /// The providers file `file`, imported (when missing) from `accounts_file` and `acp`, its
+    /// secrets in the `secrets` folder beside it.
     #[must_use]
     pub fn at(file: PathBuf, accounts_file: PathBuf, acp: Option<AcpSetup>) -> Self {
+        let secrets = FileSecretStore::new(
+            file.parent()
+                .map_or_else(|| PathBuf::from("secrets"), |d| d.join("secrets")),
+        );
         Self {
             file,
             accounts_file,
             acp,
+            secrets,
             lock: Arc::default(),
         }
+    }
+
+    /// Keeps the instances' secrets in `dir`.
+    #[must_use]
+    pub fn with_secrets(mut self, dir: PathBuf) -> Self {
+        self.secrets = FileSecretStore::new(dir);
+        self
+    }
+
+    /// The instances' secrets.
+    #[must_use]
+    pub const fn secrets(&self) -> &FileSecretStore {
+        &self.secrets
+    }
+
+    /// The ACP agent the settings configure, which the `acp` instance runs when it names no
+    /// program of its own.
+    #[must_use]
+    pub const fn acp_setup(&self) -> Option<&AcpSetup> {
+        self.acp.as_ref()
     }
 
     /// The file.
@@ -188,6 +226,130 @@ impl ProviderStore {
             let changed = r.apply(patch)?;
             Ok((r.clone(), changed))
         })
+    }
+
+    /// Adds a new instance of `driver` with `id` as `write` says (its label is required), its
+    /// secrets stored before the file names them. Returns it.
+    ///
+    /// # Errors
+    /// The id is taken, the write breaks a rule, a secret can't be stored, or the file can't be
+    /// read or written.
+    pub fn create(
+        &self,
+        id: InstanceId,
+        driver: DriverKind,
+        write: &ProviderWrite,
+    ) -> Result<ProviderRecord, UpdateError> {
+        let (record, ops) = self.change(|list| {
+            let (record, ops) = ProviderRecord::create(id, driver, write, list)?;
+            self.put_secrets(&ops)?;
+            list.push(record.clone());
+            Ok::<_, UpdateError>(((record, ops), true))
+        })?;
+        self.remove_secrets(&ops);
+        Ok(record)
+    }
+
+    /// Changes one instance as `write` says. A write of only the quick switches (its label,
+    /// accent and whether it may be picked) changes only those, as a patch does. New secrets
+    /// are stored before the file is written and old ones removed after. Returns the instance
+    /// as it is now.
+    ///
+    /// # Errors
+    /// No instance has the id, the write breaks a rule, a secret can't be stored, or the file
+    /// can't be read or written.
+    pub fn configure(
+        &self,
+        id: &str,
+        write: &ProviderWrite,
+    ) -> Result<ProviderRecord, UpdateError> {
+        let (record, ops) = self.change(|list| {
+            let r = list
+                .iter_mut()
+                .find(|r| r.id.as_str() == id)
+                .ok_or_else(|| UpdateError::Missing(id.to_owned()))?;
+            if write.config.is_none() && write.env.is_none() && write.modes.is_none() {
+                let changed = r.apply(&write.patch())?;
+                return Ok(((r.clone(), Vec::new()), changed));
+            }
+            let (next, ops) = self.plan(r, write)?;
+            self.put_secrets(&ops)?;
+            let changed = next != *r;
+            *r = next;
+            Ok::<_, UpdateError>(((r.clone(), ops), changed))
+        })?;
+        self.remove_secrets(&ops);
+        Ok(record)
+    }
+
+    /// Takes one instance off the list, then removes its secrets. Returns it.
+    ///
+    /// # Errors
+    /// No instance has the id, or the file can't be read or written.
+    pub fn delete(&self, id: &str) -> Result<ProviderRecord, UpdateError> {
+        let gone = self.change(|list| {
+            let at = list
+                .iter()
+                .position(|r| r.id.as_str() == id)
+                .ok_or_else(|| UpdateError::Missing(id.to_owned()))?;
+            Ok::<_, UpdateError>((list.remove(at), true))
+        })?;
+        let ops: Vec<SecretOp> = gone
+            .secret_keys()
+            .into_iter()
+            .map(SecretOp::Remove)
+            .collect();
+        self.remove_secrets(&ops);
+        Ok(gone)
+    }
+
+    /// The record `write` makes of `r`. The imported ACP agent's instance names no program of
+    /// its own (it runs the configured one), so its program counts as set for the write's check
+    /// and stays unset unless the write sets it.
+    fn plan(
+        &self,
+        r: &ProviderRecord,
+        write: &ProviderWrite,
+    ) -> Result<(ProviderRecord, Vec<SecretOp>), WriteError> {
+        let configured = (r.driver == DriverKind::Acp && r.command.is_none())
+            .then_some(self.acp.as_ref())
+            .flatten();
+        let Some(acp) = configured else {
+            return r.plan_write(write);
+        };
+        let mut stand_in = r.clone();
+        stand_in.command = Some(acp.command.display().to_string());
+        let (mut next, ops) = stand_in.plan_write(write)?;
+        if !write
+            .config
+            .as_ref()
+            .is_some_and(|c| c.contains_key("command"))
+        {
+            next.command = None;
+        }
+        Ok((next, ops))
+    }
+
+    /// Stores the secrets `ops` puts, in order.
+    fn put_secrets(&self, ops: &[SecretOp]) -> Result<(), UpdateError> {
+        for op in ops {
+            if let SecretOp::Put(key, value) = op {
+                self.secrets.put(key, value)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes the secrets `ops` removes; one that can't be is logged (the file no longer names
+    /// it).
+    fn remove_secrets(&self, ops: &[SecretOp]) {
+        for op in ops {
+            if let SecretOp::Remove(key) = op
+                && let Err(e) = self.secrets.remove(key)
+            {
+                tracing::warn!("providers: {e}");
+            }
+        }
     }
 
     /// Makes the file from the accounts file, the older `accounts.json` beside it and the ACP
@@ -421,6 +583,119 @@ mod tests {
                 }
             ),
             Err(UpdateError::Patch(PatchError::Accent))
+        ));
+    }
+
+    fn local_command(label: &str) -> ProviderWrite {
+        use emberhut_core::providers::{ConfigValue, EnvWrite};
+        ProviderWrite {
+            label: Some(label.to_owned()),
+            config: Some(
+                [("command".to_owned(), ConfigValue::Text("dsh".to_owned()))]
+                    .into_iter()
+                    .collect(),
+            ),
+            env: Some(vec![
+                EnvWrite {
+                    name: "DSH_KEY".to_owned(),
+                    value: Some("dsh-0123456789abcdef".to_owned()),
+                    sensitive: true,
+                },
+                EnvWrite {
+                    name: "LOG".to_owned(),
+                    value: Some("info".to_owned()),
+                    sensitive: false,
+                },
+            ]),
+            ..ProviderWrite::default()
+        }
+    }
+
+    #[test]
+    fn an_instance_is_created_changed_and_deleted_with_its_secrets() {
+        let d = tempfile::tempdir().unwrap();
+        let s = store(d.path(), None);
+        let id = InstanceId::new("dsh").unwrap();
+        let made = s
+            .create(id.clone(), DriverKind::Acp, &local_command("Dev shell"))
+            .unwrap();
+        assert_eq!(made.command.as_deref(), Some("dsh"));
+        let key = "provider.dsh.env.DSH_KEY";
+        assert_eq!(made.env[0].secret.as_deref(), Some(key));
+        assert_eq!(
+            s.secrets().get(key).unwrap().as_deref(),
+            Some("dsh-0123456789abcdef")
+        );
+        let file = std::fs::read_to_string(s.file()).unwrap();
+        assert!(!file.contains("dsh-0123456789abcdef"), "{file}");
+        assert!(matches!(
+            s.create(id, DriverKind::Acp, &local_command("Again")),
+            Err(UpdateError::Write(WriteError::Taken(_)))
+        ));
+
+        // Dropping the sensitive variable removes its secret once the file no longer names it.
+        let dropped = s
+            .configure(
+                "dsh",
+                &ProviderWrite {
+                    env: Some(Vec::new()),
+                    ..ProviderWrite::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(dropped.env, []);
+        assert_eq!(s.secrets().get(key).unwrap(), None);
+        // A quick switch alone changes only that.
+        let off = s
+            .configure(
+                "dsh",
+                &ProviderWrite {
+                    enabled: Some(false),
+                    ..ProviderWrite::default()
+                },
+            )
+            .unwrap();
+        assert!(!off.enabled && off.command.as_deref() == Some("dsh"));
+
+        s.configure("dsh", &local_command("Dev shell")).unwrap();
+        let gone = s.delete("dsh").unwrap();
+        assert_eq!(gone.id.as_str(), "dsh");
+        assert_eq!(s.secrets().get(key).unwrap(), None);
+        assert!(s.get("dsh").unwrap().is_none());
+        assert!(matches!(s.delete("dsh"), Err(UpdateError::Missing(_))));
+    }
+
+    #[test]
+    fn the_imported_acp_instance_takes_a_write_without_a_program_of_its_own() {
+        use emberhut_core::providers::RuntimeMode;
+        let d = tempfile::tempdir().unwrap();
+        let s = store(
+            d.path(),
+            Some(AcpSetup {
+                command: PathBuf::from("/opt/tools/agy"),
+                args: Vec::new(),
+                models: Vec::new(),
+            }),
+        );
+        let r = s
+            .configure(
+                ACP_ID,
+                &ProviderWrite {
+                    modes: Some(vec![RuntimeMode::Supervised]),
+                    ..ProviderWrite::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(r.modes, [RuntimeMode::Supervised]);
+        assert_eq!(r.command, None, "it still runs the configured agent");
+        // Another ACP instance needs its program.
+        let missing = ProviderWrite {
+            label: Some("Other".to_owned()),
+            ..ProviderWrite::default()
+        };
+        assert!(matches!(
+            s.create(InstanceId::new("other").unwrap(), DriverKind::Acp, &missing),
+            Err(UpdateError::Write(WriteError::Required(_)))
         ));
     }
 

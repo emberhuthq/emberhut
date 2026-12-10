@@ -324,17 +324,13 @@ pub fn mcp_servers(servers: Option<&Value>, env: &[(String, String)]) -> Value {
 }
 
 /// The model the agent is asked for: `model` at the session's effort when the agent has that
-/// (`gemini-4-neon` at `high` is `gemini-4-neon-high`), else `model` itself.
+/// (`gemini-4-neon` at `high` is `gemini-4-neon-high`), else `model` itself. Claude's `max` is
+/// an agent's `xhigh`; the rule itself is
+/// [`acp_model_at`](emberhut_core::providers::models::acp_model_at).
 #[must_use]
 pub fn model_at(model: &str, effort: Option<&str>, available: &[String]) -> String {
-    if let Some(effort) = effort {
-        let effort = if effort == "max" { "xhigh" } else { effort };
-        let with = format!("{model}-{effort}");
-        if available.contains(&with) {
-            return with;
-        }
-    }
-    model.to_owned()
+    let level = effort.map(|e| if e == "max" { "xhigh" } else { e });
+    emberhut_core::providers::models::acp_model_at(model, level, available)
 }
 
 /// What a session starts with: its parameters, the kept id to take up, its model and effort.

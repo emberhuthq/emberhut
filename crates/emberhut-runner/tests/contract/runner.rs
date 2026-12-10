@@ -878,6 +878,170 @@ async fn removing_an_account_takes_it_off_the_list_and_keeps_its_folder() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one instance through its whole life: added, refused, changed, removed"
+)]
+async fn a_provider_is_added_configured_and_removed_with_its_secrets() {
+    let h = hut(false).await;
+    let secrets = h.runner.as_ref().unwrap().config.secrets_dir();
+    let (status, made) = h
+        .call(
+            "POST",
+            "/providers",
+            Some(json!({
+                "id": "dsh", "driver": "acp", "label": "Dev shell", "accent": "#7C3AED",
+                "config": { "command": "dsh", "args": ["acp", "--fast"], "models": ["qwen-coder"] },
+                "env": [
+                    { "name": "DSH_KEY", "value": "dsh-0123456789abcdef", "sensitive": true },
+                    { "name": "LOG", "value": "info", "sensitive": false }
+                ],
+                "modes": ["supervised", "auto-edits"]
+            })),
+        )
+        .await;
+    assert_eq!(status, 201, "{made}");
+    assert_eq!(
+        made["config"],
+        json!({ "command": "dsh", "args": ["acp", "--fast"], "models": ["qwen-coder"] })
+    );
+    assert_eq!(
+        made["env"],
+        json!([
+            { "name": "DSH_KEY", "sensitive": true, "secret": { "set": true, "hint": "dsh-••••" } },
+            { "name": "LOG", "sensitive": false, "value": "info" }
+        ])
+    );
+    assert_eq!(made["modes"], json!(["supervised", "auto-edits"]));
+    assert_eq!(
+        (&made["device"], &made["accent"]),
+        (&json!("build"), &json!("#7c3aed"))
+    );
+    let (_, listed) = h.call("GET", "/providers", None).await;
+    for text in [made.to_string(), listed.to_string()] {
+        assert!(
+            !text.contains("0123456789abcdef"),
+            "no secret on the wire: {text}"
+        );
+    }
+    let file = std::fs::read_to_string(&h.runner.as_ref().unwrap().config.providers_file).unwrap();
+    assert!(
+        !file.contains("0123456789abcdef"),
+        "no secret in the file: {file}"
+    );
+    let stored = secrets.join("provider.dsh.env.DSH_KEY");
+    assert_eq!(
+        std::fs::read_to_string(&stored).unwrap(),
+        "dsh-0123456789abcdef"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let bits = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(bits(&stored), 0o600);
+        assert_eq!(bits(&secrets), 0o700);
+    }
+
+    // What breaks a rule is refused, and nothing is written.
+    for (body, says) in [
+        (
+            json!({ "id": "x", "driver": "acp", "label": "X", "config": { "command": "x" },
+                    "env": [{ "name": "LD_PRELOAD", "value": "/tmp/x.so" }] }),
+            "LD_PRELOAD",
+        ),
+        (
+            json!({ "id": "x", "driver": "acp", "label": "X" }),
+            "required",
+        ),
+        (
+            json!({ "id": "x", "driver": "acp", "label": "X", "config": { "command": "x", "apiKey": "k" } }),
+            "apiKey",
+        ),
+        (
+            json!({ "id": "dsh", "driver": "acp", "label": "X", "config": { "command": "x" } }),
+            "already",
+        ),
+        (
+            json!({ "id": "-x", "driver": "acp", "label": "X" }),
+            "instance id",
+        ),
+        (
+            json!({ "id": "x", "driver": "acp", "label": "X", "config": { "command": "x" }, "modes": ["root"] }),
+            "access mode",
+        ),
+    ] {
+        let (status, refused) = h.call("POST", "/providers", Some(body.clone())).await;
+        assert_eq!(status, 400, "{body}: {refused}");
+        assert!(
+            refused["error"].as_str().unwrap().contains(says),
+            "{body}: {refused}"
+        );
+    }
+    assert!(!secrets.join("provider.x.env.LD_PRELOAD").exists());
+
+    // An API key is write-only: set, with a hint, never its value.
+    let (status, api) = h
+        .call(
+            "POST",
+            "/providers",
+            Some(json!({ "id": "team", "driver": "http", "label": "Team API",
+                         "config": { "endpoint": "api", "apiKey": "sk-ant-0123456789abcdef" } })),
+        )
+        .await;
+    assert_eq!(status, 201, "{api}");
+    assert_eq!(
+        api["secrets"],
+        json!({ "apiKey": { "set": true, "hint": "sk-a••••" } })
+    );
+    assert!(!api.to_string().contains("0123456789"), "{api}");
+
+    // A sensitive variable sent without a value keeps the one stored; a P1 change is a write.
+    let (status, kept) = h
+        .call(
+            "PUT",
+            "/providers/dsh",
+            Some(json!({ "env": [{ "name": "DSH_KEY", "sensitive": true }], "label": "Shell" })),
+        )
+        .await;
+    assert_eq!(status, 200, "{kept}");
+    assert_eq!(kept["env"].as_array().unwrap().len(), 1);
+    assert_eq!(kept["env"][0]["secret"]["set"], true);
+    assert_eq!(kept["label"], "Shell");
+    let (status, off) = h
+        .call("PUT", "/providers/dsh", Some(json!({ "enabled": false })))
+        .await;
+    assert_eq!((status, &off["enabled"]), (200, &json!(false)), "{off}");
+    let (status, refused) = h
+        .call(
+            "PUT",
+            "/providers/dsh",
+            Some(json!({ "env": [{ "name": "PATH", "value": "/tmp" }] })),
+        )
+        .await;
+    assert_eq!(status, 400, "{refused}");
+    let (status, _) = h
+        .call(
+            "PUT",
+            "/providers/nobody",
+            Some(json!({ "modes": ["auto"] })),
+        )
+        .await;
+    assert_eq!(status, 404);
+
+    // Removing it removes its secrets.
+    let (status, gone) = h.call("DELETE", "/providers/dsh", None).await;
+    assert_eq!(status, 200, "{gone}");
+    assert_eq!(gone["removed"], "dsh");
+    assert!(!stored.exists());
+    let (status, _) = h.call("DELETE", "/providers/dsh", None).await;
+    assert_eq!(status, 404);
+    let (status, _) = h.call("DELETE", "/providers/team", None).await;
+    assert_eq!(status, 200);
+    assert!(!secrets.join("provider.team.apiKey").exists());
+    h.close().await;
+}
+
+#[tokio::test]
 async fn the_providers_list_in_failover_order_and_take_the_owners_change() {
     let h = hut(false).await;
     let (status, listed) = h.call("GET", "/providers", None).await;
