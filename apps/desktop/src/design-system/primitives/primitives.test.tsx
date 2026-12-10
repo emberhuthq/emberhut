@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -496,7 +496,7 @@ const port = 18990;
         </header>
       );
     }
-    const { unmount } = render(withProviders(<Harness />));
+    const { container, unmount } = render(withProviders(<Harness />));
     const trigger = screen.getByRole("button", { name: "Open overlay" });
     const openOverlay = async () => {
       await user.click(trigger);
@@ -507,6 +507,8 @@ const port = 18990;
     expect(root.parentElement).toBe(document.body);
     expect(root).toHaveClass("eh-no-drag", "fixed", "inset-0", "z-50");
     expect(root.closest(".eh-drag-region")).toBeNull();
+    // Toasts stay on the layer above.
+    expect(within(container).getByLabelText("Notifications")).toHaveClass("z-[60]");
 
     await user.click(screen.getByRole("button", { name: "Option" }));
     expect(onOption).toHaveBeenCalledTimes(1);

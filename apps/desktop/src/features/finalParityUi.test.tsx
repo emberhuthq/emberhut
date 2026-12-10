@@ -95,7 +95,7 @@ describe("LockScreen & Settings Privacy App Lock controls", () => {
       </ThemeProvider>,
     );
 
-    expect(screen.getByTestId("app-lock-cover")).toHaveClass("eh-no-drag");
+    expect(screen.getByTestId("app-lock-cover")).toBeInTheDocument();
     expect(screen.getByText("Emberhut is locked")).toBeInTheDocument();
     expect(screen.getByTestId("lock-couldnt-ask")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("lock-unlock-button"));

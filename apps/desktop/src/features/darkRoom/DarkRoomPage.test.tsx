@@ -80,11 +80,13 @@ describe("DarkRoomPage timers", () => {
 });
 
 describe("DarkRoomPage overlays", () => {
-  it("keeps Zen mode clear of the header's drag region and its confirm dialog on the page's dark theme", () => {
+  it("keeps Zen mode's buttons out of the header's drag region and its confirm dialog on the page's dark theme", () => {
     renderPreviewDarkRoom();
     const page = screen.getByTestId("dark-room-page");
     fireEvent.click(screen.getByRole("button", { name: "Enter Zen mode" }));
-    expect(page).toHaveClass("eh-no-drag", "fixed");
+    expect(page).toHaveClass("fixed");
+    expect(page).not.toHaveClass("eh-no-drag");
+    expect(screen.getByRole("button", { name: "Exit Zen mode" }).closest(".eh-no-drag")).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear history" }));
     const overlay = screen.getByRole("dialog", { name: "Clear the Dark room?" }).parentElement!;
