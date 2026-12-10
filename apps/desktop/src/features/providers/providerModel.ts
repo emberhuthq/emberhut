@@ -1,4 +1,14 @@
-import type { ProviderDriver, ProviderInstance, ProvidersPage, SetupEngine, UnavailableModel } from "@/api/types.ts";
+import type {
+  ModelOptionSpec,
+  ModelSelection,
+  PickerModel,
+  PickerPage,
+  ProviderDriver,
+  ProviderInstance,
+  ProvidersPage,
+  SetupEngine,
+  UnavailableModel,
+} from "@/api/types.ts";
 import { normalizeHex, readableOn } from "@/design-system/index.ts";
 
 /** An initials badge's fill and ink: its accent with black or white text, whichever has more WCAG contrast; `null` for a neutral badge. */
@@ -26,17 +36,39 @@ export function setupEngineFor(item: UnavailableModel, page?: ProvidersPage | nu
   return item.missingEngine ?? (engineForModel(page, item.model, accounts) === "acp" ? "acp" : "claude");
 }
 
-/** The instance that runs a model or an account row: an ACP model's `acp` instance, else the Claude instance one of `accounts` names; on `device` first. */
-export function instanceFor(
-  page: ProvidersPage | null | undefined,
-  model: string,
-  accounts: readonly (string | null | undefined)[],
-  device: string,
-): ProviderInstance | null {
-  const acp = engineForModel(page, model, accounts) === "acp";
-  const list = (page?.instances ?? []).filter((i) => (i.driver === "acp") === acp && (acp || accounts.includes(i.id)));
-  return list.find((i) => i.device === device) ?? list[0] ?? null;
-}
-
 /** An instance's key: ids are unique per device only. */
 export const instanceKey = (i: Pick<ProviderInstance, "device" | "id">): string => `${i.device}/${i.id}`;
+
+/** A model's reasoning option (Effort, Thinking level), when it takes one. */
+export const reasoningOf = (m: PickerModel | null | undefined): ModelOptionSpec | undefined =>
+  m?.options?.find((o) => o.role === "reasoning" || o.id === "effort");
+
+/** An option's value in `sel` when `sel` picks `model`, else its default. */
+export const optionValue = (o: ModelOptionSpec, sel: ModelSelection | null | undefined, instanceId: string, model: string): string =>
+  (sel?.instanceId === instanceId && sel.model === model && sel.options.find((v) => v.id === o.id)?.value) ||
+  o.default ||
+  (o.kind === "boolean" ? "false" : (o.choices?.[0]?.value ?? ""));
+
+/** What the chip shows: the selected instance, its model and the reasoning choice's label. */
+export function pickedOf(page: PickerPage | null | undefined) {
+  const sel = page?.selection;
+  const instance = page?.instances.find((i) => i.id === sel?.instanceId);
+  const model = instance?.models.find((m) => m.id === sel?.model);
+  const r = reasoningOf(model);
+  return instance && model && sel
+    ? { instance, model, reasoning: r && r.choices?.find((c) => c.value === optionValue(r, sel, instance.id, model.id))?.label }
+    : null;
+}
+
+/** Every model the picker lists, once each, as select options: the ones on `device` when it has any. */
+export function modelChoices(page: PickerPage | null | undefined, device?: string): { value: string; label: string }[] {
+  const all = page?.instances ?? [];
+  const on = all.filter((i) => i.device === device);
+  const names = new Map<string, string>();
+  for (const i of on.length ? on : all) for (const m of i.models) if (!names.has(m.id)) names.set(m.id, m.name);
+  return [...names].map(([value, label]) => ({ value, label }));
+}
+
+/** The first model with id `id` the picker lists. */
+export const findModel = (page: PickerPage | null | undefined, id: string): PickerModel | undefined =>
+  page?.instances.flatMap((i) => i.models).find((m) => m.id === id);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderInstance, ProvidersPage } from "@/api/types.ts";
 import { contrastRatio } from "@/design-system/index.ts";
-import { badgeColors, engineForModel, instanceFor, setupEngineFor } from "./providerModel.ts";
+import { badgeColors, engineForModel, setupEngineFor } from "./providerModel.ts";
 import { authState, failoverRanks } from "./SettingsProvidersPane.tsx";
 
 function inst(over: Partial<ProviderInstance> & Pick<ProviderInstance, "id">): ProviderInstance {
@@ -66,22 +66,6 @@ describe("engineForModel and setupEngineFor", () => {
     expect(setupEngineFor({ model: "gem-x", why: "" }, PAGE)).toBe("acp");
     expect(setupEngineFor({ model: "gemini-2.5-pro", why: "" }, null)).toBe("claude");
     expect(setupEngineFor({ model: "other", why: "" }, PAGE, ["agy"])).toBe("acp");
-  });
-});
-
-describe("instanceFor", () => {
-  it("matches a Claude account by id, on the room's device first", () => {
-    expect(instanceFor(PAGE, "", ["personal"], "pc")?.device).toBe("pc");
-    expect(instanceFor(PAGE, "", ["personal"], "server")?.device).toBe("server");
-    expect(instanceFor(PAGE, "", ["personal"], "elsewhere")?.device).toBe("server");
-    expect(instanceFor(PAGE, "", [null], "pc")).toBeNull();
-    expect(instanceFor(null, "", ["personal"], "pc")).toBeNull();
-  });
-
-  it("gives an ACP model its acp instance and a Claude model its account's", () => {
-    expect(instanceFor(PAGE, "gem-1", [], "laptop")).toMatchObject({ id: "agy", device: "laptop" });
-    expect(instanceFor(PAGE, "claude-opus", ["team"], "pc")?.id).toBe("team");
-    expect(instanceFor(PAGE, "claude-opus", [], "pc")).toBeNull();
   });
 });
 

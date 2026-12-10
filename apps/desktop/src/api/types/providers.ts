@@ -38,6 +38,81 @@ export interface ProviderInstance {
   groupsOnly?: boolean;
   health: ProviderHealth;
   source: ProviderSource;
+  /** Its settings by field key; never a secret. */
+  config?: Record<string, ConfigValue>;
+  /** Whether each secret field holds a value, by key. */
+  secrets?: Record<string, SecretState>;
+  env?: EnvView[];
+  /** The access modes it allows; left out: every mode its driver offers. */
+  modes?: AccessMode[];
+}
+
+/** How much a session may do without asking, least first. */
+export type AccessMode = "supervised" | "auto-edits" | "auto" | "full" | (string & {});
+
+/** One value out of a select's list. */
+export interface Choice {
+  value: string;
+  label: string;
+}
+
+/** A field's value: `args` and `list` controls hold one string per row. */
+export type ConfigValue = string | string[];
+
+/** A stored secret: whether it is set, and a hint of it (`sk-a••••`). */
+export interface SecretState {
+  set: boolean;
+  hint?: string;
+}
+
+/** An environment variable of an instance: a sensitive one's value never comes back. */
+export interface EnvView {
+  name: string;
+  sensitive: boolean;
+  value?: string;
+  secret?: SecretState;
+}
+
+/** One setting a driver takes, for a form generated from it. */
+export interface ProviderField {
+  key: string;
+  title: string;
+  help: string;
+  placeholder?: string;
+  control: "text" | "path" | "args" | "list" | "secret" | "select" | (string & {});
+  /** Only for `select`. */
+  options?: Choice[];
+  /** `device`: kept on its device; `shared`: the same everywhere. */
+  scope: string;
+  required: boolean;
+  /** Shown only while the field `key` holds one of `anyOf`. */
+  visibleWhen?: { key: string; anyOf: string[] };
+}
+
+/** An environment row to write: sensitive with no value keeps the stored one. */
+export interface EnvWrite {
+  name: string;
+  value?: string;
+  sensitive: boolean;
+}
+
+/** `PUT /api/providers/{device}/{id}`: a key left out keeps its value, `""` clears it (a secret's text replaces it). */
+export interface ProviderWrite {
+  enabled?: boolean;
+  label?: string;
+  accent?: string;
+  config?: Record<string, ConfigValue>;
+  /** Replaces the whole list. */
+  env?: EnvWrite[];
+  modes?: AccessMode[];
+}
+
+/** `POST /api/providers`: a new instance on `device` (the server derives `id` when left out). */
+export interface ProviderCreate extends ProviderWrite {
+  device: string;
+  id?: string;
+  driver: ProviderDriver;
+  label: string;
 }
 
 /** What a driver is, for the apps to render. */
@@ -47,6 +122,13 @@ export interface ProviderDescriptor {
   multiInstance: boolean;
   /** Model-id prefixes its agent runs without an instance listing them. */
   modelPrefixes?: string[];
+  description?: string;
+  /** Listed before the others in the Add provider wizard. */
+  featured?: boolean;
+  fields?: ProviderField[];
+  /** Whether instances take environment variables. */
+  env?: boolean;
+  modes?: AccessMode[];
 }
 
 /** `GET /api/providers`. */
@@ -72,4 +154,77 @@ export interface EngineInfo {
   version?: string | null;
   command?: string | null;
   models?: string[];
+}
+
+/** A model option's spec: Claude's effort, an ACP agent's thinking level. */
+export interface ModelOptionSpec {
+  kind: "select" | "boolean" | (string & {});
+  id: string;
+  /** The right pane's heading (`Effort`, `Thinking level`). */
+  label: string;
+  /** `reasoning`: its choice follows the model's name on the chip. */
+  role?: string;
+  choices?: Choice[];
+  default?: string;
+}
+
+/** A model an instance offers. */
+export interface PickerModel {
+  id: string;
+  name: string;
+  /** Its name without its family, for the chip. */
+  shortName: string;
+  isDefault: boolean;
+  options?: ModelOptionSpec[];
+}
+
+/** An access mode in the footer, and why it can't be picked. */
+export interface ModeChoice {
+  mode: AccessMode;
+  label: string;
+  allowed: boolean;
+  reason?: string;
+}
+
+/** An instance in the picker's rail. */
+export interface PickerInstance {
+  id: string;
+  driver: ProviderDriver;
+  device: string;
+  label: string;
+  initials: string;
+  accent?: string;
+  auth: ProviderAuth;
+  available: boolean;
+  why?: string;
+  models: PickerModel[];
+  modes: ModeChoice[];
+}
+
+/** A model of an instance, as a favourite. */
+export interface ModelKey {
+  instanceId: string;
+  model: string;
+}
+
+/** What a room runs: an instance's model, its option values and an access mode. */
+export interface ModelSelection extends ModelKey {
+  options: { id: string; value: string }[];
+  mode?: AccessMode;
+}
+
+/** `GET /api/rooms/{id}/picker`. */
+export interface PickerPage {
+  instances: PickerInstance[];
+  favorites: ModelKey[];
+  selection?: ModelSelection;
+  /** The highest mode the owner allows here. */
+  ceiling: AccessMode;
+}
+
+/** `PUT /api/rooms/{id}/picker`: each field given replaces the room's. */
+export interface PickerChange {
+  selection?: ModelSelection;
+  /** At most 32. */
+  favorites?: ModelKey[];
 }

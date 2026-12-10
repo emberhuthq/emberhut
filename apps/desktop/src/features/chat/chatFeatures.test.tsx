@@ -272,6 +272,8 @@ describe("Flagship Chat UI surfaces", () => {
   it("shows quota micro-bars ONLY for usage-backed providers and never synthetic bars on Gemini", () => {
     const store = createWorkspaceStore({ demoMode: null });
     const baseState: EmberhutState = store.getState().state!;
+    // No server to ask for the picker: the chip names the room's model from the room state.
+    store.setState({ connectionMode: "live", getClient: () => null });
     store.setState({
       state: {
         ...baseState,

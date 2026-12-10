@@ -14,7 +14,8 @@ import {
   Icon,
 } from "@/design-system/index.ts";
 import { PREVIEW_BRANCHES, PREVIEW_FOLDERS, PREVIEW_FOLDER_LISTING, fireAndForget, usePhase3Client } from "@/features/phase3Data.ts";
-import { SESSION_MODEL_OPTIONS } from "@/features/sessions/SessionTranscriptView.tsx";
+import { loadPicker, usePicker } from "@/features/providers/pickerStore.ts";
+import { findModel, modelChoices, reasoningOf } from "@/features/providers/providerModel.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 const EMPTY_BRANCHES: Branches = { repo: "", current: "", branches: [] };
@@ -40,7 +41,6 @@ export function RunOnDeviceDialog({ open, onOpenChange, taskId, taskTitle }: Run
   const stateRooms = useWorkspace((s) => s.state?.rooms);
   const activeRoom = useWorkspace((s) => s.activeRoom);
   const { pushToast } = useToast();
-  const models = SESSION_MODEL_OPTIONS;
 
   const [runners, setRunners] = useState<{ id: string; label: string }[]>([]);
   const machines = useMemo(() => {
@@ -59,8 +59,18 @@ export function RunOnDeviceDialog({ open, onOpenChange, taskId, taskTitle }: Run
   const [branches, setBranches] = useState<Branches>(() => (isPreview ? PREVIEW_BRANCHES : EMPTY_BRANCHES));
   const [selectedBranch, setSelectedBranch] = useState<string>(() => (isPreview ? PREVIEW_BRANCHES.current : ""));
   const [useWorktree, setUseWorktree] = useState<boolean>(false);
-  const [model, setModel] = useState<string>(models[0]?.value ?? "claude-sonnet-4-5");
-  const [effort, setEffort] = useState<Effort>("high");
+  const [model, setModel] = useState("");
+  const [effort, setEffort] = useState<Effort>("");
+  // Models and their reasoning choices come from the picker of the room the run belongs to.
+  const pickerSrc = useMemo(() => ({ client, preview: isPreview }), [client, isPreview]);
+  const pickerRoom = Number.parseInt(roomId, 10) || activeRoom;
+  const picker = usePicker(pickerSrc, pickerRoom);
+  useEffect(() => {
+    if (open) loadPicker(pickerSrc, pickerRoom);
+  }, [open, pickerRoom, pickerSrc]);
+  const models = modelChoices(picker, machine);
+  const reasoning = reasoningOf(findModel(picker, model));
+  const effortNow = reasoning?.choices?.some((c) => c.value === effort) ? effort : (reasoning?.default ?? "");
   const [title, setTitle] = useState<string>("");
   const [prompt, setPrompt] = useState<string>("");
   const [starting, setStarting] = useState(false);
@@ -167,8 +177,8 @@ export function RunOnDeviceDialog({ open, onOpenChange, taskId, taskTitle }: Run
           machine,
           cwd: cwd.trim(),
           text: cleanPrompt,
-          model,
-          effort,
+          ...(model ? { model } : {}),
+          ...(effortNow ? { effort: effortNow } : {}),
           files: [],
           title: cleanTitle,
           ...(useWorktree && selectedBranch ? { worktree: { branch: selectedBranch } } : {}),
@@ -239,19 +249,7 @@ export function RunOnDeviceDialog({ open, onOpenChange, taskId, taskTitle }: Run
                 : [{ value: "workstation-1", label: "Workstation" }]
             }
           />
-          <Select
-            label="Model"
-            value={model}
-            onChange={setModel}
-            options={
-              models.length > 0
-                ? models
-                : [
-                    { value: "claude-sonnet-4-5", label: "Claude Sonnet 4.5" },
-                    { value: "claude-opus-4-5", label: "Claude Opus 4.5" },
-                  ]
-            }
-          />
+          <Select label="Model" value={model} onChange={setModel} options={[{ value: "", label: "Device default" }, ...models]} />
         </div>
 
         {/* Folder Picker */}
@@ -322,23 +320,19 @@ export function RunOnDeviceDialog({ open, onOpenChange, taskId, taskTitle }: Run
           </div>
         )}
 
-        <div className="flex flex-col gap-1.5">
-          <span className="text-caption font-medium text-[var(--eh-text)]">Reasoning effort</span>
-          <SegmentedControl
-            size="sm"
-            fullWidth
-            aria-label="Reasoning effort"
-            value={effort}
-            onChange={setEffort}
-            options={[
-              { value: "low", label: "Low" },
-              { value: "medium", label: "Medium" },
-              { value: "high", label: "High" },
-              { value: "xhigh", label: "Extra high" },
-              { value: "max", label: "Max" },
-            ]}
-          />
-        </div>
+        {reasoning?.choices && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-caption font-medium text-[var(--eh-text)]">{reasoning.label}</span>
+            <SegmentedControl
+              size="sm"
+              fullWidth
+              aria-label={reasoning.label}
+              value={effortNow}
+              onChange={setEffort}
+              options={reasoning.choices}
+            />
+          </div>
+        )}
 
         {!taskId && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

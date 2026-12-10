@@ -1,0 +1,240 @@
+/*
+ * The composer's model picker. Loaded only with its lazy chunk, so none of it reaches the entry
+ * stylesheet. Every colour is a theme token, so both paper themes follow.
+ */
+
+.mp {
+  display: flex;
+  flex-direction: column;
+  width: 620px;
+  max-width: 100%;
+  color: var(--eh-text);
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+}
+
+.mp-cols {
+  display: flex;
+  height: 296px;
+}
+
+.mp-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 8px 0 4px;
+  border-right: 1px solid var(--eh-border-subtle);
+  overflow-y: auto;
+}
+
+.mp-tab {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--eh-radius-md);
+  color: var(--eh-text-muted);
+  font-size: 17px;
+}
+
+.mp-tab:hover {
+  background: var(--eh-hover);
+}
+
+.mp-tab[aria-selected="true"] {
+  background: var(--eh-selected-bg);
+  color: var(--eh-accent);
+}
+
+.mp-tab[aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--eh-accent);
+}
+
+.mp-tab[data-off] > * {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+
+.mp-mid {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.mp-list {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.mp-row {
+  display: flex;
+  align-items: center;
+  border-radius: var(--eh-radius-row);
+}
+
+.mp-row[data-hi] {
+  background: var(--eh-hover);
+}
+
+.mp-pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 4px 6px 8px;
+  text-align: left;
+}
+
+.mp-pick[aria-selected="true"] {
+  font-weight: 500;
+}
+
+.mp-pick:disabled {
+  opacity: 0.5;
+}
+
+.mp-pick svg {
+  flex-shrink: 0;
+  color: var(--eh-accent);
+}
+
+.mp-kbd {
+  margin-left: auto;
+  padding-left: 6px;
+  color: var(--eh-text-faint);
+  font-family: var(--eh-font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.mp-tag {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: var(--eh-radius-pill);
+  background: var(--eh-control-fill);
+  color: var(--eh-accent);
+  font-size: var(--text-micro);
+}
+
+.mp-star {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  color: var(--eh-text-faint);
+  font-size: 14px;
+}
+
+.mp-star:hover,
+.mp-star[aria-pressed="true"] {
+  color: var(--eh-accent);
+}
+
+.mp-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 172px;
+  padding: 0 2px 0 10px;
+  border-left: 1px solid var(--eh-border-subtle);
+  overflow-y: auto;
+}
+
+.mp-head {
+  margin: 6px 0 4px 8px;
+  color: var(--eh-text-faint);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.mp-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: var(--eh-radius-row);
+  color: var(--eh-text-muted);
+  text-align: left;
+}
+
+.mp-choice:hover,
+.mp-mode:not(:disabled):hover {
+  background: var(--eh-hover);
+  color: var(--eh-text);
+}
+
+.mp-choice[aria-checked="true"],
+.mp-mode[aria-checked="true"] {
+  background: var(--eh-selected-bg);
+  color: var(--eh-text);
+  font-weight: 500;
+}
+
+.mp-choice svg {
+  color: var(--eh-accent);
+}
+
+.mp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 8px 4px 0;
+  border-top: 1px solid var(--eh-border-subtle);
+}
+
+.mp-mode {
+  padding: 3px 10px;
+  border: 1px solid var(--eh-border-subtle);
+  border-radius: var(--eh-radius-pill);
+  color: var(--eh-text-muted);
+}
+
+.mp-mode[aria-checked="true"] {
+  border-color: var(--eh-selected-border);
+}
+
+.mp-mode:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mp-note,
+.mp-empty {
+  color: var(--eh-text-faint);
+  font-size: var(--text-micro);
+}
+
+.mp-note {
+  flex-basis: 100%;
+  padding-top: 2px;
+}
+
+.mp-empty {
+  padding: 8px;
+}
+
+.mp-label {
+  margin-right: 4px;
+  color: var(--eh-text-faint);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}

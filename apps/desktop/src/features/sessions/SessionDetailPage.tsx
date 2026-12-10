@@ -5,7 +5,9 @@ import { PREVIEW_ISSUES, PREVIEW_SESSION_TRANSCRIPTS, fireAndForget, formatElaps
 import { PREVIEW_ROOM_ACCOUNT } from "@/state/previewFixtures.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { MoveToTaskDialog } from "./MoveToTaskDialog.tsx";
-import { CompactComposerBar, SESSION_MODEL_OPTIONS, SessionTranscriptView } from "./SessionTranscriptView.tsx";
+import { CompactComposerBar, SessionTranscriptView } from "./SessionTranscriptView.tsx";
+import { loadPicker, usePicker } from "@/features/providers/pickerStore.ts";
+import { findModel, modelChoices, reasoningOf } from "@/features/providers/providerModel.ts";
 import { createInitialSessionState, followSessionLive, reduceSessionStream, type LiveSessionState } from "./sessionStream.ts";
 
 const EMPTY_ACCOUNTS: readonly ClaudeAccount[] = [];
@@ -42,6 +44,10 @@ export function SessionDetailPage({ sessionId, agentId, transcript, isMac, onOpe
   );
 
   const isPreview = connectionMode === "preview";
+  const activeRoom = useWorkspace((s) => s.activeRoom);
+  const pickerSrc = useMemo(() => ({ client, preview: isPreview }), [client, isPreview]);
+  const picker = usePicker(pickerSrc, activeRoom);
+  useEffect(() => loadPicker(pickerSrc, activeRoom), [activeRoom, pickerSrc]);
 
   const initialSeed = useMemo(() => {
     const fallback = PREVIEW_SESSION_TRANSCRIPTS[sessionId] ?? PREVIEW_SESSION_TRANSCRIPTS["r-demo01"]!;
@@ -92,6 +98,8 @@ export function SessionDetailPage({ sessionId, agentId, transcript, isMac, onOpe
   }, [accessToken, activeUrl, agentId, client, initialSeed, sessionId]);
 
   const head = liveState.head;
+  const models = modelChoices(picker);
+  const effortSpec = reasoningOf(findModel(picker, head?.model ?? ""));
   const linkedTask = head?.tasks?.[0] ?? knownTask;
   const redirect = !transcript && !agentId && linkedTask != null;
 
@@ -369,26 +377,26 @@ export function SessionDetailPage({ sessionId, agentId, transcript, isMac, onOpe
             <div className="w-44">
               <Select
                 aria-label="Session model"
-                value={head?.model ?? "claude-sonnet-4-5"}
+                value={head?.model ?? ""}
+                placeholder="Model"
                 onChange={(m) => fireAndForget(handleSettingsChange({ model: m }))}
-                options={SESSION_MODEL_OPTIONS}
-              />
-            </div>
-
-            <div className="w-32">
-              <Select
-                aria-label="Reasoning effort"
-                value={head?.effort ?? "high"}
-                onChange={(eff) => fireAndForget(handleSettingsChange({ effort: eff as Effort }))}
                 options={[
-                  { value: "low", label: "Low" },
-                  { value: "medium", label: "Medium" },
-                  { value: "high", label: "High" },
-                  { value: "xhigh", label: "Extra high" },
-                  { value: "max", label: "Max" },
+                  ...models,
+                  ...(head?.model && !models.some((m) => m.value === head.model) ? [{ value: head.model, label: head.model }] : []),
                 ]}
               />
             </div>
+
+            {effortSpec?.choices && (
+              <div className="w-32">
+                <Select
+                  aria-label={effortSpec.label}
+                  value={head?.effort ?? effortSpec.default ?? ""}
+                  onChange={(eff) => fireAndForget(handleSettingsChange({ effort: eff }))}
+                  options={effortSpec.choices}
+                />
+              </div>
+            )}
 
             {/* Account Switcher Popover */}
             <Popover

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { EngineSetupJob, EngineSetupStep, SetupEngine, UnavailableModel } from "@/api/types.ts";
 import { Button, Dialog, Icon, type IconName, cn } from "@/design-system/index.ts";
 import { setupEngineFor } from "@/features/providers/providerModel.ts";
-import { useProviders } from "@/features/providers/providersStore.ts";
+import { loadProviders, useProviders } from "@/features/providers/providersStore.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -62,6 +62,7 @@ export function EngineSetupSheet({ roomId, item, onClose }: EngineSetupSheetProp
   const preview = useWorkspace((s) => s.connectionMode === "preview");
   const providersSource = useMemo(() => ({ client, preview }), [client, preview]);
   const providers = useProviders(providersSource);
+  useEffect(() => loadProviders(providersSource), [providersSource]);
   const engine = setupEngineFor(item, providers.page);
   const name = ENGINE_NAME[engine];
   const device = item.deviceLabel ?? "this device";

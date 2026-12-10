@@ -6,7 +6,6 @@ import type {
   BusySendMode,
   ChatFile,
   ChatMsg,
-  EmberModel,
   EmberhutState,
   Live,
   MessageTrace,
@@ -15,7 +14,6 @@ import type {
   PluginLiveEvent,
   QueuedMessage,
   QuoteInput,
-  RoomAccountPage,
   RoomContextEvent,
   RoomContextUsage,
   RoomNotificationPage,
@@ -66,11 +64,9 @@ import {
   PREVIEW_FOCUS_PLUGIN,
   PREVIEW_LIVE_TURN,
   PREVIEW_MESSAGES_BY_ROOM,
-  PREVIEW_MODELS,
   PREVIEW_PINNED_BY_ROOM,
   PREVIEW_QUEUED,
   PREVIEW_REPORT_HTML,
-  PREVIEW_ROOM_ACCOUNT,
   PREVIEW_ROOM_TARGET,
   buildPreviewState,
 } from "./previewFixtures.ts";
@@ -202,9 +198,7 @@ export interface OpenFileViewerState {
 }
 
 export interface WorkspaceRuntimeData {
-  models: EmberModel | null;
   target: RoomTargetPage | null;
-  account: RoomAccountPage | null;
   loading: boolean;
   error: string | null;
 }
@@ -354,13 +348,7 @@ export interface WorkspaceState {
   closeTrace: () => void;
 
   loadRuntimeDetails: (roomId: number) => Promise<void>;
-  chooseRoomModel: (
-    roomId: number | undefined,
-    choice: { provider: string; model: string; account?: string | null } | null,
-  ) => Promise<void>;
   setRoomTarget: (roomId: number, change: RoomTargetChange) => Promise<void>;
-  setRoomAccount: (roomId: number, account: string | null) => Promise<void>;
-  refreshUsage: () => Promise<void>;
 
   loadRoomNotifications: (roomId: number) => Promise<RoomNotificationPage>;
   updateRoomNotifications: (roomId: number, patch: RoomNotificationPatch) => Promise<RoomNotificationPage>;
@@ -921,9 +909,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       quickNoteOpen: options.demoMode === "quicknote",
       taskLauncher: null,
       runtime: {
-        models: PREVIEW_MODELS,
         target: PREVIEW_ROOM_TARGET,
-        account: PREVIEW_ROOM_ACCOUNT,
         loading: false,
         error: null,
       },
@@ -1246,9 +1232,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           reportPane: null,
           fileViewer: null,
           runtime: {
-            models: null,
             target: null,
-            account: null,
             loading: false,
             error: null,
           },
@@ -2060,63 +2044,17 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
 
       loadRuntimeDetails: async (roomId) => {
         if (!client || get().connectionMode === "preview") {
-          set({
-            runtime: {
-              models: PREVIEW_MODELS,
-              target: PREVIEW_ROOM_TARGET,
-              account: PREVIEW_ROOM_ACCOUNT,
-              loading: false,
-              error: null,
-            },
-          });
+          set({ runtime: { target: PREVIEW_ROOM_TARGET, loading: false, error: null } });
           return;
         }
         set((s) => ({ runtime: { ...s.runtime, loading: true, error: null } }));
         try {
-          const [models, target, account] = await Promise.all([
-            client.getEmberModel(),
-            client.getRoomTarget(roomId),
-            client.getRoomAccount(roomId),
-          ]);
-          set({ runtime: { models, target, account, loading: false, error: null } });
+          set({ runtime: { target: await client.getRoomTarget(roomId), loading: false, error: null } });
         } catch (err) {
           set((s) => ({
             runtime: { ...s.runtime, loading: false, error: err instanceof Error ? err.message : "Failed to load runtime config" },
           }));
         }
-      },
-
-      chooseRoomModel: async (roomId, choice) => {
-        if (!client || get().connectionMode === "preview") {
-          const models = get().runtime.models ?? PREVIEW_MODELS;
-          const option = choice ? models.options.find((o) => o.model === choice.model) : models.options[1];
-          const updated: EmberModel = {
-            ...models,
-            rooms: models.rooms.map((r) =>
-              r.room === (roomId ?? 1) ? { ...r, own: choice, current: choice ?? models.default, label: option?.label ?? models.label } : r,
-            ),
-          };
-          set((s) => ({
-            runtime: { ...s.runtime, models: updated },
-            state: s.state
-              ? {
-                  ...s.state,
-                  emberModel: {
-                    provider: (choice ?? models.default).provider,
-                    model: (choice ?? models.default).model,
-                    label: option?.label ?? models.label,
-                    own: Boolean(choice),
-                    available: option?.available ?? true,
-                  },
-                }
-              : s.state,
-          }));
-          return;
-        }
-        const models = await client.chooseEmberModel({ room: roomId, choice });
-        set((s) => ({ runtime: { ...s.runtime, models } }));
-        await get().refreshRoomState(roomId);
-        await get().loadRuntimeDetails(roomId ?? get().activeRoom);
       },
 
       setRoomTarget: async (roomId, change) => {
@@ -2146,37 +2084,6 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         const target = await client.setRoomTarget(roomId, change);
         set((s) => ({ runtime: { ...s.runtime, target } }));
         await get().refreshRoomState(roomId);
-      },
-
-      setRoomAccount: async (roomId, account) => {
-        if (!client || get().connectionMode === "preview") {
-          const prevAcct = get().runtime.account ?? PREVIEW_ROOM_ACCOUNT;
-          const picked = account ? prevAcct.accounts.find((a) => a.id === account) : prevAcct.accounts[0];
-          const nextCurrent = picked
-            ? {
-                ...prevAcct.current,
-                own: Boolean(account),
-                accountId: picked.id,
-                label: picked.name,
-                used5h: picked.used5h ?? prevAcct.current.used5h,
-                used7d: picked.used7d ?? prevAcct.current.used7d,
-              }
-            : prevAcct.current;
-          set((s) => ({
-            runtime: { ...s.runtime, account: { ...prevAcct, own: account, current: nextCurrent } },
-            state: s.state ? { ...s.state, roomAccount: nextCurrent } : s.state,
-          }));
-          return;
-        }
-        const updated = await client.setRoomAccount(roomId, { account });
-        set((s) => ({ runtime: { ...s.runtime, account: updated } }));
-        await get().refreshRoomState(roomId);
-      },
-
-      refreshUsage: async () => {
-        if (!client || get().connectionMode === "preview") return;
-        await client.checkUsage();
-        await get().loadRuntimeDetails(get().activeRoom);
       },
 
       loadRoomNotifications: async (roomId) => {

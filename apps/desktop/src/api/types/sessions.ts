@@ -2,7 +2,8 @@ import type { ChatFile } from "./chat.ts";
 import type { Instant } from "./common.ts";
 
 export type RunnerMachine = string;
-export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+/** A model's reasoning choice (its `effort` option's value), as the picker lists it. */
+export type Effort = string;
 
 export interface RunnerSession {
   id: string;

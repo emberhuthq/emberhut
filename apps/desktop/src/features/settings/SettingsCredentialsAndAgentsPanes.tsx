@@ -11,6 +11,7 @@ import {
   PREVIEW_TRUSTED_REQUESTERS,
 } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { PREVIEW_MODELS } from "@/state/previewFixtures.ts";
 
 const CORE_LOCKED_POLICIES = [
   { kind: "shell_destructive", label: "Destructive shell commands", status: "Always ask owner" },
@@ -77,8 +78,8 @@ export function SettingsCredentialsPane() {
   const handleTest = async () => {
     const client = store.getState().getClient();
     if (!client || connectionMode === "preview") {
-      setDiscoveredModels(["claude-sonnet-4-5", "claude-haiku-4-5", "claude-opus-4-5"]);
-      pushToast({ title: "Provider verified (3 models available)", tone: "success" });
+      setDiscoveredModels(PREVIEW_MODELS.options.map((o) => o.model));
+      pushToast({ title: `Provider verified (${PREVIEW_MODELS.options.length} models available)`, tone: "success" });
       return;
     }
     setTesting(true);
@@ -243,19 +244,13 @@ export function SettingsCredentialsPane() {
           )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Input
-              label="Primary model"
-              monospace
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              placeholder="claude-sonnet-4-5"
-            />
+            <Input label="Primary model" monospace value={model} onChange={(e) => setModel(e.target.value)} placeholder="Model id" />
             <Input
               label="Fast / utility model"
               monospace
               value={fastModel}
               onChange={(e) => setFastModel(e.target.value)}
-              placeholder="claude-haiku-4-5"
+              placeholder="Model id"
             />
           </div>
 

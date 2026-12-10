@@ -26,7 +26,6 @@ import type {
   ApprovalsQuery,
   ApproveExternalPluginRequest,
   Approver,
-  ApproverChange,
   ApproversPage,
   AssistantAccount,
   AuthReply,
@@ -38,8 +37,6 @@ import type {
   BriefingsConfigView,
   BriefingsDigestGenerateRequest,
   BriefingsDigestResponse,
-  BriefingsPrepActionRequest,
-  BriefingsRunsResponse,
   BriefingsSummaryResponse,
   BrowserInfo,
   BuiltinAiTestResult,
@@ -47,7 +44,6 @@ import type {
   BuiltinAiView,
   LabLabel,
   LabLabelRequest,
-  LabLabels,
   LabReplay,
   LabReplayRequest,
   LabScoreboard,
@@ -62,11 +58,9 @@ import type {
   ChromeReply,
   ClaudeAccount,
   ClaudeCliStatus,
-  ConnectProbeResponse,
   DarkConfigUpdateRequest,
   DarkConfigView,
   DarkEvent,
-  DarkRevisionsResponse,
   DarkRoom,
   DarkSummaryResponse,
   DeleteExternalPluginResponse,
@@ -81,7 +75,6 @@ import type {
   ExternalPluginProxyResponse,
   ExternalPluginRecord,
   ExternalPluginsPage,
-  ExternalThreadActivity,
   FactsPage,
   EngineSetupJob,
   FocusConfigUpdate,
@@ -95,10 +88,8 @@ import type {
   ForgetPreview,
   HealthConfigUpdateRequest,
   HealthConfigView,
-  HealthDaysResponse,
   HealthPluginSummaryResponse,
   HealthResponse,
-  HealthSyncLogResponse,
   InstallExternalPluginRequest,
   InstallExternalPluginResponse,
   Issue,
@@ -114,11 +105,7 @@ import type {
   MachinesPage,
   MemoryConfigUpdateRequest,
   MemoryConfigView,
-  MemoryCueActionRequest,
-  MemoryObservationsResponse,
   MemoryProfileResponse,
-  MemoryRecallSearchRequest,
-  MemoryRecallSearchResponse,
   MemorySummaryResponse,
   MessageTrace,
   NewAgentRequest,
@@ -141,14 +128,16 @@ import type {
   PoliciesRequest,
   ProbeExternalPluginResponse,
   ProposalReply,
+  PickerChange,
+  PickerPage,
+  ProviderCreate,
   ProviderInstance,
   ProviderPatch,
+  ProviderWrite,
   ProviderRequest,
   ProvidersPage,
   ProviderTest,
   Reply,
-  RoomAccountChange,
-  RoomAccountPage,
   RoomContextEvent,
   RoomNotificationPage,
   RoomNotificationPatch,
@@ -161,7 +150,6 @@ import type {
   RunnersPage,
   RunnerSession,
   ScheduledPage,
-  ScreenTimeDaysResponse,
   SessionHead,
   SessionMoved,
   SessionSendResult,
@@ -198,7 +186,7 @@ import type {
   WhatsAppSwitched,
 } from "./types.ts";
 import { needsSignIn, type AuthHandler } from "./sessionKeeper.ts";
-import { EXTERNAL_THREAD_ACTIVITY_PATH, LIVE_STREAM_V3, LOOKING_HEADER, SESSION_TASK_ROUTE, SSE_EVENTS, TASK_PATH } from "./wire.ts";
+import { LIVE_STREAM_V3, LOOKING_HEADER, SESSION_TASK_ROUTE, SSE_EVENTS, TASK_PATH } from "./wire.ts";
 
 export class ApiError extends Error {
   constructor(
@@ -248,6 +236,8 @@ export function fileForSend(file: ChatFile): Required<ChatFile> {
 }
 
 /** Complete typed HTTP + SSE v3 client aligned with `crates/emberhut-server/openapi.json`. */
+const providerPath = (device: string, id: string) => `/api/providers/${encodeURIComponent(device)}/${encodeURIComponent(id)}`;
+
 export class EmberhutApiClient {
   private readonly baseUrl: string;
   private accessToken: string | null;
@@ -262,10 +252,6 @@ export class EmberhutApiClient {
     this.accessToken = config.accessToken ?? null;
     this.auth = config.auth ?? null;
     this.fetchFn = config.fetchImpl ?? globalThis.fetch.bind(globalThis);
-  }
-
-  setAccessToken(token: string | null): void {
-    this.accessToken = token;
   }
 
   setLiteToken(token: string | null): void {
@@ -426,10 +412,6 @@ export class EmberhutApiClient {
     return this.get<HealthResponse>("/health", undefined, { signal, timeoutMs: 5_000 });
   }
 
-  connectProbe(nonce: string, kind = "local"): Promise<ConnectProbeResponse> {
-    return this.get<ConnectProbeResponse>("/api/connect/probe", { nonce, kind }, { timeoutMs: 8_000 });
-  }
-
   linkStatement(req: LinkStatementRequest): Promise<SignedLink> {
     return this.post<SignedLink>("/api/connect/link-statement", req);
   }
@@ -440,10 +422,6 @@ export class EmberhutApiClient {
 
   pair(req: PairRequest): Promise<AuthReply> {
     return this.post<AuthReply>("/api/auth/pair", req);
-  }
-
-  refreshAuth(refreshToken: string): Promise<AuthReply> {
-    return this.post<AuthReply>("/api/auth/refresh", { refresh: refreshToken });
   }
 
   mintPairingCode(): Promise<PairingCode> {
@@ -565,23 +543,12 @@ export class EmberhutApiClient {
     return this.get<BriefingsSummaryResponse>("/api/plugins/briefings/summary", undefined, signal ? { signal } : undefined);
   }
 
-  getBriefingsRuns(params?: { kind?: string; limit?: number }, signal?: AbortSignal): Promise<BriefingsRunsResponse> {
-    const query: Record<string, string | number> = {};
-    if (params?.kind) query.kind = params.kind;
-    if (params?.limit !== undefined) query.limit = params.limit;
-    return this.get<BriefingsRunsResponse>("/api/plugins/briefings/runs", query, signal ? { signal } : undefined);
-  }
-
   updateBriefingsConfig(request: BriefingsConfigUpdateRequest): Promise<BriefingsConfigView> {
     return this.post<BriefingsConfigView>("/api/plugins/briefings/config", request);
   }
 
   generateBriefingsDigest(request: BriefingsDigestGenerateRequest): Promise<BriefingsDigestResponse> {
     return this.post<BriefingsDigestResponse>("/api/plugins/briefings/digests", request);
-  }
-
-  mutateBriefingsPrep(request: BriefingsPrepActionRequest): Promise<BriefingsSummaryResponse> {
-    return this.post<BriefingsSummaryResponse>("/api/plugins/briefings/preps", request);
   }
 
   getMemorySummary(signal?: AbortSignal): Promise<MemorySummaryResponse> {
@@ -595,23 +562,8 @@ export class EmberhutApiClient {
     return this.get<MemoryProfileResponse>("/api/plugins/memory/profile", query, signal ? { signal } : undefined);
   }
 
-  searchMemoryRecall(request: MemoryRecallSearchRequest): Promise<MemoryRecallSearchResponse> {
-    return this.post<MemoryRecallSearchResponse>("/api/plugins/memory/search", request);
-  }
-
   updateMemoryConfig(request: MemoryConfigUpdateRequest): Promise<MemoryConfigView> {
     return this.post<MemoryConfigView>("/api/plugins/memory/config", request);
-  }
-
-  mutateMemoryCue(request: MemoryCueActionRequest): Promise<MemorySummaryResponse> {
-    return this.post<MemorySummaryResponse>("/api/plugins/memory/cues", request);
-  }
-
-  getMemoryObservations(params?: { kind?: string; limit?: number }, signal?: AbortSignal): Promise<MemoryObservationsResponse> {
-    const query: Record<string, string | number> = {};
-    if (params?.kind) query.kind = params.kind;
-    if (params?.limit !== undefined) query.limit = params.limit;
-    return this.get<MemoryObservationsResponse>("/api/plugins/memory/observations", query, signal ? { signal } : undefined);
   }
 
   getHealthPluginSummary(signal?: AbortSignal): Promise<HealthPluginSummaryResponse> {
@@ -622,24 +574,6 @@ export class EmberhutApiClient {
     return this.post<HealthConfigView>("/api/plugins/health/config", request);
   }
 
-  getHealthPluginDays(params?: { days?: number }, signal?: AbortSignal): Promise<HealthDaysResponse> {
-    const query: Record<string, string | number> = {};
-    if (params?.days !== undefined) query.days = params.days;
-    return this.get<HealthDaysResponse>("/api/plugins/health/days", query, signal ? { signal } : undefined);
-  }
-
-  getHealthPluginScreenTime(params?: { days?: number }, signal?: AbortSignal): Promise<ScreenTimeDaysResponse> {
-    const query: Record<string, string | number> = {};
-    if (params?.days !== undefined) query.days = params.days;
-    return this.get<ScreenTimeDaysResponse>("/api/plugins/health/screentime", query, signal ? { signal } : undefined);
-  }
-
-  getHealthPluginSyncLog(params?: { limit?: number }, signal?: AbortSignal): Promise<HealthSyncLogResponse> {
-    const query: Record<string, string | number> = {};
-    if (params?.limit !== undefined) query.limit = params.limit;
-    return this.get<HealthSyncLogResponse>("/api/plugins/health/sync-log", query, signal ? { signal } : undefined);
-  }
-
   getDarkPluginSummary(signal?: AbortSignal): Promise<DarkSummaryResponse> {
     return this.get<DarkSummaryResponse>("/api/plugins/dark/summary", undefined, signal ? { signal } : undefined);
   }
@@ -648,19 +582,9 @@ export class EmberhutApiClient {
     return this.post<DarkConfigView>("/api/plugins/dark/config", request);
   }
 
-  getDarkPluginRevisions(params?: { limit?: number }, signal?: AbortSignal): Promise<DarkRevisionsResponse> {
-    const query: Record<string, string | number> = {};
-    if (params?.limit !== undefined) query.limit = params.limit;
-    return this.get<DarkRevisionsResponse>("/api/plugins/dark/revisions", query, signal ? { signal } : undefined);
-  }
-
   /** Developer mode's Lab: the gates' receipts in the window (`GET /api/lab/trace`). */
   getLabTrace(query: LabTraceQuery = {}, signal?: AbortSignal): Promise<LabTrace> {
     return this.get<LabTrace>("/api/lab/trace", { ...query }, signal && { signal });
-  }
-
-  getLabLabels(signal?: AbortSignal): Promise<LabLabels> {
-    return this.get<LabLabels>("/api/lab/labels", undefined, signal && { signal });
   }
 
   labelLabReceipt(request: LabLabelRequest): Promise<LabLabel> {
@@ -890,10 +814,6 @@ export class EmberhutApiClient {
     return this.get<MessageTrace>(`/api/messages/${messageId}/trace`, undefined, { signal });
   }
 
-  recordCall(action: "start" | "stop", room: number): Promise<Reply> {
-    return this.post<Reply>("/api/calls/record", { action, room }, { timeoutMs: 40_000 });
-  }
-
   roomCard(room: number): Promise<NodeCardResponse> {
     return this.get<NodeCardResponse>(`/api/rooms/${room}/card`);
   }
@@ -1028,14 +948,6 @@ export class EmberhutApiClient {
 
   patchRoomNotifications(room: number, patch: RoomNotificationPatch): Promise<RoomNotificationPage> {
     return this.patch<RoomNotificationPage>(`/api/rooms/${room}/notifications`, patch);
-  }
-
-  getRoomAccount(room: number, signal?: AbortSignal): Promise<RoomAccountPage> {
-    return this.get<RoomAccountPage>(`/api/rooms/${room}/account`, undefined, { signal });
-  }
-
-  setRoomAccount(room: number, change: RoomAccountChange): Promise<RoomAccountPage> {
-    return this.post<RoomAccountPage>(`/api/rooms/${room}/account`, change);
   }
 
   useAccount(account: string): Promise<AccountUseResult> {
@@ -1186,10 +1098,6 @@ export class EmberhutApiClient {
     return this.get<Branches>("/api/runner/branches", { machine, cwd }, { timeoutMs: 30_000 });
   }
 
-  externalThreadActivity(machine: string, thread: string): Promise<ExternalThreadActivity> {
-    return this.get<ExternalThreadActivity>(EXTERNAL_THREAD_ACTIVITY_PATH, { machine, thread }, { timeoutMs: 30_000 });
-  }
-
   async listApprovals(query: ApprovalsQuery = {}, signal?: AbortSignal): Promise<Approval[]> {
     const page = await this.get<ApprovalsPage>("/api/approvals", { state: query.state, agent: query.agent }, { signal });
     return page.approvals;
@@ -1242,10 +1150,6 @@ export class EmberhutApiClient {
     return this.post<RunnerCode>("/api/runners/codes", server ? { server } : {});
   }
 
-  deleteRunner(name: string): Promise<Reply> {
-    return this.del<Reply>(`/api/runners/${encodeURIComponent(name)}`);
-  }
-
   /** Every provider instance on every device, with its health, and the drivers the server knows. */
   getProviders(signal?: AbortSignal): Promise<ProvidersPage> {
     return this.get<ProvidersPage>("/api/providers", undefined, { signal });
@@ -1253,7 +1157,31 @@ export class EmberhutApiClient {
 
   /** Changes an instance's label, accent (`""` clears it) or whether it may be picked; returns the instance as stored. */
   patchProvider(device: string, id: string, patch: ProviderPatch): Promise<ProviderInstance> {
-    return this.patch<ProviderInstance>(`/api/providers/${encodeURIComponent(device)}/${encodeURIComponent(id)}`, patch);
+    return this.patch<ProviderInstance>(providerPath(device, id), patch);
+  }
+
+  /** Adds an instance on a device; returns it as stored. */
+  createProvider(create: ProviderCreate): Promise<ProviderInstance> {
+    return this.post<ProviderInstance>("/api/providers", create);
+  }
+
+  /** Rewrites an instance's settings: a key left out keeps its value. */
+  putProvider(device: string, id: string, write: ProviderWrite): Promise<ProviderInstance> {
+    return this.put<ProviderInstance>(providerPath(device, id), write);
+  }
+
+  deleteProvider(device: string, id: string): Promise<void> {
+    return this.del<void>(providerPath(device, id));
+  }
+
+  /** The composer's model picker for a room: instances, their models, favourites and the selection. */
+  getPicker(room: number, signal?: AbortSignal): Promise<PickerPage> {
+    return this.get<PickerPage>(`/api/rooms/${room}/picker`, undefined, { signal });
+  }
+
+  /** Changes a room's selection or favourites; returns the page as the server checked it. */
+  putPicker(room: number, change: PickerChange): Promise<PickerPage> {
+    return this.put<PickerPage>(`/api/rooms/${room}/picker`, change);
   }
 
   getAccounts(signal?: AbortSignal): Promise<{ accounts: ClaudeAccount[]; assistantAccount: AssistantAccount }> {
@@ -1337,15 +1265,6 @@ export class EmberhutApiClient {
     return this.get<DarkRoom>("/api/dark", undefined, { signal });
   }
 
-  sendDarkMessage(text: string): Promise<Response> {
-    return this.request("/api/dark", {
-      method: "POST",
-      headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-      timeoutMs: 120_000,
-    });
-  }
-
   clearDarkRoom(): Promise<Reply> {
     return this.del<Reply>("/api/dark");
   }
@@ -1395,10 +1314,6 @@ export class EmberhutApiClient {
 
   createApprover(approver: Approver): Promise<Approver> {
     return this.post<Approver>("/api/approvers", approver);
-  }
-
-  updateApprover(id: string, change: ApproverChange): Promise<Approver> {
-    return this.patch<Approver>(`/api/approvers/${encodeURIComponent(id)}`, change);
   }
 
   async deleteApprover(id: string): Promise<Approver[]> {

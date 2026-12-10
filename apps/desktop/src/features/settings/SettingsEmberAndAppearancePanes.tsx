@@ -35,28 +35,9 @@ import {
   type QuietThemeOption,
 } from "@/design-system/index.ts";
 import { PREVIEW_ACCOUNTS, PREVIEW_USAGE } from "@/features/phase4PreviewData.ts";
+import { PREVIEW_MODELS } from "@/state/previewFixtures.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
-
-const PREVIEW_EMBER_MODELS: EmberModel = {
-  default: { provider: "claude", model: "claude-sonnet-4-5" },
-  label: "Claude Sonnet 4.5",
-  options: [
-    { provider: "claude", model: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", accounts: ["work"], available: true },
-    { provider: "claude", model: "claude-opus-4-5", label: "Claude Opus 4.5", accounts: ["work", "backup"], available: true },
-    { provider: "gemini", model: "gemini-2.5-pro", label: "Gemini 2.5 Pro", accounts: [], available: true },
-  ],
-  rooms: [
-    { room: 1, name: "Emberhut Main", own: null, current: { provider: "claude", model: "claude-sonnet-4-5" }, label: "Claude Sonnet 4.5" },
-    {
-      room: 2,
-      name: "Desktop Shell",
-      own: { provider: "claude", model: "claude-opus-4-5" },
-      current: { provider: "claude", model: "claude-opus-4-5" },
-      label: "Claude Opus 4.5",
-    },
-  ],
-};
 
 function encodeModelKey(choice: ModelChoice | null | undefined): string {
   if (!choice) return "__default__";
@@ -92,11 +73,9 @@ export function SettingsEmberPane() {
 
   const [emberName, setEmberName] = useState(state?.emberName?.name ?? "Ember");
   const [savingName, setSavingName] = useState(false);
-  const [emberModels, setEmberModels] = useState<EmberModel | null>(connectionMode === "preview" ? PREVIEW_EMBER_MODELS : null);
+  const [emberModels, setEmberModels] = useState<EmberModel | null>(connectionMode === "preview" ? PREVIEW_MODELS : null);
   const [tasksModel, setTasksModel] = useState<TasksModel | null>(
-    connectionMode === "preview"
-      ? { default: PREVIEW_EMBER_MODELS.default, label: "Claude Sonnet 4.5", options: PREVIEW_EMBER_MODELS.options }
-      : null,
+    connectionMode === "preview" ? { default: PREVIEW_MODELS.default, label: PREVIEW_MODELS.label, options: PREVIEW_MODELS.options } : null,
   );
   const [busyToggle, setBusyToggle] = useState(false);
 

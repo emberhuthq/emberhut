@@ -4,8 +4,10 @@ import type { EmberhutApiClient } from "@/api/client.ts";
 import type { EngineSetupJob, EngineSetupStep, UnavailableModel } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
-import { PREVIEW_MODELS, PREVIEW_ROOM_ACCOUNT, PREVIEW_ROOM_TARGET } from "@/state/previewFixtures.ts";
+import { PREVIEW_ROOM_TARGET } from "@/state/previewFixtures.ts";
+import { previewPickerPage } from "@/state/previewProviders.ts";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
+import { resetPickerStore } from "@/features/providers/pickerStore.ts";
 import { EngineSetupSheet } from "./EngineSetupSheet.tsx";
 import { RuntimeCapsule } from "./RuntimeCapsule.tsx";
 
@@ -65,6 +67,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetPickerStore();
   vi.useRealTimers();
 });
 
@@ -138,12 +141,19 @@ describe("EngineSetupSheet", () => {
 });
 
 describe("RuntimeCapsule unavailable models", () => {
-  it("shows the plain reason with a Set up chip and opens the guided setup", async () => {
+  it("shows a Set up chip on a model the room's device can't run yet and opens the guided setup", async () => {
     vi.useRealTimers();
+    const page = previewPickerPage();
+    const agent = page.instances.find((i) => i.driver === "acp")!;
+    Object.assign(agent, { available: false, why: "Gemini isn't set up on Workstation yet" });
+    const client = { getPicker: vi.fn().mockResolvedValue(page) } as unknown as EmberhutApiClient;
     const store = createWorkspaceStore({ demoMode: null });
     store.setState({
+      connectionMode: "live",
+      getClient: () => client,
+      loadRuntimeDetails: vi.fn().mockResolvedValue(undefined),
       runtimePopoverOpen: true,
-      runtime: { models: PREVIEW_MODELS, target: PREVIEW_ROOM_TARGET, account: PREVIEW_ROOM_ACCOUNT, loading: false, error: null },
+      runtime: { target: PREVIEW_ROOM_TARGET, loading: false, error: null },
     });
     render(
       <ThemeProvider>
@@ -154,10 +164,12 @@ describe("RuntimeCapsule unavailable models", () => {
         </ToastProvider>
       </ThemeProvider>,
     );
-    const row = (await screen.findByText("Gemini 2.5 Pro")).closest("button")!;
-    expect(row).toHaveTextContent("Gemini isn't set up on Workstation yet");
+    fireEvent.click(await screen.findByRole("tab", { name: /Gemini \(agy\)/ }));
+    expect(screen.getByTestId("model-picker")).toHaveTextContent("Gemini isn't set up on Workstation yet");
+    const row = screen.getByRole("option", { name: /Gemini 2.5 Pro/ });
     expect(row).toHaveTextContent("Set up");
     expect(row).toBeEnabled();
+    expect(screen.getByRole("option", { name: /Gemini 2.5 Flash/ })).toBeDisabled();
     fireEvent.click(row);
     expect(await screen.findByRole("button", { name: "Set up automatically" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Use Home PC instead" })).toBeInTheDocument();

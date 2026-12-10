@@ -6,7 +6,7 @@ import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { resetProvidersStore } from "./providersStore.ts";
-import { previewProvidersPage } from "@/state/previewFixtures.ts";
+import { previewProvidersPage } from "@/state/previewProviders.ts";
 import { SettingsProvidersPane } from "./SettingsProvidersPane.tsx";
 
 afterEach(() => {

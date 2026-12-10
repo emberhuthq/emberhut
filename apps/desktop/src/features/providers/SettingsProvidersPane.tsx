@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import type { ProviderInstance } from "@/api/types.ts";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import type { ProviderInstance, ProvidersPage } from "@/api/types.ts";
 import {
   Badge,
   Button,
@@ -17,6 +17,9 @@ import { useWorkspace } from "@/state/WorkspaceContext.tsx";
 import { ProviderBadge } from "./ProviderBadge.tsx";
 import { instanceKey } from "./providerModel.ts";
 import { loadProviders, patchProviderInstance, useProviders } from "./providersStore.ts";
+
+const ProviderEditor = lazy(() => import("./ProviderEditor.tsx"));
+type Editing = { mode: "add" | "edit" | "remove"; instance?: ProviderInstance } | null;
 
 const deviceName = (d: string) => (d === "server" ? "Server" : d);
 /** A toast for a change that didn't save (the instance is already back as it was). */
@@ -62,6 +65,7 @@ export function SettingsProvidersPane() {
   const { page, loading, error } = useProviders(src);
   const [device, setDevice] = useState("");
   const [open, setOpen] = useState("");
+  const [editing, setEditing] = useState<Editing>(null);
   useEffect(() => loadProviders(src), [src]);
 
   const all = page?.instances ?? [];
@@ -92,6 +96,16 @@ export function SettingsProvidersPane() {
         )}
         <span data-testid="providers-checked" className={cn("flex items-center gap-1", MUTED)}>
           {checked && `Checked ${checked}`}
+          {page && (
+            <Button
+              size="sm"
+              className="ml-2"
+              iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
+              onClick={() => setEditing({ mode: "add" })}
+            >
+              Add provider
+            </Button>
+          )}
           <IconButton
             variant="ghost"
             aria-label="Check providers again"
@@ -165,15 +179,49 @@ export function SettingsProvidersPane() {
                 );
               })}
           </Card>
-          {current && <ProviderDetail key={open} i={current} rank={ranks.get(open)} src={src} />}
+          {current && page && (
+            <ProviderDetail
+              key={open}
+              i={current}
+              rank={ranks.get(open)}
+              src={src}
+              page={page}
+              onEdit={(mode) => setEditing({ mode, instance: current })}
+            />
+          )}
         </div>
+      )}
+      {editing && page && (
+        <Suspense fallback={null}>
+          <ProviderEditor
+            {...editing}
+            page={page}
+            src={src}
+            onClose={(done) => {
+              setEditing(null);
+              if (done || editing.mode === "remove") setOpen(done ? instanceKey(done) : "");
+            }}
+          />
+        </Suspense>
       )}
     </section>
   );
 }
 
 /** One instance: where it lives, its health, and its label and accent (saved for every device). */
-function ProviderDetail({ i, rank, src }: { i: ProviderInstance; rank?: string; src: Parameters<typeof patchProviderInstance>[0] }) {
+function ProviderDetail({
+  i,
+  rank,
+  src,
+  page,
+  onEdit,
+}: {
+  i: ProviderInstance;
+  rank?: string;
+  src: Parameters<typeof patchProviderInstance>[0];
+  page: ProvidersPage;
+  onEdit: (mode: "edit" | "remove") => void;
+}) {
   const { pushToast } = useToast();
   const [label, setLabel] = useState(i.label);
   const [accent, setAccent] = useState(i.accent ?? "");
@@ -190,6 +238,21 @@ function ProviderDetail({ i, rank, src }: { i: ProviderInstance; rank?: string; 
     ["Sign-in", h.auth],
     ["Detail", h.authDetail],
     ["Checked", ago(h.checkedAt)],
+    ...(page.descriptors.find((d) => d.driver === i.driver)?.fields ?? []).map((f): [string, string | undefined] => {
+      const v = i.config?.[f.key];
+      const s = i.secrets?.[f.key];
+      return [
+        f.title,
+        s
+          ? s.set
+            ? `Set · ${s.hint ?? "••••"}`
+            : ""
+          : Array.isArray(v)
+            ? v.join(" ")
+            : (f.options?.find((o) => o.value === v)?.label ?? v),
+      ];
+    }),
+    ["Environment", i.env?.map((e) => e.name).join(", ")],
   ];
   const swatch = (hex: string) => (
     <button
@@ -244,6 +307,18 @@ function ProviderDetail({ i, rank, src }: { i: ProviderInstance; rank?: string; 
       >
         Save
       </Button>
+      {i.source === "server" ? (
+        <p className={MUTED}>The server's own login: change it on the server.</p>
+      ) : (
+        <div className="flex justify-between gap-2 border-t border-[var(--eh-border-subtle)] pt-3">
+          <Button size="sm" variant="ghost" className="text-[var(--eh-danger)]" onClick={() => onEdit("remove")}>
+            Remove provider
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => onEdit("edit")}>
+            Edit configuration
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }

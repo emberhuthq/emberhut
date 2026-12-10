@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { EmberhutApiClient } from "@/api/client.ts";
 import type { ProviderInstance, ProviderPatch, ProvidersPage } from "@/api/types.ts";
-import { previewProvidersPage } from "@/state/previewFixtures.ts";
 import { instanceKey } from "./providerModel.ts";
 
 /** Where the providers page comes from: a server's client, or Preview Mode's fixtures. */
@@ -29,7 +28,8 @@ function emit(next: Partial<ProvidersSnapshot>): void {
   for (const l of listeners) l();
 }
 
-const ownerOf = (src: ProvidersSource): unknown => (src.preview ? "preview" : src.client);
+/** Whose data a source reads: Preview Mode's, or one server client's. */
+export const ownerOf = (src: ProvidersSource): unknown => (src.preview ? "preview" : src.client);
 
 /** The providers page for `src`, shared by every view that shows instances; empty until loaded. */
 export function useProviders(src: ProvidersSource): ProvidersSnapshot {
@@ -51,15 +51,31 @@ export function loadProviders(src: ProvidersSource, maxAgeMs = 60_000): void {
   emit({ owner, loading: true, error: null });
   const done = (next: Partial<ProvidersSnapshot>) => snapshot.owner === owner && emit({ loading: false, at: Date.now(), ...next });
   const client = src.client;
-  (src.preview || !client ? Promise.resolve(previewProvidersPage()) : Promise.resolve().then(() => client.getProviders())).then(
+  (src.preview || !client
+    ? import("@/state/previewProviders.ts").then((m) => m.previewProvidersPage())
+    : Promise.resolve().then(() => client.getProviders())
+  ).then(
     (page) => done(page?.descriptors && page.instances ? { page } : { error: "Could not load providers" }),
     (err: unknown) => done({ error: err instanceof Error ? err.message : "Could not load providers" }),
   );
 }
 
-function put(instance: ProviderInstance): void {
+/** Puts `instance` in the page in place of the one with its key (or last, when new), or takes it out with `remove`. */
+export function put(instance: ProviderInstance, remove = false): void {
   const page = snapshot.page;
-  if (page) emit({ page: { ...page, instances: page.instances.map((i) => (instanceKey(i) === instanceKey(instance) ? instance : i)) } });
+  const key = instanceKey(instance);
+  const rest = page?.instances.filter((i) => instanceKey(i) !== key) ?? [];
+  if (page)
+    emit({
+      page: {
+        ...page,
+        instances: remove
+          ? rest
+          : rest.length < page.instances.length
+            ? page.instances.map((i) => (instanceKey(i) === key ? instance : i))
+            : [...rest, instance],
+      },
+    });
 }
 
 /** Applies `patch` at once, then keeps what the server stored, or puts the instance back as it was and rethrows. */

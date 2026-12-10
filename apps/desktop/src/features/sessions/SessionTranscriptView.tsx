@@ -5,12 +5,6 @@ import { fireAndForget, formatElapsedSince, formatRelativeTime } from "@/feature
 import { ToolCallGroup, ToolCallLine } from "./ToolCallLine.tsx";
 import { transcriptItems } from "./transcriptItems.ts";
 
-export const SESSION_MODEL_OPTIONS = [
-  { value: "claude-sonnet-4-5", label: "Claude Sonnet 4.5" },
-  { value: "claude-opus-4-5", label: "Claude Opus 4.5" },
-  { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
-];
-
 /** Map a session or thread status string to a design-system badge tone. */
 export function sessionTone(status: string): "info" | "accent" | "warn" | "success" | "neutral" {
   const s = status.toLowerCase();
