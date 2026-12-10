@@ -24,11 +24,14 @@ pub const AGENT_PROVIDER_TEST: &str = "/api/agent/provider/test";
 /// device only.
 pub const AGENT_PROVIDER_CLAUDE: &str = "/api/agent/provider/claude";
 /// `GET`: every provider instance on every device, with its health
-/// ([`crate::providers::ProvidersPage`]). A signed-in device only.
+/// ([`crate::providers::ProvidersPage`]); `POST`: add one on a device
+/// ([`crate::providers::ProviderCreate`]). A signed-in device only.
 pub const PROVIDERS: &str = "/api/providers";
 /// `PATCH`: change one instance's label, accent or enabled switch
-/// ([`crate::providers::ProviderPatch`]), answered with the instance
-/// ([`crate::providers::ProviderInstance`]). One is [`provider`]. A signed-in device only.
+/// ([`crate::providers::ProviderPatch`]); `PUT`: change its whole configuration
+/// ([`crate::providers::ProviderWrite`]), both answered with the instance
+/// ([`crate::providers::ProviderInstance`]); `DELETE`: remove it and its secrets. One is
+/// [`provider`]. A signed-in device only.
 pub const PROVIDER: &str = "/api/providers/{device}/{id}";
 /// `GET`: the agent CLI accounts the sessions run on and whether each can take work
 /// ([`crate::agent_accounts::AgentAccounts`]).
@@ -92,6 +95,11 @@ pub const MCP_HUT: &str = crate::wire::mcp::HUT_PATH;
 /// `GET`: a room's target, what it runs on now and the huts to choose from; `POST`: change it
 /// ([`crate::room_target`]). `{id}` is the room.
 pub const ROOM_TARGET: &str = "/api/rooms/{id}/target";
+
+/// `GET`: a room's model picker ([`crate::providers::picker::PickerPage`]); `PUT`: change the
+/// room's selection or the favourites ([`crate::providers::picker::PickerChange`]). `{id}` is
+/// the room. A signed-in device only.
+pub const ROOM_PICKER: &str = "/api/rooms/{id}/picker";
 
 /// `GET`: a room's account override, usage meters, and provider status; `POST`: set or clear it
 /// ([`crate::room_account`]). `{id}` is the room.
@@ -159,6 +167,12 @@ pub fn runner_setup_engine(machine: &str) -> String {
 #[must_use]
 pub fn runner_setup_engine_job(machine: &str, job: &str) -> String {
     format!("/api/runners/{machine}/setup-engine/{job}")
+}
+
+/// The picker route of room `id`.
+#[must_use]
+pub fn room_picker(id: crate::ids::RoomId) -> String {
+    format!("/api/rooms/{id}/picker")
 }
 
 /// The account route of room `id`.

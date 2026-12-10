@@ -18,6 +18,17 @@ use std::fmt;
 
 use jiff::Timestamp;
 
+pub mod models;
+pub mod modes;
+pub mod schema;
+pub mod secrets;
+pub mod write;
+
+pub use modes::{ModePolicy, ModeRefusal, ModeScope, RuntimeMode};
+pub use schema::{Control, DRIVERS, FieldScope, FieldSpec, ProviderDescriptor, descriptor};
+pub use secrets::{EnvEntry, EnvRefusal, SecretOp, SecretStore};
+pub use write::{ConfigValue, EnvWrite, ProviderWrite, WriteError};
+
 /// An instance's id: a letter or digit, then up to 63 letters, digits, `-` and `_`. Account ids
 /// from before instances existed are ids as they are.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -141,48 +152,6 @@ impl fmt::Display for DriverKind {
     }
 }
 
-/// What a driver is, as data the apps render: its name, and the model ids it takes when no
-/// instance lists them (the ACP agent's `gemini-` family).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DriverDescriptor {
-    /// The driver.
-    pub kind: DriverKind,
-    /// Its name in words.
-    pub label: &'static str,
-    /// Whether a device may hold more than one instance of it.
-    pub multi_instance: bool,
-    /// Model-id prefixes the driver's agent runs (`gemini-`).
-    pub model_prefixes: &'static [&'static str],
-}
-
-/// The drivers this version knows, in the order the apps list them.
-pub const DRIVERS: [DriverDescriptor; 3] = [
-    DriverDescriptor {
-        kind: DriverKind::Claude,
-        label: "Claude Code",
-        multi_instance: true,
-        model_prefixes: &[],
-    },
-    DriverDescriptor {
-        kind: DriverKind::Acp,
-        label: "ACP agent",
-        multi_instance: false,
-        model_prefixes: &["gemini-"],
-    },
-    DriverDescriptor {
-        kind: DriverKind::Http,
-        label: "API key",
-        multi_instance: true,
-        model_prefixes: &[],
-    },
-];
-
-/// The descriptor of `kind`, when this version knows it.
-#[must_use]
-pub fn descriptor(kind: &DriverKind) -> Option<&'static DriverDescriptor> {
-    DRIVERS.iter().find(|d| &d.kind == kind)
-}
-
 /// The driver that runs `model`: an ACP agent when an enabled ACP instance lists the model, or
 /// its id is in the ACP driver's families; Claude Code otherwise. A `[1m]`-style ending is not
 /// part of the id. This is the one place a model id is matched to a driver.
@@ -204,6 +173,32 @@ pub fn driver_for_model<'a>(
     } else {
         DriverKind::Claude
     }
+}
+
+/// The ACP instance that runs `model`: the first enabled one that lists it, else the enabled
+/// instance with the id `default_acp` when the model is in the ACP driver's families. `None`
+/// when no ACP instance runs it.
+#[must_use]
+pub fn acp_instance_for_model<'a>(
+    model: &str,
+    instances: &'a [ProviderRecord],
+    default_acp: &str,
+) -> Option<&'a ProviderRecord> {
+    let id = model.split('[').next().unwrap_or(model);
+    let enabled_acp = || {
+        instances
+            .iter()
+            .filter(|i| i.driver == DriverKind::Acp && i.enabled)
+    };
+    enabled_acp()
+        .find(|i| i.acp_models.iter().any(|m| m == model || m == id))
+        .or_else(|| {
+            let family = descriptor(&DriverKind::Acp)
+                .is_some_and(|d| d.model_prefixes.iter().any(|p| id.starts_with(p)));
+            family
+                .then(|| enabled_acp().find(|i| i.id.as_str() == default_acp))
+                .flatten()
+        })
 }
 
 /// An instance's colour, `#rrggbb` in lower case.
@@ -392,6 +387,30 @@ pub struct ProviderRecord {
         serde(default, skip_serializing_if = "Vec::is_empty")
     )]
     pub acp_models: Vec<String>,
+    /// `claude` and `acp`: the program (none: the driver's own, found on the device).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub command: Option<String>,
+    /// `claude` and `acp`: literal arguments added to every start of the program.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub args: Vec<String>,
+    /// Environment variables set for the program (sensitive ones by their store key).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub env: Vec<EnvEntry>,
+    /// The access modes it may run with, narrowing its driver's (empty: all of the driver's).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub modes: Vec<RuntimeMode>,
 }
 
 #[cfg(feature = "serde")]
@@ -440,6 +459,10 @@ impl ProviderRecord {
             region: None,
             model_map: BTreeMap::new(),
             acp_models: Vec::new(),
+            command: None,
+            args: Vec::new(),
+            env: Vec::new(),
+            modes: Vec::new(),
         }
     }
 

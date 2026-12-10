@@ -94,6 +94,10 @@ pub fn wire(view: ProviderInstanceView) -> ProviderInstance {
             InstanceSource::Runner => "runner",
             InstanceSource::Server => "server",
         }),
+        config: std::collections::BTreeMap::new(),
+        secrets: std::collections::BTreeMap::new(),
+        env: Vec::new(),
+        modes: Vec::new(),
     }
 }
 

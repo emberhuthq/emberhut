@@ -19,12 +19,13 @@ use std::time::Duration;
 
 use emberhut_api::agent_provider::{ClaudeCliState, ClaudeCliStatus};
 use emberhut_api::providers::{
-    ProviderAuth, ProviderDescriptor, ProviderDriver, ProviderHealth, ProviderInstance,
-    ProviderPatch, ProviderSource, ProvidersPage, RunnerProviders,
+    AccessMode, Choice, FieldControl, ProviderAuth, ProviderDescriptor, ProviderDriver,
+    ProviderField, ProviderHealth, ProviderInstance, ProviderPatch, ProviderSource, ProvidersPage,
+    RunnerProviders, VisibleWhen,
 };
 use emberhut_core::Clock;
 use emberhut_core::providers::{
-    DRIVERS, DriverKind, InstanceId, ProviderRecord, driver_for_model, initials,
+    Control, DRIVERS, DriverKind, FieldSpec, InstanceId, ProviderRecord, driver_for_model, initials,
 };
 use emberhut_db::{PrefKey, PrefStore};
 use futures_util::future::join_all;
@@ -259,6 +260,10 @@ impl ProviderService {
                 groups_only: false,
                 health,
                 source: ProviderSource::Server,
+                config: BTreeMap::new(),
+                secrets: BTreeMap::new(),
+                env: Vec::new(),
+                modes: Vec::new(),
             })
             .collect()
     }
@@ -369,8 +374,9 @@ impl ProviderService {
     }
 }
 
-/// The drivers this server knows, as the apps render them.
-fn descriptors() -> Vec<ProviderDescriptor> {
+/// The drivers this server knows, as the apps render them: every field of their forms.
+#[must_use]
+pub fn descriptors() -> Vec<ProviderDescriptor> {
     DRIVERS
         .iter()
         .map(|driver| ProviderDescriptor {
@@ -382,8 +388,44 @@ fn descriptors() -> Vec<ProviderDescriptor> {
                 .iter()
                 .map(|&prefix| prefix.to_owned())
                 .collect(),
+            description: driver.description.to_owned(),
+            featured: driver.featured,
+            fields: driver.fields.iter().map(field_of).collect(),
+            env: driver.env,
+            modes: driver
+                .modes
+                .iter()
+                .map(|mode| AccessMode::from(mode.word()))
+                .collect(),
         })
         .collect()
+}
+
+/// A driver's field as the wire carries it.
+fn field_of(field: &FieldSpec) -> ProviderField {
+    ProviderField {
+        key: field.key.to_owned(),
+        title: field.title.to_owned(),
+        help: field.help.to_owned(),
+        placeholder: field.placeholder.map(str::to_owned),
+        control: FieldControl::from(field.control.word()),
+        options: match field.control {
+            Control::Select(choices) => choices
+                .iter()
+                .map(|choice| Choice {
+                    value: choice.value.to_owned(),
+                    label: choice.label.to_owned(),
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+        scope: emberhut_api::providers::FieldScope::from(field.scope.word()),
+        required: field.required,
+        visible_when: field.visible_when.map(|when| VisibleWhen {
+            key: when.key.to_owned(),
+            any_of: when.any_of.iter().map(|&v| v.to_owned()).collect(),
+        }),
+    }
 }
 
 /// `instance` as one of `machine`'s runner's: the device is the name the server reaches the

@@ -10,14 +10,24 @@
 //! `PATCH /api/providers/{device}/{id}` changes an instance's label, accent or whether it may be
 //! picked; the runner that holds it writes the change. Both need a signed-in device.
 //!
+//! `POST /api/providers` adds an instance on a device ([`ProviderCreate`]);
+//! `PUT /api/providers/{device}/{id}` changes its whole configuration ([`ProviderWrite`]) and
+//! `DELETE` removes it. Secrets (an API key, a sensitive variable) are write-only: they go to the
+//! device's secret store and come back only as [`SecretState`] (set, and a masked hint).
+//! [`picker`] is the composer's model picker (`GET /api/rooms/{id}/picker`).
+//!
 //! A runner serves its own part as `GET /providers` and `PUT /providers/{id}` (the same
 //! [`ProviderInstance`] rows and [`ProviderPatch`] body), and says which engines it has as
 //! [`EngineInfo`] rows in its info and on `GET /api/runners`.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::open_enum::open_enum;
 use crate::time::Timestamp;
+
+pub mod picker;
 
 open_enum! {
     /// A kind of agent runtime.
@@ -41,6 +51,161 @@ open_enum! {
         /// Not known yet, or the driver can't say.
         Unknown = "unknown",
     }
+}
+
+open_enum! {
+    /// How much an agent may do without asking, least first. The server clamps every mode it
+    /// is sent to the driver's, the instance's and the owner's ceiling.
+    pub enum AccessMode {
+        /// Asks before every edit and command.
+        Supervised = "supervised",
+        /// Edits files on its own; asks before commands.
+        AutoEdits = "auto-edits",
+        /// Edits and runs commands on its own; asks for what its policy marks risky.
+        Auto = "auto",
+        /// Never asks.
+        Full = "full",
+    }
+}
+
+open_enum! {
+    /// How a config field is entered.
+    pub enum FieldControl {
+        /// A line of text.
+        Text = "text",
+        /// A program or folder on the device.
+        Path = "path",
+        /// Literal arguments, one per row.
+        Args = "args",
+        /// Words (model ids), one per row.
+        List = "list",
+        /// A write-only value: sent once, never shown again.
+        Secret = "secret",
+        /// One of `options`.
+        Select = "select",
+    }
+}
+
+open_enum! {
+    /// Where a config field lives.
+    pub enum FieldScope {
+        /// On the device that runs the instance.
+        Device = "device",
+        /// Wherever the instance runs.
+        Shared = "shared",
+    }
+}
+
+/// One choice of a select field or option.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Choice {
+    /// The value written.
+    pub value: String,
+    /// Its name in words.
+    pub label: String,
+}
+
+/// A field shown only while another field has one of some values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct VisibleWhen {
+    /// The other field's key.
+    pub key: String,
+    /// The values that show this one.
+    pub any_of: Vec<String>,
+}
+
+/// One field of a driver's configuration: the apps render forms from these alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ProviderField {
+    /// Its key in an instance's `config` (or `secrets`, for a secret).
+    pub key: String,
+    /// Its label.
+    pub title: String,
+    /// A sentence on what it does.
+    pub help: String,
+    /// What an empty field shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+    /// How it is entered.
+    pub control: FieldControl,
+    /// A select's choices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<Choice>,
+    /// Where it lives.
+    pub scope: FieldScope,
+    /// Whether an instance needs it.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub required: bool,
+    /// When it is shown; always, when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible_when: Option<VisibleWhen>,
+}
+
+/// A config field's value: a line of text, or a list of words (`args`, `models`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub enum ConfigValue {
+    /// Text; an empty one clears an optional field, or a secret.
+    Text(String),
+    /// A list of words.
+    List(Vec<String>),
+}
+
+/// What the apps see of a secret: never its value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SecretState {
+    /// Whether one is set.
+    pub set: bool,
+    /// A masked hint (`sk-a••••`, or `••••` for a short one); left out when not set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+}
+
+/// One of an instance's environment variables, as the apps see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EnvView {
+    /// Its name.
+    pub name: String,
+    /// Whether its value is in the device's secret store (and so never shown).
+    pub sensitive: bool,
+    /// Its value, when it isn't sensitive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// A sensitive one's state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<SecretState>,
+}
+
+/// One environment variable in a write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "validate", derive(garde::Validate))]
+pub struct EnvWrite {
+    /// Its name: letters, digits and `_`. Names that change how programs load or where they
+    /// look (`LD_*`, `DYLD_*`, `PATH`, `NODE_OPTIONS`…) are refused.
+    #[cfg_attr(feature = "validate", garde(length(min = 1, max = 128)))]
+    pub name: String,
+    /// Its value. Left out for a sensitive one already set: it keeps its value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(inner(length(max = 32768))))]
+    pub value: Option<String>,
+    /// Whether it goes to the device's secret store.
+    #[serde(default)]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub sensitive: bool,
 }
 
 open_enum! {
@@ -124,6 +289,18 @@ pub struct ProviderInstance {
     pub health: ProviderHealth,
     /// Where its record is kept.
     pub source: ProviderSource,
+    /// Its config fields that are set, by key; never a secret.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub config: BTreeMap<String, ConfigValue>,
+    /// Its secret fields, by key: whether each is set, never its value.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub secrets: BTreeMap<String, SecretState>,
+    /// Its environment variables.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<EnvView>,
+    /// The access modes it may run with; left out: all of its driver's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<AccessMode>,
 }
 
 /// What a driver is, for the apps to render.
@@ -140,6 +317,20 @@ pub struct ProviderDescriptor {
     /// Model-id prefixes its agent runs without an instance listing them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model_prefixes: Vec<String>,
+    /// A sentence on it, under its name in the Add provider wizard.
+    pub description: String,
+    /// Whether the wizard shows it first.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub featured: bool,
+    /// Its instances' config fields, in the order a form lists them.
+    pub fields: Vec<ProviderField>,
+    /// Whether its instances take environment variables.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub env: bool,
+    /// The access modes it can honour, least first.
+    pub modes: Vec<AccessMode>,
 }
 
 /// `GET /api/providers`.
@@ -176,6 +367,77 @@ pub struct ProviderPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(inner(length(max = 7))))]
     pub accent: Option<String>,
+}
+
+/// `PUT /api/providers/{device}/{id}` (and a runner's `PUT /providers/{id}`): each part given
+/// replaces the instance's. A [`ProviderPatch`] is one too.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "validate", derive(garde::Validate))]
+pub struct ProviderWrite {
+    /// Whether it may be picked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub enabled: Option<bool>,
+    /// Its name in words, 1 to 60 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(inner(length(chars, min = 1, max = 60))))]
+    pub label: Option<String>,
+    /// Its colour, `#rrggbb`; an empty string clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(inner(length(max = 7))))]
+    pub accent: Option<String>,
+    /// Config fields by key (its driver's `fields`); one left out keeps its value, an empty
+    /// text clears it. A secret field's text goes to the device's secret store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub config: Option<BTreeMap<String, ConfigValue>>,
+    /// Its whole environment, replacing the one it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub env: Option<Vec<EnvWrite>>,
+    /// The access modes it may run with; all of its driver's when every one is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub modes: Option<Vec<AccessMode>>,
+}
+
+/// `POST /api/providers`: a new instance on a device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "validate", derive(garde::Validate))]
+pub struct ProviderCreate {
+    /// The runner to add it on.
+    #[cfg_attr(feature = "validate", garde(length(min = 1, max = 128)))]
+    pub device: String,
+    /// Its id: a letter or digit, then up to 63 letters, digits, `-` and `_`. Left out: one is
+    /// made from its label (`_2` and on when taken).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(inner(length(min = 1, max = 64))))]
+    pub id: Option<String>,
+    /// Its driver.
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub driver: ProviderDriver,
+    /// Its label, accent, config, environment and modes; the label is required.
+    #[serde(flatten)]
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub write: ProviderWrite,
+}
+
+/// A runner's `POST /providers`: the instance to add, its id already chosen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NewProvider {
+    /// Its id.
+    pub id: String,
+    /// Its driver.
+    pub driver: ProviderDriver,
+    /// Its label, accent, config, environment and modes.
+    #[serde(flatten)]
+    pub write: ProviderWrite,
 }
 
 /// A runner's `GET /providers`: its own instances, in failover order.
@@ -230,6 +492,45 @@ mod tests {
         assert_eq!(i.driver, ProviderDriver::Claude);
         assert!(i.groups_only && !i.enabled);
         assert_eq!(serde_json::to_value(&i).unwrap(), wire);
+    }
+
+    #[test]
+    fn config_secrets_and_env_never_carry_a_secret_value() {
+        let wire = json!({
+            "id": "dsh", "driver": "acp", "device": "pc", "label": "Dev shell",
+            "initials": "DS", "enabled": true,
+            "health": { "installed": true, "auth": "unknown" }, "source": "runner",
+            "config": { "command": "dsh", "args": ["acp", "--fast"] },
+            "env": [
+                { "name": "OPENAI_API_KEY", "sensitive": true,
+                  "secret": { "set": true, "hint": "sk-a••••" } },
+                { "name": "LOG", "sensitive": false, "value": "info" }
+            ],
+            "modes": ["supervised", "auto-edits"]
+        });
+        let i: ProviderInstance = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(
+            i.config["args"],
+            ConfigValue::List(vec!["acp".to_owned(), "--fast".to_owned()])
+        );
+        assert_eq!(i.modes, [AccessMode::Supervised, AccessMode::AutoEdits]);
+        assert_eq!(serde_json::to_value(&i).unwrap(), wire);
+    }
+
+    #[test]
+    fn a_create_flattens_its_write() {
+        let c: ProviderCreate = serde_json::from_value(json!({
+            "device": "pc", "driver": "acp", "label": "Dev shell",
+            "config": { "command": "dsh" },
+            "env": [{ "name": "KEY", "value": "v", "sensitive": true }]
+        }))
+        .unwrap();
+        assert_eq!(c.id, None);
+        assert_eq!(c.write.label.as_deref(), Some("Dev shell"));
+        assert!(c.write.env.as_ref().unwrap()[0].sensitive);
+        // A P1 patch body is a write.
+        let w: ProviderWrite = serde_json::from_value(json!({ "enabled": false })).unwrap();
+        assert_eq!(w.enabled, Some(false));
     }
 
     #[test]
