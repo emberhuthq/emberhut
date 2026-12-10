@@ -85,6 +85,10 @@ describe("SessionDetailPage: a run on a device, reached by an old link", () => {
     expect(screen.getByTestId("session-tool-2")).toBeInTheDocument();
     expect(screen.getAllByText(/RouteOutlet\.tsx/).length).toBeGreaterThan(0);
 
+    // Each call is one line; a to-do list opens into its items.
+    expect(screen.getByTestId("session-tool-3")).toHaveTextContent("Updated the to-do list · 3 of 4 done");
+    expect(screen.queryByTestId("session-tool-todo-loader")).toBeNull();
+    fireEvent.click(screen.getByTestId("session-tool-3"));
     const todoLoader = screen.getByTestId("session-tool-todo-loader");
     expect(todoLoader).toHaveTextContent("Verifying SSE delta handoff");
     expect(todoLoader.querySelector(".animate-spin")).toBeNull();

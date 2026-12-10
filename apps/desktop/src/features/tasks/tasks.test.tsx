@@ -788,6 +788,9 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
     // Expand lazy inline glass-box trace
     fireEvent.click(screen.getByTestId("inline-turn-trace-501"));
     expect(await screen.findByText("Run desktop unit tests")).toBeInTheDocument();
+    // A step's command stays folded until its details are asked for.
+    expect(screen.queryByText("pnpm test")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     expect(screen.getByText("pnpm test")).toBeInTheDocument();
 
     // Steer active thread via shared composer

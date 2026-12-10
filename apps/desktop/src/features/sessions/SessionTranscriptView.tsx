@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState } from "react";
 import type { ChatFile, SessionStep } from "@/api/types.ts";
-import { ActivityLoader, Badge, Button, Card, CardBody, Chip, CodeBlock, Icon, Markdown, Textarea, cn } from "@/design-system/index.ts";
+import { ActivityLoader, Badge, Button, Card, CardBody, Chip, Icon, Markdown, Textarea } from "@/design-system/index.ts";
 import { fireAndForget, formatElapsedSince, formatRelativeTime } from "@/features/phase3Data.ts";
+import { ToolCallGroup, ToolCallLine } from "./ToolCallLine.tsx";
+import { transcriptItems } from "./transcriptItems.ts";
 
 export const SESSION_MODEL_OPTIONS = [
   { value: "claude-sonnet-4-5", label: "Claude Sonnet 4.5" },
@@ -19,83 +21,6 @@ export function sessionTone(status: string): "info" | "accent" | "warn" | "succe
   return "neutral";
 }
 
-/** Expandable tool invocation card inside a runner session transcript. */
-export function ToolStepCard({ step, onOpenFile }: { step: SessionStep; onOpenFile?: (file: ChatFile) => void }) {
-  const defaultExpanded = Boolean(step.diff || step.error || step.todos?.length || step.questions?.length);
-  const [expanded, setExpanded] = useState(defaultExpanded);
-
-  return (
-    <div
-      data-testid={`session-tool-${step.seq}`}
-      className={cn(
-        "overflow-hidden rounded-[10px] border bg-[var(--eh-surface-raised)]/40",
-        step.error ? "border-[var(--eh-danger)]/45" : "border-[var(--eh-border)]",
-      )}
-    >
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((p) => !p)}
-        className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]/50"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          <Icon name={expanded ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
-          <Icon
-            name="terminal"
-            className={cn("h-3.5 w-3.5 shrink-0", step.error ? "text-[var(--eh-danger)]" : "text-[var(--eh-accent)]")}
-          />
-          <span className="font-mono text-caption font-semibold text-[var(--eh-text)]">{step.name ?? "Tool"}</span>
-          {step.summary && <span className="truncate text-caption text-[var(--eh-text-muted)]">{step.summary}</span>}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {step.ms !== undefined && <span className="font-mono text-micro text-[var(--eh-text-faint)]">{step.ms}ms</span>}
-          {step.error ? <Badge tone="danger">error</Badge> : <Badge tone="success">ok</Badge>}
-        </div>
-      </button>
-
-      {expanded && (
-        <div className="flex flex-col gap-2.5 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3.5 py-3">
-          {step.input && <CodeBlock language="bash" code={step.input} />}
-          {step.diff && <CodeBlock language="diff" code={step.diff} />}
-          {step.outcome && (
-            <pre className="m-0 max-h-60 overflow-auto rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-code-bg)] p-2.5 font-mono text-caption leading-relaxed text-[var(--eh-text)] select-text">
-              {step.outcome}
-            </pre>
-          )}
-          {step.todos && step.todos.length > 0 && (
-            <div className="flex flex-col gap-1">
-              {step.todos.map((todo, idx) => (
-                <div key={todo.id ?? idx} className="flex items-center gap-2 text-caption">
-                  {todo.status === "completed" ? (
-                    <>
-                      <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
-                      <span className="text-[var(--eh-text-muted)] line-through">{todo.content}</span>
-                    </>
-                  ) : todo.status === "in_progress" ? (
-                    <ActivityLoader size="sm" label={todo.activeForm ?? todo.content} data-testid="session-tool-todo-loader" />
-                  ) : (
-                    <>
-                      <Icon name="circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
-                      <span>{todo.content}</span>
-                    </>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-          {step.files && step.files.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {step.files.map((f, idx) => (
-                <Chip key={`${f.name}-${idx}`} label={f.name} onClick={f.url && onOpenFile ? () => onOpenFile(f) : undefined} />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export interface SessionTranscriptViewProps {
   steps: SessionStep[];
   thinkingText?: string;
@@ -111,7 +36,8 @@ export interface SessionTranscriptViewProps {
   onOpenExternal: (url: string) => void;
 }
 
-type TranscriptChunk = { kind: "tools"; seq: number; steps: SessionStep[] } | { kind: "step"; step: SessionStep };
+/** How many calls in a row a task page shows one by one before it folds them into one line. */
+const GROUP_AFTER = 3;
 
 /** Shared runner/worker session transcript renderer with optional collapsible tool-step grouping. */
 export function SessionTranscriptView({
@@ -129,82 +55,33 @@ export function SessionTranscriptView({
   onOpenExternal,
 }: SessionTranscriptViewProps) {
   const [thinkExpanded, setThinkExpanded] = useState(true);
-  const [openGroups, setOpenGroups] = useState<Record<number, boolean>>({});
-
-  const chunks = useMemo<TranscriptChunk[]>(() => {
-    if (!collapseToolGroups) return steps.map((step) => ({ kind: "step", step }));
-    const out: TranscriptChunk[] = [];
-    for (const step of steps) {
-      if (step.kind === "tool") {
-        const last = out[out.length - 1];
-        if (last?.kind === "tools") {
-          last.steps.push(step);
-        } else {
-          out.push({ kind: "tools", seq: step.seq, steps: [step] });
-        }
-      } else {
-        out.push({ kind: "step", step });
-      }
-    }
-    return out;
-  }, [collapseToolGroups, steps]);
-
-  const empty = chunks.length === 0 && !thinkingText && !streamingText && !isRunning;
+  const items = useMemo(() => transcriptItems(steps), [steps]);
+  const empty = items.length === 0 && !thinkingText && !streamingText && !isRunning;
+  // A call is still running only in the turn that runs now; an older one whose result was lost is just done.
+  const lastTurn = steps.at(-1)?.turn ?? null;
 
   return (
     <div className="flex flex-col gap-3">
       {empty && emptyText && <p className="text-list text-[var(--eh-text-muted)]">{emptyText}</p>}
 
-      {chunks.map((chunk) => {
-        if (chunk.kind === "tools") {
-          const open = Boolean(openGroups[chunk.seq]);
-          const hasError = chunk.steps.some((s) => s.error);
-          const names = chunk.steps
-            .map((s) => s.name ?? "Tool")
-            .slice(0, 3)
-            .join(", ");
-          const extra = chunk.steps.length > 3 ? ` +${chunk.steps.length - 3}` : "";
+      {items.map((item) => {
+        if (item.kind === "calls") {
+          const live = isRunning && item.calls.some((c) => c.call.turn === lastTurn);
+          // Each call is its own line; on a task page a long run folds into one line in words.
+          if (collapseToolGroups && item.calls.length > GROUP_AFTER) {
+            return <ToolCallGroup key={`tg-${item.seq}`} seq={item.seq} calls={item.calls} live={live} onOpenFile={onOpenFile} />;
+          }
           return (
-            <div
-              key={`tg-${chunk.seq}`}
-              className="overflow-hidden rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/40"
-            >
-              <button
-                type="button"
-                aria-expanded={open}
-                data-testid={`session-tool-group-${chunk.seq}`}
-                onClick={() => setOpenGroups((p) => ({ ...p, [chunk.seq]: !p[chunk.seq] }))}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-caption transition-colors hover:bg-[var(--eh-hover)]/50"
-              >
-                <span className="inline-flex min-w-0 items-center gap-1.5 text-[var(--eh-text-muted)]">
-                  <Icon name={open ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5 shrink-0" />
-                  <Icon
-                    name="terminal"
-                    className={cn("h-3.5 w-3.5 shrink-0", hasError ? "text-[var(--eh-danger)]" : "text-[var(--eh-accent)]")}
-                  />
-                  <span className="font-medium text-[var(--eh-text)]">
-                    {chunk.steps.length} tool {chunk.steps.length === 1 ? "step" : "steps"}
-                  </span>
-                  <span className="truncate font-mono text-micro text-[var(--eh-text-faint)]">
-                    {names}
-                    {extra}
-                  </span>
-                </span>
-                <Badge tone={hasError ? "danger" : "neutral"}>{hasError ? "error" : "trace"}</Badge>
-              </button>
-              {open && (
-                <div className="flex flex-col gap-2 border-t border-[var(--eh-border-subtle)] p-2.5">
-                  {chunk.steps.map((s) => (
-                    <ToolStepCard key={s.seq} step={s} onOpenFile={onOpenFile} />
-                  ))}
-                </div>
-              )}
+            <div key={`tg-${item.seq}`} className="flex flex-col gap-1">
+              {item.calls.map((c) => (
+                <ToolCallLine key={c.call.seq} item={c} live={live} onOpenFile={onOpenFile} />
+              ))}
             </div>
           );
         }
 
-        const step = chunk.step;
-        if (step.kind === "user") {
+        const step = item.step;
+        if (item.kind === "said") {
           return (
             <Card key={step.seq} className="ml-auto max-w-[82%] border-[var(--eh-accent)]/30 bg-[var(--eh-accent-soft)]/35">
               <CardBody className="flex flex-col gap-2 px-4 py-3">
@@ -227,33 +104,18 @@ export function SessionTranscriptView({
           );
         }
 
-        if (step.kind === "tool") {
-          return <ToolStepCard key={step.seq} step={step} onOpenFile={onOpenFile} />;
-        }
-
-        if (step.kind === "assistant" && step.text) {
+        if (item.kind === "words") {
           return (
-            <Card key={step.seq} elevated>
-              <CardBody className="flex flex-col gap-1.5 px-4 py-3.5">
-                <div className="flex items-center justify-between gap-2 text-micro font-medium text-[var(--eh-text-faint)]">
-                  <span className="inline-flex items-center gap-1">
-                    <Icon name="sparkles" className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" /> Assistant
-                  </span>
-                  {step.at && <span>{formatRelativeTime(step.at)}</span>}
-                </div>
-                <Markdown source={step.text} onOpenLink={onOpenExternal} />
-              </CardBody>
-            </Card>
+            <div key={step.seq} data-testid={`session-words-${step.seq}`} className="px-1 text-chat text-[var(--eh-text)]">
+              <Markdown source={step.text ?? ""} onOpenLink={onOpenExternal} />
+            </div>
           );
         }
 
         return (
-          <div
-            key={step.seq}
-            className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/35 px-3.5 py-2 text-caption text-[var(--eh-text-muted)]"
-          >
-            {step.summary ?? step.doing ?? step.text ?? step.kind}
-          </div>
+          <p key={step.seq} className="px-1.5 text-caption text-[var(--eh-text-faint)]">
+            {item.text}
+          </p>
         );
       })}
 

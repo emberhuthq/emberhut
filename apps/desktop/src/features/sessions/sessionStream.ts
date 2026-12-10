@@ -106,7 +106,8 @@ export function reduceSessionStream(prev: LiveSessionState, event: SessionLiveEv
           ? prev.steps.map((s, idx) => (idx === existsIdx ? event.step : s))
           : [...prev.steps, event.step].sort((a, b) => a.seq - b.seq);
       const endsStreaming =
-        event.step.kind === "assistant" && (!prev.streamingTurn || !event.step.turn || event.step.turn === prev.streamingTurn);
+        (event.step.kind === "text" || event.step.kind === "assistant") &&
+        (!prev.streamingTurn || !event.step.turn || event.step.turn === prev.streamingTurn);
       return {
         ...prev,
         steps: nextSteps,
