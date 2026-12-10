@@ -104,6 +104,7 @@ describe("FileViewerHost and ReportSplitPane isolated HTML preview lifecycle", (
     await waitFor(() => {
       const iframe = screen.getByTitle("first-report.html");
       expect(iframe.tagName).toBe("IFRAME");
+      expect(iframe.closest(".fixed")).toHaveClass("eh-no-drag");
       expect(iframe.getAttribute("sandbox")).toBe("allow-scripts");
       expect(iframe.getAttribute("src")).toBe("emberhut-preview://00000000000000000000000000000001/index.html");
       expect(iframe.getAttribute("srcdoc")).toBeNull();

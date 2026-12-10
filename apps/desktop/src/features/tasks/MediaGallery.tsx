@@ -125,7 +125,7 @@ function Lightbox({
       aria-modal="true"
       aria-label={`${item.caption || item.name}, ${index + 1} of ${items.length}`}
       data-testid="media-lightbox"
-      className="fixed inset-0 z-50 flex flex-col bg-black/90 text-white"
+      className="eh-no-drag fixed inset-0 z-50 flex flex-col bg-black/90 text-white"
     >
       <div className="flex shrink-0 items-center gap-3 px-5 py-3">
         <span className="min-w-0 flex-1 truncate text-list font-medium">{item.caption || item.name}</span>

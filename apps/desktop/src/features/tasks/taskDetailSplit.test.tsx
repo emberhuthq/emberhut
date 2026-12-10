@@ -303,6 +303,7 @@ describe("Task details: the media gallery", () => {
     fireEvent.click(within(screen.getByTestId("task-media-gallery")).getByRole("button", { name: "Expand" }));
     const box = screen.getByTestId("media-lightbox");
     expect(box).toHaveAttribute("aria-modal", "true");
+    expect(box).toHaveClass("eh-no-drag");
     expect(box).toHaveTextContent("1 / 3");
     fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(screen.getByTestId("media-lightbox")).toHaveTextContent("2 / 3");

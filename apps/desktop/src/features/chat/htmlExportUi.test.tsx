@@ -49,6 +49,34 @@ function renderWithStore(ui: ReactNode, store = createWorkspaceStore({ demoMode:
 }
 
 describe("ReportSplitPane & FileViewerHost HTML Export Menu", () => {
+  it("keeps the narrow-window report sheet clear of the header's drag region, with a working backdrop", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly notify: () => void) {}
+        observe() {
+          this.notify();
+        }
+        disconnect() {}
+      },
+    );
+    const store = createWorkspaceStore({ demoMode: "report" });
+    renderWithStore(
+      <ReportSplitPane onOpenExternal={vi.fn()}>
+        <div>chat-body</div>
+      </ReportSplitPane>,
+      store,
+    );
+    const sheet = screen.getByTestId("report-sheet");
+    expect(sheet).toHaveClass("eh-no-drag", "fixed");
+    fireEvent.click(sheet.querySelector('[aria-hidden="true"]')!);
+    expect(screen.queryByTestId("report-sheet")).not.toBeInTheDocument();
+    width.mockRestore();
+    vi.unstubAllGlobals();
+    store.getState().dispose();
+  });
+
   it("disables Export while report is loading or errored", async () => {
     const store = createWorkspaceStore({ demoMode: "report" });
     renderWithStore(

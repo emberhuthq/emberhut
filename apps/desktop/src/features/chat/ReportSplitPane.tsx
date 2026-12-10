@@ -154,7 +154,7 @@ export function ReportSplitPane({ onOpenExternal, children }: ReportSplitPanePro
     return (
       <div ref={boxRef} className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         {children}
-        <div className="fixed inset-0 z-50 flex justify-end" data-testid="report-sheet">
+        <div className="eh-no-drag fixed inset-0 z-50 flex justify-end" data-testid="report-sheet">
           <div aria-hidden="true" onClick={() => store.getState().closeReport()} className="absolute inset-0 bg-[var(--eh-scrim)]" />
           <div
             role="dialog"

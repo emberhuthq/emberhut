@@ -658,7 +658,9 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
   return (
     <>
       {children}
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--eh-overlay)] p-4 backdrop-blur-[2px]">{panel}</div>
+      <div className="eh-no-drag fixed inset-0 z-50 flex items-center justify-center bg-[var(--eh-overlay)] p-4 backdrop-blur-[2px]">
+        {panel}
+      </div>
     </>
   );
 }

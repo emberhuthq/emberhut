@@ -19,7 +19,7 @@ afterEach(() => {
 function renderPreviewDarkRoom() {
   const store = createWorkspaceStore({ demoMode: "preview" });
   return render(
-    <ThemeProvider>
+    <ThemeProvider initialAppearance="light">
       <ToastProvider>
         <WorkspaceStoreProvider value={store}>
           <DarkRoomPage />
@@ -76,5 +76,19 @@ describe("DarkRoomPage timers", () => {
     expect(vi.getTimerCount()).toBe(before + 1);
     unmount();
     expect(vi.getTimerCount()).toBeLessThanOrEqual(before);
+  });
+});
+
+describe("DarkRoomPage overlays", () => {
+  it("keeps Zen mode clear of the header's drag region and its confirm dialog on the page's dark theme", () => {
+    renderPreviewDarkRoom();
+    const page = screen.getByTestId("dark-room-page");
+    fireEvent.click(screen.getByRole("button", { name: "Enter Zen mode" }));
+    expect(page).toHaveClass("eh-no-drag", "fixed");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear history" }));
+    const overlay = screen.getByRole("dialog", { name: "Clear the Dark room?" }).parentElement!;
+    expect(page.style.getPropertyValue("--eh-bg")).not.toBe("");
+    expect(overlay.style.getPropertyValue("--eh-bg")).toBe(page.style.getPropertyValue("--eh-bg"));
   });
 });

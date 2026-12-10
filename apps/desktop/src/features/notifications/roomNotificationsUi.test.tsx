@@ -116,6 +116,22 @@ describe("Per-room notification UI & Settings overview", () => {
     });
   });
 
+  it("opens RoomNotificationModal outside the header's window drag region with working options and Cancel", () => {
+    const { container } = renderWithStore(<WorkspaceHeader isMac />);
+    const header = container.querySelector("header.eh-drag-region")!;
+    fireEvent.click(screen.getByTestId("room-notifications-trigger"));
+
+    const modal = screen.getByTestId("room-notification-modal");
+    expect(header).not.toContainElement(modal);
+    expect(modal.closest(".eh-drag-region")).toBeNull();
+    expect(modal.closest(".eh-no-drag")?.parentElement).toBe(document.body);
+
+    fireEvent.click(screen.getByRole("radio", { name: "Muted" }));
+    expect(screen.getByRole("radio", { name: "Muted" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("room-notification-modal")).not.toBeInTheDocument();
+  });
+
   it("renders per-room overview list in SettingsPrivacyPane with quick mute toggle and edit modal", async () => {
     const { store } = renderWithStore(<SettingsPrivacyPane />);
 

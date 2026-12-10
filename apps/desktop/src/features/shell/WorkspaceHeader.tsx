@@ -66,7 +66,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
           ? { label: "Fallback", tone: "warn" as const }
           : null;
 
-  return (
+  const header = (
     <header
       className={cn(
         "eh-drag-region relative z-20 flex h-[46px] shrink-0 select-none items-center justify-between gap-3 border-b border-[var(--eh-border-light)] bg-[var(--eh-surface)] px-4",
@@ -267,8 +267,13 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
           </div>
         )}
       </div>
-
-      {isRoom && <RoomNotificationModal roomId={activeRoom} open={notifModalOpen} onOpenChange={setNotifModalOpen} />}
     </header>
+  );
+
+  return (
+    <>
+      {header}
+      {isRoom && <RoomNotificationModal roomId={activeRoom} open={notifModalOpen} onOpenChange={setNotifModalOpen} />}
+    </>
   );
 }

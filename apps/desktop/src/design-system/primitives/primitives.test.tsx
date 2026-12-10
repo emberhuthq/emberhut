@@ -7,6 +7,7 @@ import {
   Checkbox,
   ContextMenu,
   Dialog,
+  Drawer,
   DropdownMenu,
   LivingEmberMark,
   Markdown,
@@ -471,5 +472,54 @@ const port = 18990;
     fireEvent.click(copyItem);
     expect(onContextAction).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("menu", { name: "Row actions" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Dialog", Dialog],
+    ["Drawer", Drawer],
+  ])("portals %s out of a window drag region and keeps its controls and backdrop clickable", async (_name, Overlay) => {
+    const user = userEvent.setup();
+    const onOption = vi.fn();
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <header className="eh-drag-region">
+          <Button onClick={() => setOpen(true)}>Open overlay</Button>
+          <Overlay
+            open={open}
+            onOpenChange={setOpen}
+            title="Header overlay"
+            footer={<Button onClick={() => setOpen(false)}>Cancel</Button>}
+          >
+            <Button onClick={onOption}>Option</Button>
+          </Overlay>
+        </header>
+      );
+    }
+    const { unmount } = render(withProviders(<Harness />));
+    const trigger = screen.getByRole("button", { name: "Open overlay" });
+    const openOverlay = async () => {
+      await user.click(trigger);
+      return screen.getByRole("dialog", { name: "Header overlay" }).parentElement!;
+    };
+
+    const root = await openOverlay();
+    expect(root.parentElement).toBe(document.body);
+    expect(root).toHaveClass("eh-no-drag", "fixed", "inset-0", "z-50");
+    expect(root.closest(".eh-drag-region")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Option" }));
+    expect(onOption).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
+    await user.click((await openOverlay()).querySelector('[aria-hidden="true"]')!);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await openOverlay();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    unmount();
   });
 });

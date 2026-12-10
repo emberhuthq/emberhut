@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import type { EngineSetupJob, EngineSetupStep, SetupEngine, UnavailableModel } from "@/api/types.ts";
 import { Button, Dialog, Icon, type IconName, cn } from "@/design-system/index.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
@@ -176,7 +175,7 @@ export function EngineSetupSheet({ roomId, item, onClose }: EngineSetupSheetProp
         ? ["alert-circle", "text-[var(--eh-danger-text)]", (job?.state === "failed" && job.message) || error || "Setup stopped."]
         : null;
 
-  return createPortal(
+  return (
     <Dialog
       open
       size="sm"
@@ -220,8 +219,7 @@ export function EngineSetupSheet({ roomId, item, onClose }: EngineSetupSheetProp
           </p>
         )}
       </div>
-    </Dialog>,
-    document.body,
+    </Dialog>
   );
 }
 

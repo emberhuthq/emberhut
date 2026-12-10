@@ -1,6 +1,7 @@
 import { Icon } from "./Icon.tsx";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
+import { renderPortal } from "./useFloatingPosition.ts";
 
 export interface DrawerProps {
   open: boolean;
@@ -14,7 +15,7 @@ export interface DrawerProps {
   className?: string;
 }
 
-/** Accessible slide-over side drawer for secondary detail views and inspectors. */
+/** Accessible slide-over side drawer for secondary detail views and inspectors, portaled clear of window drag regions. */
 export function Drawer({ open, onOpenChange, side = "right", title, subtitle, widthPx = 420, children, footer, className }: DrawerProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -40,8 +41,8 @@ export function Drawer({ open, onOpenChange, side = "right", title, subtitle, wi
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex">
+  return renderPortal(
+    <div className="eh-no-drag fixed inset-0 z-50 flex">
       <div aria-hidden="true" onClick={() => onOpenChange(false)} className="fixed inset-0 bg-[var(--eh-scrim)]" />
       <div
         ref={panelRef}
@@ -77,6 +78,6 @@ export function Drawer({ open, onOpenChange, side = "right", title, subtitle, wi
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex items-center justify-end gap-2 border-t border-[var(--eh-border-light)] px-5 py-3">{footer}</div>}
       </div>
-    </div>
+    </div>,
   );
 }

@@ -183,7 +183,7 @@ export function DarkRoomPage() {
   };
 
   const containerClass = zenMode
-    ? "fixed inset-0 z-40 flex flex-col bg-[var(--eh-bg)] text-[var(--eh-text)]"
+    ? "eh-no-drag fixed inset-0 z-40 flex flex-col bg-[var(--eh-bg)] text-[var(--eh-text)]"
     : "flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-bg)] text-[var(--eh-text)]";
 
   return (
@@ -322,6 +322,7 @@ export function DarkRoomPage() {
         open={clearConfirmOpen}
         onOpenChange={setClearConfirmOpen}
         size="sm"
+        style={darkVars}
         title="Clear the Dark room?"
         description="Everything said here is deleted from the server. This cannot be undone."
         footer={

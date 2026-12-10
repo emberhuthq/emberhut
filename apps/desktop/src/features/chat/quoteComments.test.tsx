@@ -227,6 +227,7 @@ describe("per-quote comments", () => {
     const input = screen.getByLabelText("Write a reply to this quote");
     expect(input.closest("form")).toHaveTextContent("Ship on Friday");
     expect(input).toHaveAttribute("placeholder", "Write a reply");
+    expect(input.closest("form")).toHaveClass("eh-no-drag", "fixed");
     // Highlighting alone leaves focus and the page selection alone, so copying still works.
     expect(document.activeElement).not.toBe(input);
     expect(window.getSelection()?.toString()).toBe("Ship on Friday");

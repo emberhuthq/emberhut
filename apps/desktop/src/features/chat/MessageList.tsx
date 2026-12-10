@@ -377,7 +377,7 @@ export function MessageList({
             e.preventDefault();
             applySelectionQuote();
           }}
-          className="fixed z-40 flex w-[300px] flex-col gap-2 rounded-[12px] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] p-2.5 shadow-[var(--eh-shadow-md)]"
+          className="eh-no-drag fixed z-40 flex w-[300px] flex-col gap-2 rounded-[12px] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] p-2.5 shadow-[var(--eh-shadow-md)]"
         >
           <QuoteExcerpt text={selectionQuote.excerpt} lines={2} />
           <QuoteField

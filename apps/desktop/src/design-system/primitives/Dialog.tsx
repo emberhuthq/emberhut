@@ -1,7 +1,8 @@
 import { Icon } from "./Icon.tsx";
-import { useEffect, useId, useRef, type HTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
 import { OVERLAY_SURFACE } from "./fieldLook.ts";
+import { renderPortal } from "./useFloatingPosition.ts";
 
 export interface DialogProps {
   open: boolean;
@@ -12,6 +13,8 @@ export interface DialogProps {
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
+  /** Styles for the portaled root, e.g. theme variables the dialog can no longer inherit from its page. */
+  style?: CSSProperties;
 }
 
 /** Dialog widths: sm 448, default 512, lg 672. */
@@ -21,8 +24,11 @@ const SIZE_CLASSES = {
   lg: "max-w-[672px]",
 } as const;
 
-/** Accessible modal dialog with Escape dismiss, backdrop dismiss, and focus restoration. */
-export function Dialog({ open, onOpenChange, title, description, size = "md", children, footer, className }: DialogProps) {
+/**
+ * Accessible modal dialog with Escape dismiss, backdrop dismiss, and focus restoration. Portaled into `document.body` and
+ * marked no-drag: over a window drag region, macOS would otherwise take its clicks as window drags.
+ */
+export function Dialog({ open, onOpenChange, title, description, size = "md", children, footer, className, style }: DialogProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -76,8 +82,8 @@ export function Dialog({ open, onOpenChange, title, description, size = "md", ch
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+  return renderPortal(
+    <div style={style} className="eh-no-drag fixed inset-0 z-50 flex items-center justify-center p-4">
       <div aria-hidden="true" onClick={() => onOpenChange(false)} className="fixed inset-0 bg-[var(--eh-scrim)]" />
       <div
         ref={panelRef}
@@ -120,7 +126,7 @@ export function Dialog({ open, onOpenChange, title, description, size = "md", ch
         <div className="max-h-[72vh] overflow-y-auto px-6 py-4">{children}</div>
         {footer && <div className="flex items-center justify-end gap-2 px-6 pt-2 pb-6">{footer}</div>}
       </div>
-    </div>
+    </div>,
   );
 }
 
