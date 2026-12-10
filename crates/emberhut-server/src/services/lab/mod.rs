@@ -2,7 +2,7 @@
 //! each, the owner's labels on them, a scoreboard against an equal-budget random baseline,
 //! and an offline replay under candidate thresholds.
 //!
-//! Everything is read from what Perceive, Focus and Beliefs already keep, through each
+//! Everything is read from what Perceive, Focus, Beliefs and Wake already keep, through each
 //! plugin's own store ([`emberhut_db::LabStore`]); the only thing the Lab writes is its
 //! labels. The math lives with the libraries it mirrors (`emberhut_plugin_perceive::lab`,
 //! `emberhut_plugin_focus::lab`, `emberhut_plugin_beliefs::lab`); this module gathers it,
@@ -21,6 +21,7 @@ use emberhut_api::lab::{
 };
 use emberhut_db::{
     BeliefsReceiptRow, DbError, FocusEventRow, LabStore, PerceiveDecisionRow, WakeCounts,
+    WakeReceiptRow,
 };
 use emberhut_plugin_beliefs::lab::{BeliefStateStats, state_stats};
 use emberhut_plugin_focus::lab::{RouteMath, RouterThresholds, route_math};
@@ -85,6 +86,7 @@ pub(crate) struct Collected {
     pub(crate) cascade: Option<CascadeThresholds>,
     pub(crate) router: Option<RouterThresholds>,
     pub(crate) wake: WakeCounts,
+    pub(crate) wake_receipts: Vec<WakeReceiptRow>,
 }
 
 impl Collected {
@@ -123,6 +125,7 @@ impl Collected {
                     .map(|(row, math)| receipts::focus(row, math.as_ref(), &router)),
             )
             .chain(self.beliefs.iter().map(receipts::beliefs))
+            .chain(self.wake_receipts.iter().map(receipts::wake))
             .collect();
         for receipt in &mut all {
             receipt.view.label = self.labels.get(&receipt.view.id).and_then(label_view);
@@ -215,6 +218,7 @@ impl LabService {
             .store
             .wake_counts(window.since, QUIET_TURN_LINE)
             .await?;
+        let wake_receipts = self.store.wake_receipts(since, READ_CAP).await?;
         Ok(Collected {
             perceive,
             focus,
@@ -224,6 +228,7 @@ impl LabService {
             cascade,
             router,
             wake,
+            wake_receipts,
         })
     }
 
@@ -249,7 +254,7 @@ impl LabService {
         .map(|stage| LabSource {
             stage,
             receipts: u64::try_from(count(stage)).unwrap_or(u64::MAX),
-            live: !matches!(stage, LabStage::Ground | LabStage::Wake | LabStage::Compact),
+            live: !matches!(stage, LabStage::Ground | LabStage::Compact),
         })
         .collect();
         let needle = query

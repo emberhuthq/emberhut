@@ -160,7 +160,7 @@ export function previewTrace(query: LabTraceQuery): LabTrace {
     sources: (["perceive", "ground", "revision", "focus", "wake", "compact"] as const).map((stage) => ({
       stage,
       receipts: count(stage),
-      live: stage !== "ground" && stage !== "wake" && stage !== "compact",
+      live: stage !== "ground" && stage !== "compact",
     })),
     thresholds: THRESHOLDS,
   };
@@ -186,7 +186,7 @@ export function previewScoreboard(days: number): LabScoreboard {
       invalidations: 2,
       contested: 0,
     },
-    wake: { eventTurns: 48, quietTurns: 31, noReplyRate: 31 / 48 },
+    wake: { eventTurns: 48, quietTurns: 31, noReplyRate: 31 / 48, gated: 40, wouldSkip: 22, saved: 19, missed: 3, held: 0 },
     labels: { labeled: 6, right: 4, wrong: 2, agreement: 4 / 6, precision: 0.75, recall: 0.75 },
     baseline: {
       candidates: 10,

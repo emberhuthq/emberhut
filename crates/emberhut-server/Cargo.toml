@@ -71,6 +71,7 @@ emberhut-api = { workspace = true, features = ["openapi", "validate"] }
 emberhut-core = { workspace = true }
 emberhut-db = { workspace = true }
 emberhut-plugin-beliefs = { workspace = true }
+emberhut-plugin-wake = { workspace = true }
 emberhut-plugin-briefings = { workspace = true }
 emberhut-plugin-dark = { workspace = true }
 emberhut-plugin-focus = { workspace = true }

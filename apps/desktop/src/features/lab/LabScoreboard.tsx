@@ -149,7 +149,11 @@ export function LabScoreboardView({ board }: { board: LabScoreboard }) {
         <Tile
           label="NO_REPLY rate"
           value={pct(wake.noReplyRate)}
-          detail={`${count(wake.quietTurns)} quiet of ${count(wake.eventTurns)} event turns`}
+          detail={
+            wake.gated
+              ? `${count(wake.quietTurns)} quiet of ${count(wake.eventTurns)} event turns · gate would skip ${count(wake.wouldSkip ?? 0)} (${count(wake.saved ?? 0)} quiet, ${count(wake.missed ?? 0)} replied)`
+              : `${count(wake.quietTurns)} quiet of ${count(wake.eventTurns)} event turns`
+          }
         />
       </div>
 

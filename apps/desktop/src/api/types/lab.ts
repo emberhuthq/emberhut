@@ -129,7 +129,17 @@ export interface LabScoreboard {
     invalidations: number;
     contested: number;
   };
-  wake: { eventTurns: number; quietTurns: number; noReplyRate?: number | null };
+  wake: {
+    eventTurns: number;
+    quietTurns: number;
+    noReplyRate?: number | null;
+    /** Batches the wake gate judged; of those, the ones it would let wait, and how they ended. */
+    gated?: number;
+    wouldSkip?: number;
+    saved?: number;
+    missed?: number;
+    held?: number;
+  };
   labels: {
     labeled: number;
     right: number;

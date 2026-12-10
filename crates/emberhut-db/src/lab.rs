@@ -1,8 +1,8 @@
 //! The Lab's reads and labels (developer mode).
 //!
 //! The Lab only ever reads what the gates already keep: Perceive's decisions, Focus's routing
-//! events and Beliefs' receipts, each through its own plugin's namespaced store (so the same
-//! `plugin_<id>_*` checks hold), and the event turns the assistant was woken for. What it
+//! events, Beliefs' and Wake's receipts, each through its own plugin's namespaced store (so
+//! the same `plugin_<id>_*` checks hold), and the event turns the assistant was woken for. What it
 //! writes is its own: `lab_labels`, the owner's verdict on a receipt. A plugin that is off
 //! (its tables never made) reads as empty, never as an error.
 
@@ -102,6 +102,43 @@ pub struct BeliefsReceiptRow {
     pub note: String,
     /// When (epoch seconds).
     pub at_secs: i64,
+}
+
+/// One kept Wake receipt: the gate's verdict on a room's batch, and how the turn ended.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WakeReceiptRow {
+    /// Its id.
+    pub receipt_id: String,
+    /// The room.
+    pub room_id: i64,
+    /// When it was decided (epoch seconds).
+    pub created_at_secs: i64,
+    /// `off`, `shadow` or `active`.
+    pub mode: String,
+    /// `wake`, `ask`, `defer` or `drop`.
+    pub verdict: String,
+    /// What the wake rule did: `wake`, `ask` or `hold`.
+    pub applied: String,
+    /// Events in the batch.
+    pub event_count: i64,
+    /// Their kinds, comma-separated.
+    pub kinds: String,
+    /// `Σ benefit`.
+    pub benefit: f64,
+    /// The wake cost without the fitted constants, plus the lowest source offset.
+    pub measured_cost: f64,
+    /// The base cost in effect.
+    pub base_cost: f64,
+    /// Quiet hours.
+    pub quiet: bool,
+    /// The message the wake started as, once posted.
+    pub message_id: Option<i64>,
+    /// `replied`, `worked`, `no_reply` or `cut`, once known.
+    pub outcome: Option<String>,
+    /// Tool uses in that turn.
+    pub tool_count: Option<i64>,
+    /// The whole receipt, as Wake kept it.
+    pub detail_json: String,
 }
 
 /// The event turns the assistant was woken for, and how many it let pass quietly.
@@ -347,6 +384,48 @@ impl LabStore {
         )
         .await?;
         Ok(rows.first().map(|row| text(row, "state_json")))
+    }
+
+    /// Wake's receipts at or after `since_secs`, newest first, at most `limit`.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn wake_receipts(
+        &self,
+        since_secs: i64,
+        limit: u64,
+    ) -> Result<Vec<WakeReceiptRow>, DbError> {
+        let rows = read(
+            &self.plugin("wake")?,
+            "SELECT receipt_id, room_id, created_at_secs, mode, verdict, applied, event_count, \
+             kinds, benefit, measured_cost, base_cost, quiet, message_id, outcome, tool_count, \
+             detail_json FROM plugin_wake_receipts WHERE created_at_secs >= ? \
+             ORDER BY created_at_secs DESC, receipt_id ASC LIMIT ?",
+            vec![SqlValue::Integer(since_secs), limit_param(limit)],
+        )
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|row| WakeReceiptRow {
+                receipt_id: text(row, "receipt_id"),
+                room_id: int(row, "room_id").unwrap_or_default(),
+                created_at_secs: int(row, "created_at_secs").unwrap_or_default(),
+                mode: text(row, "mode"),
+                verdict: text(row, "verdict"),
+                applied: text(row, "applied"),
+                event_count: int(row, "event_count").unwrap_or_default(),
+                kinds: text(row, "kinds"),
+                benefit: real(row, "benefit"),
+                measured_cost: real(row, "measured_cost"),
+                base_cost: real(row, "base_cost"),
+                quiet: int(row, "quiet").unwrap_or_default() != 0,
+                message_id: int(row, "message_id"),
+                outcome: opt_text(row, "outcome"),
+                tool_count: int(row, "tool_count"),
+                detail_json: text(row, "detail_json"),
+            })
+            .collect())
     }
 
     /// The event turns put in the chats since `since`, and how many activity lines say a turn

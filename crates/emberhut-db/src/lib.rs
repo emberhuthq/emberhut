@@ -107,7 +107,7 @@ pub use files::FileStore;
 pub use health_data::HealthStore;
 pub use lab::{
     BeliefsReceiptRow, FocusEventRow, LabLabel, LabStore, MAX_LAB_LABELS, PerceiveDecisionRow,
-    WakeCounts,
+    WakeCounts, WakeReceiptRow,
 };
 pub use links::{Link, LinkStore};
 pub use log_lines::LogStore;

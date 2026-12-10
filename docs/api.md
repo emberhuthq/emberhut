@@ -755,6 +755,16 @@ read as its digits); `kind` is at most 32 of `a-z`, `0-9` and `_` (it is written
 `{ "error": "<field>: <rule>" }` for a text over the limit or another kind; 401 with neither a
 session nor the program key.
 
+Before a due batch wakes its room, the built-in Wake plugin judges whether it is worth a turn
+(`/api/plugins/wake/*`). In `shadow` mode (the default) it only keeps a receipt and the room wakes
+as above; each receipt meets the turn's real outcome (a reply, a quiet turn that used tools, or
+`NO_REPLY`) and calibrates the gate per room and kind. In `active` mode
+(`POST /api/plugins/wake/config` `{ "mode": "active" }`) a batch below its floor waits for the
+room's next wake, six hours at most, and the assistant's own appointments and what someone waits
+on always wake. `GET /api/plugins/wake/summary` scores the receipts against the real outcomes;
+`GET /api/plugins/wake/fit` fits the gate's cost constants to them. A gate that fails or answers
+late wakes the room.
+
 ## Push
 
 ### POST /api/devices

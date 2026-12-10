@@ -2,7 +2,7 @@
 //! numbers and facts behind it.
 
 use emberhut_api::lab::{LabFact, LabNumber, LabReceipt, LabStage};
-use emberhut_db::{BeliefsReceiptRow, FocusEventRow, PerceiveDecisionRow};
+use emberhut_db::{BeliefsReceiptRow, FocusEventRow, PerceiveDecisionRow, WakeReceiptRow};
 use emberhut_plugin_focus::lab::{Route, RouteMath, RouterThresholds};
 use emberhut_plugin_perceive::lab::{CascadeThresholds, DecisionMath, Verdict};
 
@@ -40,7 +40,7 @@ fn fact(key: &str, value: impl Into<String>) -> LabFact {
 
 #[expect(
     clippy::cast_precision_loss,
-    reason = "claim and stack counts are small"
+    reason = "claim, stack, event and tool counts are small"
 )]
 fn count(n: i64) -> f64 {
     n as f64
@@ -291,6 +291,80 @@ pub(crate) fn beliefs(row: &BeliefsReceiptRow) -> Receipt {
     }
 }
 
+/// A Wake receipt: the gate's verdict on a room's batch, its value against its cost, and,
+/// once the turn ended, whether the verdict agreed with it (a disagreement is an anomaly).
+pub(crate) fn wake(row: &WakeReceiptRow) -> Receipt {
+    use emberhut_plugin_wake::lab::{disagrees, receipt_of, would_wake};
+
+    let threshold = row.measured_cost + row.base_cost;
+    let mut numbers = vec![
+        number("benefit", row.benefit, Some(threshold)),
+        number("measured_cost", row.measured_cost, None),
+        number("base_cost", row.base_cost, None),
+        number("events", count(row.event_count), None),
+    ];
+    if let Some(tools) = row.tool_count {
+        numbers.push(number("tool_count", count(tools), None));
+    }
+    let mut facts = vec![
+        fact("mode", row.mode.clone()),
+        fact("applied", row.applied.clone()),
+        fact("kinds", row.kinds.clone()),
+    ];
+    if row.quiet {
+        facts.push(fact("quiet", "quiet hours"));
+    }
+    if let Some(outcome) = &row.outcome {
+        facts.push(fact("outcome", outcome.clone()));
+    }
+    if let Some(detail) = receipt_of(&row.detail_json) {
+        if let Some(why) = detail.override_reason {
+            facts.push(fact("override", why));
+        }
+        for event in detail.events.iter().take(3) {
+            numbers.push(number(&format!("p:{}", event.kind), event.p, None));
+            facts.push(fact(
+                &format!("event:{}", event.event_id),
+                event.reason.clone(),
+            ));
+        }
+    }
+    let outcome = row.outcome.as_deref();
+    let summary = format!(
+        "{} for {} event{} ({}){}",
+        match row.verdict.as_str() {
+            "wake" => "Worth a turn",
+            "ask" => "Worth one question",
+            "defer" => "Could wait",
+            _ => "Below the floor",
+        },
+        row.event_count,
+        if row.event_count == 1 { "" } else { "s" },
+        row.kinds,
+        outcome.map_or_else(String::new, |o| format!(
+            ": the turn {}",
+            o.replace('_', " ")
+        )),
+    );
+    Receipt {
+        view: LabReceipt {
+            id: format!("wake:{}", row.receipt_id),
+            stage: LabStage::Wake,
+            at: row.created_at_secs,
+            room_id: Some(row.room_id),
+            message_id: row.message_id,
+            decision: row.verdict.clone(),
+            acted: would_wake(&row.verdict),
+            gate_decision: true,
+            summary,
+            anomaly: disagrees(&row.verdict, outcome).unwrap_or(false),
+            numbers,
+            facts,
+            label: None,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +424,41 @@ mod tests {
         assert!(!receipt.view.gate_decision);
         assert_eq!(receipt.view.room_id, Some(2));
         assert_eq!(receipt.view.decision, "task_synced");
+    }
+
+    fn wake_row(verdict: &str, outcome: Option<&str>) -> WakeReceiptRow {
+        WakeReceiptRow {
+            receipt_id: "1-10-12-3".to_owned(),
+            room_id: 1,
+            created_at_secs: 100,
+            mode: "shadow".to_owned(),
+            verdict: verdict.to_owned(),
+            applied: "wake".to_owned(),
+            event_count: 3,
+            kinds: "recheck,rollup".to_owned(),
+            benefit: 0.4,
+            measured_cost: 0.1,
+            base_cost: 2.0,
+            quiet: false,
+            message_id: Some(77),
+            outcome: outcome.map(str::to_owned),
+            tool_count: Some(0),
+            detail_json: "{}".to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_wake_drop_on_a_quiet_turn_agrees_and_on_a_reply_is_an_anomaly() {
+        let quiet = wake(&wake_row("drop", Some("no_reply")));
+        assert_eq!(quiet.view.id, "wake:1-10-12-3");
+        assert_eq!(quiet.view.stage, LabStage::Wake);
+        assert!(!quiet.view.acted);
+        assert!(!quiet.view.anomaly);
+        assert_eq!(quiet.view.message_id, Some(77));
+        assert_eq!(quiet.view.numbers[0].threshold, Some(2.1));
+        assert!(quiet.view.summary.contains("Below the floor for 3 events"));
+        assert!(wake(&wake_row("drop", Some("replied"))).view.anomaly);
+        assert!(!wake(&wake_row("wake", None)).view.anomaly);
     }
 
     #[test]

@@ -817,7 +817,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 [[package]]
 name = "bunyan-focus"
 version = "0.1.0"
-source = "git+https://github.com/aboudzein/bunyan?rev=f3c200039b3648d5866e93fbe172588bb40bf89a#f3c200039b3648d5866e93fbe172588bb40bf89a"
+source = "git+https://github.com/aboudzein/bunyan?rev=ae536448c91bfb10a0c414143611bb63700a85a5#ae536448c91bfb10a0c414143611bb63700a85a5"
 dependencies = [
  "serde",
  "thiserror",
@@ -826,7 +826,7 @@ dependencies = [
 [[package]]
 name = "bunyan-ground"
 version = "0.1.0"
-source = "git+https://github.com/aboudzein/bunyan?rev=f3c200039b3648d5866e93fbe172588bb40bf89a#f3c200039b3648d5866e93fbe172588bb40bf89a"
+source = "git+https://github.com/aboudzein/bunyan?rev=ae536448c91bfb10a0c414143611bb63700a85a5#ae536448c91bfb10a0c414143611bb63700a85a5"
 dependencies = [
  "serde",
  "thiserror",
@@ -835,7 +835,7 @@ dependencies = [
 [[package]]
 name = "bunyan-perceive"
 version = "0.1.0"
-source = "git+https://github.com/aboudzein/bunyan?rev=f3c200039b3648d5866e93fbe172588bb40bf89a#f3c200039b3648d5866e93fbe172588bb40bf89a"
+source = "git+https://github.com/aboudzein/bunyan?rev=ae536448c91bfb10a0c414143611bb63700a85a5#ae536448c91bfb10a0c414143611bb63700a85a5"
 dependencies = [
  "serde",
  "serde_json",
@@ -845,7 +845,16 @@ dependencies = [
 [[package]]
 name = "bunyan-revision"
 version = "0.1.0"
-source = "git+https://github.com/aboudzein/bunyan?rev=f3c200039b3648d5866e93fbe172588bb40bf89a#f3c200039b3648d5866e93fbe172588bb40bf89a"
+source = "git+https://github.com/aboudzein/bunyan?rev=ae536448c91bfb10a0c414143611bb63700a85a5#ae536448c91bfb10a0c414143611bb63700a85a5"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "bunyan-wake"
+version = "0.1.0"
+source = "git+https://github.com/aboudzein/bunyan?rev=ae536448c91bfb10a0c414143611bb63700a85a5#ae536448c91bfb10a0c414143611bb63700a85a5"
 dependencies = [
  "serde",
  "thiserror",
@@ -1919,6 +1928,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "emberhut-plugin-wake"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bunyan-wake",
+ "emberhut-api",
+ "emberhut-core",
+ "emberhut-plugin-sdk",
+ "futures-util",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
 name = "emberhut-relay"
 version = "0.1.0"
 dependencies = [
@@ -2038,6 +2066,7 @@ dependencies = [
  "emberhut-plugin-memory",
  "emberhut-plugin-perceive",
  "emberhut-plugin-sdk",
+ "emberhut-plugin-wake",
  "emberhut-runner",
  "emberhut-sealed",
  "flate2",

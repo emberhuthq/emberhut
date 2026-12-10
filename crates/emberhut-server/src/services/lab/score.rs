@@ -15,6 +15,7 @@ use emberhut_api::lab::{
 };
 use emberhut_plugin_focus::lab::Route;
 use emberhut_plugin_perceive::lab::Verdict;
+use emberhut_plugin_wake::lab::{disagrees, would_wake};
 
 use super::{Collected, Receipt, Window};
 
@@ -187,6 +188,7 @@ pub(crate) fn scoreboard(window: Window, collected: &Collected) -> LabScoreboard
             usize::try_from(collected.wake.event_turns).unwrap_or(usize::MAX),
         )
         .map(|r| r.min(1.0)),
+        ..wake_gate_counts(&collected.wake_receipts)
     };
 
     // Candidates: the gate decisions, in a fixed order so the pick is reproducible.
@@ -207,6 +209,29 @@ pub(crate) fn scoreboard(window: Window, collected: &Collected) -> LabScoreboard
         baseline,
         thresholds: collected.thresholds(),
     }
+}
+
+/// The wake gate's receipts counted against what the real turns did.
+fn wake_gate_counts(rows: &[emberhut_db::WakeReceiptRow]) -> LabWakeScore {
+    let mut score = LabWakeScore {
+        gated: n(rows.len()),
+        ..LabWakeScore::default()
+    };
+    for row in rows {
+        if row.applied == "hold" {
+            score.held += 1;
+        }
+        if would_wake(&row.verdict) {
+            continue;
+        }
+        score.would_skip += 1;
+        match disagrees(&row.verdict, row.outcome.as_deref()) {
+            Some(false) => score.saved += 1,
+            Some(true) => score.missed += 1,
+            None => {}
+        }
+    }
+    score
 }
 
 fn label_score(candidates: &[&Receipt]) -> LabLabelScore {

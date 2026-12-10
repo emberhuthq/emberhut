@@ -15416,6 +15416,242 @@
           }
         }
       }
+    },
+    "/api/plugins/wake/summary": {
+      "get": {
+        "tags": [
+          "wake-plugin"
+        ],
+        "summary": "The gate's settings, its shadow scoreboard over the window, and its calibrated sources.",
+        "operationId": "get_summary",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Days back from now.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Receipts listed at most (200 by default, 1,000 at most).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings, scoreboard and sources",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeSummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/wake/receipts": {
+      "get": {
+        "tags": [
+          "wake-plugin"
+        ],
+        "summary": "The gate's receipts in the window, newest first, each with the real outcome once known.",
+        "operationId": "get_receipts",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Days back from now.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Receipts listed at most (200 by default, 1,000 at most).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The receipts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeReceiptsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/wake/fit": {
+      "get": {
+        "tags": [
+          "wake-plugin"
+        ],
+        "summary": "The cost constants that best explain the window's real outcomes, next to the ones in\neffect, waking on everything and an equal-budget random gate. Nothing changes.",
+        "operationId": "get_fit",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Days back from now.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Receipts listed at most (200 by default, 1,000 at most).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The fit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeFitResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/wake/config": {
+      "post": {
+        "tags": [
+          "wake-plugin"
+        ],
+        "summary": "Changes the gate's settings: its mode (off, shadow or active), its cost constants, the\nAsk outcome, forgetting, and the kinds that always wake. Calibration is kept.",
+        "operationId": "post_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WakeConfigUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The settings now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeConfigView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A value is out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -28187,7 +28423,7 @@
           },
           "live": {
             "type": "boolean",
-            "description": "Whether the stage keeps receipts yet (`wake` and `compact` come later)."
+            "description": "Whether the stage keeps receipts yet (`ground` and `compact` come later)."
           }
         }
       },
@@ -28347,6 +28583,36 @@
             ],
             "format": "double",
             "description": "`quiet_turns / event_turns`, when there were any."
+          },
+          "gated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Batches the wake gate judged.",
+            "minimum": 0
+          },
+          "wouldSkip": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, ones it would have let wait (deferred or dropped).",
+            "minimum": 0
+          },
+          "saved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Would-skip batches whose real turn ended `NO_REPLY`: turns it would have saved.",
+            "minimum": 0
+          },
+          "missed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Would-skip batches whose real turn replied or worked: wakes it would have delayed.",
+            "minimum": 0
+          },
+          "held": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Batches it held back (active mode).",
+            "minimum": 0
           }
         }
       },
@@ -41726,6 +41992,723 @@
               "$ref": "#/components/schemas/Waitlist"
             },
             "description": "The lists."
+          }
+        }
+      },
+      "WakeConfigUpdate": {
+        "type": "object",
+        "description": "`POST /config`: what to change (anything left out stays).",
+        "properties": {
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WakeMode",
+                "description": "Off, shadow or active."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseCost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "`VoC` base cost (0.1 to 50)."
+          },
+          "quietHoursPenalty": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Quiet-hours surcharge (0 to 100)."
+          },
+          "askEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Ask outcome on or off."
+          },
+          "askEffort": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "`κ` (0 to 100)."
+          },
+          "actGain": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "`G` (0 to 100)."
+          },
+          "wrongActCost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "`C` (0 to 100)."
+          },
+          "missCost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "`M` (0 to 100)."
+          },
+          "forgetting": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Forgetting on or off."
+          },
+          "alwaysWakeKinds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Kinds that always wake in Active mode."
+          }
+        },
+        "additionalProperties": false
+      },
+      "WakeConfigView": {
+        "type": "object",
+        "description": "The gate's settings.",
+        "required": [
+          "mode",
+          "baseCost",
+          "quietHoursPenalty",
+          "askEnabled",
+          "askEffort",
+          "actGain",
+          "wrongActCost",
+          "missCost",
+          "actThreshold",
+          "askThreshold",
+          "forgetting",
+          "alwaysWakeKinds",
+          "digestAfterSecs"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/WakeMode",
+            "description": "Off, shadow (decide and keep receipts, wake as before) or active (apply verdicts)."
+          },
+          "baseCost": {
+            "type": "number",
+            "format": "double",
+            "description": "`VoC` base cost of a wake (fitted)."
+          },
+          "quietHoursPenalty": {
+            "type": "number",
+            "format": "double",
+            "description": "Quiet-hours surcharge on a wake (fitted)."
+          },
+          "askEnabled": {
+            "type": "boolean",
+            "description": "Whether the Ask outcome is on."
+          },
+          "askEffort": {
+            "type": "number",
+            "format": "double",
+            "description": "`κ`: the owner's effort of one question."
+          },
+          "actGain": {
+            "type": "number",
+            "format": "double",
+            "description": "`G`: gain of a right action."
+          },
+          "wrongActCost": {
+            "type": "number",
+            "format": "double",
+            "description": "`C`: cost of a wasted wake."
+          },
+          "missCost": {
+            "type": "number",
+            "format": "double",
+            "description": "`M`: cost of a miss."
+          },
+          "actThreshold": {
+            "type": "number",
+            "format": "double",
+            "description": "`1 − κ/(G+C)`: action rate needed to wake unasked."
+          },
+          "askThreshold": {
+            "type": "number",
+            "format": "double",
+            "description": "`κ/(G+M)`: addressed probability needed to ask."
+          },
+          "forgetting": {
+            "type": "boolean",
+            "description": "Whether calibration forgets (7-day half-life) and detects source changes."
+          },
+          "alwaysWakeKinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Kinds that always wake in Active mode."
+          },
+          "digestAfterSecs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Longest a dropped batch waits in Active mode, in seconds."
+          }
+        }
+      },
+      "WakeConfusionView": {
+        "type": "object",
+        "description": "A gate's verdicts on the fit's samples.",
+        "required": [
+          "trueWakes",
+          "wastedWakes",
+          "missed",
+          "saved"
+        ],
+        "properties": {
+          "trueWakes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Woke, replied.",
+            "minimum": 0
+          },
+          "wastedWakes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Woke, `NO_REPLY`.",
+            "minimum": 0
+          },
+          "missed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Skipped, replied.",
+            "minimum": 0
+          },
+          "saved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Skipped, `NO_REPLY`.",
+            "minimum": 0
+          },
+          "precision": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Share of wakes that replied."
+          },
+          "recall": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Share of replies kept."
+          }
+        }
+      },
+      "WakeEventView": {
+        "type": "object",
+        "description": "One event's part in a receipt.",
+        "required": [
+          "eventId",
+          "kind",
+          "decision",
+          "p",
+          "alpha",
+          "benefit",
+          "threshold",
+          "reason"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The event."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Its kind."
+          },
+          "decision": {
+            "type": "string",
+            "description": "`wake_now`, `ask`, `coalesce`, `defer_until`, `drop` or `fail_open`."
+          },
+          "p": {
+            "type": "number",
+            "format": "double",
+            "description": "Calibrated action rate `p`."
+          },
+          "alpha": {
+            "type": "number",
+            "format": "double",
+            "description": "Addressed probability `α`."
+          },
+          "benefit": {
+            "type": "number",
+            "format": "double",
+            "description": "`p · DelayLoss`."
+          },
+          "threshold": {
+            "type": "number",
+            "format": "double",
+            "description": "Wake cost plus the source's offset."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why."
+          }
+        }
+      },
+      "WakeFitResponse": {
+        "type": "object",
+        "description": "`GET /fit`: the cost constants that best explain the window's outcomes.",
+        "required": [
+          "days",
+          "samples",
+          "currentBaseCost",
+          "currentQuietHoursPenalty",
+          "current",
+          "fitted",
+          "wakeAll",
+          "random",
+          "currentLoss",
+          "fittedLoss"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The window, in days.",
+            "minimum": 0
+          },
+          "samples": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Joined receipts fitted on.",
+            "minimum": 0
+          },
+          "currentBaseCost": {
+            "type": "number",
+            "format": "double",
+            "description": "Base cost in effect."
+          },
+          "currentQuietHoursPenalty": {
+            "type": "number",
+            "format": "double",
+            "description": "Quiet surcharge in effect."
+          },
+          "baseCost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Fitted base cost (none: too few daytime samples)."
+          },
+          "quietHoursPenalty": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Fitted quiet surcharge (none: too few quiet-hours samples)."
+          },
+          "current": {
+            "$ref": "#/components/schemas/WakeConfusionView",
+            "description": "With the constants in effect."
+          },
+          "fitted": {
+            "$ref": "#/components/schemas/WakeConfusionView",
+            "description": "With the fitted constants."
+          },
+          "wakeAll": {
+            "$ref": "#/components/schemas/WakeConfusionView",
+            "description": "Waking on everything (today without the gate)."
+          },
+          "random": {
+            "$ref": "#/components/schemas/WakeRandomView",
+            "description": "An equal-budget random gate."
+          },
+          "currentLoss": {
+            "type": "number",
+            "format": "double",
+            "description": "`λ_FP · wasted + λ_FN · missed` with the constants in effect."
+          },
+          "fittedLoss": {
+            "type": "number",
+            "format": "double",
+            "description": "The same with the fitted ones."
+          }
+        }
+      },
+      "WakeMode": {
+        "type": "string",
+        "description": "How the gate takes part in waking.",
+        "enum": [
+          "off",
+          "shadow",
+          "active"
+        ]
+      },
+      "WakeRandomView": {
+        "type": "object",
+        "description": "An equal-budget random gate.",
+        "required": [
+          "precision",
+          "recall",
+          "expectedLoss"
+        ],
+        "properties": {
+          "precision": {
+            "type": "number",
+            "format": "double",
+            "description": "Expected precision (the base rate)."
+          },
+          "recall": {
+            "type": "number",
+            "format": "double",
+            "description": "Expected recall (the share woken)."
+          },
+          "expectedLoss": {
+            "type": "number",
+            "format": "double",
+            "description": "Expected loss."
+          }
+        }
+      },
+      "WakeReceiptView": {
+        "type": "object",
+        "description": "One receipt.",
+        "required": [
+          "id",
+          "roomId",
+          "at",
+          "mode",
+          "verdict",
+          "applied",
+          "benefit",
+          "measuredCost",
+          "baseCost",
+          "quiet",
+          "events"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`wake:<receipt id>` (the Lab's receipt id)."
+          },
+          "roomId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The room."
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When (epoch seconds)."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/WakeMode",
+            "description": "Mode it was made in."
+          },
+          "verdict": {
+            "type": "string",
+            "description": "`wake`, `ask`, `defer` or `drop`."
+          },
+          "applied": {
+            "type": "string",
+            "description": "What the wake rule did: `wake`, `ask` or `hold`."
+          },
+          "overrideReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why Active woke anyway, if it did."
+          },
+          "benefit": {
+            "type": "number",
+            "format": "double",
+            "description": "`Σ benefit`."
+          },
+          "measuredCost": {
+            "type": "number",
+            "format": "double",
+            "description": "Wake cost without base and quiet surcharge, plus the lowest offset."
+          },
+          "baseCost": {
+            "type": "number",
+            "format": "double",
+            "description": "Base cost in effect."
+          },
+          "quiet": {
+            "type": "boolean",
+            "description": "Quiet hours."
+          },
+          "messageId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The message the wake started as, once posted."
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`replied`, `worked`, `no_reply` or `cut`, once known."
+          },
+          "toolCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Tool uses in that turn."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WakeEventView"
+            },
+            "description": "The events."
+          }
+        }
+      },
+      "WakeReceiptsResponse": {
+        "type": "object",
+        "description": "`GET /receipts`.",
+        "required": [
+          "receipts"
+        ],
+        "properties": {
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WakeReceiptView"
+            },
+            "description": "Newest first."
+          }
+        }
+      },
+      "WakeScoreView": {
+        "type": "object",
+        "description": "Counts of the gate's verdicts against the real outcomes.",
+        "required": [
+          "joined",
+          "replied",
+          "worked",
+          "wouldWake",
+          "wouldAsk",
+          "wouldDefer",
+          "wouldDrop",
+          "trueWakes",
+          "wastedWakes",
+          "missed",
+          "saved"
+        ],
+        "properties": {
+          "joined": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Receipts joined to a reply or `NO_REPLY`.",
+            "minimum": 0
+          },
+          "replied": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Real turns that replied or worked quietly.",
+            "minimum": 0
+          },
+          "worked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, quiet turns that used tools.",
+            "minimum": 0
+          },
+          "realNoReplyRate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "`NO_REPLY` share of the real wakes."
+          },
+          "wouldWake": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The gate's verdicts: wake.",
+            "minimum": 0
+          },
+          "wouldAsk": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Ask.",
+            "minimum": 0
+          },
+          "wouldDefer": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Defer.",
+            "minimum": 0
+          },
+          "wouldDrop": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Drop.",
+            "minimum": 0
+          },
+          "trueWakes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Gate woke, turn replied.",
+            "minimum": 0
+          },
+          "wastedWakes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Gate woke, turn was `NO_REPLY`.",
+            "minimum": 0
+          },
+          "missed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Gate deferred or dropped, turn replied (delayed, not lost).",
+            "minimum": 0
+          },
+          "saved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Gate deferred or dropped, turn was `NO_REPLY`.",
+            "minimum": 0
+          },
+          "precision": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Share of the gate's wakes that replied."
+          },
+          "recall": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Share of replying turns the gate kept."
+          },
+          "randomPrecision": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "An equal-budget random gate's precision (the base rate)."
+          }
+        }
+      },
+      "WakeSourceView": {
+        "type": "object",
+        "description": "One calibrated source (room and event kind).",
+        "required": [
+          "source",
+          "posterior",
+          "acted",
+          "noReply",
+          "thresholdOffset",
+          "changePoints"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "`room:<id>/<kind>`."
+          },
+          "posterior": {
+            "type": "number",
+            "format": "double",
+            "description": "Posterior action rate (classic counts)."
+          },
+          "acted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Wakes that replied.",
+            "minimum": 0
+          },
+          "noReply": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Wakes that ended `NO_REPLY`.",
+            "minimum": 0
+          },
+          "thresholdOffset": {
+            "type": "number",
+            "format": "double",
+            "description": "Calibrated threshold offset."
+          },
+          "changePoints": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Source changes detected.",
+            "minimum": 0
+          }
+        }
+      },
+      "WakeSummaryResponse": {
+        "type": "object",
+        "description": "`GET /summary`.",
+        "required": [
+          "config",
+          "days",
+          "receipts",
+          "score",
+          "sources"
+        ],
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/WakeConfigView",
+            "description": "Settings."
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The window, in days.",
+            "minimum": 0
+          },
+          "receipts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Receipts in the window.",
+            "minimum": 0
+          },
+          "score": {
+            "$ref": "#/components/schemas/WakeScoreView",
+            "description": "The scoreboard."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WakeSourceView"
+            },
+            "description": "Calibrated sources, busiest first (at most 50)."
           }
         }
       },

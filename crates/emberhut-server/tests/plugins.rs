@@ -28,7 +28,7 @@ use emberhut_plugin_sdk::{
     PluginSlotKind, PluginStoreHandle, PluginTool, PluginToolContext, PluginToolOutput,
     PluginToolRegistrar, SignalEvent, SignalUrgency, SqlParam, TaskLifecycleEvent,
     TaskLifecycleKind, TaskReader, ToolScope, TurnCompletedEvent, TurnContextInput, TurnOutcome,
-    UiSlotDecl,
+    UiSlotDecl, WakeGateAction, WakeGateEvent, WakeGateHook, WakeGateInput, WakePostedEvent,
 };
 use emberhut_server::app::{AppState, Dependencies};
 use emberhut_server::config::AuthMode;
@@ -1395,4 +1395,310 @@ async fn plugin_http_routes_discovery_mcp_tool_sse_and_shutdown() {
     // Graceful shutdown hook runs during server drain.
     state.plugins().shutdown(Duration::from_secs(2)).await;
     assert!(*demo.state.shutdown_called.lock().unwrap());
+}
+
+#[derive(Debug)]
+struct ScriptedGatePlugin {
+    manifest: PluginManifest,
+    answer: GateScript,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum GateScript {
+    Hold,
+    Panic,
+    Slow,
+}
+
+const GATE_CAPS: &[Capability] = &[Capability::GateWakes];
+const GATE_HOOKS: &[HookKind] = &[HookKind::WakeGate];
+
+fn gate_plugin(id: &'static str, answer: GateScript) -> Arc<dyn EmberhutPlugin> {
+    Arc::new(ScriptedGatePlugin {
+        manifest: PluginManifest {
+            id: Cow::Borrowed(id),
+            name: Cow::Borrowed("Scripted gate"),
+            version: Cow::Borrowed("0.1.0"),
+            description: Cow::Borrowed("Answers the wake gate as scripted."),
+            capabilities: Cow::Borrowed(GATE_CAPS),
+            hooks: Cow::Borrowed(GATE_HOOKS),
+            migrations: Cow::Borrowed(&[]),
+            ui_slots: Cow::Borrowed(&[]),
+            settings_schema: None,
+            default_enabled: true,
+        },
+        answer,
+    })
+}
+
+#[derive(Debug)]
+struct ScriptedGate(GateScript);
+
+impl WakeGateHook for ScriptedGate {
+    fn wake_gate<'a>(
+        &'a self,
+        input: &'a WakeGateInput,
+    ) -> BoxFuture<'a, Result<WakeGateAction, PluginError>> {
+        Box::pin(async move {
+            match self.0 {
+                GateScript::Hold => Ok(WakeGateAction::Hold {
+                    until: input.now + jiff::SignedDuration::from_mins(10),
+                }),
+                GateScript::Panic => {
+                    #[expect(clippy::panic, reason = "tests that a panicking gate fails open")]
+                    {
+                        panic!("intentional panic inside a wake gate");
+                    }
+                }
+                GateScript::Slow => {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    Ok(WakeGateAction::Hold { until: input.now })
+                }
+            }
+        })
+    }
+
+    fn wake_posted<'a>(
+        &'a self,
+        _event: &'a WakePostedEvent,
+    ) -> BoxFuture<'a, Result<(), PluginError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl EmberhutPlugin for ScriptedGatePlugin {
+    fn manifest(&self) -> &PluginManifest {
+        &self.manifest
+    }
+
+    fn init<'a>(&'a self, _ctx: &'a PluginContext) -> BoxFuture<'a, Result<(), PluginError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn register_hooks(&self, hooks: &mut HookRegistrar<'_>) -> Result<(), PluginError> {
+        hooks.on_wake_gate(Arc::new(ScriptedGate(self.answer)))
+    }
+}
+
+fn gate_input(now: Timestamp) -> WakeGateInput {
+    WakeGateInput {
+        room: RoomId::MAIN,
+        events: vec![WakeGateEvent {
+            id: 1,
+            kind: "recheck".to_owned(),
+            text: "Recheck an ask".to_owned(),
+            at: now,
+        }],
+        now,
+        wakes_last_hour: 0,
+        quiet: false,
+    }
+}
+
+#[tokio::test]
+async fn wake_gates_fail_open_on_a_panic_or_a_late_answer() {
+    let (dir, db, clock) = setup_db().await;
+    let assistant = Arc::new(RecordingAssistant::default());
+    let holding = build_app(
+        &dir,
+        &db,
+        Arc::clone(&clock),
+        Arc::clone(&assistant) as Arc<dyn Assistant>,
+        vec![gate_plugin("gate-hold", GateScript::Hold)],
+    )
+    .await;
+    let now = clock.now();
+    assert!(matches!(
+        holding.plugins().hooks().wake_gate(&gate_input(now)).await,
+        WakeGateAction::Hold { .. }
+    ));
+
+    let (dir2, db2, clock2) = setup_db().await;
+    let failing = build_app(
+        &dir2,
+        &db2,
+        Arc::clone(&clock2),
+        assistant as Arc<dyn Assistant>,
+        vec![
+            gate_plugin("gate-hold", GateScript::Hold),
+            gate_plugin("gate-panic", GateScript::Panic),
+            gate_plugin("gate-slow", GateScript::Slow),
+        ],
+    )
+    .await;
+    let started = Instant::now();
+    assert_eq!(
+        failing
+            .plugins()
+            .hooks()
+            .wake_gate(&gate_input(clock2.now()))
+            .await,
+        WakeGateAction::Wake
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "a late gate is not waited for"
+    );
+}
+
+#[tokio::test]
+async fn the_wake_plugin_keeps_a_shadow_receipt_and_joins_the_turn_outcome() {
+    let (dir, db, clock) = setup_db().await;
+    let assistant = Arc::new(RecordingAssistant::default());
+    let state = build_app(
+        &dir,
+        &db,
+        Arc::clone(&clock),
+        Arc::clone(&assistant) as Arc<dyn Assistant>,
+        vec![Arc::new(emberhut_plugin_wake::WakePlugin::new()) as Arc<dyn EmberhutPlugin>],
+    )
+    .await;
+    // A recheck is below the gate's floor, but shadow mode wakes the room as before.
+    state
+        .wake()
+        .event(
+            RoomId::MAIN,
+            "recheck",
+            "Recheck an ask against what is true now",
+        )
+        .await
+        .unwrap();
+    clock.advance(jiff::SignedDuration::from_mins(2));
+    state.wake().tick().await.unwrap();
+    state.talk().idle().await;
+    assert_eq!(
+        assistant.prompts.lock().unwrap().len(),
+        1,
+        "shadow still wakes"
+    );
+
+    let router = emberhut_server::app::router(state.clone(), Duration::from_secs(10));
+    let session = state
+        .auth()
+        .open_session(&emberhut_core::DeviceDetails::new(
+            Some("test-laptop"),
+            Some("Test"),
+            Some("laptop-1"),
+        ))
+        .await
+        .unwrap();
+    let bearer = format!("Bearer {}", session.tokens.access.as_str());
+    let mut receipts = Value::Null;
+    for _ in 0..50 {
+        let (status, body) = send_req(
+            &router,
+            Request::get("/api/plugins/wake/receipts")
+                .header("authorization", &bearer)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        receipts = serde_json::from_str(&body).unwrap();
+        if receipts["receipts"][0]["outcome"].is_string() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let receipt = &receipts["receipts"][0];
+    assert_eq!(receipt["mode"], "shadow");
+    assert_eq!(receipt["applied"], "wake");
+    assert_eq!(receipt["outcome"], "replied", "{receipt}");
+    assert!(receipt["messageId"].is_i64());
+    let recheck = receipt["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["kind"] == "recheck")
+        .unwrap();
+    assert_ne!(recheck["decision"], "wake_now", "{receipt}");
+    let disagrees = receipt["verdict"] != "wake" && receipt["verdict"] != "ask";
+
+    // The Lab reads the same receipt in its Wake stage.
+    let (status, body) = send_req(
+        &router,
+        Request::get("/api/lab/trace?stage=wake")
+            .header("authorization", &bearer)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let trace: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(trace["receipts"][0]["stage"], "wake");
+    assert_eq!(trace["receipts"][0]["anomaly"], disagrees);
+}
+
+#[tokio::test]
+async fn an_active_wake_gate_holds_a_batch_below_its_floor() {
+    let (dir, db, clock) = setup_db().await;
+    let assistant = Arc::new(RecordingAssistant::default());
+    let state = build_app(
+        &dir,
+        &db,
+        Arc::clone(&clock),
+        Arc::clone(&assistant) as Arc<dyn Assistant>,
+        vec![Arc::new(emberhut_plugin_wake::WakePlugin::new()) as Arc<dyn EmberhutPlugin>],
+    )
+    .await;
+    let router = emberhut_server::app::router(state.clone(), Duration::from_secs(10));
+    let session = state
+        .auth()
+        .open_session(&emberhut_core::DeviceDetails::new(
+            Some("test-laptop"),
+            Some("Test"),
+            Some("laptop-1"),
+        ))
+        .await
+        .unwrap();
+    let bearer = format!("Bearer {}", session.tokens.access.as_str());
+    let (status, body) = send_req(
+        &router,
+        Request::post("/api/plugins/wake/config")
+            .header("authorization", &bearer)
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"mode":"active"}"#))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["mode"],
+        "active"
+    );
+
+    let room = db.rooms().create("Atlas", clock.now()).await.unwrap().id;
+    state
+        .wake()
+        .event(room, "recheck", "Recheck an ask against what is true now")
+        .await
+        .unwrap();
+    clock.advance(jiff::SignedDuration::from_mins(2));
+    state.wake().tick().await.unwrap();
+    state.talk().idle().await;
+    let prompts = assistant.prompts.lock().unwrap().clone();
+    assert!(
+        prompts.iter().all(|p| !p.contains("Recheck an ask")),
+        "the recheck waits: {prompts:?}"
+    );
+    assert_eq!(state.wake().pending().await.unwrap(), 1);
+    let mut receipt = Value::Null;
+    for _ in 0..50 {
+        let (status, body) = send_req(
+            &router,
+            Request::get("/api/plugins/wake/receipts")
+                .header("authorization", &bearer)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        receipt = serde_json::from_str::<Value>(&body).unwrap()["receipts"][0].clone();
+        if receipt.is_object() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(receipt["mode"], "active", "{receipt}");
+    assert_eq!(receipt["applied"], "hold", "{receipt}");
 }

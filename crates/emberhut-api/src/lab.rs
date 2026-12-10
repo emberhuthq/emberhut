@@ -9,8 +9,8 @@
 //! - `POST /api/lab/replay` re-decides the window's receipts under candidate thresholds,
 //!   changing nothing ([`LabReplayRequest`], [`LabReplay`]).
 //!
-//! Every receipt names its stage; the stages to come (`wake`, `compact`) use the same
-//! receipt shape (named numbers and facts), so their shadow receipts slot in unchanged.
+//! Every receipt names its stage; the stage to come (`compact`) uses the same receipt shape
+//! (named numbers and facts), so its shadow receipts slot in unchanged.
 
 use serde::{Deserialize, Serialize};
 
@@ -38,7 +38,7 @@ pub enum LabStage {
     Revision,
     /// Focus: a turn routed to a frame, a new candidate, or held back.
     Focus,
-    /// Wake: whether a turn woke the assistant (shadow receipts, to come).
+    /// Wake: whether a room's batch of events was worth a turn (the wake gate's receipts).
     Wake,
     /// Compact: what context packing kept (shadow receipts, to come).
     Compact,
@@ -210,7 +210,7 @@ pub struct LabSource {
     pub stage: LabStage,
     /// Receipts in the window.
     pub receipts: u64,
-    /// Whether the stage keeps receipts yet (`wake` and `compact` come later).
+    /// Whether the stage keeps receipts yet (`ground` and `compact` come later).
     pub live: bool,
 }
 
@@ -383,6 +383,21 @@ pub struct LabWakeScore {
     /// `quiet_turns / event_turns`, when there were any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_reply_rate: Option<f64>,
+    /// Batches the wake gate judged.
+    #[serde(default)]
+    pub gated: u64,
+    /// Of those, ones it would have let wait (deferred or dropped).
+    #[serde(default)]
+    pub would_skip: u64,
+    /// Would-skip batches whose real turn ended `NO_REPLY`: turns it would have saved.
+    #[serde(default)]
+    pub saved: u64,
+    /// Would-skip batches whose real turn replied or worked: wakes it would have delayed.
+    #[serde(default)]
+    pub missed: u64,
+    /// Batches it held back (active mode).
+    #[serde(default)]
+    pub held: u64,
 }
 
 /// How the owner's labels judge the gates.
