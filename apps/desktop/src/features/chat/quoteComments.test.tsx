@@ -129,8 +129,15 @@ describe("per-quote comments", () => {
     await act(async () => {
       expect(await store.getState().sendMessage(1, "queue")).toBe(true);
     });
-    expect(store.getState().queuedByRoom[1]?.at(-1)?.text).toBe("shorter?");
-    expect(store.getState().roomMessages[1]?.at(-1)?.quotes?.[0]?.comment).toBe("shorter?");
+    const before = store.getState().roomMessages[1]?.length ?? 0;
+    await act(async () => {
+      store.getState().addReplyTarget(1, target(102, "first clause", "and Friday?"));
+      expect(await store.getState().sendMessage(1, "queue")).toBe(true);
+    });
+    expect(store.getState().queuedByRoom[1]?.at(-1)?.text).toBe("and Friday?");
+    expect(store.getState().queuedByRoom[1]?.at(-1)?.fullText).toBe("");
+    // Queued, it is in the tray only: no bubble until its turn starts.
+    expect(store.getState().roomMessages[1]?.length ?? 0).toBe(before);
     store.getState().dispose();
   });
 
@@ -151,7 +158,6 @@ describe("per-quote comments", () => {
         message={msg}
         authorLabel="Ember"
         isPinned={false}
-        isQueued={false}
         isHighlighted={false}
         onReply={vi.fn()}
         onJumpToMessage={onJump}
@@ -185,7 +191,6 @@ describe("per-quote comments", () => {
         authorLabel="Ember"
         messages={messages}
         pinnedIds={new Set()}
-        queued={[]}
         liveTurn={null}
         failedSends={[]}
         hasEarlier={false}

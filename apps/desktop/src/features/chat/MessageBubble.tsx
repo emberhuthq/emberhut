@@ -25,7 +25,6 @@ export interface MessageBubbleProps {
   message: ChatMsg;
   authorLabel: string;
   isPinned: boolean;
-  isQueued: boolean;
   isHighlighted: boolean;
   onReply: (target: ReplyTarget) => void;
   onJumpToMessage: (messageId: number) => void;
@@ -49,7 +48,6 @@ export function MessageBubble({
   message,
   authorLabel,
   isPinned,
-  isQueued,
   isHighlighted,
   onReply,
   onJumpToMessage,
@@ -306,7 +304,7 @@ export function MessageBubble({
     </div>
   );
 
-  const statusBadges = (isPinned || isQueued || message.rollup) && (
+  const statusBadges = (isPinned || message.rollup) && (
     <div className="flex flex-wrap items-center gap-1.5">
       {message.rollup && (
         <Badge
@@ -327,11 +325,6 @@ export function MessageBubble({
         <Badge tone="accent" variant="soft" data-testid={`pinned-badge-${message.id}`}>
           <Icon name="pin" weight="fill" className="mr-1 h-2.5 w-2.5" />
           Pinned
-        </Badge>
-      )}
-      {isQueued && (
-        <Badge tone="warn" variant="soft" data-testid={`queued-badge-${message.id}`}>
-          Queued
         </Badge>
       )}
     </div>

@@ -68,7 +68,6 @@ function list(props: { roomId?: number; messages?: ChatMsg[]; liveTurn?: Live | 
             authorLabel="Ember"
             messages={props.messages ?? baseMessages}
             pinnedIds={new Set()}
-            queued={[]}
             liveTurn={props.liveTurn === undefined ? live("Thinking") : props.liveTurn}
             failedSends={[]}
             hasEarlier={false}

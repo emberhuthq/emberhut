@@ -30,7 +30,6 @@ function list(messages: ChatMsg[], onQuickReply = vi.fn(), failed = 0) {
             authorLabel="Ember"
             messages={messages}
             pinnedIds={new Set()}
-            queued={[]}
             liveTurn={null}
             failedSends={Array.from({ length: failed }, (_, i) => ({
               localId: `f${i}`,

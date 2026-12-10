@@ -24,6 +24,7 @@ export const SSE_EVENTS = {
   SUBAGENT: "subagent",
   CHAT_MESSAGE: "chat_message",
   TURN_END: "turn_end",
+  QUEUE: "queue",
   APPROVALS: "approvals",
   ROOM_CONTEXT: "room_context",
   ROOM_NOTIFICATIONS: "room_notifications",

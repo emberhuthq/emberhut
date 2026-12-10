@@ -179,7 +179,7 @@ export const PREVIEW_MESSAGES_BY_ROOM: Record<number, readonly ChatMsg[]> = {
 
 - **Virtualized history:** smoothly loads earlier pages via \`GET /api/history\` and supports jump-to-message highlights.
 - **Native DOM text-selection quoting:** highlight any sentence in prose, lists, tables, or code blocks to surface the floating **Quote** pill or press \`⌘⇧Q\`.
-- **Pinned messages & message queue:** optimistic pin/unpin bar, FIFO queued tray with **Run now** / **Cancel**, and **Queue vs Interrupt & send** toggle.
+- **Pinned messages & message queue:** optimistic pin/unpin bar, FIFO queued tray (the only place a queued message shows until its turn) with **Edit** / **Run now** / **Cancel**, and **Queue vs Interrupt & send** toggle.
 
 | Capability | Server Contract | Desktop Target |
 | --- | --- | --- |
@@ -454,11 +454,13 @@ export const PREVIEW_QUEUED: readonly QueuedMessage[] = [
   {
     id: 901,
     text: "Run a quick dark-mode contrast check on the queued tray and composer buttons.",
+    fullText: "Run a quick dark-mode contrast check on the queued tray and composer buttons.",
     at: "2026-12-03T06:42:10Z",
   },
   {
     id: 902,
     text: "Open runtime-profile.html in the right-hand SplitPane afterward.",
+    fullText: "Open runtime-profile.html in the right-hand SplitPane afterward.",
     at: "2026-12-03T06:42:28Z",
   },
 ];
@@ -578,16 +580,6 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
           ...(import.meta.env.DEV && demoMode === "proposals" && roomId === 1 ? [PREVIEW_PROPOSAL_REPLY] : []),
           ...(import.meta.env.DEV && demoMode === "quick-replies" && roomId === 1 ? PREVIEW_QUICK_REPLIES : []),
         ];
-  const queuedMessages: ChatMsg[] =
-    demoMode === "queue" && roomId === 1
-      ? PREVIEW_QUEUED.map((q) => ({
-          id: q.id,
-          mine: true,
-          time: "Now",
-          at: q.at,
-          text: q.text,
-        }))
-      : [];
   return {
     on: true,
     busy: showLiveDemo,
@@ -596,7 +588,7 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
     pending: 0,
     room: roomId,
     rooms: [...PREVIEW_ROOMS],
-    chat: [...baseChat, ...queuedMessages],
+    chat: baseChat,
     earlier: roomId === 1,
     pinned: [...(PREVIEW_PINNED_BY_ROOM[roomId] ?? [])],
     queued: demoMode === "queue" ? [...PREVIEW_QUEUED] : [],

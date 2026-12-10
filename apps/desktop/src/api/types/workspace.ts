@@ -1,5 +1,5 @@
 import type { Author } from "../wire.ts";
-import type { BusySendMode, QueueTarget } from "./chat.ts";
+import type { BusySendMode, QueueEdit, QueueTarget } from "./chat.ts";
 import type { Day, Instant } from "./common.ts";
 import type { AssistantAccount, UsageRow } from "./runtime.ts";
 import type { RoomNotificationPrefs } from "./roomNotifications.ts";
@@ -175,6 +175,7 @@ export interface SettingsChange {
   showContextIndicator?: boolean;
   queueCancel?: QueueTarget;
   queueRunNow?: QueueTarget;
+  queueEdit?: QueueEdit;
 }
 
 export interface BrowserTab {

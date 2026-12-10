@@ -2,6 +2,7 @@ import type {
   LiveDelta,
   LiveMessageEvent,
   LivePlanEvent,
+  LiveQueueEvent,
   LiveSnapshot,
   LiveStepEvent,
   LiveSubagentEvent,
@@ -132,6 +133,10 @@ export function decodeRoomStreamEvent(event: string, data: string): RoomStreamEv
     case SSE_EVENTS.TURN_END: {
       const p = parsed as Partial<LiveTurnEnd>;
       return typeof p.turn === "number" ? { kind: "turn_end", payload: p as LiveTurnEnd } : undefined;
+    }
+    case SSE_EVENTS.QUEUE: {
+      const p = parsed as Partial<LiveQueueEvent>;
+      return Array.isArray(p.queued) ? { kind: "queue", payload: { queued: p.queued } } : undefined;
     }
     default:
       return undefined;

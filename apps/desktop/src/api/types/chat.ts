@@ -320,15 +320,20 @@ export type RoomStreamEvent =
   | { kind: "plan"; payload: LivePlanEvent }
   | { kind: "subagent"; payload: LiveSubagentEvent }
   | { kind: "chat_message"; payload: LiveMessageEvent }
-  | { kind: "turn_end"; payload: LiveTurnEnd };
+  | { kind: "turn_end"; payload: LiveTurnEnd }
+  | { kind: "queue"; payload: LiveQueueEvent };
 
 /** What sending a message does while a room is already busy. */
 export type BusySendMode = "queue" | "interrupt";
 
-/** A user message queued behind the room's running turn. */
+/** A user message queued behind the room's running turn: not in the chat until its turn starts. */
 export interface QueuedMessage {
+  /** The queued message's own id (its chat message gets another when its turn starts). */
   id: number;
+  /** One-line preview for the tray. */
   text: string;
+  /** The whole text, for editing it (left out by older servers). */
+  fullText?: string;
   at: Instant;
 }
 
@@ -336,6 +341,16 @@ export interface QueuedMessage {
 export interface QueueTarget {
   room: number;
   message: number;
+}
+
+/** `queueEdit`: a queued message's new text (its quotes and files stay). */
+export interface QueueEdit extends QueueTarget {
+  text: string;
+}
+
+/** `event: queue`: the room's queued messages, whole, after any change. */
+export interface LiveQueueEvent {
+  queued: QueuedMessage[];
 }
 
 export interface TalkRequest {
@@ -355,6 +370,8 @@ export interface TalkResult {
   ok: boolean;
   started: boolean;
   id?: number;
+  /** Set when the message waits in the room's queue (its queued id): not in the chat until its turn starts. */
+  queued?: number;
 }
 
 export interface ThreadSteerRequest {

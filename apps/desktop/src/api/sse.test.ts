@@ -192,3 +192,19 @@ describe("SSE parser and v3 event decoder", () => {
     expect(decodePluginLiveEvent(JSON.stringify({ pluginId: 123, topic: "t", payload: null, emittedAt: "now" }))).toBeUndefined();
   });
 });
+
+describe("queue event", () => {
+  it("decodes the room's queued messages, whole", () => {
+    expect(
+      decodeRoomStreamEvent(
+        "queue",
+        JSON.stringify({ queued: [{ id: 3, text: "Also…", fullText: "Also Friday", at: "2026-12-10T08:00:00Z" }] }),
+      ),
+    ).toEqual({
+      kind: "queue",
+      payload: { queued: [{ id: 3, text: "Also…", fullText: "Also Friday", at: "2026-12-10T08:00:00Z" }] },
+    });
+    expect(decodeRoomStreamEvent("queue", JSON.stringify({ queued: [] }))).toEqual({ kind: "queue", payload: { queued: [] } });
+    expect(decodeRoomStreamEvent("queue", JSON.stringify({ nope: 1 }))).toBeUndefined();
+  });
+});

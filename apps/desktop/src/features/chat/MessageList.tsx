@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
-import type { ChatMsg, Live, QueuedMessage } from "@/api/types.ts";
+import type { ChatMsg, Live } from "@/api/types.ts";
 import { parseDeepLink, type DesktopRoute } from "@/app/routes.ts";
 import { Button, EmptyState, IconButton, Icon } from "@/design-system/index.ts";
 import { EmberMark } from "@/ui/EmberMark.tsx";
@@ -20,7 +20,6 @@ export interface MessageListProps {
   authorLabel: string;
   messages: readonly ChatMsg[];
   pinnedIds: ReadonlySet<number>;
-  queued: readonly QueuedMessage[];
   liveTurn: Live | null;
   failedSends: readonly FailedOutgoing[];
   hasEarlier: boolean;
@@ -64,7 +63,6 @@ export function MessageList({
   authorLabel,
   messages,
   pinnedIds,
-  queued,
   liveTurn,
   failedSends,
   hasEarlier,
@@ -101,7 +99,6 @@ export function MessageList({
   const popoverEngagedRef = useRef(false);
   const commentInputRef = useRef<HTMLInputElement | null>(null);
 
-  const queuedIds = new Set(queued.map((q) => q.id));
   const rows = useMemo(() => buildRows(messages), [messages]);
   const workedById = useMemo(() => {
     const out = new Map<number, number>();
@@ -310,7 +307,6 @@ export function MessageList({
       message={msg}
       authorLabel={authorLabel}
       isPinned={Boolean(msg.pinned) || pinnedIds.has(msg.id)}
-      isQueued={queuedIds.has(msg.id)}
       isHighlighted={highlightedId === msg.id}
       onReply={onReply}
       onJumpToMessage={onJumpToMessage}

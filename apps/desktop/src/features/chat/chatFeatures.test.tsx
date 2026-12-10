@@ -432,7 +432,6 @@ describe("EventBatch folding, rollup separation & MessageBubble footer", () => {
         authorLabel="Ember"
         messages={messages}
         pinnedIds={new Set()}
-        queued={[]}
         liveTurn={null}
         failedSends={[]}
         hasEarlier={false}
@@ -477,7 +476,6 @@ describe("EventBatch folding, rollup separation & MessageBubble footer", () => {
         }}
         authorLabel="Ember"
         isPinned={false}
-        isQueued={false}
         isHighlighted={false}
         onReply={vi.fn()}
         onJumpToMessage={vi.fn()}
@@ -522,12 +520,74 @@ describe("QueuedMessagesTray standalone", () => {
             queued={[{ id: 7, text: "Verify queue item", at: "2026-12-03T06:00:00Z" }]}
             onRunNow={onRun}
             onCancel={onCancel}
+            onEdit={vi.fn().mockResolvedValue(undefined)}
           />
         </ToastProvider>
       </ThemeProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: /Run now/i }));
     expect(onRun).toHaveBeenCalledWith(7);
+  });
+
+  it("edits a queued message inline from its whole text: Enter saves, Esc discards", async () => {
+    const onEdit = vi.fn().mockResolvedValue(undefined);
+    const long = `Also: ${"check every step of the launch plan. ".repeat(6)}`.trim();
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <QueuedMessagesTray
+            queued={[{ id: 7, text: "Also: check every step…", fullText: long, at: "2026-12-03T06:00:00Z" }]}
+            onRunNow={vi.fn().mockResolvedValue(undefined)}
+            onCancel={vi.fn().mockResolvedValue(undefined)}
+            onEdit={onEdit}
+          />
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit queued message 1" }));
+    const editor = screen.getByRole("textbox", { name: "Edit queued message 1" });
+    expect(editor).toHaveValue(long);
+    expect(editor).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /Run now/i })).toBeNull();
+
+    fireEvent.change(editor, { target: { value: "Never mind" } });
+    fireEvent.keyDown(editor, { key: "Escape" });
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "Edit queued message 1" })).toBeNull();
+    expect(screen.getByText("Also: check every step…")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit queued message 1" }));
+    const again = screen.getByRole("textbox", { name: "Edit queued message 1" });
+    expect(again).toHaveValue(long);
+    fireEvent.change(again, { target: { value: "Ship on Thursday instead" } });
+    fireEvent.keyDown(again, { key: "Enter" });
+    expect(onEdit).toHaveBeenCalledWith(7, "Ship on Thursday instead");
+    await waitFor(() => {
+      expect(screen.queryByRole("textbox", { name: "Edit queued message 1" })).toBeNull();
+    });
+  });
+
+  it("keeps the composer's draft and shows no queued bubble while a queued message is edited", async () => {
+    const store = createWorkspaceStore({ demoMode: "queue" });
+    renderWithProviders(<ChatRoomView roomId={1} isMac={false} onOpenExternal={vi.fn()} />, store);
+    const queuedBefore = store.getState().queuedByRoom[1] ?? [];
+    expect(queuedBefore.length).toBeGreaterThan(0);
+    for (const item of queuedBefore) {
+      expect(store.getState().roomMessages[1]?.some((m) => m.id === item.id) ?? false).toBe(false);
+    }
+    expect(screen.queryByText("Queued", { selector: "[data-testid^='queued-badge']" })).toBeNull();
+
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "half-written thought" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit queued message 1" }));
+    const editor = screen.getByRole("textbox", { name: "Edit queued message 1" });
+    fireEvent.change(editor, { target: { value: "Edited in the tray" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(store.getState().queuedByRoom[1]?.[0]?.fullText).toBe("Edited in the tray");
+    });
+    expect(store.getState().queuedByRoom[1]?.[0]?.text).toBe("Edited in the tray");
+    expect(store.getState().drafts[1]).toBe("half-written thought");
+    expect(screen.getByTestId("composer-input")).toHaveValue("half-written thought");
   });
 
   it("performs authoritative SSE v3 turn handoff cleanly with zero duplicate bubble and clears Stop button", async () => {
@@ -633,7 +693,6 @@ describe("QueuedMessagesTray standalone", () => {
           message={{ id: 801, mine: true, time: "09:20", text: `Please check **${key204}** before release.` }}
           authorLabel="Ember"
           isPinned={false}
-          isQueued={false}
           isHighlighted={false}
           onReply={vi.fn()}
           onJumpToMessage={vi.fn()}
@@ -647,7 +706,6 @@ describe("QueuedMessagesTray standalone", () => {
           message={{ id: 802, mine: false, time: "09:21", text: `Done on ${key204} and queued ${legacy305}.` }}
           authorLabel="Ember"
           isPinned={false}
-          isQueued={false}
           isHighlighted={false}
           onReply={vi.fn()}
           onJumpToMessage={vi.fn()}
@@ -663,7 +721,6 @@ describe("QueuedMessagesTray standalone", () => {
           authorLabel="Ember"
           messages={[]}
           pinnedIds={new Set()}
-          queued={[]}
           liveTurn={{ turn: 12, doing: "Working…", text: `Streaming progress on ${key204}` }}
           failedSends={[]}
           hasEarlier={false}
@@ -733,7 +790,6 @@ describe("QueuedMessagesTray standalone", () => {
         }}
         authorLabel="Ember"
         isPinned={false}
-        isQueued={false}
         isHighlighted={false}
         onReply={vi.fn()}
         onJumpToMessage={vi.fn()}

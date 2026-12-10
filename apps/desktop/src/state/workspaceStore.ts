@@ -317,6 +317,8 @@ export interface WorkspaceState {
   applyRoomContextEvent: (event: RoomContextEvent) => void;
   cancelQueued: (roomId: number, messageId: number) => Promise<void>;
   runQueuedNow: (roomId: number, messageId: number) => Promise<void>;
+  /** Changes what a queued message says before its turn starts (its quotes and files stay). */
+  editQueued: (roomId: number, messageId: number, text: string) => Promise<void>;
 
   openReport: (title: string, url: string) => Promise<void>;
   closeReport: () => void;
@@ -721,6 +723,14 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
             case "subagent":
               ls.applySubagent(room, evt.payload);
               break;
+            case "queue": {
+              const nextQueued = evt.payload.queued;
+              store.setState((prev) => ({
+                queuedByRoom: { ...prev.queuedByRoom, [room]: nextQueued },
+                state: prev.state && prev.state.room === room ? { ...prev.state, queued: nextQueued } : prev.state,
+              }));
+              break;
+            }
             case "chat_message": {
               const msg = evt.payload.message;
               ls.handOff(room, evt.payload.turn, msg.id);
@@ -740,16 +750,14 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
               store.setState((prev) => {
                 const list = prev.roomMessages[room] ?? [];
                 const merged = mergeMessagesById(list, [msg]);
-                const nextQueued = (prev.queuedByRoom[room] ?? []).filter((q) => q.id !== msg.id);
                 if (prev.connectionMode !== "preview" && prev.primaryUrl) {
                   persistRoomSnapshot(prev.primaryUrl, room, merged, prev.pinnedByRoom[room]);
                 }
                 return {
                   roomMessages: { ...prev.roomMessages, [room]: merged },
-                  queuedByRoom: { ...prev.queuedByRoom, [room]: nextQueued },
                   state:
                     prev.state && prev.state.room === room
-                      ? { ...prev.state, chat: mergeMessagesById(prev.state.chat, [msg]), queued: nextQueued }
+                      ? { ...prev.state, chat: mergeMessagesById(prev.state.chat, [msg]) }
                       : prev.state,
                 };
               });
@@ -1553,11 +1561,12 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           };
           set((cur) => {
             const existing = cur.roomMessages[roomId] ?? [];
-            const nextMsgs = mergeMessagesById(existing, [newMsg]);
             const queueBehind = isWorkingNow && (mode ?? "queue") === "queue";
+            // Queued, it waits in the tray only: it joins the chat when its turn starts.
+            const nextMsgs = queueBehind ? existing : mergeMessagesById(existing, [newMsg]);
             const queuedText = queuedPreviewOf(text, chatQuotes, readyFiles);
             const nextQueued = queueBehind
-              ? [...(cur.queuedByRoom[roomId] ?? []), { id: newId, text: queuedText, at: new Date().toISOString() }]
+              ? [...(cur.queuedByRoom[roomId] ?? []), { id: newId, text: queuedText, fullText: text, at: new Date().toISOString() }]
               : [];
             if (isWorkingNow && mode === "interrupt") {
               liveStore.getState().set(roomId, null);
@@ -1846,6 +1855,22 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         if (!client || get().connectionMode === "preview") return;
         try {
           const reply = await client.applySettings({ queueCancel: { room: roomId, message: messageId } });
+          applyServerState(store, reply);
+        } catch (err) {
+          set((s) => ({ queuedByRoom: { ...s.queuedByRoom, [roomId]: prevQueued } }));
+          throw err;
+        }
+      },
+
+      editQueued: async (roomId, messageId, text) => {
+        const prevQueued = get().queuedByRoom[roomId] ?? [];
+        const nextQueued = prevQueued.map((q) =>
+          q.id === messageId ? { ...q, text: queuedPreviewOf(text, [], []) || q.text, fullText: text } : q,
+        );
+        set((s) => ({ queuedByRoom: { ...s.queuedByRoom, [roomId]: nextQueued } }));
+        if (!client || get().connectionMode === "preview") return;
+        try {
+          const reply = await client.applySettings({ queueEdit: { room: roomId, message: messageId, text } });
           applyServerState(store, reply);
         } catch (err) {
           set((s) => ({ queuedByRoom: { ...s.queuedByRoom, [roomId]: prevQueued } }));

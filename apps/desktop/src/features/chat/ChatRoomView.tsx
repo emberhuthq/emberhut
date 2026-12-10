@@ -211,7 +211,6 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
                 authorLabel={authorLabel}
                 messages={messages}
                 pinnedIds={pinnedIds}
-                queued={queued}
                 liveTurn={liveTurn}
                 failedSends={failedSends}
                 hasEarlier={hasEarlier}
@@ -290,6 +289,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
                 queued={queued}
                 onRunNow={(id) => store.getState().runQueuedNow(roomId, id)}
                 onCancel={(id) => store.getState().cancelQueued(roomId, id)}
+                onEdit={(id, text) => store.getState().editQueued(roomId, id, text)}
               />
 
               <RoomAsks roomId={roomId} onPrefill={prefillComposer} />
