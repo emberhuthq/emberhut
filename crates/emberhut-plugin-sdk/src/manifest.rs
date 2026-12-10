@@ -109,6 +109,8 @@ pub enum Capability {
     ResolveAsks,
     /// Judge each room's batch of events before it wakes the assistant, via `wake_gate`.
     GateWakes,
+    /// Score context bloat before a turn and request a fresh session from a compiled checkpoint.
+    CompactSessions,
 }
 
 impl Capability {
@@ -132,6 +134,7 @@ impl Capability {
             Self::PluginStorage => "plugin_storage",
             Self::ResolveAsks => "resolve_asks",
             Self::GateWakes => "gate_wakes",
+            Self::CompactSessions => "compact_sessions",
         }
     }
 
@@ -155,6 +158,7 @@ impl Capability {
             "plugin_storage" => Some(Self::PluginStorage),
             "resolve_asks" => Some(Self::ResolveAsks),
             "gate_wakes" => Some(Self::GateWakes),
+            "compact_sessions" => Some(Self::CompactSessions),
             _ => None,
         }
     }
@@ -174,6 +178,9 @@ pub enum HookKind {
     OnSignalEvent,
     /// Pre-wake gate on a room's batch of events, fail-open (`100 ms` per plugin).
     WakeGate,
+    /// Pre-turn compaction gate deciding whether to resume or start a fresh checkpointed session
+    /// (`150 ms` per plugin, fail-open, built-in plugins only).
+    BeforeTurnCompact,
 }
 
 impl HookKind {
@@ -186,6 +193,7 @@ impl HookKind {
             Self::OnTaskEvent => "on_task_event",
             Self::OnSignalEvent => "on_signal_event",
             Self::WakeGate => "wake_gate",
+            Self::BeforeTurnCompact => "before_turn_compact",
         }
     }
 
@@ -198,6 +206,7 @@ impl HookKind {
             "on_task_event" => Some(Self::OnTaskEvent),
             "on_signal_event" => Some(Self::OnSignalEvent),
             "wake_gate" => Some(Self::WakeGate),
+            "before_turn_compact" => Some(Self::BeforeTurnCompact),
             _ => None,
         }
     }
@@ -211,6 +220,7 @@ impl HookKind {
             Self::OnTaskEvent => Capability::ReadTasks,
             Self::OnSignalEvent => Capability::ReadSignals,
             Self::WakeGate => Capability::GateWakes,
+            Self::BeforeTurnCompact => Capability::CompactSessions,
         }
     }
 }

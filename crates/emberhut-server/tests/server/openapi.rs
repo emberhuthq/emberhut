@@ -334,6 +334,10 @@ fn the_document_lists_the_slice_s_routes() {
         ("GET", "/api/plugins/wake/receipts"),
         ("GET", "/api/plugins/wake/fit"),
         ("POST", "/api/plugins/wake/config"),
+        ("GET", "/api/plugins/compact/summary"),
+        ("POST", "/api/plugins/compact/config"),
+        ("GET", "/api/plugins/compact/stats"),
+        ("GET", "/api/plugins/compact/receipts"),
     ]
     .into_iter()
     .map(|(method, path)| (method.to_owned(), path.to_owned()))

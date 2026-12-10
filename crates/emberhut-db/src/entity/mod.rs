@@ -77,6 +77,7 @@ pub(crate) mod room_card;
 pub(crate) mod room_context_usage;
 pub(crate) mod room_link;
 pub(crate) mod room_notification_prefs;
+pub(crate) mod room_turn_usage;
 pub(crate) mod run;
 pub(crate) mod runner_code;
 pub(crate) mod screentime_day;

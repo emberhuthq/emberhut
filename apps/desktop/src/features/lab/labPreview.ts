@@ -138,6 +138,34 @@ const RECEIPTS: LabReceipt[] = [
     numbers: [],
     facts: [{ key: "task", value: "T-31" }],
   },
+  {
+    id: "compact:preview-c1",
+    stage: "compact" as const,
+    at: NOW - 1_500,
+    roomId: 1,
+    messageId: 420,
+    decision: "fire",
+    acted: false,
+    gateDecision: true,
+    summary: "Would start fresh from a checkpoint: 142k -> 28k tokens, saving $0.480 over 8 turns",
+    anomaly: true,
+    numbers: [
+      { key: "tokens_before", value: 142_000 },
+      { key: "tokens_after", value: 28_000 },
+      { key: "tokens_saved_by_masking", value: 18_400 },
+      { key: "masked_count", value: 6 },
+      { key: "idle_secs", value: 4_000, threshold: 300 },
+      { key: "net_saving_usd", value: 0.48, threshold: 0 },
+      { key: "actual_cache_hit_rate", value: 0.89 },
+    ],
+    facts: [
+      { key: "mode", value: "shadow" },
+      { key: "action", value: "cold_reset_checkpoint" },
+      { key: "shadow", value: "true" },
+      { key: "acted", value: "false" },
+      { key: "cache_surprise", value: "false" },
+    ],
+  },
 ].sort((a, b) => b.at - a.at);
 
 export function previewTrace(query: LabTraceQuery): LabTrace {
@@ -160,7 +188,7 @@ export function previewTrace(query: LabTraceQuery): LabTrace {
     sources: (["perceive", "ground", "revision", "focus", "wake", "compact"] as const).map((stage) => ({
       stage,
       receipts: count(stage),
-      live: stage !== "ground" && stage !== "compact",
+      live: stage !== "ground",
     })),
     thresholds: THRESHOLDS,
   };
@@ -187,6 +215,17 @@ export function previewScoreboard(days: number): LabScoreboard {
       contested: 0,
     },
     wake: { eventTurns: 48, quietTurns: 31, noReplyRate: 31 / 48, gated: 40, wouldSkip: 22, saved: 19, missed: 3, held: 0 },
+    compact: {
+      turns: 24,
+      scored: 22,
+      fired: 3,
+      acted: 0,
+      predictedSavingUsd: 0.84,
+      shadowTokensPerTurn: 68_400,
+      shadowCacheHitRate: 0.84,
+      activeTokensPerTurn: null,
+      activeCacheHitRate: null,
+    },
     labels: { labeled: 6, right: 4, wrong: 2, agreement: 4 / 6, precision: 0.75, recall: 0.75 },
     baseline: {
       candidates: 10,

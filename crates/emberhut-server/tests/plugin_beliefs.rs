@@ -448,6 +448,7 @@ fn turn(id: i64) -> TurnCompletedEvent {
         reply_preview: None,
         tool_count: 0,
         completed_at: "2026-12-10T08:30:00Z".parse().unwrap(),
+        usage: None,
     }
 }
 

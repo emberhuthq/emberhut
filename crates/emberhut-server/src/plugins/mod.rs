@@ -100,6 +100,7 @@ fn builtin_plugins_around(
         Arc::new(perceive),
         Arc::new(emberhut_plugin_jisr::JisrPlugin::new()),
         Arc::new(emberhut_plugin_wake::WakePlugin::new()),
+        Arc::new(emberhut_plugin_compact::CompactPlugin::new()),
     ]
 }
 

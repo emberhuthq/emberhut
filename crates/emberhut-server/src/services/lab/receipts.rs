@@ -2,7 +2,10 @@
 //! numbers and facts behind it.
 
 use emberhut_api::lab::{LabFact, LabNumber, LabReceipt, LabStage};
-use emberhut_db::{BeliefsReceiptRow, FocusEventRow, PerceiveDecisionRow, WakeReceiptRow};
+use emberhut_db::{
+    BeliefsReceiptRow, CompactTurnRow, FocusEventRow, PerceiveDecisionRow, WakeReceiptRow,
+};
+use emberhut_plugin_compact::lab::receipt_of as compact_receipt_of;
 use emberhut_plugin_focus::lab::{Route, RouteMath, RouterThresholds};
 use emberhut_plugin_perceive::lab::{CascadeThresholds, DecisionMath, Verdict};
 
@@ -365,6 +368,41 @@ pub(crate) fn wake(row: &WakeReceiptRow) -> Receipt {
     }
 }
 
+/// A Compact receipt: what `bunyan-compact`'s trigger decided for one turn, with the token,
+/// cache and USD numbers behind it (`None` when the row carries no stored receipt).
+pub(crate) fn compact(row: &CompactTurnRow) -> Option<Receipt> {
+    let raw = row.receipt_json.as_deref()?;
+    let detail = compact_receipt_of(raw)?;
+    let id = row.message_id.map_or_else(
+        || format!("compact:{}:row-{}", row.room_id, row.id),
+        |msg| format!("compact:{}:{msg}", row.room_id),
+    );
+    let numbers = detail
+        .numbers
+        .into_iter()
+        .map(|n| number(&n.key, n.value, n.threshold))
+        .collect();
+    let mut facts = vec![fact("mode", row.mode.clone())];
+    facts.extend(detail.facts.into_iter().map(|f| fact(&f.key, f.value)));
+    Some(Receipt {
+        view: LabReceipt {
+            id,
+            stage: LabStage::Compact,
+            at: row.at_secs,
+            room_id: Some(row.room_id),
+            message_id: row.message_id,
+            decision: detail.decision,
+            acted: detail.acted,
+            gate_decision: true,
+            summary: detail.summary,
+            anomaly: detail.anomaly,
+            numbers,
+            facts,
+            label: None,
+        },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -476,5 +514,55 @@ mod tests {
         let stale = beliefs(&row);
         assert!(!stale.view.acted);
         assert!(stale.view.anomaly);
+    }
+
+    #[test]
+    fn compact_receipt_parses_numbers_facts_and_skips_unscored_rows() {
+        let mut row = CompactTurnRow {
+            id: 4,
+            room_id: 12,
+            session_id: Some("s-1".to_owned()),
+            turn_index: 3,
+            message_id: Some(88),
+            at_secs: 1_700_000_000,
+            mode: "shadow".to_owned(),
+            model: Some("claude-opus-5-5".to_owned()),
+            input_tokens: 100,
+            cache_read_tokens: 9_000,
+            cache_write_tokens: 900,
+            cache_write_1h_tokens: 0,
+            output_tokens: 250,
+            api_calls: 1,
+            context_tokens: 10_000,
+            compacted: false,
+            fresh_session: false,
+            decision: Some("fire".to_owned()),
+            action: Some("cold_reset_checkpoint".to_owned()),
+            net_saving_usd: Some(0.45),
+            tokens_saved_per_turn: Some(7_000),
+            receipt_json: Some(
+                r#"{"decision":"fire","acted":false,"summary":"Would start fresh","anomaly":true,"numbers":[{"key":"net_saving_usd","value":0.45,"threshold":0.0}],"facts":[{"key":"action","value":"cold_reset_checkpoint"}]}"#
+                    .to_owned(),
+            ),
+        };
+        let r = compact(&row).expect("scored row produces receipt");
+        assert_eq!(r.view.id, "compact:12:88");
+        assert_eq!(r.view.stage, LabStage::Compact);
+        assert_eq!(r.view.decision, "fire");
+        assert!(!r.view.acted);
+        assert!(r.view.anomaly);
+        assert!(r.view.gate_decision);
+        assert_eq!(r.view.facts[0].key, "mode");
+        assert_eq!(r.view.facts[0].value, "shadow");
+        assert_eq!(r.view.numbers[0].threshold, Some(0.0));
+
+        row.message_id = None;
+        assert_eq!(
+            compact(&row).expect("fallback id").view.id,
+            "compact:12:row-4"
+        );
+
+        row.receipt_json = None;
+        assert!(compact(&row).is_none());
     }
 }

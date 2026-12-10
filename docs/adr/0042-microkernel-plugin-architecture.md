@@ -124,6 +124,7 @@ pub trait EmberhutPlugin: Send + Sync + 'static {
 | `on_task_event` | Post-commit dispatch from `TaskService` | Fired strictly after SQLite transaction commit | Reacts to task create, update, status transition, `plan_set`, `plan_step`, ask, answer, done |
 | `on_signal_event` | Post-ingest dispatch from signal producers | Coalesced/ordered per room or source | Reacts to normalized inbound signals (`jisr` connectors, `services/messaging/news.rs`, `CalendarService`, `WakeService`) |
 | `wake_gate` | Awaited by `WakeService` once a room's waiting events are due, before the wake counts against the hourly ceilings; `wake_posted` follows when the room wakes | Per-plugin timeout **100 ms**; fails open (an error, panic or late answer wakes the room); built-in plugins only | Judges whether the batch is worth a turn: wake, wake framed as one question, or hold the events (at most 8 hours) |
+| `before_turn_compact` | Awaited by `TalkService` before turn dispatch (with `compact_sessions` capability) | Per-plugin timeout **150 ms**; fails open to `Keep`; built-in plugins only | Scores context bloat and, when active and net-saving positive, requests a fresh session seeded with a compiled checkpoint |
 
 Sketch of the turn-context contract:
 

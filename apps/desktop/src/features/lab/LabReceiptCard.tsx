@@ -46,7 +46,7 @@ function NumberRow({ n }: { n: LabNumber }) {
   );
 }
 
-/** Perceive → Ground → Revision → Focus → Wake, with this receipt's stage lit. */
+/** Perceive → Ground → Revision → Focus → Wake → Compact, with this receipt's stage lit. */
 function PipelineStrip({ receipt }: { receipt: LabReceipt }) {
   const lit = new Set([receipt.stage, ...(receipt.stage === "revision" ? (["ground"] as const) : [])]);
   return (
@@ -54,8 +54,13 @@ function PipelineStrip({ receipt }: { receipt: LabReceipt }) {
       {PIPELINE.map((stage) => (
         <li
           key={stage}
-          className={stage === "wake" ? "lab-pipe-step lab-pipe-soon" : lit.has(stage) ? "lab-pipe-step lab-pipe-lit" : "lab-pipe-step"}
-          title={stage === "wake" ? "Wake receipts arrive with the wake gate" : undefined}
+          className={
+            stage === "ground" && !lit.has(stage)
+              ? "lab-pipe-step lab-pipe-soon"
+              : lit.has(stage)
+                ? "lab-pipe-step lab-pipe-lit"
+                : "lab-pipe-step"
+          }
         >
           {STAGE_LABEL[stage]}
         </li>

@@ -6,9 +6,10 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use emberhut_plugin_sdk::{
-    AfterTurnHook, BeforeTurnContextHook, ContextFrame, HookRegistrations, OnSignalEventHook,
-    OnTaskEventHook, SignalEvent, TaskLifecycleEvent, TurnCompletedEvent, TurnContextInput,
-    WakeGateAction, WakeGateHook, WakeGateInput, WakePostedEvent,
+    AfterTurnHook, BeforeTurnCompactHook, BeforeTurnContextHook, ContextFrame, HookRegistrations,
+    OnSignalEventHook, OnTaskEventHook, SessionCompactAction, SignalEvent, TaskLifecycleEvent,
+    TurnCompletedEvent, TurnContextInput, WakeGateAction, WakeGateHook, WakeGateInput,
+    WakePostedEvent,
 };
 use tokio::task::JoinSet;
 use tokio_util::task::TaskTracker;
@@ -72,6 +73,7 @@ struct HookSlots {
     on_task_event: Vec<HookEntry<dyn OnTaskEventHook>>,
     on_signal_event: Vec<HookEntry<dyn OnSignalEventHook>>,
     wake_gate: Vec<HookEntry<dyn WakeGateHook>>,
+    before_turn_compact: Vec<HookEntry<dyn BeforeTurnCompactHook>>,
 }
 
 /// Concurrent, timeout-bounded, panic-contained lifecycle hook bus.
@@ -142,6 +144,12 @@ impl HookBus {
                 hook,
             });
         }
+        for hook in registrations.before_turn_compact {
+            slots.before_turn_compact.push(HookEntry {
+                plugin_id: Arc::clone(&plugin_id),
+                hook,
+            });
+        }
     }
 
     /// Removes all hook registrations belonging to `plugin_id` (used when disabling or
@@ -165,6 +173,9 @@ impl HookBus {
             .retain(|entry| entry.plugin_id.as_ref() != plugin_id);
         slots
             .wake_gate
+            .retain(|entry| entry.plugin_id.as_ref() != plugin_id);
+        slots
+            .before_turn_compact
             .retain(|entry| entry.plugin_id.as_ref() != plugin_id);
     }
 
@@ -209,6 +220,17 @@ impl HookBus {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .wake_gate
+            .is_empty()
+    }
+
+    /// Returns `true` when at least one `before_turn_compact` hook is registered.
+    #[must_use]
+    pub fn has_before_turn_compact_hooks(&self) -> bool {
+        !self
+            .slots
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .before_turn_compact
             .is_empty()
     }
 
@@ -484,6 +506,63 @@ impl HookBus {
             answers.push(action);
         }
         combine_wake_gates(&answers)
+    }
+
+    /// Asks every `before_turn_compact` hook whether this turn should keep resuming or start a
+    /// fresh session from a compiled checkpoint, bounded by `per_plugin_timeout` (`150 ms`).
+    ///
+    /// Fails open to [`SessionCompactAction::Keep`] on any error, panic, or timeout.
+    pub async fn before_turn_compact(&self, input: &TurnContextInput) -> SessionCompactAction {
+        let entries = {
+            let slots = self
+                .slots
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            slots.before_turn_compact.clone()
+        };
+        if entries.is_empty() {
+            return SessionCompactAction::Keep;
+        }
+        let timeout = self.config.per_plugin_timeout;
+        for entry in entries {
+            if self.health.is_circuit_open(entry.plugin_id.as_ref()) {
+                continue;
+            }
+            let input_clone = input.clone();
+            let plugin_id = Arc::clone(&entry.plugin_id);
+            let hook = Arc::clone(&entry.hook);
+            let inner = tokio::spawn(async move { hook.before_turn_compact(&input_clone).await });
+            match tokio::time::timeout(timeout, inner).await {
+                Ok(Ok(Ok(action))) => {
+                    self.health.record_success(plugin_id.as_ref());
+                    if matches!(
+                        &action,
+                        SessionCompactAction::FreshSession { checkpoint } if !checkpoint.trim().is_empty()
+                    ) {
+                        return action;
+                    }
+                }
+                Ok(Ok(Err(err))) => {
+                    let reason = format!("before_turn_compact failed: {err}");
+                    tracing::warn!(plugin = %plugin_id, %reason, "before_turn_compact hook failed open");
+                    self.health.record_failure(plugin_id.as_ref(), reason);
+                }
+                Ok(Err(join_err)) => {
+                    let reason = format!(
+                        "before_turn_compact panicked: {}",
+                        join_error_text(join_err)
+                    );
+                    tracing::error!(plugin = %plugin_id, %reason, "before_turn_compact hook panicked");
+                    self.health.record_failure(plugin_id.as_ref(), reason);
+                }
+                Err(_) => {
+                    let reason = "before_turn_compact timed out".to_owned();
+                    tracing::warn!(plugin = %plugin_id, %reason, "before_turn_compact hook failed open");
+                    self.health.record_failure(plugin_id.as_ref(), reason);
+                }
+            }
+        }
+        SessionCompactAction::Keep
     }
 
     /// Tells every `wake_gate` hook that a room woke, inside tracked, panic-contained tasks.

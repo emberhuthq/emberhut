@@ -570,6 +570,7 @@ async fn external_plugin_full_lifecycle_hooks_circuit_breaker_mcp_proxy_and_pers
         reply_preview: Some("Done".to_owned()),
         tool_count: 0,
         completed_at: Timestamp::now(),
+        usage: None,
     });
     state.plugins().hooks().on_task_event(TaskLifecycleEvent {
         task_id: TaskId::new(1),

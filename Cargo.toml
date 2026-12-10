@@ -23,6 +23,7 @@ emberhut-db = { path = "crates/emberhut-db" }
 emberhut-identity = { path = "crates/emberhut-identity" }
 emberhut-plugin-beliefs = { path = "crates/emberhut-plugin-beliefs" }
 emberhut-plugin-briefings = { path = "crates/emberhut-plugin-briefings" }
+emberhut-plugin-compact = { path = "crates/emberhut-plugin-compact" }
 emberhut-plugin-dark = { path = "crates/emberhut-plugin-dark" }
 emberhut-plugin-focus = { path = "crates/emberhut-plugin-focus" }
 emberhut-plugin-health = { path = "crates/emberhut-plugin-health" }
@@ -39,6 +40,7 @@ bunyan-revision = { git = "https://github.com/aboudzein/bunyan", rev = "ae536448
 bunyan-focus = { git = "https://github.com/aboudzein/bunyan", rev = "ae536448c91bfb10a0c414143611bb63700a85a5", default-features = false }
 bunyan-perceive = { git = "https://github.com/aboudzein/bunyan", rev = "ae536448c91bfb10a0c414143611bb63700a85a5", default-features = false }
 bunyan-wake = { git = "https://github.com/aboudzein/bunyan", rev = "ae536448c91bfb10a0c414143611bb63700a85a5", default-features = false }
+bunyan-compact = { git = "https://github.com/aboudzein/bunyan", rev = "ae536448c91bfb10a0c414143611bb63700a85a5", default-features = false }
 jisr-core = { git = "https://github.com/aboudzein/jisr", rev = "e9be524e04114940a2948a76854516854c365209", default-features = false }
 jisr-github = { git = "https://github.com/aboudzein/jisr", rev = "e9be524e04114940a2948a76854516854c365209", default-features = false }
 jisr-runtime = { git = "https://github.com/aboudzein/jisr", rev = "e9be524e04114940a2948a76854516854c365209", default-features = false }

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmberhutApiClient } from "@/api/client.ts";
-import type { ChatMsg, LabReplay, LabReplayRequest, LabTrace } from "@/api/types.ts";
+import type { ChatMsg, LabReplay, LabReplayRequest, LabTrace, LabTraceQuery } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { SettingsAdvancedPane } from "@/features/settings/SettingsPrivacyUpdatesShortcutsPanes.tsx";
 import { WorkspaceSidebar } from "@/features/shell/WorkspaceSidebar.tsx";
@@ -9,7 +9,7 @@ import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore, readDeveloperMode } from "@/state/workspaceStore.ts";
 import { LabPage } from "./LabPage.tsx";
 import { formatNumber, isUnit, numberLabel, verdictChoices } from "./labFormat.ts";
-import { previewReplay, previewTrace } from "./labPreview.ts";
+import { previewReplay, previewScoreboard, previewTrace } from "./labPreview.ts";
 import { promptOf } from "./MathReceipt.tsx";
 
 type Store = ReturnType<typeof createWorkspaceStore>;
@@ -95,6 +95,28 @@ describe("Lab", () => {
     fireEvent.change(tauHigh, { target: { value: "0.6" } });
     await waitFor(() => expect(replayLab).toHaveBeenLastCalledWith(expect.objectContaining({ tauHigh: 0.6, days: 7 })));
     expect(await screen.findByText(/receipts decided differently/)).toBeInTheDocument();
+  });
+
+  it("filters Compact receipts, formats compact numbers, and renders the Context compaction scoreboard", async () => {
+    const getLabTrace = vi.fn().mockImplementation((q: LabTraceQuery) => Promise.resolve(previewTrace(q)));
+    const getLabScoreboard = vi.fn().mockResolvedValue(previewScoreboard(7));
+    renderIn(liveStore({ getLabTrace, getLabScoreboard }), <LabPage />);
+
+    await screen.findByTestId(`lab-receipt-${previewTrace({}).receipts[0]!.id}`);
+    fireEvent.click(screen.getByRole("radio", { name: "Compact" }));
+    await waitFor(() =>
+      expect(getLabTrace).toHaveBeenCalledWith(expect.objectContaining({ days: 7, stage: "compact" }), expect.any(AbortSignal)),
+    );
+    expect(await screen.findByTestId("lab-receipt-compact:preview-c1")).toBeInTheDocument();
+
+    expect(isUnit({ key: "actual_cache_hit_rate", value: 0.89 })).toBe(true);
+    expect(isUnit({ key: "net_saving_usd", value: 0.48 })).toBe(false);
+    expect(formatNumber({ key: "net_saving_usd", value: -0.05 })).toBe("-$0.050");
+    expect(formatNumber({ key: "tokens_before", value: 142_000 })).toBe("142,000");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Scoreboard" }));
+    expect(await screen.findByText("Context compaction")).toBeInTheDocument();
+    expect(screen.getByText("$0.840")).toBeInTheDocument();
   });
 });
 

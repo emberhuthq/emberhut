@@ -865,6 +865,19 @@ on always wake. `GET /api/plugins/wake/summary` scores the receipts against the 
 `GET /api/plugins/wake/fit` fits the gate's cost constants to them. A gate that fails or answers
 late wakes the room.
 
+Before a turn starts, the built-in Compact plugin (`/api/plugins/compact/*`) scores the room's
+recent transcript and recorded tool outputs with Stage A observation masking and a predicted
+net-saving trigger. In `shadow` mode (the default) it records a `Compact` receipt per scored turn
+(`compact:<room>:<message>`) without changing the session. Switching to `active` mode
+(`POST /api/plugins/compact/config` `{ "mode": "active" }`) is gated until the 1-week shadow gate
+passes (7 days observed, 20+ scored turns, and cache surprise rate at or below 15%, unless
+overridden with `forceActive: true`); when active and a cold reset predicts a positive net USD
+saving, it compiles a structured checkpoint and starts a fresh session for that turn.
+`GET /api/plugins/compact/summary` reports settings, shadow-gate readiness, and the last 7 days'
+metrics; `GET /api/plugins/compact/stats` breaks down prompt tokens per turn and cache hit rate
+across `all`, `shadow` ("before"), and `active` ("after"); and
+`GET /api/plugins/compact/receipts` lists the scored receipts newest first.
+
 ## Push
 
 ### POST /api/devices

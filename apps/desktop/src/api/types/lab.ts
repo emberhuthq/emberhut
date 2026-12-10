@@ -140,6 +140,17 @@ export interface LabScoreboard {
     missed?: number;
     held?: number;
   };
+  compact?: {
+    turns: number;
+    scored: number;
+    fired: number;
+    acted: number;
+    predictedSavingUsd: number;
+    shadowTokensPerTurn?: number | null;
+    shadowCacheHitRate?: number | null;
+    activeTokensPerTurn?: number | null;
+    activeCacheHitRate?: number | null;
+  };
   labels: {
     labeled: number;
     right: number;

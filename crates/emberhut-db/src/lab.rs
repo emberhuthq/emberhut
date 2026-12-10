@@ -1,10 +1,10 @@
 //! The Lab's reads and labels (developer mode).
 //!
 //! The Lab only ever reads what the gates already keep: Perceive's decisions, Focus's routing
-//! events, Beliefs' and Wake's receipts, each through its own plugin's namespaced store (so
-//! the same `plugin_<id>_*` checks hold), and the event turns the assistant was woken for. What it
-//! writes is its own: `lab_labels`, the owner's verdict on a receipt. A plugin that is off
-//! (its tables never made) reads as empty, never as an error.
+//! events, and Beliefs', Wake's and Compact's receipts, each through its own plugin's namespaced
+//! store (so the same `plugin_<id>_*` checks hold), and the event turns the assistant was woken
+//! for. What it writes is its own: `lab_labels`, the owner's verdict on a receipt. A plugin that
+//! is off (its tables never made) reads as empty, never as an error.
 
 use std::collections::BTreeMap;
 
@@ -148,6 +148,55 @@ pub struct WakeCounts {
     pub event_turns: u64,
     /// Turns answered with nothing for the owner (`NO_REPLY`).
     pub quiet_turns: u64,
+}
+
+/// One turn recorded by the Compact plugin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompactTurnRow {
+    /// Row id inside `plugin_compact_turns`.
+    pub id: i64,
+    /// The room.
+    pub room_id: i64,
+    /// Provider/Claude session id, if known.
+    pub session_id: Option<String>,
+    /// Turn index in the room/session.
+    pub turn_index: i64,
+    /// Posted message id for the turn, if any.
+    pub message_id: Option<i64>,
+    /// Turn completion timestamp (epoch seconds).
+    pub at_secs: i64,
+    /// Configured plugin mode when the turn ran (`off`, `shadow`, or `active`).
+    pub mode: String,
+    /// Model name, if reported.
+    pub model: Option<String>,
+    /// Uncached input tokens billed at full price.
+    pub input_tokens: i64,
+    /// Tokens served from prompt cache reads.
+    pub cache_read_tokens: i64,
+    /// Ephemeral 5-minute cache write tokens.
+    pub cache_write_tokens: i64,
+    /// Extended 1-hour cache write tokens.
+    pub cache_write_1h_tokens: i64,
+    /// Output tokens generated.
+    pub output_tokens: i64,
+    /// API calls inside the turn.
+    pub api_calls: i64,
+    /// Context size after the turn.
+    pub context_tokens: i64,
+    /// Whether the underlying harness reported auto-compaction.
+    pub compacted: bool,
+    /// Whether the turn started a fresh session.
+    pub fresh_session: bool,
+    /// Trigger verdict (`fire` or `hold`), when scored.
+    pub decision: Option<String>,
+    /// Trigger action wire name (`resume_warm`, `mask_in_place`, `cold_reset_checkpoint`).
+    pub action: Option<String>,
+    /// Predicted net saving in USD, when scored.
+    pub net_saving_usd: Option<f64>,
+    /// Predicted context tokens saved per turn, when scored.
+    pub tokens_saved_per_turn: Option<i64>,
+    /// Serialized `CompactReceipt` JSON, when scored.
+    pub receipt_json: Option<String>,
 }
 
 /// Reads the gates' receipts and keeps the Lab's labels.
@@ -455,6 +504,56 @@ impl LabStore {
         })
     }
 
+    /// Compact's recorded turns at or after `since_secs`, newest first, at most `limit`.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`] on a database failure (a Compact plugin that never ran reads as none).
+    pub async fn compact_turns(
+        &self,
+        since_secs: i64,
+        limit: u64,
+    ) -> Result<Vec<CompactTurnRow>, DbError> {
+        let rows = read(
+            &self.plugin("compact")?,
+            "SELECT id, room_id, session_id, turn_index, message_id, at_secs, mode, model, \
+             input_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, \
+             output_tokens, api_calls, context_tokens, compacted, fresh_session, decision, \
+             action, net_saving_usd, tokens_saved_per_turn, receipt_json \
+             FROM plugin_compact_turns WHERE at_secs >= ? \
+             ORDER BY at_secs DESC, id DESC LIMIT ?",
+            vec![SqlValue::Integer(since_secs), limit_param(limit)],
+        )
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|row| CompactTurnRow {
+                id: int(row, "id").unwrap_or_default(),
+                room_id: int(row, "room_id").unwrap_or_default(),
+                session_id: opt_text(row, "session_id"),
+                turn_index: int(row, "turn_index").unwrap_or_default(),
+                message_id: int(row, "message_id"),
+                at_secs: int(row, "at_secs").unwrap_or_default(),
+                mode: text(row, "mode"),
+                model: opt_text(row, "model"),
+                input_tokens: int(row, "input_tokens").unwrap_or_default(),
+                cache_read_tokens: int(row, "cache_read_tokens").unwrap_or_default(),
+                cache_write_tokens: int(row, "cache_write_tokens").unwrap_or_default(),
+                cache_write_1h_tokens: int(row, "cache_write_1h_tokens").unwrap_or_default(),
+                output_tokens: int(row, "output_tokens").unwrap_or_default(),
+                api_calls: int(row, "api_calls").unwrap_or_default(),
+                context_tokens: int(row, "context_tokens").unwrap_or_default(),
+                compacted: int(row, "compacted").unwrap_or_default() != 0,
+                fresh_session: int(row, "fresh_session").unwrap_or_default() != 0,
+                decision: opt_text(row, "decision"),
+                action: opt_text(row, "action"),
+                net_saving_usd: opt_real(row, "net_saving_usd"),
+                tokens_saved_per_turn: int(row, "tokens_saved_per_turn"),
+                receipt_json: opt_text(row, "receipt_json"),
+            })
+            .collect())
+    }
+
     fn plugin(&self, id: &str) -> Result<PluginStore, DbError> {
         PluginStore::new(self.conn.clone(), id).map_err(|err| store_error(&err))
     }
@@ -512,4 +611,8 @@ fn int(row: &BTreeMap<String, Value>, key: &str) -> Option<i64> {
 
 fn real(row: &BTreeMap<String, Value>, key: &str) -> f64 {
     row.get(key).and_then(Value::as_f64).unwrap_or_default()
+}
+
+fn opt_real(row: &BTreeMap<String, Value>, key: &str) -> Option<f64> {
+    row.get(key).and_then(Value::as_f64)
 }

@@ -2,11 +2,11 @@
 //! each, the owner's labels on them, a scoreboard against an equal-budget random baseline,
 //! and an offline replay under candidate thresholds.
 //!
-//! Everything is read from what Perceive, Focus, Beliefs and Wake already keep, through each
-//! plugin's own store ([`emberhut_db::LabStore`]); the only thing the Lab writes is its
+//! Everything is read from what Perceive, Focus, Beliefs, Wake and Compact already keep, through
+//! each plugin's own store ([`emberhut_db::LabStore`]); the only thing the Lab writes is its
 //! labels. The math lives with the libraries it mirrors (`emberhut_plugin_perceive::lab`,
-//! `emberhut_plugin_focus::lab`, `emberhut_plugin_beliefs::lab`); this module gathers it,
-//! scores it (`score`) and replays it (`replay`), all in memory.
+//! `emberhut_plugin_focus::lab`, `emberhut_plugin_beliefs::lab`, `emberhut_plugin_compact::lab`);
+//! this module gathers it, scores it (`score`) and replays it (`replay`), all in memory.
 
 mod receipts;
 mod replay;
@@ -20,8 +20,8 @@ use emberhut_api::lab::{
     LabThresholds, LabTrace, LabTraceQuery, LabVerdict,
 };
 use emberhut_db::{
-    BeliefsReceiptRow, DbError, FocusEventRow, LabStore, PerceiveDecisionRow, WakeCounts,
-    WakeReceiptRow,
+    BeliefsReceiptRow, CompactTurnRow, DbError, FocusEventRow, LabStore, PerceiveDecisionRow,
+    WakeCounts, WakeReceiptRow,
 };
 use emberhut_plugin_beliefs::lab::{BeliefStateStats, state_stats};
 use emberhut_plugin_focus::lab::{RouteMath, RouterThresholds, route_math};
@@ -87,6 +87,7 @@ pub(crate) struct Collected {
     pub(crate) router: Option<RouterThresholds>,
     pub(crate) wake: WakeCounts,
     pub(crate) wake_receipts: Vec<WakeReceiptRow>,
+    pub(crate) compact_turns: Vec<CompactTurnRow>,
 }
 
 impl Collected {
@@ -126,6 +127,7 @@ impl Collected {
             )
             .chain(self.beliefs.iter().map(receipts::beliefs))
             .chain(self.wake_receipts.iter().map(receipts::wake))
+            .chain(self.compact_turns.iter().filter_map(receipts::compact))
             .collect();
         for receipt in &mut all {
             receipt.view.label = self.labels.get(&receipt.view.id).and_then(label_view);
@@ -219,6 +221,7 @@ impl LabService {
             .wake_counts(window.since, QUIET_TURN_LINE)
             .await?;
         let wake_receipts = self.store.wake_receipts(since, READ_CAP).await?;
+        let compact_turns = self.store.compact_turns(since, READ_CAP).await?;
         Ok(Collected {
             perceive,
             focus,
@@ -229,6 +232,7 @@ impl LabService {
             router,
             wake,
             wake_receipts,
+            compact_turns,
         })
     }
 
@@ -254,7 +258,7 @@ impl LabService {
         .map(|stage| LabSource {
             stage,
             receipts: u64::try_from(count(stage)).unwrap_or(u64::MAX),
-            live: !matches!(stage, LabStage::Ground | LabStage::Compact),
+            live: !matches!(stage, LabStage::Ground),
         })
         .collect();
         let needle = query

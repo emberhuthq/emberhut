@@ -10,8 +10,8 @@ export const STAGE_LABEL: Record<LabStage, string> = {
   compact: "Compact",
 };
 
-/** The pipeline, in reading order; Wake is a placeholder until the wake gate keeps receipts. */
-export const PIPELINE: readonly LabStage[] = ["perceive", "ground", "revision", "focus", "wake"];
+/** The pipeline, in reading order. */
+export const PIPELINE: readonly LabStage[] = ["perceive", "ground", "revision", "focus", "wake", "compact"];
 
 const DECISION_LABEL: Record<string, string> = {
   accept_local: "Accept",
@@ -27,6 +27,12 @@ const DECISION_LABEL: Record<string, string> = {
   swept: "Sweep",
   candidate_created: "Candidate",
   abstained: "Held back",
+  wake: "Wake",
+  ask: "Ask",
+  defer: "Defer",
+  drop: "Drop",
+  fire: "Fire",
+  hold: "Hold",
 };
 
 export function decisionLabel(decision: string): string {
@@ -57,6 +63,26 @@ const NUMBER_LABEL: Record<string, string> = {
   stickiness_kappa: "Stickiness κ",
   reading_confidence: "Reading confidence",
   stack_depth: "Focus stack depth",
+  tokens_before: "Context tokens before",
+  tokens_after: "Context tokens after",
+  tokens_saved_by_masking: "Saved by masking",
+  tokens_saved_by_epistemic_pruning: "Saved by epistemic pruning",
+  masked_count: "Masked tool outputs",
+  transcript_items: "Transcript items",
+  fresh_tokens: "Fresh checkpoint tokens",
+  idle_secs: "Idle time",
+  break_even_turns: "Break-even turns",
+  remaining_turns: "Expected remaining turns",
+  new_tokens_per_turn: "New tokens / turn",
+  cost_resume_usd: "Resume cost",
+  cost_mask_usd: "Mask cost",
+  cost_fresh_usd: "Fresh reset cost",
+  net_saving_usd: "Predicted net saving",
+  actual_prompt_tokens: "Actual prompt tokens",
+  actual_cache_read_tokens: "Actual cache reads",
+  actual_cache_write_tokens: "Actual cache writes",
+  actual_output_tokens: "Actual output tokens",
+  actual_cache_hit_rate: "Actual cache hit rate",
 };
 
 export function numberLabel(key: string): string {
@@ -64,9 +90,37 @@ export function numberLabel(key: string): string {
   return NUMBER_LABEL[key] ?? key.replace(/_/g, " ");
 }
 
-const COUNT_KEYS = new Set(["mutated_claims", "quarantined_claims", "stack_depth"]);
+const COUNT_KEYS = new Set([
+  "mutated_claims",
+  "quarantined_claims",
+  "stack_depth",
+  "tokens_before",
+  "tokens_after",
+  "tokens_saved_by_masking",
+  "tokens_saved_by_epistemic_pruning",
+  "masked_count",
+  "transcript_items",
+  "fresh_tokens",
+  "remaining_turns",
+  "new_tokens_per_turn",
+  "actual_prompt_tokens",
+  "actual_cache_read_tokens",
+  "actual_cache_write_tokens",
+  "actual_output_tokens",
+]);
+const USD_KEYS = new Set(["cost_resume_usd", "cost_mask_usd", "cost_fresh_usd", "net_saving_usd"]);
 // Cutoffs are shown as numbers, never as meters: they are what the meters are compared to.
-const UNBOUNDED_KEYS = new Set(["stickiness_kappa", "mutation_gate_margin", "latency_ms", "tau_low", "tau_high", ...COUNT_KEYS]);
+const UNBOUNDED_KEYS = new Set([
+  "stickiness_kappa",
+  "mutation_gate_margin",
+  "latency_ms",
+  "tau_low",
+  "tau_high",
+  "idle_secs",
+  "break_even_turns",
+  ...USD_KEYS,
+  ...COUNT_KEYS,
+]);
 
 /** Whether a number lives on the unit interval (so it gets a meter). */
 export function isUnit(n: LabNumber): boolean {
@@ -75,7 +129,10 @@ export function isUnit(n: LabNumber): boolean {
 
 export function formatNumber(n: LabNumber): string {
   if (n.key === "latency_ms") return `${n.value < 10 ? n.value.toFixed(1) : Math.round(n.value)} ms`;
-  if (COUNT_KEYS.has(n.key)) return String(Math.round(n.value));
+  if (n.key === "idle_secs") return `${Math.round(n.value)} s`;
+  if (n.key === "break_even_turns") return n.value.toFixed(1);
+  if (USD_KEYS.has(n.key)) return `${n.value < 0 ? "-" : ""}$${Math.abs(n.value).toFixed(3)}`;
+  if (COUNT_KEYS.has(n.key)) return count(Math.round(n.value));
   return n.value.toFixed(3);
 }
 

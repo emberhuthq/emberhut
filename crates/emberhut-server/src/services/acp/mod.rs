@@ -144,6 +144,8 @@ struct Session {
     made_with: u64,
     /// The model it runs on now (none: the agent's default).
     model: Option<String>,
+    /// The next turn on this session started a new conversation (`session/new`) rather than resuming.
+    fresh_next_turn: bool,
     used_at: Timestamp,
 }
 
@@ -222,6 +224,14 @@ struct Reading {
     in_thinking: bool,
     /// Latest `usage_update` measurement recorded during this turn, if any.
     last_usage: Option<RecordedAcpUsage>,
+    /// Agent session id for this turn, when known.
+    session_id: Option<String>,
+    /// Number of `usage_update` notifications observed during this turn.
+    usage_updates: u32,
+    /// Whether this turn started a fresh ACP session rather than resuming one.
+    fresh_session: bool,
+    /// Estimated tokens of each non-subagent tool result completed during this turn.
+    tool_outputs: Vec<u32>,
     model: Option<String>,
 }
 
@@ -237,6 +247,10 @@ impl Reading {
             watcher,
             in_thinking: false,
             last_usage: None,
+            session_id: None,
+            usage_updates: 0,
+            fresh_session: false,
+            tool_outputs: Vec::new(),
             model,
         }
     }
@@ -320,13 +334,25 @@ impl AcpAssistant {
         };
         let mut session = match kept {
             Some(session)
-                if session.made_with == made_with && !session.pipes.exited.is_cancelled() =>
+                if !turn.fresh_session
+                    && session.made_with == made_with
+                    && !session.pipes.exited.is_cancelled() =>
             {
                 session
             }
             other => {
                 if let Some(old) = other {
                     old.close().await;
+                }
+                if turn.fresh_session {
+                    if let Err(error) = self.settings.remove(&kept_key(room)).await {
+                        return Err(Failed::before(AcpError::Database(error)));
+                    }
+                    if let Some(ctx) = self.room_context.get()
+                        && let Err(error) = ctx.clear(room).await
+                    {
+                        tracing::warn!(%room, %error, "failed clearing ACP room context before fresh session");
+                    }
                 }
                 self.make_room().await;
                 self.start(room, prompt, token.as_deref(), made_with)
@@ -393,7 +419,7 @@ impl AcpAssistant {
         let (client, events) = wire::connect(&mut pipes);
         let started =
             tokio::time::timeout(START_WITHIN, self.open(&client, room, prompt, token)).await;
-        let (id, current_model) = match started {
+        let (id, current_model, fresh_next_turn) = match started {
             Ok(Ok(found)) => found,
             Ok(Err(error)) => {
                 drop((client, events));
@@ -414,6 +440,7 @@ impl AcpAssistant {
             id,
             made_with,
             model: current_model,
+            fresh_next_turn,
             used_at: self.clock.now(),
         })
     }
@@ -427,7 +454,7 @@ impl AcpAssistant {
         room: RoomId,
         prompt: &str,
         token: Option<&str>,
-    ) -> Result<(String, Option<String>), AcpError> {
+    ) -> Result<(String, Option<String>, bool), AcpError> {
         client
             .initialize()
             .await
@@ -447,7 +474,7 @@ impl AcpAssistant {
         let mut replaced_kept = false;
         if let Some(kept) = self.settings.get(&kept_key(room)).await? {
             match client.resume_session(&kept, &params).await {
-                Ok(resumed) => return Ok((kept, named(resumed.current_model()))),
+                Ok(resumed) => return Ok((kept, named(resumed.current_model()), false)),
                 Err(error) if error.rpc_message().is_some() => {
                     replaced_kept = true;
                     let message = error.rpc_message().unwrap_or_default();
@@ -468,7 +495,7 @@ impl AcpAssistant {
             tracing::warn!(%room, %error, "failed clearing stale ACP room context");
         }
         let model = named(made.current_model());
-        Ok((made.id, model))
+        Ok((made.id, model, true))
     }
 
     /// Sends the turn's prompt and reads the session until its end: what it wrote, or none
@@ -494,6 +521,8 @@ impl AcpAssistant {
         let activity = Activity::new(live.clone()).suppress_no_reply(!turn.from_owner);
         let model = session.model.clone().or_else(|| self.config.model.clone());
         let mut reading = Reading::new(activity, Some(watcher), model);
+        reading.session_id = Some(session.id.clone());
+        reading.fresh_session = std::mem::take(&mut session.fresh_next_turn);
         let mut cancelled_at: Option<tokio::time::Instant> = None;
         // Once the agent's events end, only the prompt's answer (its failure) is left.
         let mut listening = true;
@@ -656,6 +685,7 @@ impl AcpAssistant {
         if let Some(model) = update_model {
             reading.model = Some(model);
         }
+        reading.usage_updates = reading.usage_updates.saturating_add(1);
         let (max_tokens, estimated) = match size {
             Some(s) => (s, false),
             None => (fallback_context_window(reading.model.as_deref()), true),
@@ -691,8 +721,60 @@ impl AcpAssistant {
         let Some(service) = self.room_context.get() else {
             return;
         };
-        let Some(pu) = parse_acp_prompt_usage(done) else {
+        let pu = parse_acp_prompt_usage(done);
+        let recorded_context = self
+            .record_prompt_context(service, room, reading, pu.as_ref())
+            .await;
+        let cache_read_tokens = pu.as_ref().and_then(|p| p.cache_read).unwrap_or(0);
+        let cache_write_tokens = pu.as_ref().and_then(|p| p.cache_write).unwrap_or(0);
+        let output_tokens = pu
+            .as_ref()
+            .map_or(0, |p| p.output.saturating_add(p.thought));
+        let context_tokens = recorded_context.unwrap_or(0);
+        let input_tokens = pu.as_ref().and_then(|p| p.input).unwrap_or_else(|| {
+            context_tokens
+                .saturating_sub(cache_read_tokens)
+                .saturating_sub(cache_write_tokens)
+        });
+        if context_tokens == 0
+            && input_tokens == 0
+            && cache_read_tokens == 0
+            && cache_write_tokens == 0
+            && output_tokens == 0
+        {
             return;
+        }
+        let turn = emberhut_core::room_context::TurnUsage {
+            room,
+            session_id: reading.session_id.clone(),
+            at: self.clock.now(),
+            input_tokens,
+            cache_read_tokens,
+            cache_write_tokens,
+            cache_write_1h_tokens: 0,
+            output_tokens,
+            api_calls: reading.usage_updates.max(1),
+            context_tokens,
+            model: reading.model.clone(),
+            compacted: false,
+            fresh_session: reading.fresh_session,
+            tool_outputs: reading.tool_outputs.clone(),
+        };
+        if let Err(error) = service.record_turn(turn).await {
+            tracing::warn!(%room, %error, "failed keeping the ACP turn's token counts");
+        }
+    }
+
+    async fn record_prompt_context(
+        &self,
+        service: &RoomContextService,
+        room: RoomId,
+        reading: &Reading,
+        pu: Option<&AcpPromptUsage>,
+    ) -> Option<u64> {
+        let mut recorded_context = reading.last_usage.map(|prev| prev.used);
+        let Some(pu) = pu else {
+            return recorded_context;
         };
         if let Some(prev) = reading.last_usage {
             let (max_tokens, estimated) = if prev.estimated
@@ -711,32 +793,31 @@ impl AcpAssistant {
                 (pu.input.is_some() || pu.cache_read.is_some() || pu.cache_write.is_some())
                     && breakdown_sum <= prev.used;
             let upgraded_window = prev.estimated && !estimated;
-            if !has_valid_breakdown && !upgraded_window {
-                return;
+            if has_valid_breakdown || upgraded_window {
+                let (input_tokens, cache_read_tokens, cache_write_tokens) = if has_valid_breakdown {
+                    (pu.input, pu.cache_read, pu.cache_write)
+                } else {
+                    (None, None, None)
+                };
+                if let Err(error) = service
+                    .record_usage(
+                        room,
+                        ContextInput {
+                            used_tokens: prev.used,
+                            max_tokens,
+                            input_tokens,
+                            cache_read_tokens,
+                            cache_write_tokens,
+                            model: reading.model.clone(),
+                            estimated,
+                        },
+                    )
+                    .await
+                {
+                    tracing::warn!(%room, %error, "failed updating ACP prompt usage breakdown");
+                }
             }
-            let (input_tokens, cache_read_tokens, cache_write_tokens) = if has_valid_breakdown {
-                (pu.input, pu.cache_read, pu.cache_write)
-            } else {
-                (None, None, None)
-            };
-            if let Err(error) = service
-                .record_usage(
-                    room,
-                    ContextInput {
-                        used_tokens: prev.used,
-                        max_tokens,
-                        input_tokens,
-                        cache_read_tokens,
-                        cache_write_tokens,
-                        model: reading.model.clone(),
-                        estimated,
-                    },
-                )
-                .await
-            {
-                tracing::warn!(%room, %error, "failed updating ACP prompt usage breakdown");
-            }
-            return;
+            return recorded_context;
         }
         let used_tokens =
             if pu.input.is_some() || pu.cache_read.is_some() || pu.cache_write.is_some() {
@@ -749,30 +830,31 @@ impl AcpAssistant {
             } else {
                 0
             };
-        if used_tokens == 0 {
-            return;
+        if used_tokens > 0 {
+            recorded_context = Some(used_tokens);
+            let (max_tokens, estimated) = match pu.size {
+                Some(size) => (size, false),
+                None => (fallback_context_window(reading.model.as_deref()), true),
+            };
+            if let Err(error) = service
+                .record_usage(
+                    room,
+                    ContextInput {
+                        used_tokens,
+                        max_tokens,
+                        input_tokens: pu.input,
+                        cache_read_tokens: pu.cache_read,
+                        cache_write_tokens: pu.cache_write,
+                        model: reading.model.clone(),
+                        estimated,
+                    },
+                )
+                .await
+            {
+                tracing::warn!(%room, %error, "failed persisting ACP prompt fallback usage");
+            }
         }
-        let (max_tokens, estimated) = match pu.size {
-            Some(size) => (size, false),
-            None => (fallback_context_window(reading.model.as_deref()), true),
-        };
-        if let Err(error) = service
-            .record_usage(
-                room,
-                ContextInput {
-                    used_tokens,
-                    max_tokens,
-                    input_tokens: pu.input,
-                    cache_read_tokens: pu.cache_read,
-                    cache_write_tokens: pu.cache_write,
-                    model: reading.model.clone(),
-                    estimated,
-                },
-            )
-            .await
-        {
-            tracing::warn!(%room, %error, "failed persisting ACP prompt fallback usage");
-        }
+        recorded_context
     }
 }
 
@@ -1061,6 +1143,7 @@ fn on_tool_call(update: &Value, reading: &mut Reading) {
         call.detail.clone(),
     );
     if let Some(failed) = call.ended {
+        record_acp_tool_output(&call, reading);
         reading
             .activity
             .call_ended_with(&call.id, failed, call.outcome.as_ref());
@@ -1088,6 +1171,7 @@ fn on_tool_call_update(update: &Value, reading: &mut Reading) {
     }
     maybe_track_subagent_start(&call, reading);
     if let Some(failed) = call.ended {
+        record_acp_tool_output(&call, reading);
         reading
             .activity
             .call_ended_with(&call.id, failed, call.outcome.as_ref());
@@ -1098,6 +1182,19 @@ fn on_tool_call_update(update: &Value, reading: &mut Reading) {
             .activity
             .call_changed_with(&call.id, call.line, call.detail, call.private_hit);
     }
+}
+
+fn record_acp_tool_output(call: &Call, reading: &mut Reading) {
+    if call.kind == LiveStepKind::Subagent {
+        return;
+    }
+    let Some(output) = call.outcome.as_ref().and_then(|o| o.output.as_deref()) else {
+        return;
+    };
+    let chars = output.chars().count();
+    reading
+        .tool_outputs
+        .push(u32::try_from(chars.div_ceil(4).max(1)).unwrap_or(u32::MAX));
 }
 
 /// What is known of a tool call after one of its updates.
@@ -1444,5 +1541,140 @@ mod tests {
                 size: None,
             })
         );
+    }
+
+    #[derive(Debug)]
+    struct NoopSpawner;
+
+    impl CliSpawner for NoopSpawner {
+        fn spawn(&self, launch: &Launch) -> Result<CliPipes, SpawnError> {
+            Err(SpawnError {
+                program: launch.program.display().to_string(),
+                source: std::io::Error::other("unused in unit test"),
+            })
+        }
+    }
+
+    async fn acp_test_harness() -> (
+        tempfile::TempDir,
+        RoomId,
+        emberhut_db::Database,
+        RoomContextService,
+        LiveHub,
+        AcpAssistant,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let url = emberhut_db::DatabaseUrl::from_path(&dir.path().join("acp-turns.db")).unwrap();
+        let db = emberhut_db::Database::connect(&url).await.unwrap();
+        let t0 = Timestamp::from_second(1_800_000_000).unwrap();
+        let room = db.rooms().create("ACP", t0).await.unwrap().id;
+        let clock = Arc::new(emberhut_core::SystemClock);
+        let live = LiveHub::default();
+        let context = RoomContextService::new(
+            db.room_context(),
+            db.settings(),
+            live.clone(),
+            Arc::clone(&clock) as Arc<dyn Clock>,
+        )
+        .with_turn_log(db.turn_usage());
+
+        let acp = AcpAssistant::new(
+            AcpConfig {
+                command: PathBuf::from("agy"),
+                args: Vec::new(),
+                model: Some("gemini-pro-orchestrator-neon".to_owned()),
+                workdir: None,
+                mcp_url: "http://127.0.0.1:0/mcp".to_owned(),
+                max_sessions: 1,
+            },
+            Arc::new(NoopSpawner),
+            db.settings(),
+            clock,
+        );
+        acp.use_room_context(context.clone());
+        (dir, room, db, context, live, acp)
+    }
+
+    #[tokio::test]
+    async fn acp_prompt_usage_records_room_turn_usage_and_tool_outputs() {
+        let (_dir, room, db, context, live, acp) = acp_test_harness().await;
+
+        let mut reading = Reading::new(
+            Activity::new(LiveSink::new(live, room)),
+            None,
+            Some("gemini-pro-orchestrator-neon".to_owned()),
+        );
+        reading.session_id = Some("acp-s-1".to_owned());
+        reading.fresh_session = true;
+
+        on_update(
+            &json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-1",
+                "name": "read_file",
+                "status": "in_progress",
+                "rawInput": { "Path": "src/lib.rs" }
+            }),
+            &mut reading,
+        );
+        on_update(
+            &json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-1",
+                "status": "completed",
+                "rawOutput": { "output": "fn main() { /* 40 chars of tool output */ }" }
+            }),
+            &mut reading,
+        );
+        acp.on_usage_update(
+            room,
+            &json!({
+                "sessionUpdate": "usage_update",
+                "used": 14_388,
+                "size": 1_000_000,
+                "model": "gemini-pro-orchestrator-neon"
+            }),
+            &mut reading,
+        )
+        .await;
+        acp.on_prompt_usage(
+            room,
+            &json!({
+                "stopReason": "end_turn",
+                "usage": {
+                    "inputTokens": 4_000,
+                    "cachedReadTokens": 9_000,
+                    "cachedWriteTokens": 1_388,
+                    "outputTokens": 200,
+                    "thoughtTokens": 100
+                }
+            }),
+            &reading,
+        )
+        .await;
+
+        let rows = db
+            .turn_usage()
+            .since(Timestamp::from_second(0).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
+        assert_eq!(row.room, room);
+        assert_eq!(row.session_id.as_deref(), Some("acp-s-1"));
+        assert_eq!(row.input_tokens, 4_000);
+        assert_eq!(row.cache_read_tokens, 9_000);
+        assert_eq!(row.cache_write_tokens, 1_388);
+        assert_eq!(row.output_tokens, 300);
+        assert_eq!(row.api_calls, 1);
+        assert_eq!(row.context_tokens, 14_388);
+        assert_eq!(row.model.as_deref(), Some("gemini-pro-orchestrator-neon"));
+        assert!(row.fresh_session);
+        assert_eq!(row.tool_outputs, 1);
+        assert!(row.tool_output_tokens >= 10);
+
+        let held = context.take_turn(room).expect("hook copy held");
+        assert_eq!(held.cache_read_tokens, 9_000);
+        assert_eq!(held.tool_outputs.len(), 1);
     }
 }

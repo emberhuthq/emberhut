@@ -372,6 +372,11 @@ fn parse_manifest_hooks(
                 "hook 'wake_gate' is for built-in plugins only".to_owned(),
             ));
         }
+        if hook == HookKind::BeforeTurnCompact {
+            return Err(ExternalPluginError::InvalidManifest(
+                "hook 'before_turn_compact' is for built-in plugins only".to_owned(),
+            ));
+        }
         let req_cap = hook.required_capability();
         if !cap_set.contains(&req_cap) {
             return Err(ExternalPluginError::InvalidManifest(format!(

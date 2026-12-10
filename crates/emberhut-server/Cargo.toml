@@ -75,6 +75,7 @@ emberhut-db = { workspace = true }
 emberhut-plugin-beliefs = { workspace = true }
 emberhut-plugin-wake = { workspace = true }
 emberhut-plugin-briefings = { workspace = true }
+emberhut-plugin-compact = { workspace = true }
 emberhut-plugin-dark = { workspace = true }
 emberhut-plugin-focus = { workspace = true }
 emberhut-plugin-health = { workspace = true }

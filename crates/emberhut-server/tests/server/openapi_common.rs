@@ -200,6 +200,7 @@ pub(crate) enum OpenApiShard {
     PluginJisr,
     PluginBeliefs,
     PluginWake,
+    PluginCompact,
     PluginExternal,
 }
 
@@ -230,6 +231,8 @@ pub(crate) fn shard_for_path(path: &str) -> OpenApiShard {
         OpenApiShard::PluginBeliefs
     } else if path.starts_with("/api/plugins/wake/") {
         OpenApiShard::PluginWake
+    } else if path.starts_with("/api/plugins/compact/") {
+        OpenApiShard::PluginCompact
     } else if path == paths::EXTERNAL_PLUGINS || path.starts_with("/api/plugins/external/") {
         OpenApiShard::PluginExternal
     } else if AGENTS_SHARD_PATHS.contains(&path) {

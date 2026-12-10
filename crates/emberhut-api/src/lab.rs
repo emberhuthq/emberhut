@@ -9,8 +9,8 @@
 //! - `POST /api/lab/replay` re-decides the window's receipts under candidate thresholds,
 //!   changing nothing ([`LabReplayRequest`], [`LabReplay`]).
 //!
-//! Every receipt names its stage; the stage to come (`compact`) uses the same receipt shape
-//! (named numbers and facts), so its shadow receipts slot in unchanged.
+//! Every receipt names its stage; each gate (perceive, focus, beliefs, wake, compact) uses the
+//! same receipt shape (named numbers and facts).
 
 use serde::{Deserialize, Serialize};
 
@@ -40,7 +40,7 @@ pub enum LabStage {
     Focus,
     /// Wake: whether a room's batch of events was worth a turn (the wake gate's receipts).
     Wake,
-    /// Compact: what context packing kept (shadow receipts, to come).
+    /// Compact: context compaction (observation masking and checkpoint resets).
     Compact,
 }
 
@@ -210,7 +210,7 @@ pub struct LabSource {
     pub stage: LabStage,
     /// Receipts in the window.
     pub receipts: u64,
-    /// Whether the stage keeps receipts yet (`ground` and `compact` come later).
+    /// Whether the stage keeps receipts yet (`ground` comes later).
     pub live: bool,
 }
 
@@ -400,6 +400,40 @@ pub struct LabWakeScore {
     pub held: u64,
 }
 
+/// Context compaction (`bunyan-compact`) in the window, including before/after metrics by mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct LabCompactScore {
+    /// Turns recorded by `emberhut-plugin-compact`.
+    #[serde(default)]
+    pub turns: u64,
+    /// Scored turns carrying a trigger receipt.
+    #[serde(default)]
+    pub scored: u64,
+    /// Scored turns whose predicted net saving triggered (`fire`).
+    #[serde(default)]
+    pub fired: u64,
+    /// Turns where active compaction reset the session from a checkpoint.
+    #[serde(default)]
+    pub acted: u64,
+    /// Total positive predicted net savings across fired turns (USD).
+    #[serde(default)]
+    pub predicted_saving_usd: f64,
+    /// Mean prompt tokens per turn in `shadow` mode (before active compaction).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow_tokens_per_turn: Option<f64>,
+    /// Mean cache hit rate in `shadow` mode (before active compaction).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow_cache_hit_rate: Option<f64>,
+    /// Mean prompt tokens per turn in `active` mode (after active compaction).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_tokens_per_turn: Option<f64>,
+    /// Mean cache hit rate in `active` mode (after active compaction).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_cache_hit_rate: Option<f64>,
+}
+
 /// How the owner's labels judge the gates.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -468,6 +502,9 @@ pub struct LabScoreboard {
     pub beliefs: LabBeliefsScore,
     /// Wakes.
     pub wake: LabWakeScore,
+    /// Context compaction (`bunyan-compact`).
+    #[serde(default)]
+    pub compact: LabCompactScore,
     /// The owner's labels.
     pub labels: LabLabelScore,
     /// The equal-budget random baseline.

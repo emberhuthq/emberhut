@@ -127,6 +127,8 @@ pub struct Turn {
     /// The room's token for the MCP endpoint (`Authorization: Bearer ...`); none when it could
     /// not be made.
     pub agent_token: Option<Token>,
+    /// Start a fresh agent session instead of resuming the kept one (used by active compaction).
+    pub fresh_session: bool,
 }
 
 /// Where a turn actually executed, recorded so reply-time file attachment uses the right host.
@@ -505,6 +507,8 @@ struct Inner {
     transfer: OnceLock<crate::services::transfer::TransferService>,
     /// Microkernel plugin hook bus bound after construction.
     hooks: OnceLock<crate::plugins::HookBus>,
+    /// Where the engine leaves each finished turn's token counts for the after-turn hook.
+    turn_usage: OnceLock<crate::services::room_context::RoomContextService>,
     /// What hears each of the owner's messages as soon as it is stored (the guard rails).
     heard: OnceLock<Arc<dyn OwnerHeard>>,
     /// The owner's messages sent again after they went unanswered, never twice.
@@ -758,6 +762,7 @@ impl TalkService {
                 targets: OnceLock::new(),
                 transfer: OnceLock::new(),
                 hooks: OnceLock::new(),
+                turn_usage: OnceLock::new(),
                 heard: OnceLock::new(),
                 redelivered: Mutex::default(),
                 tracker: TaskTracker::new(),
@@ -2032,6 +2037,12 @@ impl TalkService {
         drop(self.inner.hooks.set(hooks));
     }
 
+    /// Binds where the engine leaves each finished turn's token counts, so the after-turn
+    /// hook carries them.
+    pub fn use_turn_usage(&self, context: crate::services::room_context::RoomContextService) {
+        drop(self.inner.turn_usage.set(context));
+    }
+
     async fn turn_hut_target(&self, room: RoomId) -> Option<String> {
         let targets = self.inner.targets.get()?;
         if targets.is_server_once(room) {
@@ -2432,6 +2443,9 @@ impl TalkService {
         } else {
             (prompt, Vec::new())
         };
+        let (prompt, fresh_session) = self
+            .with_compact_gate(room, prompt_message_id, prompt_preview.clone(), prompt)
+            .await;
         let prompt = self
             .with_plugin_context(room, prompt_message_id, prompt_preview, prompt)
             .await;
@@ -2445,6 +2459,7 @@ impl TalkService {
             from_owner: start.from_owner,
             interrupt,
             agent_token,
+            fresh_session,
         };
         let interrupt_token = turn.interrupt.clone();
         // On a task of its own, so a panicking assistant ends its turn rather than the server's
@@ -2474,6 +2489,53 @@ impl TalkService {
         .await
     }
 
+    async fn turn_context_input(
+        &self,
+        room: RoomId,
+        message_id: MessageId,
+        prompt_preview: String,
+    ) -> emberhut_plugin_sdk::TurnContextInput {
+        let room_row = self.inner.rooms.get(room).await.ok().flatten();
+        emberhut_plugin_sdk::TurnContextInput {
+            room,
+            message_id,
+            prompt_preview,
+            active_task_id: room_row.as_ref().and_then(|room_row| room_row.task),
+            project: room_row.and_then(|room_row| room_row.project),
+            remaining_token_budget: 2_000,
+        }
+    }
+
+    async fn with_compact_gate(
+        &self,
+        room: RoomId,
+        message_id: MessageId,
+        prompt_preview: String,
+        prompt: String,
+    ) -> (String, bool) {
+        let Some(hooks) = self.inner.hooks.get() else {
+            return (prompt, false);
+        };
+        if !hooks.has_before_turn_compact_hooks() {
+            return (prompt, false);
+        }
+        let input = self
+            .turn_context_input(room, message_id, prompt_preview)
+            .await;
+        match hooks.before_turn_compact(&input).await {
+            emberhut_plugin_sdk::SessionCompactAction::FreshSession { checkpoint }
+                if !checkpoint.trim().is_empty() =>
+            {
+                let seeded = format!(
+                    "(Fresh session started from a compiled context checkpoint:)\n{checkpoint}\n\n{prompt}"
+                );
+                (seeded, true)
+            }
+            emberhut_plugin_sdk::SessionCompactAction::Keep
+            | emberhut_plugin_sdk::SessionCompactAction::FreshSession { .. } => (prompt, false),
+        }
+    }
+
     async fn with_plugin_context(
         &self,
         room: RoomId,
@@ -2487,15 +2549,9 @@ impl TalkService {
         if !hooks.has_before_turn_context_hooks() {
             return prompt;
         }
-        let room_row = self.inner.rooms.get(room).await.ok().flatten();
-        let input = emberhut_plugin_sdk::TurnContextInput {
-            room,
-            message_id,
-            prompt_preview,
-            active_task_id: room_row.as_ref().and_then(|room_row| room_row.task),
-            project: room_row.and_then(|room_row| room_row.project),
-            remaining_token_budget: 2_000,
-        };
+        let input = self
+            .turn_context_input(room, message_id, prompt_preview)
+            .await;
         let frames = hooks.before_turn_context(&input).await;
         let plugin_context = crate::plugins::format_context_frames(&frames);
         if plugin_context.is_empty() {
@@ -2674,6 +2730,11 @@ impl TalkService {
         reply_preview: Option<String>,
         tool_count: u32,
     ) {
+        let usage = self
+            .inner
+            .turn_usage
+            .get()
+            .and_then(|context| context.take_turn(room));
         let Some(hooks) = self.inner.hooks.get() else {
             return;
         };
@@ -2685,6 +2746,7 @@ impl TalkService {
             reply_preview,
             tool_count,
             completed_at: self.inner.clock.now(),
+            usage,
         });
     }
 

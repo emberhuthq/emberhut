@@ -10,9 +10,11 @@
 //! acted on) is what any random pick scores in expectation.
 
 use emberhut_api::lab::{
-    LabBaseline, LabBeliefsScore, LabFocusScore, LabLabelScore, LabPerceiveScore, LabScoreboard,
-    LabVerdict, LabWakeScore,
+    LabBaseline, LabBeliefsScore, LabCompactScore, LabFocusScore, LabLabelScore, LabPerceiveScore,
+    LabScoreboard, LabVerdict, LabWakeScore,
 };
+use emberhut_db::CompactTurnRow;
+use emberhut_plugin_compact::lab::receipt_of as compact_receipt_of;
 use emberhut_plugin_focus::lab::Route;
 use emberhut_plugin_perceive::lab::Verdict;
 use emberhut_plugin_wake::lab::{disagrees, would_wake};
@@ -190,6 +192,7 @@ pub(crate) fn scoreboard(window: Window, collected: &Collected) -> LabScoreboard
         .map(|r| r.min(1.0)),
         ..wake_gate_counts(&collected.wake_receipts)
     };
+    let compact = compact_score(&collected.compact_turns);
 
     // Candidates: the gate decisions, in a fixed order so the pick is reproducible.
     let mut candidates: Vec<&Receipt> = receipts.iter().filter(|r| r.view.gate_decision).collect();
@@ -205,10 +208,70 @@ pub(crate) fn scoreboard(window: Window, collected: &Collected) -> LabScoreboard
         focus,
         beliefs,
         wake,
+        compact,
         labels,
         baseline,
         thresholds: collected.thresholds(),
     }
+}
+
+/// Before/after Compact stats in the window (`shadow` vs `active`), matching `/stats`.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "token sums stay far below 2^52; means and ratios need no more precision"
+)]
+fn compact_score(rows: &[CompactTurnRow]) -> LabCompactScore {
+    let mut score = LabCompactScore::default();
+    let (mut shadow_turns, mut shadow_prompt, mut shadow_read) = (0_u64, 0_u64, 0_u64);
+    let (mut active_turns, mut active_prompt, mut active_read) = (0_u64, 0_u64, 0_u64);
+    for row in rows {
+        score.turns += 1;
+        if let Some(decision) = row.decision.as_deref() {
+            score.scored += 1;
+            if decision == "fire" {
+                score.fired += 1;
+                score.predicted_saving_usd += row.net_saving_usd.unwrap_or(0.0);
+            }
+        }
+        if row
+            .receipt_json
+            .as_deref()
+            .and_then(compact_receipt_of)
+            .is_some_and(|r| r.acted)
+        {
+            score.acted += 1;
+        }
+        let non_neg = |v: i64| u64::try_from(v.max(0)).unwrap_or(0);
+        let read = non_neg(row.cache_read_tokens);
+        let prompt = non_neg(row.input_tokens)
+            + read
+            + non_neg(row.cache_write_tokens)
+            + non_neg(row.cache_write_1h_tokens);
+        match row.mode.as_str() {
+            "shadow" => {
+                shadow_turns += 1;
+                shadow_prompt += prompt;
+                shadow_read += read;
+            }
+            "active" => {
+                active_turns += 1;
+                active_prompt += prompt;
+                active_read += read;
+            }
+            _ => {}
+        }
+    }
+    if shadow_turns > 0 {
+        score.shadow_tokens_per_turn = Some(shadow_prompt as f64 / shadow_turns as f64);
+        score.shadow_cache_hit_rate =
+            (shadow_prompt > 0).then(|| shadow_read as f64 / shadow_prompt as f64);
+    }
+    if active_turns > 0 {
+        score.active_tokens_per_turn = Some(active_prompt as f64 / active_turns as f64);
+        score.active_cache_hit_rate =
+            (active_prompt > 0).then(|| active_read as f64 / active_prompt as f64);
+    }
+    score
 }
 
 /// The wake gate's receipts counted against what the real turns did.

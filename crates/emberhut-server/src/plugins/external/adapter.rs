@@ -237,8 +237,8 @@ impl EmberhutPlugin for ExternalPluginAdapter {
                 HookKind::OnSignalEvent => {
                     hooks.on_signal_event(Arc::clone(&bridge) as Arc<dyn OnSignalEventHook>)?;
                 }
-                // Gating wakes needs an answer within milliseconds: built-in plugins only.
-                HookKind::WakeGate => {}
+                // Gating wakes and compacting sessions need answers within milliseconds: built-in plugins only.
+                HookKind::WakeGate | HookKind::BeforeTurnCompact => {}
             }
         }
         Ok(())

@@ -658,7 +658,8 @@ impl AppState {
             db.settings(),
             live.clone(),
             Arc::clone(&clock),
-        );
+        )
+        .with_turn_log(db.turn_usage());
         let display = DisplayService::new(db.settings(), db.log(), Arc::clone(&clock))
             .with_task_plans(task_plans);
         let theme = ThemeService::new(db.settings(), db.log(), Arc::clone(&clock));
@@ -979,6 +980,7 @@ impl AppState {
         talk.assistant().use_nodes(node_service.clone());
         talk.assistant().use_room_accounts(room_accounts.clone());
         talk.assistant().use_room_context(room_context.clone());
+        talk.use_turn_usage(room_context.clone());
         talk.use_targets(room_targets.clone());
         talk.use_heard(Arc::new(GuardHeard(guard.clone())));
         talk.use_transfer(transfer.clone());

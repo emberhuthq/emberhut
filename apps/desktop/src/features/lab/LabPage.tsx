@@ -36,6 +36,8 @@ const STAGE_FILTERS: ReadonlyArray<{ value: StageFilter; label: string }> = [
   { value: "perceive", label: "Perceive" },
   { value: "revision", label: "Revision" },
   { value: "focus", label: "Focus" },
+  { value: "wake", label: "Wake" },
+  { value: "compact", label: "Compact" },
 ];
 
 function errText(err: unknown): string {
@@ -208,7 +210,7 @@ function TraceView({ days, reloadKey }: { days: number; reloadKey: number }) {
         openFirst
         empty={{
           title: "No receipts yet",
-          description: "Focus, Perceive and Beliefs keep a receipt for every decision; they show here as they happen.",
+          description: "Focus, Perceive, Beliefs, Wake and Compact keep a receipt for every decision; they show here as they happen.",
         }}
       />
     </div>

@@ -77,6 +77,7 @@ mod task_views;
 mod tasks;
 mod threads;
 mod time;
+mod turn_usage;
 mod url;
 mod workers;
 
@@ -106,8 +107,8 @@ pub use family::{FamilyStore, HOME_ROOM};
 pub use files::FileStore;
 pub use health_data::HealthStore;
 pub use lab::{
-    BeliefsReceiptRow, FocusEventRow, LabLabel, LabStore, MAX_LAB_LABELS, PerceiveDecisionRow,
-    WakeCounts, WakeReceiptRow,
+    BeliefsReceiptRow, CompactTurnRow, FocusEventRow, LabLabel, LabStore, MAX_LAB_LABELS,
+    PerceiveDecisionRow, WakeCounts, WakeReceiptRow,
 };
 pub use links::{Link, LinkStore};
 pub use log_lines::LogStore;
@@ -150,6 +151,7 @@ pub use tasks::{
     TrackedSessionCreated, TrackedSessionTask,
 };
 pub use threads::{Recorded, ThreadStore};
+pub use turn_usage::{TurnUsageRow, TurnUsageStore};
 pub use url::{DatabaseUrl, InvalidDatabaseUrl};
 pub use workers::{Agent, AgentSeen, StreamPlace, WorkerStore, WorkingUnit};
 
@@ -514,6 +516,12 @@ impl Database {
     #[must_use]
     pub fn room_context(&self) -> RoomContextStore {
         RoomContextStore::new(self.conn.clone())
+    }
+
+    /// What each finished turn cost in tokens (`room_turn_usage`).
+    #[must_use]
+    pub fn turn_usage(&self) -> TurnUsageStore {
+        TurnUsageStore::new(self.conn.clone())
     }
 
     /// Sideways links (`room_links`).

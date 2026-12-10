@@ -244,6 +244,7 @@ async fn the_session_is_kept_between_turns_and_resumed_after_a_restart() {
         from_owner: true,
         interrupt: tokio_util::sync::CancellationToken::new(),
         agent_token: None,
+        fresh_session: false,
     };
     let answer = emberhut_server::services::talk::Assistant::respond(
         &restarted,

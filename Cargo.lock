@@ -813,6 +813,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
+name = "bunyan-compact"
+version = "0.1.0"
+source = "git+https://github.com/aboudzein/bunyan?rev=ae536448c91bfb10a0c414143611bb63700a85a5#ae536448c91bfb10a0c414143611bb63700a85a5"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "bunyan-focus"
 version = "0.1.0"
 source = "git+https://github.com/aboudzein/bunyan?rev=ae536448c91bfb10a0c414143611bb63700a85a5#ae536448c91bfb10a0c414143611bb63700a85a5"
@@ -1770,6 +1779,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "emberhut-plugin-compact"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bunyan-compact",
+ "emberhut-api",
+ "emberhut-core",
+ "emberhut-plugin-sdk",
+ "futures-util",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
 name = "emberhut-plugin-dark"
 version = "0.1.0"
 dependencies = [
@@ -2053,6 +2081,7 @@ dependencies = [
  "emberhut-identity",
  "emberhut-plugin-beliefs",
  "emberhut-plugin-briefings",
+ "emberhut-plugin-compact",
  "emberhut-plugin-dark",
  "emberhut-plugin-focus",
  "emberhut-plugin-health",

@@ -52,6 +52,11 @@ pub struct ClaudeStepUsage {
     pub cache_read_tokens: u64,
     /// Input tokens written to prompt cache.
     pub cache_write_tokens: u64,
+    /// The part of `cache_write_tokens` written with the one-hour lifetime
+    /// (`cache_creation.ephemeral_1h_input_tokens`).
+    pub cache_write_1h_tokens: u64,
+    /// Output tokens.
+    pub output_tokens: u64,
     /// Model name reported on the message, when present.
     pub model: Option<String>,
 }
@@ -447,10 +452,17 @@ fn parse_usage(value: &Value, model: Option<String>) -> Option<ClaudeStepUsage> 
         return None;
     }
     let n = |k: &str| map.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let cache_write_1h_tokens = map
+        .get("cache_creation")
+        .and_then(|c| c.get("ephemeral_1h_input_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     Some(ClaudeStepUsage {
         input_tokens: n("input_tokens"),
         cache_read_tokens: n("cache_read_input_tokens"),
         cache_write_tokens: n("cache_creation_input_tokens"),
+        cache_write_1h_tokens,
+        output_tokens: n("output_tokens"),
         model,
     })
 }

@@ -35,10 +35,10 @@ pub use grounding::{
     GroundingSource, Speaker,
 };
 pub use hooks::{
-    AfterTurnHook, BeforeTurnContextHook, ContextFrame, HookRegistrar, HookRegistrations,
-    OnSignalEventHook, OnTaskEventHook, SignalEvent, SignalUrgency, TaskLifecycleEvent,
-    TaskLifecycleKind, TurnCompletedEvent, TurnContextInput, TurnOutcome, WakeGateAction,
-    WakeGateEvent, WakeGateHook, WakeGateInput, WakePostedEvent,
+    AfterTurnHook, BeforeTurnCompactHook, BeforeTurnContextHook, ContextFrame, HookRegistrar,
+    HookRegistrations, OnSignalEventHook, OnTaskEventHook, SessionCompactAction, SignalEvent,
+    SignalUrgency, TaskLifecycleEvent, TaskLifecycleKind, TurnCompletedEvent, TurnContextInput,
+    TurnOutcome, WakeGateAction, WakeGateEvent, WakeGateHook, WakeGateInput, WakePostedEvent,
 };
 pub use manifest::{
     Capability, HookKind, MAX_PLUGIN_ID_LEN, MigrationMeta, PluginHealth, PluginHealthStatus,

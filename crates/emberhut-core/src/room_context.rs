@@ -35,6 +35,69 @@ pub struct RoomContextSnapshot {
     pub updated_at: Timestamp,
 }
 
+/// What one finished turn cost in tokens, summed over every model call in it.
+///
+/// One row of `room_turn_usage`: the before-and-after record for context compaction (tokens
+/// per turn, cache hit rate).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnUsage {
+    /// The room the turn ran in.
+    pub room: RoomId,
+    /// The agent session the turn ran in, when known.
+    pub session_id: Option<String>,
+    /// When the turn ended.
+    pub at: Timestamp,
+    /// Input tokens read at the full price (not from the cache, not written to it).
+    pub input_tokens: u64,
+    /// Input tokens read from the prompt cache.
+    pub cache_read_tokens: u64,
+    /// Input tokens written to the prompt cache (any lifetime).
+    pub cache_write_tokens: u64,
+    /// The part of `cache_write_tokens` written with the one-hour lifetime.
+    pub cache_write_1h_tokens: u64,
+    /// Output tokens.
+    pub output_tokens: u64,
+    /// Model calls in the turn (the CLI's `num_turns`).
+    pub api_calls: u32,
+    /// Context occupied after the turn's last model call.
+    pub context_tokens: u64,
+    /// The model, when known.
+    pub model: Option<String>,
+    /// The agent compacted its own transcript during the turn.
+    pub compacted: bool,
+    /// The turn started a new session instead of resuming one.
+    pub fresh_session: bool,
+    /// Estimated tokens of each tool result the session itself read (not a helper agent's).
+    pub tool_outputs: Vec<u32>,
+}
+
+impl TurnUsage {
+    /// Every input token the turn sent: full price, cache reads and cache writes.
+    #[must_use]
+    pub const fn prompt_tokens(&self) -> u64 {
+        self.input_tokens
+            .saturating_add(self.cache_read_tokens)
+            .saturating_add(self.cache_write_tokens)
+    }
+
+    /// The share of input tokens served from the cache, or `None` for a turn that sent none.
+    #[must_use]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "token counts stay far below 2^52; a ratio needs no more precision"
+    )]
+    pub fn cache_hit_rate(&self) -> Option<f64> {
+        let total = self.prompt_tokens();
+        (total > 0).then(|| self.cache_read_tokens as f64 / total as f64)
+    }
+
+    /// Sum of [`Self::tool_outputs`].
+    #[must_use]
+    pub fn tool_output_tokens(&self) -> u64 {
+        self.tool_outputs.iter().map(|&t| u64::from(t)).sum()
+    }
+}
+
 /// Computes the rounded percentage (`0..=100`) of `max_tokens` occupied by `used_tokens`.
 #[must_use]
 pub fn percent_of(used_tokens: u64, max_tokens: u64) -> u8 {

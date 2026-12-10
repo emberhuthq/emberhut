@@ -349,6 +349,20 @@ struct Ran {
     elsewhere: bool,
 }
 
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum TurnSessionMode {
+    #[default]
+    Resumed,
+    Fresh,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum TurnCompactionState {
+    #[default]
+    Uncompacted,
+    Compacted,
+}
+
 #[derive(Default)]
 struct TurnProgress {
     interrupted: bool,
@@ -357,6 +371,14 @@ struct TurnProgress {
     limit: Option<LimitHit>,
     saw_step_usage: bool,
     last_step_model: Option<String>,
+    /// Context occupied after the session's own last model call.
+    last_context: u64,
+    /// Whether the CLI compacted its transcript during the turn.
+    compaction: TurnCompactionState,
+    /// Whether the turn started a new session rather than resuming the kept one.
+    session_mode: TurnSessionMode,
+    /// Estimated tokens of each tool result the session itself read.
+    tool_outputs: Vec<u32>,
 }
 
 /// How a turn's reading ended.
@@ -772,6 +794,13 @@ impl ClaudeAssistant {
         };
         self.close_idle_but(Some(room));
         let mut kept = self.kept(room).await?;
+        if turn.fresh_session {
+            self.state().open.remove(&room);
+            if kept.id.take().is_some() {
+                self.settings.set(&kept_key(room), &kept).await?;
+            }
+            self.clear_room_context(room).await;
+        }
         let chosen = self.chosen(room);
         let runtime = crate::services::picker::room_runtime(
             &self.settings,
@@ -1416,7 +1445,14 @@ Rooms: you are in {}{}.",
         }
         let room = turn.room;
         let mut activity = Activity::new(status.clone()).suppress_no_reply(!turn.from_owner);
-        let mut progress = TurnProgress::default();
+        let mut progress = TurnProgress {
+            session_mode: if turn.fresh_session {
+                TurnSessionMode::Fresh
+            } else {
+                TurnSessionMode::Resumed
+            },
+            ..TurnProgress::default()
+        };
         loop {
             let next = tokio::select! {
                 biased;
@@ -1438,36 +1474,6 @@ Rooms: you are in {}{}.",
             let said = Said::read(&next);
             show(&mut activity, &said);
             match said {
-                Said::Init { session_id, model } => {
-                    self.handle_init(room, session, kept, session_id, model)
-                        .await?;
-                }
-                Said::Compacted { post_tokens } => {
-                    progress.saw_step_usage = false;
-                    self.handle_compacted(
-                        room,
-                        session,
-                        post_tokens,
-                        progress.last_step_model.as_deref(),
-                    )
-                    .await;
-                }
-                Said::Assistant { .. } => {
-                    self.handle_assistant_said(room, session, &mut progress, said)
-                        .await;
-                }
-                Said::RateLimit {
-                    rejected: true,
-                    kind,
-                    resets_at,
-                } => {
-                    progress.limit = Some(LimitHit::rejected(kind.as_deref(), resets_at));
-                }
-                Said::ControlRequest { id, subtype } => {
-                    if !session.pipes.send(stream::unsupported(&id, &subtype)) {
-                        tracing::debug!(%room, "the session ended before its request was answered");
-                    }
-                }
                 Said::Result {
                     subtype,
                     is_error,
@@ -1486,6 +1492,8 @@ Rooms: you are in {}{}.",
                         num_turns,
                     )
                     .await;
+                    self.record_turn(room, session, kept, &progress, usage.as_ref(), num_turns)
+                        .await;
                     let text = if text.is_empty() && subtype == "success" {
                         std::mem::take(&mut progress.last_words)
                     } else {
@@ -1494,12 +1502,72 @@ Rooms: you are in {}{}.",
                     activity.finish();
                     return self.finish_turn(room, session, progress, is_error, text);
                 }
-                said @ (Said::TaskStarted { .. }
-                | Said::BackgroundTasks { .. }
-                | Said::TaskEnded { .. }) => self.background(room, said).await,
-                _ => {}
+                other => {
+                    self.handle_turn_step(room, session, kept, &mut progress, other)
+                        .await?;
+                }
             }
         }
+    }
+
+    async fn handle_turn_step(
+        &self,
+        room: RoomId,
+        session: &mut Session,
+        kept: &mut KeptSession,
+        progress: &mut TurnProgress,
+        said: Said,
+    ) -> Result<(), ClaudeError> {
+        match said {
+            Said::Init { session_id, model } => {
+                if !session_id.is_empty() && kept.id.as_deref() != Some(session_id.as_str()) {
+                    progress.session_mode = TurnSessionMode::Fresh;
+                }
+                self.handle_init(room, session, kept, session_id, model)
+                    .await?;
+            }
+            Said::Compacted { post_tokens } => {
+                progress.saw_step_usage = false;
+                progress.compaction = TurnCompactionState::Compacted;
+                self.handle_compacted(
+                    room,
+                    session,
+                    post_tokens,
+                    progress.last_step_model.as_deref(),
+                )
+                .await;
+            }
+            Said::Assistant { .. } => {
+                self.handle_assistant_said(room, session, progress, said)
+                    .await;
+            }
+            Said::RateLimit {
+                rejected: true,
+                kind,
+                resets_at,
+            } => {
+                progress.limit = Some(LimitHit::rejected(kind.as_deref(), resets_at));
+            }
+            Said::ControlRequest { id, subtype } => {
+                if !session.pipes.send(stream::unsupported(&id, &subtype)) {
+                    tracing::debug!(%room, "the session ended before its request was answered");
+                }
+            }
+            said @ (Said::TaskStarted { .. }
+            | Said::BackgroundTasks { .. }
+            | Said::TaskEnded { .. }) => self.background(room, said).await,
+            Said::ToolResults {
+                outcomes,
+                nested: false,
+                ..
+            } => {
+                progress
+                    .tool_outputs
+                    .extend(outcomes.iter().map(tool_output_tokens));
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     async fn handle_assistant_said(
@@ -1532,6 +1600,7 @@ Rooms: you are in {}{}.",
             && step_usage.occupied_tokens() > 0
         {
             progress.saw_step_usage = true;
+            progress.last_context = step_usage.occupied_tokens();
             progress.last_step_model = self.record_step_usage(room, &step_usage, session).await;
         }
     }
@@ -1707,6 +1776,52 @@ Rooms: you are in {}{}.",
             .await
         {
             tracing::warn!(%room, %error, "failed persisting Claude result fallback usage");
+        }
+    }
+
+    /// Keeps what the finished turn cost: the result's usage, summed over every model call.
+    async fn record_turn(
+        &self,
+        room: RoomId,
+        session: &Session,
+        kept: &KeptSession,
+        progress: &TurnProgress,
+        usage: Option<&ClaudeStepUsage>,
+        num_turns: Option<u64>,
+    ) {
+        let (Some(service), Some(usage)) = (self.room_context.get(), usage) else {
+            return;
+        };
+        let calls = num_turns.unwrap_or(1);
+        let context_tokens = if progress.last_context > 0 {
+            progress.last_context
+        } else if calls <= 1 {
+            usage.occupied_tokens()
+        } else {
+            0
+        };
+        let turn = emberhut_core::room_context::TurnUsage {
+            room,
+            session_id: kept.id.clone(),
+            at: self.clock.now(),
+            input_tokens: usage.input_tokens,
+            cache_read_tokens: usage.cache_read_tokens,
+            cache_write_tokens: usage.cache_write_tokens,
+            cache_write_1h_tokens: usage.cache_write_1h_tokens,
+            output_tokens: usage.output_tokens,
+            api_calls: u32::try_from(calls).unwrap_or(u32::MAX),
+            context_tokens,
+            model: usage
+                .model
+                .clone()
+                .or_else(|| progress.last_step_model.clone())
+                .or_else(|| session.model.clone()),
+            compacted: progress.compaction == TurnCompactionState::Compacted,
+            fresh_session: progress.session_mode == TurnSessionMode::Fresh,
+            tool_outputs: progress.tool_outputs.clone(),
+        };
+        if let Err(error) = service.record_turn(turn).await {
+            tracing::warn!(%room, %error, "failed keeping the turn's token counts");
         }
     }
 
@@ -2296,6 +2411,15 @@ fn start_tool_call(
         activity.subagent_started(id, role, model);
     }
     activity.call_started_with(id, line, kind, step_detail);
+}
+
+/// Estimated tokens of one tool result (about four characters a token, at least one).
+fn tool_output_tokens(outcome: &ToolOutcomeRecord) -> u32 {
+    let chars = outcome
+        .output
+        .as_deref()
+        .map_or(0, |text| text.chars().count());
+    u32::try_from(chars.div_ceil(4).max(1)).unwrap_or(u32::MAX)
 }
 
 /// The first sentence of `text` (up to 90 characters, ending in `.`, `!`, `?` or `…`), or its

@@ -16429,6 +16429,216 @@
           }
         ]
       }
+    },
+    "/api/plugins/compact/summary": {
+      "get": {
+        "tags": [
+          "compact-plugin"
+        ],
+        "summary": "Compact plugin settings, shadow-gate status, and the last week's tokens per turn and cache hit rate.",
+        "operationId": "get_summary",
+        "responses": {
+          "200": {
+            "description": "Settings, shadow gate readiness, and the last seven days' numbers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/compact/config": {
+      "post": {
+        "tags": [
+          "compact-plugin"
+        ],
+        "summary": "Change the mode (off, shadow, active) or the scoring settings.",
+        "operationId": "post_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompactConfigUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The settings now in effect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A value is out of range or blocked by the 1-week shadow gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/compact/stats": {
+      "get": {
+        "tags": [
+          "compact-plugin"
+        ],
+        "summary": "Tokens per turn and cache hit rate over a window: all turns, shadow (\"before\") and active\n(\"after\"), with what the shadow receipts predict acting would save.",
+        "operationId": "get_stats",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Days back from now (1-90, default 7).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most rows (1-1,000, default 200; receipts only).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The window's numbers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactStats"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/compact/receipts": {
+      "get": {
+        "tags": [
+          "compact-plugin"
+        ],
+        "summary": "Scored turns with their receipts (the numbers and facts behind each decision), newest first.",
+        "operationId": "get_receipts",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Days back from now (1-90, default 7).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most rows (1-1,000, default 200; receipts only).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The receipts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactReceiptsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -21586,6 +21796,307 @@
               "null"
             ],
             "description": "A question it waits on the person to answer."
+          }
+        }
+      },
+      "CompactConfigUpdate": {
+        "type": "object",
+        "description": "A partial settings change (absent fields stay).",
+        "properties": {
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CompactMode",
+                "description": "Off, shadow or active."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forceActive": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Override the 1-week shadow gate check when enabling `active` mode."
+          },
+          "observationWindowTurns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Tool results older than this many turns are maskable (1-200).",
+            "minimum": 0
+          },
+          "minMaskTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Tool results smaller than this are never masked.",
+            "minimum": 0
+          },
+          "checkpointTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The checkpoint a fresh session starts from, in tokens (500-200,000).",
+            "minimum": 0
+          },
+          "defaultRemainingTurns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Turns assumed left before the room shows its own (1-1,000).",
+            "minimum": 0
+          },
+          "hardTokenLimit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Context size past which a reset is named whatever the cost.",
+            "minimum": 0
+          },
+          "minNetSavingUsd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The least predicted saving that counts as positive (USD, 0 or more)."
+          }
+        }
+      },
+      "CompactMode": {
+        "type": "string",
+        "description": "How the plugin acts.",
+        "enum": [
+          "off",
+          "shadow",
+          "active"
+        ]
+      },
+      "CompactReceipt": {
+        "type": "object",
+        "description": "A scored turn's receipt.",
+        "required": [
+          "decision",
+          "acted",
+          "summary",
+          "anomaly",
+          "numbers",
+          "facts"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "description": "`fire` (the named action pays) or `hold`."
+          },
+          "acted": {
+            "type": "boolean",
+            "description": "Whether this plugin actually started a fresh session from a checkpoint (`active` mode only)."
+          },
+          "summary": {
+            "type": "string",
+            "description": "One line on what it found."
+          },
+          "anomaly": {
+            "type": "boolean",
+            "description": "Worth a look: it fired, or the cache did not do what it predicted."
+          },
+          "numbers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptNumber"
+            },
+            "description": "The numbers, in reading order."
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptFact"
+            },
+            "description": "The facts."
+          }
+        }
+      },
+      "CompactReceiptView": {
+        "type": "object",
+        "description": "One kept turn's receipt, as listed.",
+        "required": [
+          "id",
+          "roomId",
+          "at",
+          "turnIndex",
+          "mode",
+          "receipt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`compact:<room>:<message>` (or `compact:<room>:row-<id>` without a message)."
+          },
+          "roomId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The room."
+          },
+          "messageId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The message that started the turn."
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the turn ended (epoch seconds)."
+          },
+          "turnIndex": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its place in the session.",
+            "minimum": 0
+          },
+          "mode": {
+            "type": "string",
+            "description": "The mode it ran under."
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/CompactReceipt",
+            "description": "The receipt."
+          }
+        }
+      },
+      "CompactReceiptsResponse": {
+        "type": "object",
+        "description": "Scored turns, newest first.",
+        "required": [
+          "receipts"
+        ],
+        "properties": {
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompactReceiptView"
+            },
+            "description": "The receipts."
+          }
+        }
+      },
+      "CompactSettings": {
+        "type": "object",
+        "description": "The plugin's settings.",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/CompactMode",
+            "description": "Off, shadow (default) or active.",
+            "default": "shadow"
+          },
+          "observationWindowTurns": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tool results older than this many turns are maskable.",
+            "default": 10,
+            "minimum": 0
+          },
+          "minMaskTokens": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tool results smaller than this are never masked.",
+            "default": 200,
+            "minimum": 0
+          },
+          "checkpointTokens": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The checkpoint a fresh session starts from, in tokens.",
+            "default": 8000,
+            "minimum": 0
+          },
+          "defaultRemainingTurns": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Turns assumed left in a session before the room shows its own session lengths.",
+            "default": 6,
+            "minimum": 0
+          },
+          "hardTokenLimit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Context size past which bunyan names a cold reset whatever the cost (context rot).",
+            "default": 96000,
+            "minimum": 0
+          },
+          "minNetSavingUsd": {
+            "type": "number",
+            "format": "double",
+            "description": "The least predicted saving (USD at API prices) that counts as positive.",
+            "default": 0.0
+          }
+        }
+      },
+      "CompactStats": {
+        "type": "object",
+        "description": "The window's numbers: all turns, and split by the mode they ran under.",
+        "required": [
+          "days",
+          "all",
+          "shadow",
+          "active"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The window, in days.",
+            "minimum": 0
+          },
+          "all": {
+            "$ref": "#/components/schemas/TurnStats",
+            "description": "Every turn in the window."
+          },
+          "shadow": {
+            "$ref": "#/components/schemas/TurnStats",
+            "description": "Turns scored in shadow mode: the \"before\"."
+          },
+          "active": {
+            "$ref": "#/components/schemas/TurnStats",
+            "description": "Turns run in active mode: the \"after\"."
+          }
+        }
+      },
+      "CompactSummary": {
+        "type": "object",
+        "description": "The plugin's summary.",
+        "required": [
+          "settings",
+          "shadowGate",
+          "week"
+        ],
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/CompactSettings",
+            "description": "The settings."
+          },
+          "shadowGate": {
+            "$ref": "#/components/schemas/ShadowGateStatus",
+            "description": "Readiness of the 1-week shadow gate required before `active` mode opens by default."
+          },
+          "week": {
+            "$ref": "#/components/schemas/CompactStats",
+            "description": "The last seven days."
           }
         }
       },
@@ -28707,6 +29218,73 @@
           }
         }
       },
+      "LabCompactScore": {
+        "type": "object",
+        "description": "Context compaction (`bunyan-compact`) in the window, including before/after metrics by mode.",
+        "properties": {
+          "turns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Turns recorded by `emberhut-plugin-compact`.",
+            "minimum": 0
+          },
+          "scored": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scored turns carrying a trigger receipt.",
+            "minimum": 0
+          },
+          "fired": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scored turns whose predicted net saving triggered (`fire`).",
+            "minimum": 0
+          },
+          "acted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Turns where active compaction reset the session from a checkpoint.",
+            "minimum": 0
+          },
+          "predictedSavingUsd": {
+            "type": "number",
+            "format": "double",
+            "description": "Total positive predicted net savings across fired turns (USD)."
+          },
+          "shadowTokensPerTurn": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Mean prompt tokens per turn in `shadow` mode (before active compaction)."
+          },
+          "shadowCacheHitRate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Mean cache hit rate in `shadow` mode (before active compaction)."
+          },
+          "activeTokensPerTurn": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Mean prompt tokens per turn in `active` mode (after active compaction)."
+          },
+          "activeCacheHitRate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Mean cache hit rate in `active` mode (after active compaction)."
+          }
+        }
+      },
       "LabDecisionCounts": {
         "type": "object",
         "description": "Counts of each decision, before or after a replay.",
@@ -29412,6 +29990,10 @@
             "$ref": "#/components/schemas/LabWakeScore",
             "description": "Wakes."
           },
+          "compact": {
+            "$ref": "#/components/schemas/LabCompactScore",
+            "description": "Context compaction (`bunyan-compact`)."
+          },
           "labels": {
             "$ref": "#/components/schemas/LabLabelScore",
             "description": "The owner's labels."
@@ -29447,7 +30029,7 @@
           },
           "live": {
             "type": "boolean",
-            "description": "Whether the stage keeps receipts yet (`ground` and `compact` come later)."
+            "description": "Whether the stage keeps receipts yet (`ground` comes later)."
           }
         }
       },
@@ -36393,6 +36975,51 @@
           "rounded"
         ]
       },
+      "ReceiptFact": {
+        "type": "object",
+        "description": "One named fact.",
+        "required": [
+          "key",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Its key."
+          },
+          "value": {
+            "type": "string",
+            "description": "Its value."
+          }
+        }
+      },
+      "ReceiptNumber": {
+        "type": "object",
+        "description": "One named number, with the cutoff it was compared to, if any.",
+        "required": [
+          "key",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Its key."
+          },
+          "value": {
+            "type": "number",
+            "format": "double",
+            "description": "Its value."
+          },
+          "threshold": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The cutoff it was compared to, if one."
+          }
+        }
+      },
       "ReceiptView": {
         "type": "object",
         "description": "What became of one ask.",
@@ -39774,6 +40401,66 @@
           "error"
         ]
       },
+      "ShadowGateStatus": {
+        "type": "object",
+        "description": "Readiness of the 1-week shadow gate before enabling `active` mode.",
+        "required": [
+          "ready",
+          "daysObserved",
+          "requiredDays",
+          "scoredTurns",
+          "minScoredTurns",
+          "cacheSurpriseRate",
+          "maxCacheSurpriseRate",
+          "reasons"
+        ],
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "description": "`true` once the 1-week, minimum-sample, and cache-accuracy checks all pass."
+          },
+          "daysObserved": {
+            "type": "number",
+            "format": "double",
+            "description": "Span between oldest and newest shadow turn in days."
+          },
+          "requiredDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minimum days required (`7`).",
+            "minimum": 0
+          },
+          "scoredTurns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scored shadow turns observed.",
+            "minimum": 0
+          },
+          "minScoredTurns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Minimum scored shadow turns required (`20`).",
+            "minimum": 0
+          },
+          "cacheSurpriseRate": {
+            "type": "number",
+            "format": "double",
+            "description": "Share of scored shadow turns whose cache warmth differed from prediction."
+          },
+          "maxCacheSurpriseRate": {
+            "type": "number",
+            "format": "double",
+            "description": "Maximum allowed cache surprise rate (`0.15`)."
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Reasons the gate has not passed yet (empty when [`Self::ready`] is `true`)."
+          }
+        }
+      },
       "SharedMcp": {
         "type": "object",
         "description": "`GET /api/runner/mcp`: the MCP servers the runners' sessions get too, as the server's\noperator listed them (`{ name: { type, url, headers, ... } }`).",
@@ -43018,6 +43705,105 @@
               "$ref": "#/components/schemas/TrustedRequester"
             },
             "description": "The trusted requesters."
+          }
+        }
+      },
+      "TurnStats": {
+        "type": "object",
+        "description": "One group of turns' numbers.",
+        "required": [
+          "turns",
+          "promptTokensPerTurn",
+          "outputTokensPerTurn",
+          "callsPerTurn",
+          "contextTokensPerTurn",
+          "cacheHitRate",
+          "agentCompactions",
+          "freshSessions",
+          "scored",
+          "fired",
+          "acted",
+          "predictedSavingUsd",
+          "predictedTokensSavedPerTurn",
+          "cacheSurprises"
+        ],
+        "properties": {
+          "turns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Turns in the group.",
+            "minimum": 0
+          },
+          "promptTokensPerTurn": {
+            "type": "number",
+            "format": "double",
+            "description": "Mean input tokens sent per turn (full price + cache reads + cache writes)."
+          },
+          "outputTokensPerTurn": {
+            "type": "number",
+            "format": "double",
+            "description": "Mean output tokens per turn."
+          },
+          "callsPerTurn": {
+            "type": "number",
+            "format": "double",
+            "description": "Mean model calls per turn."
+          },
+          "contextTokensPerTurn": {
+            "type": "number",
+            "format": "double",
+            "description": "Mean context after a turn."
+          },
+          "cacheHitRate": {
+            "type": "number",
+            "format": "double",
+            "description": "Cache reads over all input tokens sent (`read / (input + read + write)`)."
+          },
+          "agentCompactions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Turns the agent compacted its own transcript in.",
+            "minimum": 0
+          },
+          "freshSessions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Turns that started a new session.",
+            "minimum": 0
+          },
+          "scored": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scored turns.",
+            "minimum": 0
+          },
+          "fired": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scored turns that fired (the named action predicted a positive saving).",
+            "minimum": 0
+          },
+          "acted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scored turns where the plugin actively reset the session from a checkpoint.",
+            "minimum": 0
+          },
+          "predictedSavingUsd": {
+            "type": "number",
+            "format": "double",
+            "description": "Sum of the fired turns' predicted savings (USD at API prices)."
+          },
+          "predictedTokensSavedPerTurn": {
+            "type": "number",
+            "format": "double",
+            "description": "Mean context tokens per turn the fired actions would not resend."
+          },
+          "cacheSurprises": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Fired turns whose receipt saw the cache do other than predicted.",
+            "minimum": 0
           }
         }
       },

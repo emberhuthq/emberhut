@@ -1,12 +1,15 @@
 //! Per-room conversation context window usage service, SQLite persistence, live SSE
 //! notifications, and synced visibility preference (`showContextIndicator`).
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use emberhut_api::room_context::{RoomContextEvent, RoomContextUsage};
-use emberhut_core::room_context::{RoomContextSnapshot, fallback_context_window, percent_of};
+use emberhut_core::room_context::{
+    RoomContextSnapshot, TurnUsage, fallback_context_window, percent_of,
+};
 use emberhut_core::{Clock, RoomId};
-use emberhut_db::{DbError, RoomContextStore, SettingKey, SettingStore};
+use emberhut_db::{DbError, RoomContextStore, SettingKey, SettingStore, TurnUsageStore};
 use tokio::sync::broadcast;
 
 use crate::convert::{room_to_api, timestamp_to_api};
@@ -69,6 +72,9 @@ pub struct ContextInput {
     pub estimated: bool,
 }
 
+/// How long finished turns' token counts are kept (`room_turn_usage`).
+pub const TURN_USAGE_KEEP_DAYS: i64 = 90;
+
 /// Persists per-room conversation context usage and broadcasts live `room_context` SSE updates.
 #[derive(Clone, Debug)]
 pub struct RoomContextService {
@@ -77,6 +83,11 @@ pub struct RoomContextService {
     live: LiveHub,
     clock: Arc<dyn Clock>,
     events: RoomContextEvents,
+    turns: Option<TurnUsageStore>,
+    /// Each room's last finished turn, until the after-turn hook takes it.
+    last_turn: Arc<Mutex<HashMap<RoomId, TurnUsage>>>,
+    /// When old turns were last pruned (epoch seconds).
+    pruned_at: Arc<Mutex<i64>>,
 }
 
 impl RoomContextService {
@@ -94,7 +105,67 @@ impl RoomContextService {
             live,
             clock,
             events: RoomContextEvents::default(),
+            turns: None,
+            last_turn: Arc::default(),
+            pruned_at: Arc::default(),
         }
+    }
+
+    /// Keeps every finished turn's token counts in `turns` (`room_turn_usage`).
+    #[must_use]
+    pub fn with_turn_log(mut self, turns: TurnUsageStore) -> Self {
+        self.turns = Some(turns);
+        self
+    }
+
+    /// Keeps one finished turn's token counts, and holds it for [`Self::take_turn`]. Turns
+    /// older than [`TURN_USAGE_KEEP_DAYS`] are pruned at most once a day.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when writing SQLite fails (the turn is still held for the hook).
+    pub async fn record_turn(&self, turn: TurnUsage) -> Result<(), DbError> {
+        let room = turn.room;
+        let kept = match &self.turns {
+            Some(turns) => turns.insert(&turn).await,
+            None => Ok(()),
+        };
+        self.last_turn
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(room, turn);
+        kept?;
+        self.prune_if_due().await
+    }
+
+    /// Takes `room`'s last finished turn, if one is held (the after-turn hook's copy).
+    #[must_use]
+    pub fn take_turn(&self, room: RoomId) -> Option<TurnUsage> {
+        self.last_turn
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&room)
+    }
+
+    async fn prune_if_due(&self) -> Result<(), DbError> {
+        let Some(turns) = &self.turns else {
+            return Ok(());
+        };
+        let now = self.clock.now();
+        {
+            let mut pruned_at = self
+                .pruned_at
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if now.as_second() - *pruned_at < 86_400 {
+                return Ok(());
+            }
+            *pruned_at = now.as_second();
+        }
+        let cutoff = now
+            .checked_sub(jiff::SignedDuration::from_hours(24 * TURN_USAGE_KEEP_DAYS))
+            .unwrap_or(now);
+        turns.prune_before(cutoff).await.map(drop)
     }
 
     /// Broadcast channel for live SSE `room_context` events.

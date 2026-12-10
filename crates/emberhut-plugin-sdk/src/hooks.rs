@@ -79,6 +79,8 @@ pub struct TurnCompletedEvent {
     pub tool_count: u32,
     /// Timestamp when the turn settled.
     pub completed_at: Timestamp,
+    /// What the turn cost in tokens, when the engine reported it.
+    pub usage: Option<emberhut_core::room_context::TurnUsage>,
 }
 
 /// Task lifecycle mutation kind dispatched strictly after database commit.
@@ -272,6 +274,31 @@ pub trait WakeGateHook: Send + Sync + fmt::Debug + 'static {
     ) -> BoxFuture<'a, Result<(), PluginError>>;
 }
 
+/// Decision returned by a built-in `before_turn_compact` hook.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SessionCompactAction {
+    /// Keep resuming the current session (off, shadow, or trigger held).
+    Keep,
+    /// Start a fresh session for this turn seeded with a compiled structured checkpoint.
+    FreshSession {
+        /// Structured Markdown checkpoint compiled from raw room history.
+        checkpoint: String,
+    },
+}
+
+/// Pre-turn compaction hook (`before_turn_compact`): built-in plugins only.
+///
+/// The kernel calls it before dispatching a turn with a short timeout and fails open to
+/// [`SessionCompactAction::Keep`] on any error, panic, or timeout.
+pub trait BeforeTurnCompactHook: Send + Sync + fmt::Debug + 'static {
+    /// Evaluates whether the upcoming turn in `input.room` should keep its session or start a
+    /// fresh session from a compiled checkpoint.
+    fn before_turn_compact<'a>(
+        &'a self,
+        input: &'a TurnContextInput,
+    ) -> BoxFuture<'a, Result<SessionCompactAction, PluginError>>;
+}
+
 /// Collected hook registrations validated against one plugin's manifest.
 #[derive(Debug, Default)]
 pub struct HookRegistrations {
@@ -285,6 +312,8 @@ pub struct HookRegistrations {
     pub on_signal_event: Vec<Arc<dyn OnSignalEventHook>>,
     /// Registered `wake_gate` handlers.
     pub wake_gate: Vec<Arc<dyn WakeGateHook>>,
+    /// Registered `before_turn_compact` handlers.
+    pub before_turn_compact: Vec<Arc<dyn BeforeTurnCompactHook>>,
 }
 
 /// Capability- and manifest-checked registrar passed to [`crate::plugin::EmberhutPlugin::register_hooks`].
@@ -380,6 +409,21 @@ impl<'a> HookRegistrar<'a> {
     pub fn on_wake_gate(&mut self, hook: Arc<dyn WakeGateHook>) -> Result<(), PluginError> {
         self.require(HookKind::WakeGate, Capability::GateWakes)?;
         self.registrations.wake_gate.push(hook);
+        Ok(())
+    }
+
+    /// Registers a `before_turn_compact` hook (requires [`HookKind::BeforeTurnCompact`] and
+    /// [`Capability::CompactSessions`]).
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError::HookNotDeclared`] or [`PluginError::CapabilityDenied`].
+    pub fn on_before_turn_compact(
+        &mut self,
+        hook: Arc<dyn BeforeTurnCompactHook>,
+    ) -> Result<(), PluginError> {
+        self.require(HookKind::BeforeTurnCompact, Capability::CompactSessions)?;
+        self.registrations.before_turn_compact.push(hook);
         Ok(())
     }
 

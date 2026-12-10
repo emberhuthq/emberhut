@@ -23,6 +23,7 @@ async fn seed(app: &TestApp) {
     seed_perceive(&db, now).await;
     seed_focus(&db, now).await;
     seed_beliefs(&db, now).await;
+    seed_compact(&db, now).await;
     db.log()
         .add(
             emberhut_server::services::talk::QUIET_TURN_LINE,
@@ -142,6 +143,125 @@ async fn seed_beliefs(db: &emberhut_db::Database, now: i64) {
     }
 }
 
+fn compact_seed_receipt(
+    decision: &str,
+    acted: bool,
+    summary: &str,
+    numbers: &Value,
+    action: &str,
+    shadow: bool,
+) -> Value {
+    json!({
+        "decision": decision,
+        "acted": acted,
+        "summary": summary,
+        "anomaly": decision == "fire",
+        "numbers": numbers,
+        "facts": [
+            {"key": "action", "value": action},
+            {"key": "shadow", "value": if shadow { "true" } else { "false" }},
+            {"key": "acted", "value": if acted { "true" } else { "false" }},
+        ]
+    })
+}
+
+async fn seed_compact(db: &emberhut_db::Database, now: i64) {
+    let compact = db.plugin_store("compact").unwrap();
+    let rows = [
+        (
+            901_i64,
+            "shadow",
+            (100_i64, 900_i64, 9_000_i64, 0_i64),
+            ("fire", "cold_reset_checkpoint", 0.45_f64, false),
+            compact_seed_receipt(
+                "fire",
+                false,
+                "Would start fresh from a checkpoint: 10k -> 3k tokens, saving $0.450 over 6 turns",
+                &json!([
+                    {"key": "tokens_before", "value": 10_000.0},
+                    {"key": "tokens_after", "value": 3_000.0},
+                    {"key": "net_saving_usd", "value": 0.45, "threshold": 0.0}
+                ]),
+                "cold_reset_checkpoint",
+                true,
+            ),
+            35_i64,
+        ),
+        (
+            902_i64,
+            "shadow",
+            (50_i64, 8_950_i64, 1_000_i64, 0_i64),
+            ("hold", "resume_warm", -0.05_f64, false),
+            compact_seed_receipt(
+                "hold",
+                false,
+                "Resume: 10k tokens, cache warm",
+                &json!([
+                    {"key": "tokens_before", "value": 10_000.0},
+                    {"key": "net_saving_usd", "value": -0.05, "threshold": 0.0}
+                ]),
+                "resume_warm",
+                true,
+            ),
+            45_i64,
+        ),
+        (
+            903_i64,
+            "active",
+            (40_i64, 4_560_i64, 400_i64, 1_i64),
+            ("fire", "cold_reset_checkpoint", 0.25_f64, true),
+            compact_seed_receipt(
+                "fire",
+                true,
+                "Started fresh from a checkpoint: 15k -> 5k tokens, predicted saving $0.250 over 5 turns",
+                &json!([
+                    {"key": "tokens_before", "value": 15_000.0},
+                    {"key": "tokens_after", "value": 5_000.0},
+                    {"key": "net_saving_usd", "value": 0.25, "threshold": 0.0}
+                ]),
+                "cold_reset_checkpoint",
+                false,
+            ),
+            55_i64,
+        ),
+    ];
+    for (
+        msg_id,
+        mode,
+        (input, read, write, fresh),
+        (decision, action, saving, acted),
+        receipt,
+        ago,
+    ) in rows
+    {
+        compact
+            .execute(
+                "INSERT INTO plugin_compact_turns (room_id, session_id, turn_index, message_id, \
+                 at_secs, mode, model, input_tokens, cache_read_tokens, cache_write_tokens, \
+                 cache_write_1h_tokens, output_tokens, api_calls, context_tokens, tool_outputs_json, \
+                 compacted, fresh_session, decision, action, net_saving_usd, tokens_saved_per_turn, \
+                 receipt_json) \
+                 VALUES (1, 's-1', 1, ?, ?, ?, 'claude-opus-5-5', ?, ?, ?, 0, 200, 1, 10000, '[]', 0, ?, ?, ?, ?, ?, ?)",
+                vec![
+                    SqlValue::Integer(msg_id),
+                    SqlValue::Integer(now - ago),
+                    SqlValue::Text(mode.to_owned()),
+                    SqlValue::Integer(input),
+                    SqlValue::Integer(read),
+                    SqlValue::Integer(write),
+                    SqlValue::Integer(fresh),
+                    SqlValue::Text(decision.to_owned()),
+                    SqlValue::Text(action.to_owned()),
+                    SqlValue::Real(saving),
+                    SqlValue::Integer(if acted { 10_000 } else { 7_000 }),
+                    SqlValue::Text(receipt.to_string()),
+                ],
+            )
+            .await
+            .unwrap();
+    }
+}
+
 #[tokio::test]
 #[expect(
     clippy::too_many_lines,
@@ -156,8 +276,25 @@ pub(crate) async fn the_lab_reads_receipts_labels_scores_and_replays() {
     assert_eq!(trace.status, 200);
     let trace: LabTrace = trace.read_as();
     assert_eq!(trace.days, 7);
-    assert_eq!(trace.total, 9);
+    assert_eq!(trace.total, 12);
     assert_eq!(trace.receipts[0].id, "beliefs:b-1");
+    let compact_source = trace
+        .sources
+        .iter()
+        .find(|s| s.stage == LabStage::Compact)
+        .unwrap();
+    assert!(compact_source.live);
+    assert_eq!(compact_source.receipts, 3);
+    let compact_trace: LabTrace = app
+        .call(
+            Call::get(paths::LAB_TRACE)
+                .query("stage=compact")
+                .token(&session),
+        )
+        .await
+        .read_as();
+    assert_eq!(compact_trace.total, 3);
+    assert_eq!(compact_trace.receipts[0].id, "compact:1:901");
     let perceive = trace
         .sources
         .iter()
@@ -185,7 +322,7 @@ pub(crate) async fn the_lab_reads_receipts_labels_scores_and_replays() {
         )
         .await
         .read_as();
-    assert_eq!(decisions.total, 8);
+    assert_eq!(decisions.total, 11);
     assert!(decisions.receipts.iter().all(|r| r.gate_decision));
     let day: LabTrace = app
         .call(
@@ -254,14 +391,14 @@ pub(crate) async fn the_lab_reads_receipts_labels_scores_and_replays() {
         )
         .await
         .read_as();
-    assert_eq!(unlabeled.total, 8);
+    assert_eq!(unlabeled.total, 11);
 
     let board = app
         .call(Call::get(paths::LAB_SCOREBOARD).token(&session))
         .await;
     assert_eq!(board.status, 200);
     let board: LabScoreboard = board.read_as();
-    assert_eq!(board.receipts, 9);
+    assert_eq!(board.receipts, 12);
     assert_eq!(
         (
             board.perceive.accept,
@@ -280,10 +417,24 @@ pub(crate) async fn the_lab_reads_receipts_labels_scores_and_replays() {
         (1, 1)
     );
     assert_eq!(board.wake.quiet_turns, 1);
+    assert_eq!(
+        (
+            board.compact.turns,
+            board.compact.scored,
+            board.compact.fired,
+            board.compact.acted
+        ),
+        (3, 3, 2, 1)
+    );
+    assert!((board.compact.predicted_saving_usd - 0.70).abs() < 1e-9);
+    assert!((board.compact.shadow_tokens_per_turn.unwrap() - 10_000.0).abs() < 1e-9);
+    assert!((board.compact.shadow_cache_hit_rate.unwrap() - 0.4925).abs() < 1e-9);
+    assert!((board.compact.active_tokens_per_turn.unwrap() - 5_000.0).abs() < 1e-9);
+    assert!((board.compact.active_cache_hit_rate.unwrap() - 0.912).abs() < 1e-9);
     assert_eq!(board.labels.labeled, 1);
     assert_eq!(board.labels.precision, Some(0.0));
-    // Gate decisions: 4 Perceive, 2 Focus routings, 2 Beliefs; acted on 2 + 2 + 1.
-    assert_eq!((board.baseline.candidates, board.baseline.budget), (8, 5));
+    // Gate decisions: 4 Perceive, 2 Focus routings, 2 Beliefs, 3 Compact; acted on 2 + 2 + 1 + 1.
+    assert_eq!((board.baseline.candidates, board.baseline.budget), (11, 6));
     let again: LabScoreboard = app
         .call(Call::get(paths::LAB_SCOREBOARD).token(&session))
         .await
@@ -324,7 +475,7 @@ pub(crate) async fn the_lab_reads_receipts_labels_scores_and_replays() {
         .call(Call::get(paths::LAB_TRACE).token(&session))
         .await
         .read_as();
-    assert_eq!(after.total, 9);
+    assert_eq!(after.total, 12);
 }
 
 #[tokio::test]

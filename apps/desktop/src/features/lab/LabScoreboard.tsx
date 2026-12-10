@@ -122,7 +122,7 @@ function BaselineBars({ board }: { board: LabScoreboard }) {
 }
 
 export function LabScoreboardView({ board }: { board: LabScoreboard }) {
-  const { perceive, focus, beliefs, wake, labels, baseline, thresholds } = board;
+  const { perceive, focus, beliefs, wake, compact, labels, baseline, thresholds } = board;
   const lift =
     baseline.gatePrecision !== null && baseline.gatePrecision !== undefined && baseline.baseRate !== null && baseline.baseRate !== undefined
       ? baseline.gatePrecision - baseline.baseRate
@@ -220,6 +220,25 @@ export function LabScoreboardView({ board }: { board: LabScoreboard }) {
           />
           <Row label="Asks still watched" value={count(beliefs.openAsks)} />
         </section>
+
+        {compact && (
+          <section className="lab-card">
+            <h3 className="lab-card-title">Context compaction</h3>
+            <Row
+              label="Turns · scored · fired · acted"
+              value={`${count(compact.turns)} · ${count(compact.scored)} · ${count(compact.fired)} · ${count(compact.acted)}`}
+            />
+            <Row label="Predicted net saving" value={`$${compact.predictedSavingUsd.toFixed(3)}`} />
+            <Row
+              label="Shadow (before) tokens / turn · hit rate"
+              value={`${compact.shadowTokensPerTurn === null || compact.shadowTokensPerTurn === undefined ? "—" : count(Math.round(compact.shadowTokensPerTurn))} · ${pct(compact.shadowCacheHitRate)}`}
+            />
+            <Row
+              label="Active (after) tokens / turn · hit rate"
+              value={`${compact.activeTokensPerTurn === null || compact.activeTokensPerTurn === undefined ? "—" : count(Math.round(compact.activeTokensPerTurn))} · ${pct(compact.activeCacheHitRate)}`}
+            />
+          </section>
+        )}
 
         <section className="lab-card lab-card-wide">
           <div className="lab-card-head">
