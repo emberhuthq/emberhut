@@ -224,9 +224,10 @@ pub fn seatbelt_profile(
     );
 
     if let Some(home) = user_home {
+        let base = sbpl_path(home)?;
+        let base = base.trim_end_matches('/');
         for sensitive in [".ssh", ".aws", ".gnupg", ".claude"] {
-            let p = sbpl_path(&home.join(sensitive))?;
-            writeln!(profile, "(deny file* (subpath \"{p}\"))").unwrap_or_default();
+            writeln!(profile, "(deny file* (subpath \"{base}/{sensitive}\"))").unwrap_or_default();
         }
     }
 
@@ -333,6 +334,12 @@ mod tests {
         assert!(profile.contains("(allow file-write* (subpath \"/tmp\"))"));
         assert!(profile.contains("(allow file-write* (subpath \"/private/tmp\"))"));
         assert!(!profile.contains("(allow file-write*)"));
+
+        let trailing = seatbelt_profile(&spec, Some(Path::new("/Users/example/"))).unwrap();
+        assert!(trailing.contains("(deny file* (subpath \"/Users/example/.ssh\"))"));
+
+        let root = seatbelt_profile(&spec, Some(Path::new("/"))).unwrap();
+        assert!(root.contains("(deny file* (subpath \"/.ssh\"))"));
     }
 
     #[test]
