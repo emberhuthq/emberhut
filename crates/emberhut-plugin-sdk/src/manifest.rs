@@ -107,6 +107,8 @@ pub enum Capability {
     /// Read the asks waiting on the person and withdraw one something else settled, via
     /// [`crate::asks::AskResolver`].
     ResolveAsks,
+    /// Judge each room's batch of events before it wakes the assistant, via `wake_gate`.
+    GateWakes,
 }
 
 impl Capability {
@@ -129,6 +131,7 @@ impl Capability {
             Self::EmitEvents => "emit_events",
             Self::PluginStorage => "plugin_storage",
             Self::ResolveAsks => "resolve_asks",
+            Self::GateWakes => "gate_wakes",
         }
     }
 
@@ -151,6 +154,7 @@ impl Capability {
             "emit_events" => Some(Self::EmitEvents),
             "plugin_storage" => Some(Self::PluginStorage),
             "resolve_asks" => Some(Self::ResolveAsks),
+            "gate_wakes" => Some(Self::GateWakes),
             _ => None,
         }
     }
@@ -168,6 +172,8 @@ pub enum HookKind {
     OnTaskEvent,
     /// Post-ingest inbound signal hook.
     OnSignalEvent,
+    /// Pre-wake gate on a room's batch of events, fail-open (`100 ms` per plugin).
+    WakeGate,
 }
 
 impl HookKind {
@@ -179,6 +185,7 @@ impl HookKind {
             Self::AfterTurn => "after_turn",
             Self::OnTaskEvent => "on_task_event",
             Self::OnSignalEvent => "on_signal_event",
+            Self::WakeGate => "wake_gate",
         }
     }
 
@@ -190,6 +197,7 @@ impl HookKind {
             "after_turn" => Some(Self::AfterTurn),
             "on_task_event" => Some(Self::OnTaskEvent),
             "on_signal_event" => Some(Self::OnSignalEvent),
+            "wake_gate" => Some(Self::WakeGate),
             _ => None,
         }
     }
@@ -202,6 +210,7 @@ impl HookKind {
             Self::AfterTurn => Capability::ObserveTurns,
             Self::OnTaskEvent => Capability::ReadTasks,
             Self::OnSignalEvent => Capability::ReadSignals,
+            Self::WakeGate => Capability::GateWakes,
         }
     }
 }

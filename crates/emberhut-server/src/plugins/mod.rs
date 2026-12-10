@@ -42,7 +42,7 @@ pub use external::ssrf::ExternalPluginError;
 pub use health::PluginHealthTracker;
 pub use hook_bus::{
     BEFORE_TURN_PER_PLUGIN_TIMEOUT, BEFORE_TURN_TOTAL_TIMEOUT, HookBus, HookBusConfig,
-    format_context_frames, pack_context_frames,
+    WAKE_GATE_TIMEOUT, combine_wake_gates, format_context_frames, pack_context_frames,
 };
 pub use readers::{
     DbPluginStorage, KernelCalendarReader, KernelDarkStatusReader, KernelHealthReader,

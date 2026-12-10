@@ -8,6 +8,7 @@ use std::time::Duration;
 use emberhut_plugin_sdk::{
     AfterTurnHook, BeforeTurnContextHook, ContextFrame, HookRegistrations, OnSignalEventHook,
     OnTaskEventHook, SignalEvent, TaskLifecycleEvent, TurnCompletedEvent, TurnContextInput,
+    WakeGateAction, WakeGateHook, WakeGateInput, WakePostedEvent,
 };
 use tokio::task::JoinSet;
 use tokio_util::task::TaskTracker;
@@ -22,6 +23,9 @@ pub const BEFORE_TURN_PER_PLUGIN_TIMEOUT: Duration = Duration::from_millis(150);
 
 /// Default total wall-clock cap for `before_turn_context` fan-out (`250 ms` per `ADR 0042`).
 pub const BEFORE_TURN_TOTAL_TIMEOUT: Duration = Duration::from_millis(250);
+
+/// Per-plugin timeout for `wake_gate`: a gate that answers later wakes the room (fail open).
+pub const WAKE_GATE_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// Configuration tuning hook timeouts and circuit-breaker thresholds.
 #[derive(Clone, Debug)]
@@ -67,6 +71,7 @@ struct HookSlots {
     after_turn: Vec<HookEntry<dyn AfterTurnHook>>,
     on_task_event: Vec<HookEntry<dyn OnTaskEventHook>>,
     on_signal_event: Vec<HookEntry<dyn OnSignalEventHook>>,
+    wake_gate: Vec<HookEntry<dyn WakeGateHook>>,
 }
 
 /// Concurrent, timeout-bounded, panic-contained lifecycle hook bus.
@@ -131,6 +136,12 @@ impl HookBus {
                 hook,
             });
         }
+        for hook in registrations.wake_gate {
+            slots.wake_gate.push(HookEntry {
+                plugin_id: Arc::clone(&plugin_id),
+                hook,
+            });
+        }
     }
 
     /// Removes all hook registrations belonging to `plugin_id` (used when disabling or
@@ -151,6 +162,9 @@ impl HookBus {
             .retain(|entry| entry.plugin_id.as_ref() != plugin_id);
         slots
             .on_signal_event
+            .retain(|entry| entry.plugin_id.as_ref() != plugin_id);
+        slots
+            .wake_gate
             .retain(|entry| entry.plugin_id.as_ref() != plugin_id);
     }
 
@@ -184,6 +198,17 @@ impl HookBus {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .on_task_event
+            .is_empty()
+    }
+
+    /// Returns `true` when at least one `wake_gate` hook is registered.
+    #[must_use]
+    pub fn has_wake_gate_hooks(&self) -> bool {
+        !self
+            .slots
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .wake_gate
             .is_empty()
     }
 
@@ -407,6 +432,96 @@ impl HookBus {
         }
     }
 
+    /// Asks every `wake_gate` hook what to do with a room's due batch, each within
+    /// [`WAKE_GATE_TIMEOUT`], and fails open: no gate, an error, a panic or a late answer means
+    /// [`WakeGateAction::Wake`]. Several gates: any wake wakes, else any ask asks, else the
+    /// events wait until the earliest hold ends.
+    pub async fn wake_gate(&self, input: &WakeGateInput) -> WakeGateAction {
+        let entries = {
+            let slots = self
+                .slots
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            slots.wake_gate.clone()
+        };
+        let mut set = JoinSet::new();
+        for entry in entries {
+            if self.health.is_circuit_open(entry.plugin_id.as_ref()) {
+                continue;
+            }
+            let input = input.clone();
+            set.spawn(async move {
+                let hook = Arc::clone(&entry.hook);
+                let inner = tokio::spawn(async move { hook.wake_gate(&input).await });
+                let answer = match tokio::time::timeout(WAKE_GATE_TIMEOUT, inner).await {
+                    Ok(Ok(Ok(action))) => Ok(action),
+                    Ok(Ok(Err(err))) => Err(format!("wake_gate failed: {err}")),
+                    Ok(Err(join_err)) => {
+                        Err(format!("wake_gate panicked: {}", join_error_text(join_err)))
+                    }
+                    Err(_) => Err("wake_gate timed out".to_owned()),
+                };
+                (entry.plugin_id, answer)
+            });
+        }
+        let mut answers = Vec::new();
+        while let Some(joined) = set.join_next().await {
+            let action = match joined {
+                Ok((plugin_id, Ok(action))) => {
+                    self.health.record_success(plugin_id.as_ref());
+                    action
+                }
+                Ok((plugin_id, Err(reason))) => {
+                    tracing::warn!(plugin = %plugin_id, %reason, "wake gate failed open");
+                    self.health.record_failure(plugin_id.as_ref(), reason);
+                    WakeGateAction::Wake
+                }
+                Err(join_err) => {
+                    tracing::error!(error = %join_error_text(join_err), "wake_gate wrapper task failed");
+                    WakeGateAction::Wake
+                }
+            };
+            answers.push(action);
+        }
+        combine_wake_gates(&answers)
+    }
+
+    /// Tells every `wake_gate` hook that a room woke, inside tracked, panic-contained tasks.
+    pub fn wake_posted(&self, event: WakePostedEvent) {
+        let entries = {
+            let slots = self
+                .slots
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            slots.wake_gate.clone()
+        };
+        if entries.is_empty() {
+            return;
+        }
+        let shared = Arc::new(event);
+        for entry in entries {
+            let plugin_id = Arc::clone(&entry.plugin_id);
+            let hook = Arc::clone(&entry.hook);
+            let event = Arc::clone(&shared);
+            let health = self.health.clone();
+            self.tracker.spawn(async move {
+                let res = tokio::spawn(async move { hook.wake_posted(&event).await }).await;
+                match res {
+                    Ok(Ok(())) => {}
+                    Ok(Err(err)) => {
+                        tracing::warn!(plugin = %plugin_id, %err, "wake_posted hook failed");
+                        health.record_failure(plugin_id.as_ref(), err.to_string());
+                    }
+                    Err(join_err) => {
+                        let msg = format!("wake_posted panicked: {}", join_error_text(join_err));
+                        tracing::error!(plugin = %plugin_id, %msg);
+                        health.record_failure(plugin_id.as_ref(), msg);
+                    }
+                }
+            });
+        }
+    }
+
     /// Closes the hook task tracker and waits up to `grace` for active background hooks to finish.
     pub async fn drain(&self, grace: Duration) {
         self.tracker.close();
@@ -420,6 +535,26 @@ impl HookBus {
             );
         }
     }
+}
+
+/// Several gates' answers as one: none or any wake wakes, else any ask asks, else the events
+/// wait until the earliest hold ends.
+#[must_use]
+pub fn combine_wake_gates(answers: &[WakeGateAction]) -> WakeGateAction {
+    if answers.is_empty() || answers.contains(&WakeGateAction::Wake) {
+        return WakeGateAction::Wake;
+    }
+    if answers.contains(&WakeGateAction::Ask) {
+        return WakeGateAction::Ask;
+    }
+    answers
+        .iter()
+        .filter_map(|answer| match answer {
+            WakeGateAction::Hold { until } => Some(*until),
+            WakeGateAction::Wake | WakeGateAction::Ask => None,
+        })
+        .min()
+        .map_or(WakeGateAction::Wake, |until| WakeGateAction::Hold { until })
 }
 
 /// Deterministically orders frames by `(priority DESC, source_plugin ASC, id ASC)` and packs

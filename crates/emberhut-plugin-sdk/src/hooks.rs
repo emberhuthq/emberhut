@@ -159,6 +159,65 @@ pub struct SignalEvent {
     pub payload: Value,
 }
 
+/// One event waiting in a room, as the wake rule read it for a [`WakeGateInput`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WakeGateEvent {
+    /// The event's id.
+    pub id: i64,
+    /// Its kind (`thread`, `recheck`, `ask`, ...).
+    pub kind: String,
+    /// Its text.
+    pub text: String,
+    /// When it was told.
+    pub at: Timestamp,
+}
+
+/// A room's batch of waiting events that the wake rule found due, passed to `wake_gate` hooks
+/// before the room wakes (and before the wake counts against the hourly ceilings).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WakeGateInput {
+    /// The room.
+    pub room: RoomId,
+    /// Its waiting events, oldest first (at most one wake's worth).
+    pub events: Vec<WakeGateEvent>,
+    /// Now.
+    pub now: Timestamp,
+    /// The room's wakes in the last hour.
+    pub wakes_last_hour: u32,
+    /// Whether it is the owner's quiet hours.
+    pub quiet: bool,
+}
+
+/// What a `wake_gate` hook says to do with a batch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WakeGateAction {
+    /// Wake the room as usual.
+    Wake,
+    /// Wake it, framed to ask the owner one short question rather than act.
+    Ask,
+    /// Leave the events waiting until `until` or the room's next wake, whichever is first.
+    Hold {
+        /// The latest the events wait.
+        until: Timestamp,
+    },
+}
+
+/// A room woke for a batch: the message its turn reads, dispatched to `wake_gate` hooks so
+/// they can match the turn's `after_turn` outcome to their verdict.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WakePostedEvent {
+    /// The room.
+    pub room: RoomId,
+    /// The event message the turn reads (its `after_turn` `prompt_message_id`).
+    pub message_id: MessageId,
+    /// The events it carries.
+    pub event_ids: Vec<i64>,
+    /// Whether it went out with the ask framing.
+    pub asked: bool,
+    /// When.
+    pub at: Timestamp,
+}
+
 /// Concurrent pre-turn context hook (`before_turn_context`).
 pub trait BeforeTurnContextHook: Send + Sync + fmt::Debug + 'static {
     /// Computes bounded `ContextFrame` entries for an upcoming turn.
@@ -195,6 +254,24 @@ pub trait OnSignalEventHook: Send + Sync + fmt::Debug + 'static {
     ) -> BoxFuture<'a, Result<(), PluginError>>;
 }
 
+/// Pre-wake gate (`wake_gate`): judges a room's due batch before it wakes the assistant.
+///
+/// The kernel calls it with a short timeout and fails open: an error, a panic or a late
+/// answer wakes the room as if no gate were there.
+pub trait WakeGateHook: Send + Sync + fmt::Debug + 'static {
+    /// What to do with `input`'s batch.
+    fn wake_gate<'a>(
+        &'a self,
+        input: &'a WakeGateInput,
+    ) -> BoxFuture<'a, Result<WakeGateAction, PluginError>>;
+
+    /// The room woke: `event` names the message its turn reads.
+    fn wake_posted<'a>(
+        &'a self,
+        event: &'a WakePostedEvent,
+    ) -> BoxFuture<'a, Result<(), PluginError>>;
+}
+
 /// Collected hook registrations validated against one plugin's manifest.
 #[derive(Debug, Default)]
 pub struct HookRegistrations {
@@ -206,6 +283,8 @@ pub struct HookRegistrations {
     pub on_task_event: Vec<Arc<dyn OnTaskEventHook>>,
     /// Registered `on_signal_event` handlers.
     pub on_signal_event: Vec<Arc<dyn OnSignalEventHook>>,
+    /// Registered `wake_gate` handlers.
+    pub wake_gate: Vec<Arc<dyn WakeGateHook>>,
 }
 
 /// Capability- and manifest-checked registrar passed to [`crate::plugin::EmberhutPlugin::register_hooks`].
@@ -289,6 +368,18 @@ impl<'a> HookRegistrar<'a> {
     pub fn on_signal_event(&mut self, hook: Arc<dyn OnSignalEventHook>) -> Result<(), PluginError> {
         self.require(HookKind::OnSignalEvent, Capability::ReadSignals)?;
         self.registrations.on_signal_event.push(hook);
+        Ok(())
+    }
+
+    /// Registers a `wake_gate` hook (requires [`HookKind::WakeGate`] and
+    /// [`Capability::GateWakes`]).
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError::HookNotDeclared`] or [`PluginError::CapabilityDenied`].
+    pub fn on_wake_gate(&mut self, hook: Arc<dyn WakeGateHook>) -> Result<(), PluginError> {
+        self.require(HookKind::WakeGate, Capability::GateWakes)?;
+        self.registrations.wake_gate.push(hook);
         Ok(())
     }
 

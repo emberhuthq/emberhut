@@ -87,6 +87,17 @@ impl Ceiling {
 }
 
 impl WakeBudget {
+    /// The wakes of `room` in the hour before `now`.
+    #[must_use]
+    pub fn room_wakes(&self, room: RoomId, now: Timestamp) -> usize {
+        self.wakes
+            .iter()
+            .filter(|(of, at)| {
+                *of == room && now.duration_since(*at) <= SignedDuration::from_hours(1)
+            })
+            .count()
+    }
+
     /// Takes one wake of `room` at `now`; the ceiling that holds it back when the last hour had
     /// [`MAX_WAKES_PER_HOUR`] of the room's already, or [`MAX_WAKES_PER_HOUR_ALL`] of every
     /// room's.
@@ -113,6 +124,16 @@ impl WakeBudget {
         Ok(())
     }
 }
+
+/// The longest a wake gate may keep a room's events waiting: past it, the room wakes
+/// whatever a gate says.
+pub const MAX_GATE_HOLD: SignedDuration = SignedDuration::from_hours(8);
+
+/// The first line of a wake a gate framed as a question: nothing in the batch looked worth
+/// acting on alone, but something may need the owner.
+pub const ASK_LINE: &str = "- [gate] Nothing below looks worth acting on alone, but something \
+     may need the owner: if it does, ask them one short question (task_ask, or a reply here); \
+     otherwise answer NO_REPLY.";
 
 /// One waiting event's line in the message that wakes its room: `- [kind] text`.
 #[must_use]

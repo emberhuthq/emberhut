@@ -19,13 +19,16 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use emberhut_api::wake::{Checkin, Watch};
-use emberhut_core::event::NewEvent;
+use emberhut_core::event::{Event, NewEvent};
 use emberhut_core::room_target::{
     ResolvedTarget, UNATTENDED_NOTIFY_AFTER, unattended_waiting_event,
 };
-use emberhut_core::wake::{Ceiling, PER_WAKE, WakeBudget, event_line, wakes_now};
+use emberhut_core::wake::{
+    ASK_LINE, Ceiling, MAX_GATE_HOLD, PER_WAKE, WakeBudget, event_line, wakes_now,
+};
 use emberhut_core::{Clock, EventId, RoomId};
 use emberhut_db::{DbError, EventStore, RoomStore, SettingKey, SettingStore};
+use emberhut_plugin_sdk::{WakeGateAction, WakeGateEvent, WakeGateInput, WakePostedEvent};
 use jiff::{SignedDuration, Timestamp};
 use tokio_util::sync::CancellationToken;
 
@@ -682,6 +685,10 @@ impl WakeService {
         if !wakes_now(&kinds, first.at, now) {
             return Ok(());
         }
+        let gate = self.gate(room, &waiting, now).await;
+        if matches!(gate, WakeGateAction::Hold { .. }) {
+            return Ok(());
+        }
         let taken = self
             .inner
             .budget
@@ -698,13 +705,42 @@ impl WakeService {
         if taken.is_empty() {
             return Ok(());
         }
-        let text = taken
-            .iter()
-            .map(|event| event_line(&event.kind, &event.text))
+        self.post_wake(room, &taken, gate == WakeGateAction::Ask, now)
+            .await
+    }
+
+    /// Starts `room`'s turn on the events `taken` (framed as a question when `asked`) and tells
+    /// the wake gates which message it started as; a turn that can't start puts them back.
+    async fn post_wake(
+        &self,
+        room: RoomId,
+        taken: &[Event],
+        asked: bool,
+        now: Timestamp,
+    ) -> Result<(), WakeError> {
+        let text = asked
+            .then(|| ASK_LINE.to_owned())
+            .into_iter()
+            .chain(
+                taken
+                    .iter()
+                    .map(|event| event_line(&event.kind, &event.text)),
+            )
             .collect::<Vec<_>>()
             .join("\n");
         match self.inner.talk.post(room, text).await {
-            Ok(_) => Ok(()),
+            Ok(message) => {
+                if let Some(hooks) = self.inner.hooks.get() {
+                    hooks.wake_posted(WakePostedEvent {
+                        room,
+                        message_id: message.id,
+                        event_ids: taken.iter().map(|event| event.id.get()).collect(),
+                        asked,
+                        at: now,
+                    });
+                }
+                Ok(())
+            }
             Err(error) => {
                 // The turn never started: what it would have read waits for the next wake.
                 let read: Vec<EventId> = taken.iter().map(|event| event.id).collect();
@@ -717,6 +753,57 @@ impl WakeService {
                     error => Err(error.into()),
                 }
             }
+        }
+    }
+
+    /// What the wake gates say of `room`'s due batch `waiting`
+    /// ([`crate::plugins::HookBus::wake_gate`], which fails open). No gate bound, or events
+    /// waiting longer than [`MAX_GATE_HOLD`]: wake.
+    async fn gate(&self, room: RoomId, waiting: &[Event], now: Timestamp) -> WakeGateAction {
+        let Some(hooks) = self.inner.hooks.get() else {
+            return WakeGateAction::Wake;
+        };
+        if !hooks.has_wake_gate_hooks()
+            || waiting
+                .first()
+                .is_some_and(|first| now.duration_since(first.at) >= MAX_GATE_HOLD)
+        {
+            return WakeGateAction::Wake;
+        }
+        let wakes_last_hour = self
+            .inner
+            .budget
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .room_wakes(room, now);
+        let quiet = self
+            .inner
+            .routines
+            .is_quiet()
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "wake gate: quiet hours could not be read");
+                false
+            });
+        let input = WakeGateInput {
+            room,
+            events: waiting
+                .iter()
+                .map(|event| WakeGateEvent {
+                    id: event.id.get(),
+                    kind: event.kind.clone(),
+                    text: event.text.clone(),
+                    at: event.at,
+                })
+                .collect(),
+            now,
+            wakes_last_hour: u32::try_from(wakes_last_hour).unwrap_or(u32::MAX),
+            quiet,
+        };
+        match hooks.wake_gate(&input).await {
+            WakeGateAction::Hold { until } if until > now => WakeGateAction::Hold { until },
+            WakeGateAction::Hold { .. } => WakeGateAction::Wake,
+            action => action,
         }
     }
 

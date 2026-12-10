@@ -7,7 +7,7 @@
 //!   [`PluginHealth`];
 //! - [`EmberhutPlugin`] lifecycle trait and [`PluginContext`] capability-checked injection;
 //! - Typed lifecycle hooks ([`BeforeTurnContextHook`], [`AfterTurnHook`], [`OnTaskEventHook`],
-//!   [`OnSignalEventHook`]) and [`HookRegistrar`];
+//!   [`OnSignalEventHook`], [`WakeGateHook`]) and [`HookRegistrar`];
 //! - Isolated [`PluginStoreHandle`] storage and read-only [`TaskReader`], [`RoomReader`],
 //!   [`TurnReader`];
 //! - Dynamic [`PluginTool`] / [`PluginToolRegistrar`], [`PluginRouter`] (`OpenApiRouter`), and
@@ -37,7 +37,8 @@ pub use grounding::{
 pub use hooks::{
     AfterTurnHook, BeforeTurnContextHook, ContextFrame, HookRegistrar, HookRegistrations,
     OnSignalEventHook, OnTaskEventHook, SignalEvent, SignalUrgency, TaskLifecycleEvent,
-    TaskLifecycleKind, TurnCompletedEvent, TurnContextInput, TurnOutcome,
+    TaskLifecycleKind, TurnCompletedEvent, TurnContextInput, TurnOutcome, WakeGateAction,
+    WakeGateEvent, WakeGateHook, WakeGateInput, WakePostedEvent,
 };
 pub use manifest::{
     Capability, HookKind, MAX_PLUGIN_ID_LEN, MigrationMeta, PluginHealth, PluginHealthStatus,

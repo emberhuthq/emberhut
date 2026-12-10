@@ -115,7 +115,7 @@ pub trait EmberhutPlugin: Send + Sync + 'static {
 
 #### 2. 4 Typed Lifecycle Hooks (`HookBus`)
 
-`HookBus` replaces ad-hoc context injection and cross-service callbacks with four strictly typed, capability-checked hook points:
+`HookBus` replaces ad-hoc context injection and cross-service callbacks with strictly typed, capability-checked hook points (the four below, and `wake_gate`, added later for the Wake plugin):
 
 | Hook | Execution Model | Timing & Budget | Purpose |
 | --- | --- | --- | --- |
@@ -123,6 +123,7 @@ pub trait EmberhutPlugin: Send + Sync + 'static {
 | `after_turn` | Asynchronous non-blocking spawn on a kernel `TaskTracker` | Bounded background execution; drained on shutdown | Observes completed turns (reply or `NO_REPLY`, recorded trace summary, usage, tool outcomes) |
 | `on_task_event` | Post-commit dispatch from `TaskService` | Fired strictly after SQLite transaction commit | Reacts to task create, update, status transition, `plan_set`, `plan_step`, ask, answer, done |
 | `on_signal_event` | Post-ingest dispatch from signal producers | Coalesced/ordered per room or source | Reacts to normalized inbound signals (`jisr` connectors, `services/messaging/news.rs`, `CalendarService`, `WakeService`) |
+| `wake_gate` | Awaited by `WakeService` once a room's waiting events are due, before the wake counts against the hourly ceilings; `wake_posted` follows when the room wakes | Per-plugin timeout **100 ms**; fails open (an error, panic or late answer wakes the room); built-in plugins only | Judges whether the batch is worth a turn: wake, wake framed as one question, or hold the events (at most 8 hours) |
 
 Sketch of the turn-context contract:
 
@@ -241,7 +242,7 @@ flowchart TD
     Adapter["crates/emberhut-plugin-focus (Emberhut I/O Adapter)"]
     Engine["bunyan-focus in aboudzein/bunyan (Zero-I/O Focus Stack, Task-Plan DAG, TurnScorer)"]
     Store["SQLite PluginStore (plugin_focus_stacks, plugin_focus_dag_edges, plugin_focus_turn_scores)"]
-    Hooks["HookBus: before_turn_context, after_turn, on_task_event, on_signal_event"]
+    Hooks["HookBus: before_turn_context, after_turn, on_task_event, on_signal_event, wake_gate"]
     Surface["MCP Tools (focus_stack_*) + Axum (/api/plugins/focus/*) + LiveHub SSE"]
     UI["Desktop & Mobile Slots (chat.rightRail, task.badge, command.palette, settings.panel)"]
 
