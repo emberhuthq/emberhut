@@ -141,7 +141,10 @@ import type {
   PoliciesRequest,
   ProbeExternalPluginResponse,
   ProposalReply,
+  ProviderInstance,
+  ProviderPatch,
   ProviderRequest,
+  ProvidersPage,
   ProviderTest,
   Reply,
   RoomAccountChange,
@@ -1241,6 +1244,16 @@ export class EmberhutApiClient {
 
   deleteRunner(name: string): Promise<Reply> {
     return this.del<Reply>(`/api/runners/${encodeURIComponent(name)}`);
+  }
+
+  /** Every provider instance on every device, with its health, and the drivers the server knows. */
+  getProviders(signal?: AbortSignal): Promise<ProvidersPage> {
+    return this.get<ProvidersPage>("/api/providers", undefined, { signal });
+  }
+
+  /** Changes an instance's label, accent (`""` clears it) or whether it may be picked; returns the instance as stored. */
+  patchProvider(device: string, id: string, patch: ProviderPatch): Promise<ProviderInstance> {
+    return this.patch<ProviderInstance>(`/api/providers/${encodeURIComponent(device)}/${encodeURIComponent(id)}`, patch);
   }
 
   getAccounts(signal?: AbortSignal): Promise<{ accounts: ClaudeAccount[]; assistantAccount: AssistantAccount }> {

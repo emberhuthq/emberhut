@@ -1,31 +1,33 @@
 /**
  * The tasks' model: what coding tasks and sessions on the runners run on when they name no model (none: each runner's
- * own default), and a task's own choice over it. A Gemini model runs on the runner's ACP agent, with no Claude account;
- * a Claude one on Claude Code. Settings › Default tasks model picks the default; a task's page picks its own.
+ * own default), and a task's own choice over it. A model the providers' descriptors give to the ACP agent (Gemini's) runs
+ * on the runner's ACP agent, with no Claude account; a Claude one on Claude Code. Settings › Default tasks model picks
+ * the default; a task's page picks its own.
  */
 
-import type { ModelOption, TasksModel, TasksModelChange } from "@/api";
+import type { ModelOption, ProviderDescriptor, TasksModel, TasksModelChange } from "@/api";
+import { runsOnAcp } from "@/features/providers/catalog";
 import { choiceOf, type ModelRow } from "./model";
 
 /** What the default reads as when there is none. */
 export const runnerDefault = "Each runner's default";
 
-/** Whether `model` runs on a runner's ACP agent (Gemini's) rather than Claude Code. */
-export function onAcp(model: string): boolean {
-  return model.startsWith("gemini-");
-}
+/** The server's provider descriptors, once read: what decides where a model runs (none yet: the option's provider). */
+type Descriptors = readonly ProviderDescriptor[] | null | undefined;
 
-/** Where a model runs, under its row. */
-export function runsOn(model: string | null): string {
+/** Where a model runs, under its row; `provider`: what the server's option says, used until the descriptors are read. */
+export function runsOn(model: string | null, descriptors?: Descriptors, provider?: string | null): string {
   if (model === null) return "The model each runner is set up with";
-  return onAcp(model) ? "On the runner's ACP agent, no Claude account" : "On Claude Code, on the runner's accounts";
+  return runsOnAcp(model, descriptors, provider)
+    ? "On the runner's ACP agent, no Claude account"
+    : "On Claude Code, on the runner's accounts";
 }
 
-function row(option: ModelOption, checked: boolean): ModelRow {
+function row(option: ModelOption, checked: boolean, descriptors: Descriptors): ModelRow {
   return {
     key: `${option.provider}/${option.model}`,
     label: option.label,
-    detail: runsOn(option.model),
+    detail: runsOn(option.model, descriptors, option.provider),
     checked,
     disabled: false,
     choice: choiceOf(option),
@@ -33,11 +35,11 @@ function row(option: ModelOption, checked: boolean): ModelRow {
 }
 
 /** The default's picker: each runner's own first, then every option, the default checked. */
-export function tasksModelRows(model: TasksModel): ModelRow[] {
+export function tasksModelRows(model: TasksModel, descriptors?: Descriptors): ModelRow[] {
   const chosen = model.default?.model;
   return [
     { key: "runner", label: runnerDefault, detail: runsOn(null), checked: !chosen, disabled: false, choice: null },
-    ...model.options.map((option) => row(option, option.model === chosen)),
+    ...model.options.map((option) => row(option, option.model === chosen, descriptors)),
   ];
 }
 
@@ -47,7 +49,7 @@ export function tasksModelChange(picked: ModelRow): TasksModelChange | null {
 }
 
 /** A task's picker: "Use default (…)" first, then every option, its own checked. */
-export function taskModelRows(model: TasksModel, own: string | null | undefined): ModelRow[] {
+export function taskModelRows(model: TasksModel, own: string | null | undefined, descriptors?: Descriptors): ModelRow[] {
   const mine = own?.trim() || undefined;
   return [
     {
@@ -58,7 +60,7 @@ export function taskModelRows(model: TasksModel, own: string | null | undefined)
       disabled: false,
       choice: null,
     },
-    ...model.options.map((option) => row(option, option.model === mine)),
+    ...model.options.map((option) => row(option, option.model === mine, descriptors)),
   ];
 }
 

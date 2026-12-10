@@ -1,6 +1,7 @@
 import { View } from "react-native";
 import { inBackground } from "@/log";
 import { useChooseModel, useEmberModel } from "@/state/queries";
+import { useProviderBadges } from "@/features/providers/useProviderBadges";
 import { useTheme } from "@/theme";
 import { Button, ErrorState, ListRow, Loading, Screen, Section, Text, usePullRefresh } from "@/ui";
 import { changeFor, defaultRows, ownRooms, type ModelRow } from "./model";
@@ -14,6 +15,7 @@ export function EmberModelScreen() {
   const { spacing } = useTheme();
   const model = useEmberModel();
   const choose = useChooseModel();
+  const badges = useProviderBadges();
   const pull = usePullRefresh(model.refetch);
   if (model.isPending) return <Loading />;
   if (model.isError)
@@ -27,7 +29,13 @@ export function EmberModelScreen() {
     <Screen scroll {...pull}>
       <View style={{ gap: spacing.lg }}>
         <Section title="Every room" subtitle="Thinks in each room without a model of its own. A change answers from the next message.">
-          <ModelRows key="default" rows={defaultRows(model.data)} onChoose={pick} busy={choose.isPending} />
+          <ModelRows
+            key="default"
+            rows={defaultRows(model.data)}
+            onChoose={pick}
+            busy={choose.isPending}
+            badgeFor={(row) => (row.choice ? badges.forModel(row.choice.model, row.choice.provider) : undefined)}
+          />
         </Section>
         {choose.isError ? (
           <Text variant="footnote" tone="danger">

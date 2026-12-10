@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { TasksModel } from "@/api";
-import { onAcp, taskModelLine, taskModelRows, tasksModelChange, tasksModelRows, withTasksModels } from "./tasksModel";
+import type { ProviderDescriptor, TasksModel } from "@/api";
+import { runsOn, taskModelLine, taskModelRows, tasksModelChange, tasksModelRows, withTasksModels } from "./tasksModel";
 
 const model: TasksModel = {
   default: null,
@@ -40,7 +40,21 @@ describe("the tasks' model", () => {
   it("adds the tasks' models a session list lacks", () => {
     const list = withTasksModels([{ id: "claude-opus-5-5", name: "Opus 5.5" }], model);
     expect(list.map((m) => m.id)).toEqual(["claude-opus-5-5", "gemini-pro-orchestrator-neon"]);
-    expect(onAcp("gemini-4-neon")).toBe(true);
-    expect(onAcp("claude-opus-5-5")).toBe(false);
+  });
+
+  it("says where a model runs from the providers' descriptors, else the option's provider", () => {
+    const descriptors: ProviderDescriptor[] = [
+      { driver: "claude", label: "Claude Code", multiInstance: true },
+      { driver: "acp", label: "ACP agent", multiInstance: false, modelPrefixes: ["gemini-"] },
+    ];
+    const acp = "On the runner's ACP agent, no Claude account";
+    const claude = "On Claude Code, on the runner's accounts";
+    expect(runsOn("gemini-4-neon", descriptors)).toBe(acp);
+    expect(runsOn("claude-opus-5-5", descriptors)).toBe(claude);
+    // Not read yet: the server's option says.
+    expect(runsOn("gemini-4-neon", undefined, "gemini")).toBe(acp);
+    expect(runsOn("claude-opus-5-5", undefined, "claude")).toBe(claude);
+    expect(tasksModelRows(model, descriptors)[2]?.detail).toBe(acp);
+    expect(taskModelRows(model, null, descriptors)[1]?.detail).toBe(claude);
   });
 });

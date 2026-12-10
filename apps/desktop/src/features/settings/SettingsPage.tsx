@@ -4,6 +4,7 @@ import type { ThemePage } from "@/design-system/theme/types.ts";
 import { Icon, IconButton, IconScope, Input, cn } from "@/design-system/index.ts";
 import type { HutStatusSnapshot } from "@/shared/ipc.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { SettingsProvidersPane } from "@/features/providers/SettingsProvidersPane.tsx";
 import { SettingsConnectionsPane, SettingsChromePane } from "./SettingsConnectionsAndChromePanes.tsx";
 import { SettingsAgentsPane, SettingsCredentialsPane } from "./SettingsCredentialsAndAgentsPanes.tsx";
 import { SettingsDevicesPane } from "./SettingsDevicesAndHutPanes.tsx";
@@ -44,9 +45,9 @@ const SETTINGS_NAV: readonly NavMeta[] = [
   {
     id: "account",
     group: "Runtime",
-    label: "Accounts & Quotas",
-    keywords: "claude quotas usage 5h 7d billing pin account",
-    icon: <Icon name="user-circle" className="h-4 w-4" />,
+    label: "Providers",
+    keywords: "accounts quotas claude gemini acp usage 5h 7d billing pin account",
+    icon: <Icon name="cpu" className="h-4 w-4" />,
   },
   {
     id: "devices",
@@ -174,7 +175,7 @@ export function SettingsPage({
   };
 
   const active = SETTINGS_NAV.find((n) => n.id === pane) ?? SETTINGS_NAV[0]!;
-  const wide = pane === "connections" || pane === "agents" || pane === "activity";
+  const wide = pane === "connections" || pane === "agents" || pane === "activity" || pane === "account";
   const close = () => store.getState().closeSettings();
 
   return (
@@ -263,7 +264,12 @@ export function SettingsPage({
             <div className={cn("mx-auto w-full pb-10", wide ? "max-w-[1024px]" : "max-w-column")}>
               {pane === "ember" && <SettingsEmberPane />}
               {pane === "appearance" && <SettingsAppearancePane onSyncServerTheme={onSyncServerTheme} />}
-              {pane === "account" && <SettingsAccountPane />}
+              {pane === "account" && (
+                <div className="flex flex-col gap-8">
+                  <SettingsProvidersPane />
+                  <SettingsAccountPane />
+                </div>
+              )}
               {pane === "devices" && (
                 <SettingsDevicesPane onStartHut={onStartHut} onStopHut={onStopHut} onMintLocalPairCode={onMintLocalPairCode} />
               )}

@@ -2,7 +2,9 @@ import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { RoomAccountOption, RoomAccountPage, TargetBadge } from "@/api";
+import type { ProviderInstance, RoomAccountOption, RoomAccountPage, TargetBadge } from "@/api";
+import { ProviderBadge } from "@/features/providers/ProviderBadge";
+import { useProviderBadges, type ProviderBadges } from "@/features/providers/useProviderBadges";
 import { inBackground } from "@/log";
 import {
   useChooseModel,
@@ -57,6 +59,7 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
   const setRoomAccount = useSetRoomAccount(room);
   const useAccount = useUseAccount();
   const checkUsage = useCheckUsage();
+  const badges = useProviderBadges(visible);
 
   const shownSubview = visible ? subview : "main";
 
@@ -83,6 +86,7 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
   };
 
   const activeTarget = targetPage.data?.current ?? targetBadge ?? null;
+  const targetDevice = activeTarget?.machine ?? null;
   const offline = isTargetOffline(activeTarget);
   const targetLabel = activeTarget?.label ?? "Home";
   const targetDetail = activeTarget?.folder ? activeTarget.folder : activeTarget?.machine ? "Pinned device" : "Direct Home execution";
@@ -154,6 +158,7 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
           {shownSubview === "globalDefault" && accountPage.data ? (
             <GlobalDefaultSubview
               page={accountPage.data}
+              badges={badges}
               busy={useAccount.isPending}
               onPick={(acct) => {
                 inBackground(Haptics.selectionAsync(), "RuntimeSheet: pickGlobalAccount");
@@ -176,6 +181,7 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
                     onChoose={pickModel}
                     onSetup={(row) => setSetup(setupTarget(row.setup))}
                     busy={chooseModel.isPending}
+                    badgeFor={(row) => (row.choice ? badges.forModel(row.choice.model, row.choice.provider, targetDevice) : undefined)}
                   />
                 ) : model.isError ? (
                   <Text variant="footnote" tone="danger" style={{ paddingHorizontal: spacing.lg }}>
@@ -190,6 +196,7 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
 
               <AccountSection
                 page={accountPage.data}
+                badgeFor={(id) => badges.forAccount(id, targetDevice)}
                 isLoading={accountPage.isLoading}
                 errorMessage={accountPage.isError ? accountPage.error.message : null}
                 switchingRoom={setRoomAccount.isPending}
@@ -294,6 +301,7 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
 
 function AccountSection({
   page,
+  badgeFor,
   isLoading,
   errorMessage,
   switchingRoom,
@@ -303,6 +311,7 @@ function AccountSection({
   onOpenGlobalDefault,
 }: {
   page: RoomAccountPage | undefined;
+  badgeFor: (account: string) => ProviderInstance | undefined;
   isLoading: boolean;
   errorMessage: string | null;
   switchingRoom: boolean;
@@ -443,6 +452,7 @@ function AccountSection({
           <ClaudeAccountCard
             key={acct.id}
             account={acct}
+            badge={badgeFor(acct.id)}
             pinnedHere={page.own === acct.id}
             inUseViaDefault={!page.own && activeAccountId === acct.id}
             busy={switchingRoom}
@@ -458,12 +468,14 @@ function AccountSection({
 
 function ClaudeAccountCard({
   account,
+  badge,
   pinnedHere,
   inUseViaDefault,
   busy,
   onPress,
 }: {
   account: RoomAccountOption;
+  badge: ProviderInstance | undefined;
   pinnedHere: boolean;
   inUseViaDefault: boolean;
   busy: boolean;
@@ -496,6 +508,7 @@ function ClaudeAccountCard({
     >
       <View style={[styles.rowBetween, { gap: spacing.xs }]}>
         <View style={[styles.rowCenter, { gap: spacing.xs, flex: 1, flexWrap: "wrap" }]}>
+          {badge ? <ProviderBadge instance={badge} size={22} /> : null}
           <Text variant="callout" weight="600" tone={pinnedHere ? "accent" : "primary"} numberOfLines={1}>
             {account.name}
           </Text>
@@ -544,7 +557,17 @@ function UsageMeterRow({ label, used, resetText, color }: { label: string; used:
   );
 }
 
-function GlobalDefaultSubview({ page, busy, onPick }: { page: RoomAccountPage; busy: boolean; onPick: (account: string) => void }) {
+function GlobalDefaultSubview({
+  page,
+  badges,
+  busy,
+  onPick,
+}: {
+  page: RoomAccountPage;
+  badges: ProviderBadges;
+  busy: boolean;
+  onPick: (account: string) => void;
+}) {
   const { colors, spacing } = useTheme();
   const isAuto = page.defaultMode === "auto";
   return (
@@ -578,6 +601,7 @@ function GlobalDefaultSubview({ page, busy, onPick }: { page: RoomAccountPage; b
 
       {page.accounts.map((acct) => {
         const pinned = page.defaultMode === "pinned" && page.defaultPin === acct.id;
+        const badge = badges.forAccount(acct.id);
         return (
           <View key={acct.id}>
             <View style={[styles.rowDivider, { backgroundColor: colors.border, marginLeft: spacing.lg }]} />
@@ -597,6 +621,7 @@ function GlobalDefaultSubview({ page, busy, onPick }: { page: RoomAccountPage; b
                 },
               ]}
             >
+              {badge ? <ProviderBadge instance={badge} size={24} /> : null}
               <View style={styles.rowText}>
                 <Text tone={pinned ? "accent" : "primary"} weight={pinned ? "600" : undefined}>
                   {acct.name}

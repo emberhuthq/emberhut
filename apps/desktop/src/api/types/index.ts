@@ -16,5 +16,6 @@ export * from "./jisr.ts";
 export * from "./lab.ts";
 export * from "./memory.ts";
 export * from "./perceive.ts";
+export * from "./providers.ts";
 export * from "./workspace.ts";
 export * from "./state.ts";

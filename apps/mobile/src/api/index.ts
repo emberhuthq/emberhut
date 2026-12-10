@@ -12,6 +12,7 @@ import { focusEndpoints } from "./endpoints/focus";
 import { healthDataEndpoints } from "./endpoints/healthData";
 import { machineEndpoints } from "./endpoints/machines";
 import { noteEndpoints } from "./endpoints/notes";
+import { providerEndpoints } from "./endpoints/providers";
 import { roomNotificationEndpoints } from "./endpoints/roomNotifications";
 import { sessionEndpoints } from "./endpoints/sessions";
 import { settingsEndpoints } from "./endpoints/settings";
@@ -51,6 +52,7 @@ export function createApi(http: EmberhutHttp, options: ApiOptions = {}) {
     approvals: approvalEndpoints(http),
     notes: noteEndpoints(http),
     roomNotifications: roomNotificationEndpoints(http),
+    providers: providerEndpoints(http),
   };
 }
 

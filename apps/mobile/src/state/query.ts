@@ -58,6 +58,8 @@ export const queryKeys = {
   messageTrace: (id: number) => ["messageTrace", id] as const,
   /** The tasks' model: what coding sessions on the runners run on when they name none. */
   tasksModel: ["tasksModel"] as const,
+  /** Every provider instance on every device, with its health (`GET /api/providers`). */
+  providers: ["providers"] as const,
   /** Every approvals list and request: what an `approvals` event or a decision refreshes. */
   allApprovals: ["approvals"] as const,
   approvals: (query: ApprovalsQuery) => ["approvals", "list", query] as const,

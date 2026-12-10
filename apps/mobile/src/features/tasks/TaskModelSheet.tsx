@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ModelRows } from "@/features/ember/ModelRows";
 import type { ModelRow } from "@/features/ember/model";
 import { taskModelRows } from "@/features/ember/tasksModel";
+import { useProviderBadges } from "@/features/providers/useProviderBadges";
 import { useApplySettings, useTasksModel } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Text } from "@/ui";
@@ -25,6 +26,7 @@ export function TaskModelSheet({
   const { colors, radius, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const model = useTasksModel(visible);
+  const badges = useProviderBadges(visible);
   const apply = useApplySettings();
   const close = () => {
     apply.reset();
@@ -56,7 +58,12 @@ export function TaskModelSheet({
           </Text>
         </View>
         {model.data ? (
-          <ModelRows rows={taskModelRows(model.data, own)} onChoose={pick} busy={apply.isPending} />
+          <ModelRows
+            rows={taskModelRows(model.data, own, badges.descriptors)}
+            onChoose={pick}
+            busy={apply.isPending}
+            badgeFor={(row) => (row.choice ? badges.forModel(row.choice.model, row.choice.provider) : undefined)}
+          />
         ) : model.isError ? (
           <Text tone="danger" style={{ padding: spacing.lg }}>
             {model.error.message}

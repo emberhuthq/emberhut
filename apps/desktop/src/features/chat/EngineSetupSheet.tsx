@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { EngineSetupJob, EngineSetupStep, SetupEngine, UnavailableModel } from "@/api/types.ts";
 import { Button, Dialog, Icon, type IconName, cn } from "@/design-system/index.ts";
+import { setupEngineFor } from "@/features/providers/providerModel.ts";
+import { useProviders } from "@/features/providers/providersStore.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -16,10 +18,6 @@ const STEP_LOOK: Record<EngineSetupStep["state"], [IconName, string]> = {
   failed: ["x-circle", "text-[var(--eh-danger)]"],
   skipped: ["minus-circle", "text-[var(--eh-text-faint)]"],
 };
-
-export function setupEngineFor(item: UnavailableModel): SetupEngine {
-  return item.missingEngine ?? (item.model.toLowerCase().startsWith("gemini") ? "acp" : "claude");
-}
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong. Try again.";
@@ -62,7 +60,9 @@ export function EngineSetupSheet({ roomId, item, onClose }: EngineSetupSheetProp
   const store = useWorkspaceStoreApi();
   const client = useWorkspace((s) => s.getClient());
   const preview = useWorkspace((s) => s.connectionMode === "preview");
-  const engine = setupEngineFor(item);
+  const providersSource = useMemo(() => ({ client, preview }), [client, preview]);
+  const providers = useProviders(providersSource);
+  const engine = setupEngineFor(item, providers.page);
   const name = ENGINE_NAME[engine];
   const device = item.deviceLabel ?? "this device";
   const [job, setJob] = useState<EngineSetupJob | null>(null);

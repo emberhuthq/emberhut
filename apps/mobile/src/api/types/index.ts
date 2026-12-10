@@ -16,6 +16,7 @@ export type * from "./healthData";
 export type * from "./machines";
 export type * from "./node";
 export type * from "./notes";
+export type * from "./providers";
 export type * from "./roomAccount";
 export type * from "./roomNotifications";
 export type * from "./roomTarget";

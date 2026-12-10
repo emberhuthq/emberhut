@@ -1,6 +1,7 @@
 import type { Author } from "../wire.ts";
 import type { BusySendMode, QueueEdit, QueueTarget } from "./chat.ts";
 import type { Day, Instant } from "./common.ts";
+import type { EngineInfo } from "./providers.ts";
 import type { AssistantAccount, UsageRow } from "./runtime.ts";
 import type { RoomNotificationPrefs } from "./roomNotifications.ts";
 import type { Issue, TaskArtifact, TaskLive, NeedKind } from "./tasks.ts";
@@ -563,6 +564,8 @@ export interface RunnerRow {
   version?: string | null;
   connected?: boolean;
   lastSeen?: Instant | null;
+  /** The engines it has; left out by servers that don't say. */
+  engines?: EngineInfo[];
 }
 
 export interface RunnersPage {

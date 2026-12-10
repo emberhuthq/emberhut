@@ -134,6 +134,13 @@ function OpensRows({ now }: { now: Now }) {
           subtitle={now.tasksModel ?? "Claude or Gemini Neon for coding tasks and sessions"}
           onPress={() => navigate("TasksModel")}
         />
+        <ListRow
+          key="providers"
+          icon="layers-outline"
+          title="Providers"
+          subtitle="Each device's Claude logins, ACP agent and keys: health, colours, on or off"
+          onPress={() => navigate("Providers")}
+        />
       </Section>
       <Section title={`What ${called} knows`}>
         <ListRow
@@ -160,7 +167,7 @@ function OpensRows({ now }: { now: Now }) {
 /** Opens one of the screens a group's rows lead to. */
 function useNavigate() {
   const navigation = useNavigation();
-  return (screen: "Credentials" | "EmberModel" | "TasksModel" | "AboutYou" | "Agents" | "Machines" | "Notifications") =>
+  return (screen: "Credentials" | "EmberModel" | "TasksModel" | "Providers" | "AboutYou" | "Agents" | "Machines" | "Notifications") =>
     navigation.navigate(screen);
 }
 

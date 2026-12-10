@@ -82,6 +82,13 @@ export function SettingsScreen({ navigation }: RootScreenProps<"Settings">) {
         subtitle: now.provider ?? "Claude, OpenAI, DeepSeek, Ollama…",
         to: { screen: "Credentials" },
       },
+      {
+        key: "providers",
+        icon: "layers-outline",
+        title: "Providers",
+        subtitle: "Claude logins, the ACP agent and API keys on each device",
+        to: { screen: "Providers" },
+      },
       ...(now.hasAccount
         ? [
             {

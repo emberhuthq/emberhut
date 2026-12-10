@@ -1,4 +1,5 @@
 import type { PluginDescriptor } from "@/api/types/plugins.ts";
+import { ROOM_ICON_PALETTE } from "@/design-system/theme/brandColors.ts";
 import type {
   Approval,
   ChatMsg,
@@ -7,6 +8,8 @@ import type {
   Issue,
   Live,
   PinnedMessage,
+  ProviderInstance,
+  ProvidersPage,
   QueuedMessage,
   RoomAccountPage,
   RoomRow,
@@ -826,3 +829,47 @@ export const PREVIEW_FOCUS_PLUGIN: PluginDescriptor = {
   ],
   health: { status: "healthy", consecutiveFailures: 0, totalFailures: 0 },
 };
+
+const hue = (n: number): string => ROOM_ICON_PALETTE[n]?.deep ?? "";
+
+/** Preview Mode: a mix of providers on two devices and the server. */
+export function previewProvidersPage(now = Date.now()): ProvidersPage {
+  const health = {
+    installed: true,
+    version: "2.1.341",
+    auth: "authenticated",
+    authDetail: "max",
+    checkedAt: new Date(now - 120_000).toISOString(),
+  };
+  const at = (device: string, id: string, label: string, initials: string, more: Partial<ProviderInstance> = {}): ProviderInstance => ({
+    id,
+    driver: "claude",
+    device,
+    label,
+    initials,
+    enabled: true,
+    order: 1,
+    health,
+    source: "runner",
+    ...more,
+  });
+  return {
+    descriptors: [{ driver: "acp", label: "ACP", multiInstance: false, modelPrefixes: ["gemini"] }],
+    instances: [
+      at("server", "backup", "Server Claude", "SC", { source: "server" }),
+      at("Home (PC)", "primary", "Personal Claude", "PC", { accent: hue(5) }),
+      at("Home (PC)", "team-max", "Team Max", "TM", { accent: hue(1), order: 2, groups: ["client"], groupsOnly: true }),
+      at("Home (PC)", "team-max-4", "Team Max 4", "TM", { accent: hue(7), order: 3, groups: ["client"], enabled: false }),
+      at("Home (PC)", "acp", "Gemini (agy)", "GA", {
+        driver: "acp",
+        accent: hue(4),
+        order: null,
+        health: { ...health, version: "agy 1.5.22", authDetail: "oauth-personal" },
+      }),
+      at("MacBook", "laptop", "Laptop Claude", "LC", {
+        health: { ...health, auth: "unauthenticated", authDetail: "Run claude auth login", error: "claude auth status: not logged in" },
+      }),
+    ],
+    unreachable: ["Build box"],
+  };
+}

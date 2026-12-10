@@ -70,6 +70,10 @@ export type RootStackParamList = {
   /** Your ember's model: the default for every room, and the rooms with their own. */
   EmberModel: undefined;
   TasksModel: undefined;
+  /** Every agent runtime on every device (Claude logins, the ACP agent, API keys): badge, health and switch. */
+  Providers: undefined;
+  /** One provider instance on one device: its label, accent, switch and health. */
+  ProviderDetail: { device: string; id: string; label?: string };
   /** Focus: how it keeps track of what each room is working on, and how it reads messages. */
   Focus: undefined;
   /** Phone push status and every room's notification settings. */

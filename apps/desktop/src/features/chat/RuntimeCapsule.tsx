@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ModelBadge, RoomAccountBadge, TargetBadge, UnavailableModel } from "@/api/types.ts";
 import { Badge, Button, Popover, Tooltip, cn, useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { ProviderBadge } from "@/features/providers/ProviderBadge.tsx";
+import { instanceFor } from "@/features/providers/providerModel.ts";
+import { loadProviders, useProviders } from "@/features/providers/providersStore.ts";
 import { EngineSetupSheet } from "./EngineSetupSheet.tsx";
 
 export function supportsUsageMeters(badge: RoomAccountBadge | null | undefined): boolean {
@@ -70,6 +73,10 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
   const state = useWorkspace((s) => s.state);
   const runtime = useWorkspace((s) => s.runtime);
   const open = useWorkspace((s) => s.runtimePopoverOpen);
+  const client = useWorkspace((s) => s.getClient());
+  const preview = useWorkspace((s) => s.connectionMode === "preview");
+  const providersSource = useMemo(() => ({ client, preview }), [client, preview]);
+  const providers = useProviders(providersSource).page;
   const [setupFor, setSetupFor] = useState<UnavailableModel | null>(null);
   const closeSetup = useCallback(() => setSetupFor(null), []);
 
@@ -80,7 +87,8 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
         .loadRuntimeDetails(roomId)
         .catch(() => undefined);
     }
-  }, [open, roomId, store]);
+    loadProviders(providersSource, open ? 60_000 : 300_000);
+  }, [open, providersSource, roomId, store]);
 
   const model = state?.emberModel ?? null;
   const target = state?.roomTarget ?? null;
@@ -100,6 +108,9 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
   const targetPage = runtime.target;
   const accountPage = runtime.account;
   const currentModelId = model?.model ?? modelsPage?.default?.model ?? "claude-sonnet-4-5";
+  /** Instances on the room's device win over same-id ones elsewhere; the server's own when it answers. */
+  const providerDevice = target?.machine ?? "server";
+  const currentInstance = instanceFor(providers, model?.model ?? "", [account?.accountId], providerDevice);
 
   const isInline = variant === "inline";
   const showTargetInline = Boolean(offlineHut || target?.machine);
@@ -121,6 +132,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
           <span className="text-[var(--eh-text-faint)]">·</span>
         </>
       )}
+      {currentInstance && <ProviderBadge instance={currentInstance} />}
       <span
         className={cn(
           "max-w-[160px] truncate font-medium",
@@ -209,6 +221,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                 const unavailReason = missing?.why ?? opt.why;
                 const canSetUp = Boolean(!opt.available && missing?.canAutoSetup && missing.machine);
                 const opensSetup = Boolean(missing && !opt.available && (canSetUp || missing.fallbackMachine));
+                const runsOn = instanceFor(providers, opt.model, opt.accounts, providerDevice);
                 return (
                   <button
                     key={`${opt.provider}:${opt.model}`}
@@ -233,7 +246,10 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                     )}
                   >
                     <div className="flex min-w-0 flex-col">
-                      <span className="truncate">{opt.label}</span>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        {runsOn && <ProviderBadge instance={runsOn} />}
+                        <span className="truncate">{opt.label}</span>
+                      </span>
                       {unavailReason && <span className="truncate text-micro text-[var(--eh-warn)]">{unavailReason}</span>}
                     </div>
                     {canSetUp && (
@@ -279,6 +295,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                     const selected = accountPage.current.accountId === acct.id;
                     const pct5 = clampPct(acct.used5h);
                     const pct7 = clampPct(acct.used7d);
+                    const instance = instanceFor(providers, "", [acct.id], providerDevice);
                     return (
                       <button
                         key={acct.id}
@@ -300,7 +317,10 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                         )}
                       >
                         <div className="flex items-center justify-between text-caption">
-                          <span className="font-medium text-[var(--eh-text)]">{acct.name}</span>
+                          <span className="flex min-w-0 items-center gap-1.5 font-medium text-[var(--eh-text)]">
+                            {instance && <ProviderBadge instance={instance} />}
+                            <span className="truncate">{acct.name}</span>
+                          </span>
                           <span className="font-mono text-micro tabular-nums text-[var(--eh-text-faint)]">
                             5h {pct5}% · 7d {pct7}%
                           </span>

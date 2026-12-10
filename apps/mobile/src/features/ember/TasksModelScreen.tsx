@@ -1,6 +1,7 @@
 import { View } from "react-native";
 import { inBackground } from "@/log";
 import { useChooseTasksModel, useTasksModel } from "@/state/queries";
+import { useProviderBadges } from "@/features/providers/useProviderBadges";
 import { useTheme } from "@/theme";
 import { ErrorState, Loading, Screen, Section, Text, usePullRefresh } from "@/ui";
 import type { ModelRow } from "./model";
@@ -15,6 +16,7 @@ export function TasksModelScreen() {
   const { spacing } = useTheme();
   const model = useTasksModel();
   const choose = useChooseTasksModel();
+  const badges = useProviderBadges();
   const pull = usePullRefresh(model.refetch);
   if (model.isPending) return <Loading />;
   if (model.isError)
@@ -30,7 +32,12 @@ export function TasksModelScreen() {
           title="Coding tasks and sessions"
           subtitle="Used when a task or session doesn't name its own model. A task picks its own on its page."
         >
-          <ModelRows rows={tasksModelRows(model.data)} onChoose={pick} busy={choose.isPending} />
+          <ModelRows
+            rows={tasksModelRows(model.data, badges.descriptors)}
+            onChoose={pick}
+            busy={choose.isPending}
+            badgeFor={(row) => (row.choice ? badges.forModel(row.choice.model, row.choice.provider) : undefined)}
+          />
         </Section>
         {choose.isError ? (
           <Text variant="footnote" tone="danger">

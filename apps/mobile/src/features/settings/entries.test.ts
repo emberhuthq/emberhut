@@ -126,7 +126,7 @@ describe("search", () => {
       ["gemini", "ember-model"],
       ["opus", "ember-model"],
       ["api key", "thinks-with"],
-      ["provider", "thinks-with"],
+      ["provider", "providers"],
       ["pause", "on-duty"],
       ["theme", "ember-look"],
       ["look", "ember-look"],

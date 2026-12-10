@@ -2,6 +2,8 @@ import { useNavigation } from "@react-navigation/native";
 import { useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 import type { ClaudeAccount, Machine, MachineThresholds } from "@/api";
+import { ProviderBadge } from "@/features/providers/ProviderBadge";
+import { useProviderBadges } from "@/features/providers/useProviderBadges";
 import { useRemoveAccount } from "@/state/queries";
 import { useTheme, type Palette } from "@/theme";
 import { FoldRow, Icon, ProgressBar, Section, Text, type TextTone } from "@/ui";
@@ -172,6 +174,7 @@ function Fact({ label, value, dim = false }: { label: string; value: string; dim
 function AccountRow({ account, machine, asleep }: { account: ClaudeAccount; machine: Machine; asleep: boolean }) {
   const { colors, spacing, radius } = useTheme();
   const remove = useRemoveAccount();
+  const badge = useProviderBadges().forAccount(account.id, machine.name);
   const askRemove = () =>
     askToRemoveAccount(Alert.alert, account, machine.name, () =>
       remove.mutate(
@@ -199,6 +202,7 @@ function AccountRow({ account, machine, asleep }: { account: ClaudeAccount; mach
       style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.xs }}
     >
       <View style={[styles.row, { gap: spacing.md }]}>
+        {badge ? <ProviderBadge instance={badge} size={26} /> : null}
         <View style={styles.grow}>
           <Text numberOfLines={1}>{account.name}</Text>
           {account.email ? (

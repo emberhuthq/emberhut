@@ -15,6 +15,8 @@ import {
   type PinMessageReply,
   type PinnedMessage,
   type PoliciesRequest,
+  type ProviderPatch,
+  type ProvidersPage,
   type RoomAccountChange,
   type RoomContextUsage,
   type RoomNotificationPage,
@@ -31,6 +33,7 @@ import {
 } from "@/api";
 import { isOlderServer } from "@/features/diary/store";
 import { renameEmber, type RenameOutcome } from "@/features/ember/name";
+import { applyOptimistic, replaceInstance, rollback } from "@/features/providers/list";
 import { resolveHomeDeviceName } from "@/features/machines/huts";
 import { inBackground } from "@/log";
 import { syncRoomNotificationChannels, syncRoomNotificationChannelsFromState } from "@/push/native";
@@ -253,6 +256,61 @@ export function useChooseTasksModel() {
     mutationFn: (change: TasksModelChange) => api.ember.chooseTasksModel(change),
     onSuccess: (model) => client.setQueryData(queryKeys.tasksModel, model),
     onSettled: () => client.invalidateQueries({ queryKey: queryKeys.tasksModel }),
+  });
+}
+
+/**
+ * Every provider instance on every device, with its health; `enabled` false asks nothing yet. A server without
+ * `/api/providers` (404) isn't asked again: the badges then fall back to what the older routes say.
+ */
+export function useProviders(enabled = true) {
+  const hasServer = useHasServer();
+  return useQuery({
+    queryKey: queryKeys.providers,
+    queryFn: ({ signal }) => api.providers.list(signal),
+    enabled: enabled && hasServer,
+    staleTime: 30_000,
+    retry: (failures, error) => !(error instanceof ApiError && error.status === 404) && failures < 2,
+  });
+}
+
+/** A change to one provider instance: which, and what. */
+export interface ProviderChange {
+  device: string;
+  id: string;
+  patch: ProviderPatch;
+}
+
+const providerPatchKey = ["providers", "patch"] as const;
+
+/**
+ * Changes a provider instance (its switch, label or accent): shown at once, the server's answer kept, and on a refusal
+ * only what this change touched goes back. The list is read again once the last change in flight settles.
+ */
+export function usePatchProvider() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationKey: providerPatchKey,
+    mutationFn: ({ device, id, patch }: ProviderChange) => api.providers.patch(device, id, patch),
+    onMutate: async ({ device, id, patch }) => {
+      await client.cancelQueries({ queryKey: queryKeys.providers });
+      const page = client.getQueryData<ProvidersPage>(queryKeys.providers);
+      if (!page) return { before: undefined };
+      const { next, before } = applyOptimistic(page, device, id, patch);
+      client.setQueryData(queryKeys.providers, next);
+      return { before };
+    },
+    onError: (_error, { patch }, context) => {
+      client.setQueryData<ProvidersPage>(queryKeys.providers, (page) => (page ? rollback(page, context?.before, patch) : page));
+    },
+    onSuccess: (instance) => {
+      client.setQueryData<ProvidersPage>(queryKeys.providers, (page) => (page ? replaceInstance(page, instance) : page));
+    },
+    onSettled: () => {
+      if (client.isMutating({ mutationKey: providerPatchKey }) <= 1) {
+        return client.invalidateQueries({ queryKey: queryKeys.providers });
+      }
+    },
   });
 }
 

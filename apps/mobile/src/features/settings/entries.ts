@@ -130,7 +130,9 @@ export type SettingsFocus = "ember-name" | "builtin-ai";
 /** Where opening a setting goes: its group's screen, or a screen of its own. */
 export type Destination =
   | { group: GroupId; focus?: SettingsFocus }
-  | { screen: "Credentials" | "Agents" | "EmberModel" | "TasksModel" | "AboutYou" | "Machines" | "Account" | "Notifications" };
+  | {
+      screen: "Credentials" | "Agents" | "EmberModel" | "TasksModel" | "Providers" | "AboutYou" | "Machines" | "Account" | "Notifications";
+    };
 
 export interface Entry {
   /** Its id: the desktop's list uses the same. */
@@ -242,6 +244,16 @@ export const entries: readonly Entry[] = [
     synonyms: ["limits", "quota", "accounts", "auto", "pin", "week", "5-hour", "check now", "refresh"],
     to: { group: "ember" },
     icon: "bar-chart-outline",
+  },
+  {
+    id: "providers",
+    title: "Providers",
+    line: "Every agent runtime on each device: its version, sign-in, colour and whether it may be picked",
+    group: "ember",
+    place: "What it thinks with",
+    synonyms: ["instances", "claude", "gemini", "acp", "agy", "enable", "disable", "accent", "badge", "failover", "version"],
+    to: { screen: "Providers" },
+    icon: "hardware-chip-outline",
   },
   {
     id: "about-you",

@@ -101,6 +101,26 @@ describe("EmberhutApiClient Phase 2 endpoints", () => {
     expect(calls[4]?.body).toEqual({ enabled: false });
   });
 
+  it("lists providers and patches one by device and id", async () => {
+    const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990/",
+      accessToken: "tok-123",
+      fetchImpl: (input, init) => {
+        calls.push({ url: urlString(input), method: init?.method ?? "GET", body: parseJsonBody(init?.body) });
+        return Promise.resolve(jsonResponse(200, { descriptors: [], instances: [] }));
+      },
+    });
+
+    await client.getProviders();
+    await client.patchProvider("Home (PC)", "team/max", { enabled: false, accent: "" });
+    expect(calls.map((c) => `${c.method} ${c.url.replace("http://127.0.0.1:18990", "")}`)).toEqual([
+      "GET /api/providers",
+      "PATCH /api/providers/Home%20(PC)/team%2Fmax",
+    ]);
+    expect(calls[1]?.body).toEqual({ enabled: false, accent: "" });
+  });
+
   it("serializes multi-quote arrays alongside legacy reply fields in postTalk and steerThread", async () => {
     const calls: Array<{ url: string; body: unknown }> = [];
     const client = new EmberhutApiClient({
