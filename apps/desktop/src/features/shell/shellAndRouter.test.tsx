@@ -663,7 +663,11 @@ describe("Quiet shell geometry", () => {
     expect(frame).toHaveAttribute("data-state", "open");
     expect(frame.style.width).toBe("244px");
     expect(frame.className).toContain("duration-200");
-    expect(screen.getByTestId("workspace-panel").className).toContain("rounded-tl-[12px]");
+    const panel = screen.getByTestId("workspace-panel");
+    expect(panel.className).toContain("rounded-[10px]");
+    expect(panel.className).toMatch(/(^| )border( |$)/);
+    expect(panel.parentElement?.className).toContain("pr-2");
+    expect(panel.parentElement?.className).toContain("pb-2");
     expect(screen.getByRole("separator", { name: "Resize workspace sidebar" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));

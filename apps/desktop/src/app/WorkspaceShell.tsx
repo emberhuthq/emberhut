@@ -51,8 +51,8 @@ function pageUnderSettings(history: readonly DesktopRoute[], activeRoom: number)
 
 /**
  * The desktop workspace: the sidebar (244px, or its 52px icon rail) sits on the quiet window surface, and every page
- * lives in one opaque inset panel with a 12px top-left corner and a borderless 46px header. Settings opens as a
- * full-window overlay above it all.
+ * lives in one opaque inset card: an even 8px frame on top, right and bottom, four 10px corners, a hairline border all
+ * round and a 46px header. Settings opens as a full-window overlay above it all.
  */
 export function WorkspaceShell({
   isMac,
@@ -113,12 +113,13 @@ export function WorkspaceShell({
         {sidebarOpen ? <WorkspaceSidebar isMac={isMac} /> : <WorkspaceRail isMac={isMac} />}
       </SidebarFrame>
 
-      <div className={cn("flex min-w-0 flex-1 flex-col", settingsOpen && "invisible")}>
+      {/* An even 8px frame on top, right and bottom; the top strip stays a window drag region. */}
+      <div className={cn("flex min-w-0 flex-1 flex-col pr-2 pb-2", settingsOpen && "invisible")}>
         <div className="eh-drag-region h-[8px] shrink-0" aria-hidden="true" />
         <main
           data-testid="workspace-panel"
           inert={settingsOpen || undefined}
-          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-tl-[12px] border-t border-l border-[var(--eh-border-default)] bg-[var(--eh-surface)]"
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-[var(--eh-border-default)] bg-[var(--eh-surface)] shadow-xs"
         >
           <WorkspaceHeader
             isMac={isMac}

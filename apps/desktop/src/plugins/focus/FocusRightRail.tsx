@@ -13,7 +13,8 @@ import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx
 const FOCUS_RAIL_OPEN_EVENT = "emberhut:focus-rail-open";
 
 const SECTION_LABEL = "text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]";
-const RAIL = "flex h-full min-h-0 shrink-0 flex-col border-l border-[var(--eh-border-default)] bg-[var(--eh-pane-rail)]";
+// The rail is the card's inspector: it shares the card's ground and stands apart by its hairline alone.
+const RAIL = "flex h-full min-h-0 shrink-0 flex-col border-l border-[var(--eh-border-default)] bg-[var(--eh-surface)]";
 const CARD = "flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border border-[var(--eh-border-default)] bg-[var(--eh-card-bg)] p-3";
 
 const STEP_LOOK: Partial<Record<FocusStepView["status"], [IconName, string]>> = {
