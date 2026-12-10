@@ -452,3 +452,125 @@ async fn a_kept_acp_session_is_resumed() {
     assert_eq!(lines[1]["method"], "session/resume");
     assert_eq!(lines[1]["params"]["sessionId"], "a-0");
 }
+
+/// Antigravity's last text when Gemini refused the turn's request (a room's turns
+/// ended with it as the "answer", and the next turn went on in the same process).
+const INVALID: &str = "\n⚠ INVALID_ARGUMENT (code 400): Request contains an invalid argument.\n";
+
+/// An ACP agent whose first prompt Gemini refuses: after a tool call when `acted`, before
+/// anything when not; it answers `ACP: <text>` after that.
+fn refusing(acted: bool) -> Arc<FakeCli> {
+    let prompts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    FakeCli::new(move |_, line| {
+        let id = line["id"].clone();
+        let done =
+            |result: Value| json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+        let update = |update: Value| {
+            json!({ "jsonrpc": "2.0", "method": "session/update",
+                "params": { "sessionId": "a-1", "update": update } })
+            .to_string()
+        };
+        let text = |text: &str| {
+            update(json!({ "sessionUpdate": "agent_message_chunk",
+                "content": { "type": "text", "text": text } }))
+        };
+        match line["method"].as_str().unwrap_or_default() {
+            "initialize" => vec![done(json!({ "protocolVersion": 1 }))],
+            "session/new" => vec![done(json!({ "sessionId": "a-1" }))],
+            "session/resume" | "session/set_model" => vec![done(json!({}))],
+            "session/prompt" => {
+                let said = line["params"]["prompt"][0]["text"]
+                    .as_str()
+                    .unwrap_or_default();
+                if prompts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+                    return vec![
+                        text(&format!("ACP: {said}")),
+                        done(json!({ "stopReason": "end_turn" })),
+                    ];
+                }
+                let mut lines = Vec::new();
+                if acted {
+                    lines.push(update(json!({ "sessionUpdate": "tool_call",
+                        "toolCallId": "c-1", "name": "mcp_emberhut_task_done",
+                        "rawInput": {}, "status": "completed" })));
+                }
+                lines.push(text(INVALID));
+                lines.push(done(json!({ "stopReason": "end_turn" })));
+                lines
+            }
+            _ => Vec::new(),
+        }
+    })
+}
+
+#[tokio::test]
+async fn a_gemini_refusal_is_said_plainly_and_the_next_turn_starts_a_fresh_agent() {
+    let (cli, agent) = (cli(), refusing(true));
+    let app = app_on(&cli, &agent).await;
+    let session = app.sign_in().await;
+    choose(
+        &app,
+        &session,
+        json!({ "choice": { "provider": "gemini", "model": "a-neon" } }),
+    )
+    .await;
+
+    say(&app, &session, "One").await;
+    let reply = last_reply(&app, RoomId::MAIN).await;
+    assert!(
+        reply.starts_with(
+            "Gemini refused this request: Request contains an invalid argument \
+             (INVALID_ARGUMENT, HTTP 400). "
+        ),
+        "the reason in plain words, not the raw line: {reply}"
+    );
+    assert!(!reply.contains('⚠'), "{reply}");
+    assert!(reply.contains("switch this room to Claude"), "{reply}");
+    assert_eq!(agent.stopped(), [0], "the agent that refused isn't kept");
+
+    say(&app, &session, "Two").await;
+    assert_eq!(last_reply(&app, RoomId::MAIN).await, "ACP: Two");
+    assert_eq!(agent.launches().len(), 2, "a fresh agent for the next turn");
+    let second: Vec<Value> = agent
+        .lines()
+        .into_iter()
+        .filter(|(launch, _)| *launch == 1)
+        .map(|(_, line)| line)
+        .collect();
+    assert_eq!(second[1]["method"], "session/resume");
+    assert_eq!(
+        second[1]["params"]["sessionId"], "a-1",
+        "the same conversation goes on"
+    );
+    assert_eq!(cli.launches().len(), 0, "Gemini answered both turns");
+}
+
+#[tokio::test]
+async fn a_gemini_refusal_before_anything_happened_goes_to_claude_and_says_why() {
+    let (cli, agent) = (cli(), refusing(false));
+    let app = app_on(&cli, &agent).await;
+    let session = app.sign_in().await;
+    choose(
+        &app,
+        &session,
+        json!({ "choice": { "provider": "gemini", "model": "a-neon" } }),
+    )
+    .await;
+    say(&app, &session, "Hello").await;
+    assert_eq!(last_reply(&app, RoomId::MAIN).await, "CLI: Hello");
+    let told: Vec<String> = chat(&app, RoomId::MAIN)
+        .await
+        .into_iter()
+        .filter(|(event, text)| *event && text.contains("isn't available"))
+        .map(|(_, text)| text)
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].starts_with(
+            "Gemini Neon isn't available now: Gemini refused this request: Request contains an \
+             invalid argument (INVALID_ARGUMENT, HTTP 400)."
+        ),
+        "{}",
+        told[0]
+    );
+}
