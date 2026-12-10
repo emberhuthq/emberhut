@@ -21,15 +21,16 @@ async function registryWrite<R extends { approvalId?: number }>(
   send: (client: EmberhutApiClient, body: R) => Promise<RegistryInstallReply>,
   mock: (m: typeof import("@/state/previewProviders.ts")) => ProviderInstance,
 ): Promise<ProviderInstance> {
-  const client = live(src);
-  let reply: RegistryInstallReply = client ? await send(client, req) : { status: "installed", instance: mock(await preview()) };
-  if (client && reply.status === "approval_required" && reply.approval) {
-    await client.decideApproval(reply.approval.id, "approve", reply.approval.payloadHash);
-    reply = await send(client, { ...req, approvalId: reply.approval.id });
+  const c = live(src);
+  let r = c ? await send(c, req) : null;
+  if (c && r?.status === "approval_required" && r.approval) {
+    await c.decideApproval(r.approval.id, "approve", r.approval.payloadHash);
+    r = await send(c, { ...req, approvalId: r.approval.id });
   }
-  if (!reply.instance) throw new Error("Failed.");
-  put(reply.instance);
-  return reply.instance;
+  const inst = c ? r?.instance : mock(await preview());
+  if (!inst) throw new Error("Failed.");
+  put(inst);
+  return inst;
 }
 
 /** Adds an instance on its device (`POST /api/providers`) and puts it in the providers page. */

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState } from "react";
+import { useState } from "react";
 import type {
   AcpRegistryAgent,
   ConfigValue,
@@ -14,7 +14,7 @@ import type { ProvidersSource } from "./providersStore.ts";
 import { createProvider, removeProvider, writeProvider } from "./providerWrites.ts";
 import "./providerEditor.css";
 
-const AcpRegistryPicker = lazy(() => import("./AcpRegistryPicker.tsx"));
+import AcpRegistryPicker from "./AcpRegistryPicker.tsx";
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -95,17 +95,15 @@ export default function ProviderEditor({ mode, page, src, instance: i, onClose }
 
   if (trust || mode === "update") {
     return (
-      <Suspense>
-        <AcpRegistryPicker
-          mode="trust"
-          src={src}
-          device={device}
-          agent={trust}
-          instance={i}
-          onBack={trust ? () => setTrust(undefined) : undefined}
-          onClose={onClose}
-        />
-      </Suspense>
+      <AcpRegistryPicker
+        mode="trust"
+        src={src}
+        device={device}
+        agent={trust}
+        instance={i}
+        onBack={trust ? () => setTrust(undefined) : undefined}
+        onClose={onClose}
+      />
     );
   }
 
@@ -413,20 +411,18 @@ export default function ProviderEditor({ mode, page, src, instance: i, onClose }
           Show more
         </Button>
       )}
-      <Suspense>
-        <AcpRegistryPicker
-          mode="search"
-          src={src}
-          device={device}
-          installedIds={onDev.map((x) => x.registry?.agentId ?? x.id)}
-          onSelectLocal={() => {
-            setDriver("acp");
-            pickLabel("Local ACP");
-            setStep(1);
-          }}
-          onPickAgent={setTrust}
-        />
-      </Suspense>
+      <AcpRegistryPicker
+        mode="search"
+        src={src}
+        device={device}
+        installedIds={onDev.map((x) => x.registry?.agentId ?? x.id)}
+        onSelectLocal={() => {
+          setDriver("acp");
+          pickLabel("Local ACP");
+          setStep(1);
+        }}
+        onPickAgent={setTrust}
+      />
     </div>
   );
 

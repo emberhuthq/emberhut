@@ -9,10 +9,10 @@ import { installRegistryProvider, searchAcpRegistry, updateRegistryProvider } fr
 
 const CDN = "https://cdn.agentclientprotocol.com/";
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : "Failed.");
-const MB = "font-mono text-micro break-all";
-const FAINT = "font-mono text-micro text-[var(--eh-text-faint)]";
+const MO = "font-mono text-micro";
+const FAINT = `${MO} text-[var(--eh-text-faint)]`;
 const UNSPEC = "Unspecified";
-const ic = (name: IconName) => <Icon name={name} className="h-3.5 w-3.5" />;
+const ic = (name: IconName) => <Icon name={name} className="h-3.5 w-3.5 shrink-0" />;
 const SANDBOX: { value: SandboxMode; label: string }[] = [
   { value: "auto", label: "Auto (bwrap / sandbox-exec)" },
   { value: "off", label: "Off" },
@@ -40,12 +40,14 @@ export type AcpRegistryPickerProps =
       onClose: (done?: ProviderInstance) => void;
     };
 
-const agentIcon = (icon: string | null | undefined, name: string) =>
-  icon?.startsWith(CDN) ? (
-    <img src={icon} alt="" className="h-8 w-8 shrink-0 rounded-[var(--eh-radius-md)]" />
+function AgentIcon({ icon, name }: { icon?: string | null; name: string }) {
+  const [err, setErr] = useState(false);
+  return !err && icon?.startsWith(CDN) ? (
+    <img src={icon} alt="" onError={() => setErr(true)} className="h-8 w-8 shrink-0 rounded-[var(--eh-radius-md)]" />
   ) : (
     <ProviderBadge instance={{ label: name, initials: initials(name || "?") }} size="md" />
   );
+}
 
 function RegistrySearch({ src, device, installedIds, onSelectLocal, onPickAgent }: Extract<AcpRegistryPickerProps, { mode: "search" }>) {
   const [query, setQuery] = useState("");
@@ -96,7 +98,7 @@ function RegistrySearch({ src, device, installedIds, onSelectLocal, onPickAgent 
             const url = a.website || a.repository;
             return (
               <div key={a.id} data-testid={`acp-registry-agent-${a.id}`} className={`${ROW_GAP} px-3 py-2`}>
-                {agentIcon(a.icon, a.name)}
+                <AgentIcon icon={a.icon} name={a.name} />
                 <div className="min-w-0 flex-1">
                   <div className={ROW_GAP}>
                     <span className="truncate pe-title">{a.name}</span>
@@ -159,15 +161,15 @@ function TrustSheet({ src, device, agent: initialAgent, instance, onBack, onClos
     ["Publisher", a?.authors?.join(", ") || UNSPEC],
     ["License", a?.license || UNSPEC],
     ["Distribution", isPkg ? dist : "Binary"],
-    ["Source artifact", <span className={MB}>{a?.artifact || `${agentId}@${targetVer}`}</span>],
+    ["Source artifact", <span className={MO}>{a?.artifact || `${agentId}@${targetVer}`}</span>],
     [
       "SHA-256",
       isPkg ? (
         dist
       ) : (
-        <span className={`${ROW_GAP} ${sha ? "text-[var(--eh-success)]" : "text-[var(--eh-danger)]"}`}>
+        <span title={sha || undefined} className={`${ROW_GAP} ${sha ? `${MO} text-[var(--eh-success)]` : "text-[var(--eh-danger)]"}`}>
           {ic("shield")}
-          {sha ? <span className={MB}>{sha}</span> : "No SHA-256 checksum provided"}
+          {sha ? `${sha.slice(0, 12)}…${sha.slice(-8)}` : "No SHA-256 checksum provided"}
         </span>
       ),
     ],
@@ -183,7 +185,7 @@ function TrustSheet({ src, device, agent: initialAgent, instance, onBack, onClos
       onOpenChange={close}
       title={
         <span className={ROW_GAP}>
-          {agentIcon(a?.icon ?? reg?.icon, name)}
+          <AgentIcon icon={a?.icon ?? reg?.icon} name={name} />
           {name}
           <span className={FAINT}>{`${instance ? `v${reg?.installedVersion} → ` : ""}v${targetVer}`}</span>
         </span>
@@ -216,7 +218,7 @@ function TrustSheet({ src, device, agent: initialAgent, instance, onBack, onClos
               );
             }}
           >
-            {instance ? `Update on ${device}` : `Install on ${device}`}
+            {`${instance ? "Update" : "Install"} on ${device}`}
           </Button>
         </>
       }
@@ -226,7 +228,7 @@ function TrustSheet({ src, device, agent: initialAgent, instance, onBack, onClos
           {rows.map(([k, v]) => (
             <div key={k} className="pe-row">
               <dt className="pe-help">{k}</dt>
-              <dd className="pe-label">{v}</dd>
+              <dd className="pe-label min-w-0 truncate">{v}</dd>
             </div>
           ))}
         </dl>
