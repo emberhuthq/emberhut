@@ -225,6 +225,7 @@ struct Inner {
     setup: SetupService,
     agent_provider: AgentProviderService,
     providers: crate::services::providers::ProviderService,
+    picker: crate::services::picker::PickerService,
     agents: AgentService,
     approvals: ApprovalService,
     agent_conversations: AgentConversations,
@@ -1129,6 +1130,15 @@ impl AppState {
                     .map_or_else(Vec::new, |runtime| runtime.config.accounts.clone()),
             },
         );
+        let picker =
+            crate::services::picker::PickerService::new(crate::services::picker::PickerParts {
+                providers: providers.clone(),
+                models: ember_models.clone(),
+                runners: runner_service.clone(),
+                prefs: db.prefs(),
+                settings: db.settings(),
+                rooms: db.rooms(),
+            });
         let agent_provider = AgentProviderService::new(ProviderParts {
             store: provider_store,
             clock: Arc::clone(&clock),
@@ -1283,6 +1293,7 @@ impl AppState {
                 setup,
                 agent_provider,
                 providers,
+                picker,
                 agents,
                 approvals,
                 agent_conversations,
@@ -1367,6 +1378,12 @@ impl AppState {
     #[must_use]
     pub fn providers(&self) -> &crate::services::providers::ProviderService {
         &self.inner.providers
+    }
+
+    /// The composer's model picker of every room.
+    #[must_use]
+    pub fn picker(&self) -> &crate::services::picker::PickerService {
+        &self.inner.picker
     }
 
     /// Agents, approvers and trusted requesters, as the owner configures them.

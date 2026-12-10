@@ -414,14 +414,14 @@ impl HutAssistant {
             by::ASSISTANT
         };
 
-        let (session_id, turn_id, applied_account) = self
+        let (session_id, turn_id, applied_account, applied_effort) = self
             .dispatch_turn(
                 room,
                 &machine,
                 &pinned.cwd,
                 pinned.worktree,
                 existing_id.as_deref(),
-                kept.account.as_deref(),
+                (kept.account.as_deref(), kept.effort.as_deref()),
                 &prompt,
                 by_str,
                 &turn.files,
@@ -432,6 +432,7 @@ impl HutAssistant {
 
         kept.machine = Some(machine.clone());
         kept.account = applied_account;
+        kept.effort = applied_effort;
         kept.huts.insert(machine.clone(), session_id.clone());
         live.set_executed_target(crate::services::talk::ExecutedTarget::Hut {
             machine: machine.clone(),
@@ -519,7 +520,9 @@ impl HutAssistant {
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "dispatches to existing or new runner room session"
+        clippy::too_many_lines,
+        reason = "dispatches to an existing or new runner room session, its account and effort \
+                  brought up to date first"
     )]
     async fn dispatch_turn(
         &self,
@@ -528,18 +531,31 @@ impl HutAssistant {
         cwd: &str,
         worktree: bool,
         existing_id: Option<&str>,
-        previous_account: Option<&str>,
+        (previous_account, previous_effort): (Option<&str>, Option<&str>),
         prompt: &str,
         by_str: &str,
         files: &[crate::services::uploads::Attachment],
         token: &str,
         permission: Option<Permission>,
-    ) -> Result<(String, String, Option<String>), HutError> {
+    ) -> Result<(String, String, Option<String>, Option<String>), HutError> {
         let choice = self.parts.models.of(room).await?.map(|(choice, _)| choice);
         let model = choice.as_ref().map(|c| c.model.clone());
         let is_claude = choice
             .as_ref()
             .is_none_or(|c| c.provider == Provider::Claude);
+        // The picker's effort, for a Claude model (an ACP model carries its level in its id).
+        let effort = if is_claude {
+            crate::services::picker::room_runtime(
+                &self.parts.settings,
+                None,
+                room,
+                model.as_deref(),
+            )
+            .await?
+            .effort
+        } else {
+            None
+        };
         let account = if is_claude {
             if let Some(service) = self.room_accounts.get() {
                 service.resolved_claude_account(room, Some(machine)).await?
@@ -560,7 +576,7 @@ impl HutAssistant {
                     prompt,
                     by_str,
                     files,
-                    model.as_deref(),
+                    (model.as_deref(), effort.as_deref()),
                     account.as_deref(),
                     system.as_deref(),
                     token,
@@ -568,7 +584,7 @@ impl HutAssistant {
                     permission,
                 )
                 .await?;
-            return Ok((sid, tid, account));
+            return Ok((sid, tid, account, effort));
         };
         if is_claude
             && let Some(target_account) = account.as_deref()
@@ -592,6 +608,27 @@ impl HutAssistant {
                 "failed updating hut session account before turn"
             );
         }
+        if let Some(target_effort) = effort.as_deref()
+            && previous_effort != Some(target_effort)
+            && let Err(err) = self
+                .parts
+                .api
+                .call(
+                    machine,
+                    Verb::Post,
+                    &format!("/sessions/{id}/settings"),
+                    Some(json!({ "effort": target_effort })),
+                )
+                .await
+        {
+            tracing::warn!(
+                %machine,
+                session = %id,
+                effort = %target_effort,
+                %err,
+                "failed updating hut session effort before turn"
+            );
+        }
         match self
             .send_existing(
                 machine,
@@ -604,7 +641,7 @@ impl HutAssistant {
             )
             .await
         {
-            Ok(tid) => Ok((id.to_owned(), tid, account)),
+            Ok(tid) => Ok((id.to_owned(), tid, account, effort)),
             Err(RunnerError::Refused(_)) => {
                 self.clear_room_context(room).await;
                 let (sid, tid) = self
@@ -616,7 +653,7 @@ impl HutAssistant {
                         prompt,
                         by_str,
                         files,
-                        model.as_deref(),
+                        (model.as_deref(), effort.as_deref()),
                         account.as_deref(),
                         system.as_deref(),
                         token,
@@ -624,7 +661,7 @@ impl HutAssistant {
                         permission,
                     )
                     .await?;
-                Ok((sid, tid, account))
+                Ok((sid, tid, account, effort))
             }
             Err(err) => Err(err.into()),
         }
@@ -738,7 +775,7 @@ impl HutAssistant {
         prompt: &str,
         by_who: &str,
         files: &[crate::services::uploads::Attachment],
-        model: Option<&str>,
+        (model, effort): (Option<&str>, Option<&str>),
         account: Option<&str>,
         system: Option<&str>,
         token: &str,
@@ -774,6 +811,9 @@ impl HutAssistant {
         }
         if let Some(m) = model {
             obj.insert("model".to_owned(), Value::String(m.to_owned()));
+        }
+        if let Some(e) = effort {
+            obj.insert("effort".to_owned(), Value::String(e.to_owned()));
         }
         if let Some(a) = account.filter(|a| !a.trim().is_empty()) {
             obj.insert("account".to_owned(), Value::String(a.to_owned()));
@@ -1072,7 +1112,7 @@ impl HutAssistant {
                             &req.prompt,
                             by::ASSISTANT,
                             &[],
-                            req.model.as_deref(),
+                            (req.model.as_deref(), None),
                             req.account.as_deref(),
                             req.system.as_deref(),
                             token.as_str(),
@@ -1093,7 +1133,7 @@ impl HutAssistant {
                     &req.prompt,
                     by::ASSISTANT,
                     &[],
-                    req.model.as_deref(),
+                    (req.model.as_deref(), None),
                     req.account.as_deref(),
                     req.system.as_deref(),
                     token.as_str(),

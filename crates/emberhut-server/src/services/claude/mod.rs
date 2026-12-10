@@ -222,6 +222,9 @@ pub(crate) struct KeptSession {
     pub(crate) huts: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) last_turn: Option<String>,
+    /// The effort its hut session was last given (`--effort`), from the room's pick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) effort: Option<String>,
 }
 
 /// Where a room's session is kept.
@@ -265,6 +268,8 @@ struct Session {
     context_window: Option<(Option<String>, u64)>,
     /// Effective permission flags this session was launched with (none: configured agent room).
     permissions: Option<crate::services::agent_permissions::EffectivePermissions>,
+    /// The effort it was launched with (`--effort`; none: the CLI's own).
+    effort: Option<String>,
 }
 
 impl Session {
@@ -281,6 +286,9 @@ struct Rooms {
     /// The model and account each room's next turn is to run on, when chosen for it (see
     /// [`ClaudeAssistant::choose_for`]); a room left out runs on the configuration's.
     chosen: HashMap<RoomId, RoomChoice>,
+    /// What each room's turn runs with beyond its model (the picker's effort and mode), as its
+    /// turn read it.
+    runtime: HashMap<RoomId, crate::services::picker::RoomRuntime>,
     /// Rooms in a turn: their sessions are open too, held by the turn.
     busy: HashSet<RoomId>,
     /// Rooms whose next answer is a pretend limit.
@@ -674,6 +682,20 @@ impl ClaudeAssistant {
         None
     }
 
+    /// The effort `room`'s session runs at: the picker's, for the default agent's session
+    /// (`permissions` given); none otherwise.
+    fn effort_of(
+        &self,
+        room: RoomId,
+        permissions: Option<&crate::services::agent_permissions::EffectivePermissions>,
+    ) -> Option<String> {
+        permissions?;
+        self.state()
+            .runtime
+            .get(&room)
+            .and_then(|runtime| runtime.effort.clone())
+    }
+
     /// What `room`'s turns run on, as chosen for it.
     fn chosen(&self, room: RoomId) -> RoomChoice {
         self.state().chosen.get(&room).cloned().unwrap_or_default()
@@ -751,13 +773,25 @@ impl ClaudeAssistant {
         self.close_idle_but(Some(room));
         let mut kept = self.kept(room).await?;
         let chosen = self.chosen(room);
+        let runtime = crate::services::picker::room_runtime(
+            &self.settings,
+            self.accounts.as_ref(),
+            room,
+            chosen.model.as_deref(),
+        )
+        .await?;
+        self.state().runtime.insert(room, runtime.clone());
         let pinned = self.preferred(room, &chosen).await;
         let target_account = match pinned {
             Some(account) => Some(account),
             None => self.best_auto_account(&[], kept.account.as_deref()).await,
         };
         let provider = self.session_provider().await?;
-        let permissions = self.session_permissions(agent).await?;
+        let permissions = self
+            .session_permissions(agent)
+            .await?
+            .map(|effective| with_mode(effective, runtime.mode));
+        let effort = self.effort_of(room, permissions.as_ref());
         let taken = self.take_open(room, &chosen);
         let name = self.ember_name(agent).await?;
         let taken = reusable(
@@ -769,6 +803,7 @@ impl ClaudeAssistant {
             provider.as_ref(),
             name.as_deref(),
             permissions.as_ref(),
+            effort.as_deref(),
         );
         // A session kept from an earlier turn may have died since (the CLI crashed, was
         // updated or was killed): if it ends before writing a line for this turn, and the turn was not
@@ -1068,6 +1103,7 @@ impl ClaudeAssistant {
             profile: about.clone(),
             compacted: false,
             context_window: None,
+            effort: self.effort_of(room, permissions.as_ref()),
             permissions,
         };
         let id = session.request_id("init");
@@ -1096,6 +1132,10 @@ impl ClaudeAssistant {
 
     /// What the CLI runs with for a session of `turn`'s room on `account`, on `provider` when
     /// there is one; `agent`: a configured agent's room's setup.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one launch, every one of its flags and variables in one place"
+    )]
     fn launch(
         &self,
         turn: &Turn,
@@ -1125,6 +1165,11 @@ impl ClaudeAssistant {
             .or(config.model.as_ref())
         {
             args.push(format!("--model={model}"));
+        }
+        if agent.is_none()
+            && let Some(effort) = self.effort_of(turn.room, permissions)
+        {
+            args.push(format!("--effort={effort}"));
         }
         let owner_permissions = if agent.is_none() {
             Some(permissions.cloned().unwrap_or_else(|| {
@@ -1873,6 +1918,7 @@ fn reusable(
     provider: Option<&ProviderEnv>,
     name: Option<&str>,
     permissions: Option<&crate::services::agent_permissions::EffectivePermissions>,
+    effort: Option<&str>,
 ) -> Option<Session> {
     let now = agent.fingerprint();
     if kept.agent.as_deref() != now && kept.id.is_some() {
@@ -1906,7 +1952,26 @@ fn reusable(
         tracing::info!(%room, "agent permissions changed: restarting the session");
         return None;
     }
+    if open.effort.as_deref() != effort {
+        tracing::info!(%room, "the room's effort changed: restarting the session");
+        return None;
+    }
     Some(open)
+}
+
+/// The owner's permissions with the room's access mode from the picker: it can only narrow
+/// full access (`bypassPermissions`), never widen a stricter setting.
+fn with_mode(
+    mut effective: crate::services::agent_permissions::EffectivePermissions,
+    mode: Option<emberhut_core::providers::RuntimeMode>,
+) -> crate::services::agent_permissions::EffectivePermissions {
+    if let Some(mode) = mode
+        && effective.allows_all()
+    {
+        mode.claude_permission_mode()
+            .clone_into(&mut effective.cli_permission_mode);
+    }
+    effective
 }
 
 impl Assistant for ClaudeAssistant {

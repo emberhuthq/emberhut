@@ -69,7 +69,8 @@ webpki-roots = { workspace = true }
 yamux = { workspace = true }
 emberhut-acp = { workspace = true }
 emberhut-api = { workspace = true, features = ["openapi", "validate"] }
-emberhut-core = { workspace = true }
+# Provider instances: the owner's mode ceilings are kept as JSON.
+emberhut-core = { workspace = true, features = ["serde"] }
 emberhut-db = { workspace = true }
 emberhut-plugin-beliefs = { workspace = true }
 emberhut-plugin-wake = { workspace = true }

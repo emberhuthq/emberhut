@@ -24,10 +24,19 @@ pub(crate) struct Request {
     pub(crate) body: Option<Value>,
 }
 
+/// A scripted answer: the runner, the method it answers (any, when none), the path prefix, and
+/// the answer.
+type Scripted = (
+    String,
+    Option<&'static str>,
+    String,
+    Result<Value, RunnerError>,
+);
+
 #[derive(Debug, Default)]
 struct Script {
     runners: Vec<(String, String, String)>,
-    answers: Vec<(String, String, Result<Value, RunnerError>)>,
+    answers: Vec<Scripted>,
     requests: Vec<Request>,
     live: Vec<String>,
     files: BTreeMap<String, Vec<u8>>,
@@ -55,6 +64,18 @@ impl FakeRunner {
     pub(crate) fn answer(&self, machine: &str, prefix: &str, answer: Value) {
         self.script.lock().unwrap().answers.push((
             machine.to_owned(),
+            None,
+            prefix.to_owned(),
+            Ok(answer),
+        ));
+    }
+
+    /// `machine` answers a `verb` request (`"POST"`, …) whose path starts with `prefix` with
+    /// `answer` (the newest scripted answer wins).
+    pub(crate) fn answer_to(&self, machine: &str, verb: &'static str, prefix: &str, answer: Value) {
+        self.script.lock().unwrap().answers.push((
+            machine.to_owned(),
+            Some(verb),
             prefix.to_owned(),
             Ok(answer),
         ));
@@ -64,6 +85,17 @@ impl FakeRunner {
     pub(crate) fn refuse(&self, machine: &str, prefix: &str, why: &str) {
         self.script.lock().unwrap().answers.push((
             machine.to_owned(),
+            None,
+            prefix.to_owned(),
+            Err(RunnerError::Refused(why.to_owned())),
+        ));
+    }
+
+    /// `machine` refuses a `verb` request whose path starts with `prefix`, saying `why`.
+    pub(crate) fn refuse_to(&self, machine: &str, verb: &'static str, prefix: &str, why: &str) {
+        self.script.lock().unwrap().answers.push((
+            machine.to_owned(),
+            Some(verb),
             prefix.to_owned(),
             Err(RunnerError::Refused(why.to_owned())),
         ));
@@ -140,8 +172,12 @@ impl FakeRunner {
             .answers
             .iter()
             .rev()
-            .find(|(name, prefix, _)| name == machine && path.starts_with(prefix.as_str()))
-            .map_or_else(|| Ok(json!({})), |(_, _, answer)| answer.clone())
+            .find(|(name, only, prefix, _)| {
+                name == machine
+                    && only.is_none_or(|only| only == verb)
+                    && path.starts_with(prefix.as_str())
+            })
+            .map_or_else(|| Ok(json!({})), |(_, _, _, answer)| answer.clone())
     }
 }
 

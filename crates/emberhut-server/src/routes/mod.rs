@@ -55,6 +55,7 @@ mod mcp;
 mod memory;
 mod nodes;
 mod pair_sealed;
+mod picker;
 mod pins;
 mod plugins;
 mod plugins_external;
@@ -203,6 +204,7 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(lab::scoreboard))
         .routes(routes!(lab::replay))
         .routes(routes!(room_account::account, room_account::set_account))
+        .routes(routes!(picker::page, picker::change))
         .routes(routes!(room_notifications::get, room_notifications::patch))
         .routes(routes!(nodes::card, nodes::set_card))
         .routes(routes!(nodes::links, nodes::set_link))
@@ -236,8 +238,12 @@ fn api() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(agent_provider::test))
         .routes(routes!(agent_provider::claude_status))
-        .routes(routes!(providers::list))
-        .routes(routes!(providers::change))
+        .routes(routes!(providers::list, providers::create))
+        .routes(routes!(
+            providers::change,
+            providers::write,
+            providers::remove
+        ))
         .routes(routes!(agent_accounts::accounts))
         .routes(routes!(agent_permissions::status, agent_permissions::save))
         .routes(routes!(waitlist::lists))

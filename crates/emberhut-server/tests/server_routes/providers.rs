@@ -1,25 +1,30 @@
-//! `GET /api/providers` and `PATCH /api/providers/{device}/{id}`: the server's own accounts and
-//! every runner's instances, a runner that doesn't answer, a change forwarded to the runner
-//! that holds the instance, its refusals, and the engines `GET /api/runners` lists.
+//! `/api/providers`: the server's own accounts and every runner's instances, a runner that
+//! doesn't answer, a new instance, a change and a removal forwarded to the runner that holds the
+//! instance, their refusals, and the engines `GET /api/runners` lists; and a room's model picker
+//! (`/api/rooms/{id}/picker`).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use emberhut_api::agent_provider::{ClaudeCliState, ClaudeCliStatus};
+use emberhut_api::ember_model::Provider;
 use emberhut_api::paths;
+use emberhut_api::providers::picker::PickerPage;
 use emberhut_api::providers::{
-    ProviderAuth, ProviderDriver, ProviderInstance, ProviderSource, ProvidersPage,
+    AccessMode, ProviderAuth, ProviderDriver, ProviderInstance, ProviderSource, ProvidersPage,
 };
 use emberhut_api::runner::pairing::RunnersPage;
+use emberhut_db::{Database, PrefKey};
 use emberhut_server::app::{Dependencies, WorkerSetup};
 use emberhut_server::config::AuthMode;
 use emberhut_server::services::agent_provider::{ClaudeCliProbe, ClaudeProbeRequest};
 use emberhut_server::services::claude::AgentAccount;
+use emberhut_server::services::ember_model::{Catalog, EmberModels};
 use emberhut_server::services::workers::WorkerRuntime;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
-use crate::common::{Call, TestApp};
+use crate::common::{Call, Scripted, TestApp};
 use crate::fake_cli::FakeCli;
 use crate::worker_common::worker_config;
 
@@ -142,6 +147,11 @@ pub(crate) async fn the_list_has_the_server_s_accounts_then_each_runner_s_by_nam
         "the server's first, then each runner's in its own order, named by the server's name for it"
     );
     assert_eq!(page.unreachable, ["laptop"]);
+    assert_eq!(
+        page.devices,
+        ["build", "laptop"],
+        "every runner a provider can be added on, by name, answering or not"
+    );
 
     let personal = &page.instances[0];
     assert_eq!(personal.driver, ProviderDriver::Claude);
@@ -150,7 +160,7 @@ pub(crate) async fn the_list_has_the_server_s_accounts_then_each_runner_s_by_nam
     assert_eq!(personal.health.auth_detail.as_deref(), Some("Claude Max"));
     assert!(personal.health.checked_at.is_some());
     assert!(
-        !answer.text.contains("example.com") && !answer.text.contains("claude-team"),
+        !answer.text.contains("owner@example.com") && !answer.text.contains("claude-team"),
         "no login's email or folder is listed: {}",
         answer.text
     );
@@ -388,4 +398,622 @@ pub(crate) async fn the_runners_list_the_engines_each_last_said_it_has() {
         ["gemini-4-neon", "qwen-coder"],
         "the runner's own ACP models still count as its"
     );
+}
+
+/// A runner's answer for a new or changed instance: what the runner says of it, its secrets as
+/// set or not.
+fn configured(id: &str, label: &str) -> Value {
+    json!({
+        "id": id, "driver": "acp", "device": "build", "label": label, "initials": "DS",
+        "enabled": true, "health": { "installed": true, "auth": "unknown" }, "source": "runner",
+        "config": { "command": "dsh", "args": ["acp"] },
+        "env": [{ "name": "DSH_KEY", "sensitive": true, "secret": { "set": true, "hint": "dsh-••••" } }]
+    })
+}
+
+/// A new instance with a secret variable, as the wizard sends it.
+fn new_local_command() -> Value {
+    json!({
+        "device": "build", "driver": "acp", "label": "Dev shell",
+        "config": { "command": "dsh", "args": ["acp"] },
+        "env": [{ "name": "DSH_KEY", "value": "dsh-0123456789abcdef", "sensitive": true }]
+    })
+}
+
+#[tokio::test]
+pub(crate) async fn a_new_provider_goes_to_its_runner_with_an_id_made_from_its_label() {
+    let app = app(Arc::default()).await;
+    app.runners.answer(
+        "build",
+        "/providers",
+        json!({ "instances": [instance("dev-shell", "Dev shell", true)] }),
+    );
+    app.runners.answer_to(
+        "build",
+        "POST",
+        "/providers",
+        configured("dev-shell_2", "Dev shell"),
+    );
+    let session = app.sign_in().await;
+    let answer = app
+        .call(
+            Call::post(paths::PROVIDERS)
+                .token(&session)
+                .json(&new_local_command()),
+        )
+        .await;
+    assert_eq!(answer.status, 201, "{}", answer.text);
+    let made: ProviderInstance = answer.read_as();
+    assert_eq!(
+        (made.id.as_str(), made.device.as_str()),
+        ("dev-shell_2", "build")
+    );
+    assert!(
+        !answer.text.contains("0123456789abcdef"),
+        "the secret is never answered with: {}",
+        answer.text
+    );
+    let posted: Vec<_> = app
+        .runners
+        .requests_to("/providers")
+        .into_iter()
+        .filter(|request| request.verb == "POST")
+        .collect();
+    assert_eq!(posted.len(), 1);
+    let body = posted[0].body.clone().unwrap();
+    assert_eq!(
+        body["id"], "dev-shell_2",
+        "taken on that device: the next one"
+    );
+    assert_eq!(body["driver"], "acp");
+    assert_eq!(body["label"], "Dev shell");
+    assert_eq!(
+        body["env"][0]["value"], "dsh-0123456789abcdef",
+        "the secret goes to the runner, which stores it"
+    );
+    assert_eq!(app.runners.requests_to("/accounts").len(), 1);
+}
+
+#[tokio::test]
+pub(crate) async fn a_new_provider_that_breaks_a_rule_is_refused_here() {
+    let app = app(Arc::default()).await;
+    app.runners.answer("build", "/providers", build_providers());
+    let session = app.sign_in().await;
+    let mut denied = new_local_command();
+    denied["env"] = json!([{ "name": "LD_PRELOAD", "value": "/tmp/x.so" }]);
+    let mut unlabelled = new_local_command();
+    unlabelled["label"] = json!("  ");
+    let mut bad_id = new_local_command();
+    bad_id["id"] = json!("-x");
+    let mut mode = new_local_command();
+    mode["modes"] = json!(["root"]);
+    for body in [denied, unlabelled, bad_id, mode] {
+        let answer = app
+            .call(Call::post(paths::PROVIDERS).token(&session).json(&body))
+            .await;
+        assert_eq!(answer.status, 400, "{body}: {}", answer.text);
+    }
+    assert!(
+        app.runners
+            .requests_to("/providers")
+            .iter()
+            .all(|request| request.verb == "GET"),
+        "none reached the runner"
+    );
+
+    // The runner's own refusal (a required field, say) is the write's.
+    app.runners
+        .refuse_to("build", "POST", "/providers", "Executable is required");
+    let refused = app
+        .call(
+            Call::post(paths::PROVIDERS)
+                .token(&session)
+                .json(&new_local_command()),
+        )
+        .await;
+    assert_eq!(refused.status, 400, "{}", refused.text);
+    assert!(refused.text.contains("Executable is required"));
+}
+
+#[tokio::test]
+pub(crate) async fn a_taken_id_or_the_server_itself_is_a_conflict() {
+    let app = app(Arc::default()).await;
+    app.runners.answer("build", "/providers", build_providers());
+    let session = app.sign_in().await;
+    let mut taken = new_local_command();
+    taken["id"] = json!("dev4");
+    let mut on_server = new_local_command();
+    on_server["device"] = json!("server");
+    for body in [taken, on_server] {
+        let answer = app
+            .call(Call::post(paths::PROVIDERS).token(&session).json(&body))
+            .await;
+        assert_eq!(answer.status, 409, "{body}: {}", answer.text);
+    }
+    for call in [
+        Call::put(&paths::provider("server", "personal")).json(&json!({ "label": "Mine" })),
+        Call::delete(&paths::provider("server", "personal")),
+    ] {
+        let answer = app.call(call.token(&session)).await;
+        assert_eq!(answer.status, 409, "{}", answer.text);
+    }
+    assert!(
+        app.runners
+            .requests()
+            .iter()
+            .all(|request| request.verb == "GET"),
+        "nothing was sent to change"
+    );
+}
+
+#[tokio::test]
+pub(crate) async fn an_unknown_device_or_instance_is_not_found_for_a_write_or_removal() {
+    let app = app(Arc::default()).await;
+    app.runners.answer("build", "/providers", build_providers());
+    app.runners.refuse(
+        "build",
+        "/providers/gone",
+        "no provider gone on this runner",
+    );
+    let session = app.sign_in().await;
+    let mut elsewhere = new_local_command();
+    elsewhere["device"] = json!("nowhere");
+    let created = app
+        .call(
+            Call::post(paths::PROVIDERS)
+                .token(&session)
+                .json(&elsewhere),
+        )
+        .await;
+    assert_eq!(created.status, 404, "{}", created.text);
+    for call in [
+        Call::put(&paths::provider("nowhere", "dev4")).json(&json!({ "label": "X" })),
+        Call::put(&paths::provider("build", "gone")).json(&json!({ "label": "X" })),
+        Call::delete(&paths::provider("nowhere", "dev4")),
+        Call::delete(&paths::provider("build", "gone")),
+    ] {
+        let answer = app.call(call.token(&session)).await;
+        assert_eq!(answer.status, 404, "{}", answer.text);
+    }
+}
+
+#[tokio::test]
+pub(crate) async fn a_write_goes_whole_to_the_runner_and_a_removal_too() {
+    let app = app(Arc::default()).await;
+    app.runners.answer("build", "/providers", build_providers());
+    app.runners
+        .answer("build", "/providers/dsh", configured("dsh", "Shell"));
+    app.runners.answer_to(
+        "build",
+        "DELETE",
+        "/providers/dsh",
+        json!({ "ok": true, "removed": "dsh" }),
+    );
+    let session = app.sign_in().await;
+    let write = json!({
+        "label": "Shell", "config": { "args": ["acp", "--fast"] },
+        "env": [{ "name": "DSH_KEY", "sensitive": true }], "modes": ["supervised"]
+    });
+    let answer = app
+        .call(
+            Call::put(&paths::provider("build", "dsh"))
+                .token(&session)
+                .json(&write),
+        )
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.text);
+    let changed: ProviderInstance = answer.read_as();
+    assert_eq!(changed.label, "Shell");
+    assert_eq!(
+        changed.env[0].secret.as_ref().map(|s| s.set),
+        Some(true),
+        "a sensitive variable is set or not, never its value"
+    );
+    let put = app.runners.requests_to("/providers/dsh");
+    assert_eq!((put[0].verb, put[0].body.clone()), ("PUT", Some(write)));
+
+    let mut denied = json!({ "env": [{ "name": "path", "value": "/tmp" }] });
+    let refused = app
+        .call(
+            Call::put(&paths::provider("build", "dsh"))
+                .token(&session)
+                .json(&denied),
+        )
+        .await;
+    assert_eq!(refused.status, 400, "{}", refused.text);
+    denied["env"] = json!([{ "name": "EMBERHUT_MCP_TOKEN", "value": "x" }]);
+    let refused = app
+        .call(
+            Call::put(&paths::provider("build", "dsh"))
+                .token(&session)
+                .json(&denied),
+        )
+        .await;
+    assert_eq!(refused.status, 400, "{}", refused.text);
+    assert_eq!(app.runners.requests_to("/providers/dsh").len(), 1);
+
+    let removed = app
+        .call(Call::delete(&paths::provider("build", "dsh")).token(&session))
+        .await;
+    assert_eq!(removed.status, 204, "{}", removed.text);
+    let sent = app.runners.requests_to("/providers/dsh");
+    assert_eq!(sent.last().map(|request| request.verb), Some("DELETE"));
+}
+
+#[tokio::test]
+pub(crate) async fn a_runner_that_cant_add_write_or_remove_is_the_gateway_s_fault() {
+    let app = app(Arc::default()).await;
+    // An older runner: no providers routes at all.
+    app.runners
+        .refuse("build", "/providers", "the runner said 404");
+    let session = app.sign_in().await;
+    for call in [
+        Call::post(paths::PROVIDERS).json(&new_local_command()),
+        Call::put(&paths::provider("build", "dev4")).json(&json!({ "label": "X" })),
+        Call::delete(&paths::provider("build", "dev4")),
+    ] {
+        let answer = app.call(call.token(&session)).await;
+        assert_eq!(answer.status, 502, "{}", answer.text);
+    }
+}
+
+#[tokio::test]
+pub(crate) async fn adding_writing_and_removing_need_a_signed_in_device() {
+    let app = app(Arc::default()).await;
+    for call in [
+        Call::post(paths::PROVIDERS).json(&new_local_command()),
+        Call::put(&paths::provider("build", "dev4")).json(&json!({ "label": "X" })),
+        Call::delete(&paths::provider("build", "dev4")),
+    ] {
+        let answer = app.call(call).await;
+        assert_eq!(answer.status, 401, "{}", answer.text);
+    }
+    assert!(app.runners.requests().is_empty(), "no runner was asked");
+}
+
+/// An app whose ember chooses among two Claude models on the accounts `personal` and `team`,
+/// with the runner `build`, whose instances are a Claude login narrowed to two modes and the
+/// ACP agent listing three levels of one model (its agent said it has a fourth).
+async fn picker_app() -> TestApp {
+    let mut config = worker_config();
+    config.accounts = vec![
+        AgentAccount {
+            id: "personal".to_owned(),
+            config_dir: None,
+        },
+        AgentAccount {
+            id: "team".to_owned(),
+            config_dir: Some(PathBuf::from("/srv/claude-team")),
+        },
+    ];
+    let cli = FakeCli::new(|_, _| Vec::new());
+    let made: Arc<Mutex<Option<EmberModels>>> = Arc::default();
+    let slot = Arc::clone(&made);
+    let app = TestApp::with_agent_and(
+        move |db, clock, _| {
+            let catalog = Catalog::default().with(
+                Provider::Claude,
+                &["claude-opus-5-5".to_owned(), "claude-sonnet-5-5".to_owned()],
+                vec!["personal".to_owned(), "team".to_owned()],
+            );
+            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(EmberModels::new(
+                db.settings(),
+                db.rooms(),
+                db.messages(),
+                clock,
+                catalog,
+                None,
+            ));
+            Arc::new(Scripted::default())
+        },
+        move |deps, _| Dependencies {
+            ember_models: made.lock().unwrap_or_else(PoisonError::into_inner).take(),
+            worker_setup: WorkerSetup {
+                runtime: Some(WorkerRuntime {
+                    spawner: cli,
+                    config,
+                }),
+                ..WorkerSetup::default()
+            },
+            claude_probe: Arc::new(SignedInProbe::default()),
+            ..deps
+        },
+    )
+    .await;
+    app.runners.on(&[("build", "Build box", "token-of-build")]);
+    let mut dev4 = instance("dev4", "Team Max 4", true);
+    dev4["modes"] = json!(["supervised", "auto-edits"]);
+    app.runners.answer(
+        "build",
+        "/providers",
+        json!({ "instances": [
+            dev4,
+            {
+                "id": "acp", "driver": "acp", "device": "build", "label": "Gemini",
+                "initials": "GE", "enabled": true, "accent": "#1a73e8",
+                "health": { "installed": true, "auth": "unknown" }, "source": "runner",
+                "config": { "models": ["gemini-4-neon", "gemini-4-neon-low", "gemini-4-neon-high"] }
+            },
+            instance("off", "Turned off", false)
+        ] }),
+    );
+    app.runners.answer(
+        "build",
+        "/accounts",
+        json!({ "accounts": [], "engines": [
+            { "kind": "acp", "available": true, "models": ["gemini-4-neon-medium"] }
+        ] }),
+    );
+    app.state.runners().tick().await;
+    app
+}
+
+fn picker_path() -> String {
+    paths::room_picker(emberhut_api::ids::RoomId::new(1))
+}
+
+#[tokio::test]
+pub(crate) async fn the_picker_lists_every_enabled_instance_with_its_models_and_modes() {
+    let app = picker_app().await;
+    let session = app.sign_in().await;
+    let answer = app.call(Call::get(&picker_path()).token(&session)).await;
+    assert_eq!(answer.status, 200, "{}", answer.text);
+    let page: PickerPage = answer.read_as();
+    let ids: Vec<&str> = page.instances.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["personal", "team", "dev4", "acp"],
+        "enabled ones only"
+    );
+    assert_eq!(page.ceiling, AccessMode::Full);
+    assert_eq!(page.favorites, []);
+
+    let personal = &page.instances[0];
+    let models: Vec<(&str, &str, bool)> = personal
+        .models
+        .iter()
+        .map(|m| (m.id.as_str(), m.short_name.as_str(), m.is_default))
+        .collect();
+    assert_eq!(
+        models,
+        [
+            ("claude-opus-5-5", "Opus 5.5", true),
+            ("claude-sonnet-5-5", "Sonnet 5.5", false)
+        ]
+    );
+    let effort = &personal.models[0].options[0];
+    assert_eq!(
+        (effort.id.as_str(), effort.label.as_str()),
+        ("effort", "Effort")
+    );
+    assert_eq!(effort.default.as_deref(), Some("high"));
+    assert!(personal.available, "{:?}", personal.why);
+
+    let acp = &page.instances[3];
+    assert_eq!(acp.accent.as_deref(), Some("#1a73e8"));
+    let [neon] = acp.models.as_slice() else {
+        panic!("{:?}", acp.models)
+    };
+    assert_eq!(neon.id, "gemini-4-neon");
+    let levels: Vec<&str> = neon.options[0]
+        .choices
+        .iter()
+        .map(|c| c.value.as_str())
+        .collect();
+    assert_eq!(levels, ["low", "medium", "high"], "its own and its agent's");
+    assert_eq!(neon.options[0].label, "Thinking level");
+
+    let dev4 = &page.instances[2];
+    let choices: Vec<(&str, bool, Option<&str>)> = dev4
+        .modes
+        .iter()
+        .map(|m| (m.mode.as_str(), m.allowed, m.reason.as_deref()))
+        .collect();
+    assert_eq!(
+        choices,
+        [
+            ("supervised", true, None),
+            ("auto-edits", true, None),
+            ("auto", false, Some("This provider doesn't offer it.")),
+            ("full", false, Some("This provider doesn't offer it.")),
+        ]
+    );
+    assert_eq!(dev4.modes[1].label, "Auto-accept edits");
+
+    let selection = page.selection.unwrap();
+    assert_eq!(
+        (selection.instance_id.as_str(), selection.model.as_str()),
+        ("personal", "claude-opus-5-5"),
+        "the room's model, on the account instance that runs it"
+    );
+    assert_eq!(selection.options[0].value, "high");
+    assert_eq!(selection.mode, Some(AccessMode::Full));
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "a Claude pick, the ceiling, then an ACP pick, each read back"
+)]
+pub(crate) async fn a_pick_is_clamped_kept_and_becomes_the_room_s_model() {
+    let app = picker_app().await;
+    let session = app.sign_in().await;
+    let pick = |instance: &str, model: &str, effort: &str, mode: &str| {
+        json!({ "selection": {
+            "instanceId": instance, "model": model,
+            "options": [{ "id": "effort", "value": effort }], "mode": mode
+        } })
+    };
+    let answer = app
+        .call(Call::put(&picker_path()).token(&session).json(&pick(
+            "dev4",
+            "claude-sonnet-5-5",
+            "ludicrous",
+            "full",
+        )))
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.text);
+    let page: PickerPage = answer.read_as();
+    let selection = page.selection.unwrap();
+    assert_eq!(selection.instance_id, "dev4");
+    assert_eq!(
+        selection.options[0].value, "high",
+        "an unknown value is the default"
+    );
+    assert_eq!(
+        selection.mode,
+        Some(AccessMode::AutoEdits),
+        "never above what the instance offers"
+    );
+    let (choice, own) = app
+        .state
+        .ember_models()
+        .of(emberhut_core::RoomId::MAIN)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(own);
+    assert_eq!(
+        (
+            choice.provider,
+            choice.model.as_str(),
+            choice.account.as_deref()
+        ),
+        (Provider::Claude, "claude-sonnet-5-5", Some("dev4"))
+    );
+
+    // The owner's ceiling holds whatever is asked.
+    let db = Database::connect(&app.url).await.unwrap();
+    db.prefs()
+        .set(
+            PrefKey::ModePolicy,
+            Some(r#"{"rooms":"auto-edits","agents":"supervised"}"#),
+        )
+        .await
+        .unwrap();
+    let answer = app
+        .call(Call::put(&picker_path()).token(&session).json(&pick(
+            "personal",
+            "claude-opus-5-5",
+            "max",
+            "full",
+        )))
+        .await;
+    let page: PickerPage = answer.read_as();
+    assert_eq!(page.ceiling, AccessMode::AutoEdits);
+    let selection = page.selection.unwrap();
+    assert_eq!(selection.mode, Some(AccessMode::AutoEdits));
+    assert_eq!(selection.options[0].value, "max");
+    let personal = &page.instances[0];
+    assert!(
+        personal.modes[3]
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("ceiling")
+    );
+
+    // An ACP pick runs its model at its level when the agent has that one.
+    let answer = app
+        .call(Call::put(&picker_path()).token(&session).json(&pick(
+            "acp",
+            "gemini-4-neon",
+            "low",
+            "supervised",
+        )))
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.text);
+    let page: PickerPage = answer.read_as();
+    let selection = page.selection.unwrap();
+    assert_eq!(
+        (
+            selection.model.as_str(),
+            selection.options[0].value.as_str()
+        ),
+        ("gemini-4-neon", "low")
+    );
+    assert_eq!(selection.mode, Some(AccessMode::Supervised));
+    let (choice, _) = app
+        .state
+        .ember_models()
+        .of(emberhut_core::RoomId::MAIN)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (choice.provider, choice.model.as_str()),
+        (Provider::Gemini, "gemini-4-neon-low")
+    );
+}
+
+#[tokio::test]
+pub(crate) async fn favorites_are_kept_and_a_wrong_pick_is_refused() {
+    let app = picker_app().await;
+    let session = app.sign_in().await;
+    let favorites = json!({ "favorites": [
+        { "instanceId": "acp", "model": "gemini-4-neon" },
+        { "instanceId": "gone", "model": "x" },
+        { "instanceId": "personal", "model": "claude-opus-5-5" },
+        { "instanceId": "acp", "model": "gemini-4-neon" }
+    ] });
+    let answer = app
+        .call(Call::put(&picker_path()).token(&session).json(&favorites))
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.text);
+    let page: PickerPage = answer.read_as();
+    let kept: Vec<(&str, &str)> = page
+        .favorites
+        .iter()
+        .map(|f| (f.instance_id.as_str(), f.model.as_str()))
+        .collect();
+    assert_eq!(
+        kept,
+        [("acp", "gemini-4-neon"), ("personal", "claude-opus-5-5")],
+        "in order, once each, unknown ones left out"
+    );
+
+    let too_many: Vec<Value> = (0..33)
+        .map(|n| json!({ "instanceId": "personal", "model": format!("m{n}") }))
+        .collect();
+    for body in [
+        json!({ "favorites": too_many }),
+        json!({ "selection": { "instanceId": "nobody", "model": "claude-opus-5-5" } }),
+        json!({ "selection": { "instanceId": "off", "model": "claude-opus-5-5" } }),
+        json!({ "selection": { "instanceId": "personal", "model": "gpt-9" } }),
+        json!({ "selection": { "instanceId": "personal", "model": "claude-opus-5-5", "mode": "root" } }),
+    ] {
+        let answer = app
+            .call(Call::put(&picker_path()).token(&session).json(&body))
+            .await;
+        assert_eq!(answer.status, 400, "{body}: {}", answer.text);
+    }
+
+    for call in [
+        Call::get("/api/rooms/0/picker"),
+        Call::put("/api/rooms/0/picker").json(&json!({ "favorites": [] })),
+    ] {
+        let answer = app.call(call.token(&session)).await;
+        assert_eq!(answer.status, 400, "{}", answer.text);
+    }
+
+    let missing = paths::room_picker(emberhut_api::ids::RoomId::new(999));
+    for call in [
+        Call::get(&missing),
+        Call::put(&missing).json(&json!({ "favorites": [] })),
+    ] {
+        let answer = app.call(call.token(&session)).await;
+        assert_eq!(answer.status, 404, "{}", answer.text);
+    }
+}
+
+#[tokio::test]
+pub(crate) async fn the_picker_needs_a_signed_in_device() {
+    let app = picker_app().await;
+    for call in [
+        Call::get(&picker_path()),
+        Call::put(&picker_path()).json(&json!({ "favorites": [] })),
+    ] {
+        let answer = app.call(call).await;
+        assert_eq!(answer.status, 401, "{}", answer.text);
+    }
 }

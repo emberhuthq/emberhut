@@ -31,6 +31,13 @@ fn room_key(room: RoomId) -> SettingKey<ModelChoice> {
     SettingKey::named(format!("emberModel:{room}"))
 }
 
+/// Models a provider instance offers that the configuration doesn't list, given to a room from
+/// the composer's picker ([`EmberModels::choose_offered`]): a room's choice of one stands.
+const OFFERED: SettingKey<Vec<ModelChoice>> = SettingKey::new("pickerOffered");
+
+/// The most models kept in [`OFFERED`] (the oldest go first).
+const MAX_OFFERED: usize = 256;
+
 /// A model that can be chosen, as configured.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogModel {
@@ -300,12 +307,13 @@ impl EmberModels {
     ///
     /// [`DbError`] when the settings could not be read.
     pub async fn of(&self, room: RoomId) -> Result<Option<(ModelChoice, bool)>, DbError> {
+        let offered = self.offered().await?;
         if let Some(own) = self
             .inner
             .settings
             .get(&room_key(room))
             .await?
-            .filter(|choice| self.known(choice))
+            .filter(|choice| self.known_or_offered(choice, &offered))
         {
             return Ok(Some((own, true)));
         }
@@ -320,7 +328,7 @@ impl EmberModels {
                 .settings
                 .get(&room_key(ancestor))
                 .await?
-                .filter(|choice| self.known(choice))
+                .filter(|choice| self.known_or_offered(choice, &offered))
             {
                 return Ok(Some((inherited, false)));
             }
@@ -333,6 +341,66 @@ impl EmberModels {
             .catalog
             .find(choice.provider, &choice.model)
             .is_some()
+    }
+
+    /// Whether `choice` is the catalog's, or one of `offered`.
+    fn known_or_offered(&self, choice: &ModelChoice, offered: &[ModelChoice]) -> bool {
+        self.known(choice)
+            || offered
+                .iter()
+                .any(|o| o.provider == choice.provider && o.model == choice.model)
+    }
+
+    /// The models the picker gave rooms beyond the catalog's.
+    async fn offered(&self) -> Result<Vec<ModelChoice>, DbError> {
+        Ok(self.inner.settings.get(&OFFERED).await?.unwrap_or_default())
+    }
+
+    /// Gives `room` `choice` from the composer's picker, which checked it against what the
+    /// provider instances offer (so its model may be one the configuration doesn't list, and
+    /// its account an instance's id). The room gets an event line when its model changes.
+    ///
+    /// # Errors
+    ///
+    /// [`ModelError::NoRoom`]; [`ModelError::Database`].
+    pub async fn choose_offered(
+        &self,
+        room: RoomId,
+        choice: &ModelChoice,
+    ) -> Result<(), ModelError> {
+        if !self
+            .inner
+            .rooms
+            .list()
+            .await?
+            .iter()
+            .any(|known| known.id == room)
+        {
+            return Err(ModelError::NoRoom);
+        }
+        let before = self.of(room).await?.map(|(choice, _)| choice);
+        if !self.known(choice) {
+            let mut offered = self.offered().await?;
+            if !self.known_or_offered(choice, &offered) {
+                offered.push(ModelChoice {
+                    provider: choice.provider,
+                    model: choice.model.clone(),
+                    account: None,
+                });
+                let over = offered.len().saturating_sub(MAX_OFFERED);
+                offered.drain(..over);
+                self.inner.settings.set(&OFFERED, &offered).await?;
+            }
+        }
+        self.inner.settings.set(&room_key(room), choice).await?;
+        let moved = before
+            .as_ref()
+            .is_none_or(|was| was.provider != choice.provider || was.model != choice.model);
+        if moved {
+            self.note(room, format!("Now answering with {}.", self.label(choice)))
+                .await?;
+        }
+        Ok(())
     }
 
     /// The open room's model as its header shows it.
@@ -357,6 +425,7 @@ impl EmberModels {
     /// [`ModelError::Nothing`] with no model configured; [`ModelError::Database`].
     pub async fn view(&self) -> Result<EmberModel, ModelError> {
         let default = self.default().await?.ok_or(ModelError::Nothing)?;
+        let offered = self.offered().await?;
         let mut rooms = Vec::new();
         for room in self.inner.rooms.list().await? {
             if room.task.is_some() {
@@ -367,7 +436,7 @@ impl EmberModels {
                 .settings
                 .get(&room_key(room.id))
                 .await?
-                .filter(|choice| self.known(choice));
+                .filter(|choice| self.known_or_offered(choice, &offered));
             let current = own.clone().unwrap_or_else(|| default.clone());
             rooms.push(RoomModel {
                 room: room_to_api(room.id),

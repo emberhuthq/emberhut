@@ -58,6 +58,7 @@ pub mod paired_runners;
 pub mod pairing;
 pub mod personal;
 pub mod personal_tasks;
+pub mod picker;
 pub mod plan;
 pub mod presence;
 pub mod private;

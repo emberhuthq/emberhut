@@ -1,10 +1,12 @@
 //! Provider instances across devices: the server's own agent accounts and each runner's
-//! instances, with their health (`GET /api/providers`), and an owner's change to one of a
-//! runner's (`PATCH /api/providers/{device}/{id}`).
+//! instances, with their health (`GET /api/providers`), and an owner's new instance on a runner
+//! (`POST /api/providers`), change to one (`PATCH` and `PUT /api/providers/{device}/{id}`) or
+//! removal of one (`DELETE`).
 //!
-//! A runner keeps its instances and answers for them itself (`GET /providers`, `PUT
-//! /providers/{id}`); the server asks every runner at once, each within [`RUNNER_WAIT`], and
-//! names the ones that didn't answer. The server's own agent accounts (`--agent-accounts`) are
+//! A runner keeps its instances and answers for them itself (`GET /providers`, `POST
+//! /providers`, `PUT` and `DELETE /providers/{id}`); the server asks every runner at once, each
+//! within [`RUNNER_WAIT`], and names the ones that didn't answer. A secret in a write passes
+//! through to the runner, which stores it; the server keeps none and never answers with one. The server's own agent accounts (`--agent-accounts`) are
 //! Claude Code instances on the device [`SERVER_DEVICE`]; their health is what the server's
 //! Claude probe last found, looked at again when it is older than [`HEALTH_FRESH`]. They
 //! can't be changed here yet: they are the server's configuration.
@@ -19,13 +21,14 @@ use std::time::Duration;
 
 use emberhut_api::agent_provider::{ClaudeCliState, ClaudeCliStatus};
 use emberhut_api::providers::{
-    AccessMode, Choice, FieldControl, ProviderAuth, ProviderDescriptor, ProviderDriver,
-    ProviderField, ProviderHealth, ProviderInstance, ProviderPatch, ProviderSource, ProvidersPage,
-    RunnerProviders, VisibleWhen,
+    AccessMode, Choice, FieldControl, NewProvider, ProviderAuth, ProviderCreate,
+    ProviderDescriptor, ProviderDriver, ProviderField, ProviderHealth, ProviderInstance,
+    ProviderPatch, ProviderSource, ProviderWrite, ProvidersPage, RunnerProviders, VisibleWhen,
 };
 use emberhut_core::Clock;
 use emberhut_core::providers::{
-    Control, DRIVERS, DriverKind, FieldSpec, InstanceId, ProviderRecord, driver_for_model, initials,
+    Control, DRIVERS, DriverKind, FieldSpec, InstanceId, ProviderRecord, RuntimeMode,
+    driver_for_model, initials,
 };
 use emberhut_db::{PrefKey, PrefStore};
 use futures_util::future::join_all;
@@ -92,6 +95,14 @@ pub enum ProviderChangeError {
         /// The id asked for.
         id: String,
     },
+    /// The runner already has an instance of that id.
+    #[error("There is already a provider {id} on {device}.")]
+    Taken {
+        /// The runner.
+        device: String,
+        /// The id asked for.
+        id: String,
+    },
     /// The change breaks a rule, in words (the server's, or the runner's).
     #[error("{0}")]
     Invalid(String),
@@ -148,15 +159,26 @@ impl ProviderService {
         let (mut instances, (theirs, unreachable)) =
             tokio::join!(self.server_instances(), self.runner_instances());
         instances.extend(theirs);
+        let mut devices: Vec<String> = self
+            .parts
+            .runners
+            .machines()
+            .into_iter()
+            .filter(|machine| machine != SERVER_DEVICE)
+            .collect();
+        devices.sort();
+        devices.dedup();
         ProvidersPage {
             descriptors: descriptors(),
             instances,
             unreachable,
+            devices,
         }
     }
 
-    /// Changes the instance `id` on the runner `device` as `change` says, and reads the
-    /// runner's accounts again so what they say follows at once.
+    /// Changes the instance `id` on the runner `device` as `change` says (its label, accent or
+    /// whether it may be picked), and reads the runner's accounts again so what they say follows
+    /// at once.
     ///
     /// # Errors
     ///
@@ -167,50 +189,199 @@ impl ProviderService {
         id: &str,
         change: &ProviderPatch,
     ) -> Result<ProviderInstance, ProviderChangeError> {
+        self.write(
+            device,
+            id,
+            &ProviderWrite {
+                enabled: change.enabled,
+                label: change.label.clone(),
+                accent: change.accent.clone(),
+                ..ProviderWrite::default()
+            },
+        )
+        .await
+    }
+
+    /// Changes the instance `id` on the runner `device` as `write` says (each part given
+    /// replaces the instance's; a secret goes to the runner's store), and reads the runner's
+    /// accounts again.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderChangeError`].
+    pub async fn write(
+        &self,
+        device: &str,
+        id: &str,
+        write: &ProviderWrite,
+    ) -> Result<ProviderInstance, ProviderChangeError> {
+        self.runner_device(device)?;
+        // Only an instance's id is put into the runner's path.
+        let instance = InstanceId::new(id).map_err(|_| unknown(device, id))?;
+        check_write(&instance, write)?;
+        let body = serde_json::to_value(write)
+            .map_err(|error| ProviderChangeError::Invalid(error.to_string()))?;
+        let route = format!("/providers/{instance}");
+        let answer = self
+            .forward(device, id, Verb::Put, &route, Some(body))
+            .await?;
+        self.answered(device, answer).await
+    }
+
+    /// Adds the instance `create` describes on its runner: its id as given, or made from its
+    /// label (`_2` and on when taken there). Reads the runner's accounts again.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderChangeError`]: [`ProviderChangeError::Taken`] when the id given is taken.
+    pub async fn create(
+        &self,
+        create: &ProviderCreate,
+    ) -> Result<ProviderInstance, ProviderChangeError> {
+        let device = create.device.as_str();
+        self.runner_device(device)?;
+        let label = create.write.label.as_deref().map_or("", str::trim);
+        if label.is_empty() {
+            return Err(ProviderChangeError::Invalid(
+                "A provider needs a label of 1 to 60 characters.".to_owned(),
+            ));
+        }
+        let given = create
+            .id
+            .as_deref()
+            .map(|id| {
+                InstanceId::new(id)
+                    .map_err(|error| ProviderChangeError::Invalid(format!("{error}.")))
+            })
+            .transpose()?;
+        let scratch_id = given
+            .clone()
+            .or_else(|| derive_id(label, &[]))
+            .ok_or_else(|| {
+                ProviderChangeError::Invalid("Not a label an id can be made from.".to_owned())
+            })?;
+        check_write(&scratch_id, &create.write)?;
+        let listed = self.listed(device).await.ok_or_else(|| {
+            ProviderChangeError::Runner(format!(
+                "The runner on {device} didn't list its providers."
+            ))
+        })?;
+        let taken: Vec<&str> = listed.iter().map(|instance| instance.id.as_str()).collect();
+        let id = match given {
+            Some(id) if taken.contains(&id.as_str()) => {
+                return Err(ProviderChangeError::Taken {
+                    device: device.to_owned(),
+                    id: id.to_string(),
+                });
+            }
+            Some(id) => id,
+            None => derive_id(label, &taken).ok_or_else(|| {
+                ProviderChangeError::Invalid("Not a label an id can be made from.".to_owned())
+            })?,
+        };
+        let body = serde_json::to_value(NewProvider {
+            id: id.to_string(),
+            driver: create.driver.clone(),
+            write: create.write.clone(),
+        })
+        .map_err(|error| ProviderChangeError::Invalid(error.to_string()))?;
+        let answer = self
+            .forward(device, id.as_str(), Verb::Post, "/providers", Some(body))
+            .await?;
+        self.answered(device, answer).await
+    }
+
+    /// Removes the instance `id` from the runner `device`, with its secrets, and reads the
+    /// runner's accounts again.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderChangeError`].
+    pub async fn delete(&self, device: &str, id: &str) -> Result<(), ProviderChangeError> {
+        self.runner_device(device)?;
+        let instance = InstanceId::new(id).map_err(|_| unknown(device, id))?;
+        let route = format!("/providers/{instance}");
+        self.forward(device, id, Verb::Delete, &route, None).await?;
+        if let Err(error) = self.parts.runners.refresh_accounts(device).await {
+            tracing::debug!(%device, %error, "a runner's accounts could not be read after a removal");
+        }
+        Ok(())
+    }
+
+    /// Refuses the server's own device and a device no runner has.
+    fn runner_device(&self, device: &str) -> Result<(), ProviderChangeError> {
         if device == SERVER_DEVICE {
             return Err(ProviderChangeError::ServerDevice);
         }
-        let runners = &self.parts.runners;
-        if !runners.machines().iter().any(|known| known == device) {
+        if !self
+            .parts
+            .runners
+            .machines()
+            .iter()
+            .any(|known| known == device)
+        {
             return Err(ProviderChangeError::UnknownDevice(device.to_owned()));
         }
-        let unknown = || ProviderChangeError::UnknownInstance {
-            device: device.to_owned(),
-            id: id.to_owned(),
-        };
-        // Only an instance's id is put into the runner's path.
-        let instance = InstanceId::new(id).map_err(|_| unknown())?;
-        check(&instance, change)?;
-        let body = serde_json::to_value(change)
-            .map_err(|error| ProviderChangeError::Invalid(error.to_string()))?;
-        let route = format!("/providers/{instance}");
-        let answer = match runners
+        Ok(())
+    }
+
+    /// Sends a request about instance `id` to the runner `device`, its refusal said as a
+    /// change's.
+    async fn forward(
+        &self,
+        device: &str,
+        id: &str,
+        verb: Verb,
+        route: &str,
+        body: Option<Value>,
+    ) -> Result<Value, ProviderChangeError> {
+        match self
+            .parts
+            .runners
             .api()
-            .call(device, Verb::Put, &route, Some(body))
+            .call(device, verb, route, body)
             .await
         {
-            Ok(answer) => answer,
+            Ok(answer) => Ok(answer),
             Err(RunnerError::Unknown(_)) => {
-                return Err(ProviderChangeError::UnknownDevice(device.to_owned()));
+                Err(ProviderChangeError::UnknownDevice(device.to_owned()))
             }
-            Err(RunnerError::Refused(why)) => return Err(self.why_refused(device, id, why).await),
-            Err(other) => return Err(ProviderChangeError::Runner(other.to_string())),
-        };
+            Err(RunnerError::Refused(why)) => {
+                Err(self.why_refused(device, id, why, verb == Verb::Post).await)
+            }
+            Err(other) => Err(ProviderChangeError::Runner(other.to_string())),
+        }
+    }
+
+    /// The runner's answer as the instance it holds now, after reading its accounts again.
+    async fn answered(
+        &self,
+        device: &str,
+        answer: Value,
+    ) -> Result<ProviderInstance, ProviderChangeError> {
         let changed = instance_of(device, answer).ok_or_else(|| {
             ProviderChangeError::Runner(format!(
                 "The runner on {device} answered with something that isn't a provider."
             ))
         })?;
-        if let Err(error) = runners.refresh_accounts(device).await {
+        if let Err(error) = self.parts.runners.refresh_accounts(device).await {
             tracing::debug!(%device, %error, "a runner's accounts could not be read after a change");
         }
         Ok(changed)
     }
 
-    /// Why the runner on `device` refused a change to `id`: its instances, read again, say
-    /// whether it has one of that id (a runner says only its words, not its status).
-    async fn why_refused(&self, device: &str, id: &str, why: String) -> ProviderChangeError {
+    /// Why the runner on `device` refused a change to `id` (or, `adding`, a new one): its
+    /// instances, read again, say whether it has one of that id (a runner says only its words,
+    /// not its status).
+    async fn why_refused(
+        &self,
+        device: &str,
+        id: &str,
+        why: String,
+        adding: bool,
+    ) -> ProviderChangeError {
         match self.listed(device).await {
+            Some(_) if adding => ProviderChangeError::Invalid(why),
             Some(listed) if listed.iter().any(|instance| instance.id == id) => {
                 ProviderChangeError::Invalid(why)
             }
@@ -443,18 +614,71 @@ fn instance_of(machine: &str, answer: Value) -> Option<ProviderInstance> {
         .map(|instance| on_runner(machine, instance))
 }
 
-/// Whether `patch` keeps the rules an instance's runner applies (a label 1 to 60 characters
-/// once trimmed, an accent `#rrggbb` or empty), so a change that breaks them never reaches it.
-fn check(id: &InstanceId, patch: &ProviderPatch) -> Result<(), ProviderChangeError> {
+/// No instance `id` on `device`.
+fn unknown(device: &str, id: &str) -> ProviderChangeError {
+    ProviderChangeError::UnknownInstance {
+        device: device.to_owned(),
+        id: id.to_owned(),
+    }
+}
+
+/// An instance id made from `label`: lower case, each character but a letter or digit a `-`,
+/// trimmed of them; `_2`, `_3` and on when one of `taken` has it. `None` for a label with no
+/// letter or digit.
+#[must_use]
+pub fn derive_id(label: &str, taken: &[&str]) -> Option<InstanceId> {
+    let made: String = label
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let base = made.trim_matches('-');
+    if base.is_empty() {
+        return None;
+    }
+    let fit = |suffix: &str| -> String {
+        let room = 64 - suffix.len();
+        let head: String = base.chars().take(room).collect();
+        format!("{}{suffix}", head.trim_end_matches('-'))
+    };
+    let first = fit("");
+    if !taken.contains(&first.as_str()) {
+        return InstanceId::new(first).ok();
+    }
+    // One of the first `taken.len() + 1` suffixes is always free.
+    (2..=taken.len() + 2)
+        .map(|n| fit(&format!("_{n}")))
+        .find(|candidate| !taken.contains(&candidate.as_str()))
+        .and_then(|candidate| InstanceId::new(candidate).ok())
+}
+
+/// Whether `write` keeps the rules an instance's runner applies that the server can check
+/// without the instance (a label 1 to 60 characters once trimmed, an accent `#rrggbb` or empty,
+/// variable names the rules take, known modes), so a write that breaks them never reaches it.
+fn check_write(id: &InstanceId, write: &ProviderWrite) -> Result<(), ProviderChangeError> {
+    let invalid = |why: String| ProviderChangeError::Invalid(why);
     let mut scratch = ProviderRecord::new(id.clone(), DriverKind::Claude, id.as_str());
     scratch
         .apply(&emberhut_core::providers::ProviderPatch {
-            enabled: patch.enabled,
-            label: patch.label.clone(),
-            accent: patch.accent.clone(),
+            enabled: write.enabled,
+            label: write.label.clone(),
+            accent: write.accent.clone(),
         })
-        .map(drop)
-        .map_err(|error| ProviderChangeError::Invalid(format!("{error}.")))
+        .map_err(|error| invalid(format!("{error}.")))?;
+    for variable in write.env.iter().flatten() {
+        if let Some(refusal) = emberhut_core::providers::secrets::env_refusal(&variable.name) {
+            return Err(invalid(format!("{refusal}.")));
+        }
+    }
+    if let Some(mode) = write
+        .modes
+        .iter()
+        .flatten()
+        .find(|mode| RuntimeMode::parse(mode.as_str()).is_none())
+    {
+        return Err(invalid(format!("{} is not an access mode.", mode.as_str())));
+    }
+    Ok(())
 }
 
 /// What the Claude probe found, as an instance's health.
@@ -576,16 +800,78 @@ mod tests {
             label: label.map(str::to_owned),
             accent: accent.map(str::to_owned),
         };
-        assert!(check(&id, &patch(Some("Team Max 4"), Some("#C2410C"))).is_ok());
-        assert!(check(&id, &patch(None, Some(""))).is_ok());
+        let check = |p: ProviderPatch| {
+            check_write(
+                &id,
+                &ProviderWrite {
+                    enabled: p.enabled,
+                    label: p.label,
+                    accent: p.accent,
+                    ..ProviderWrite::default()
+                },
+            )
+        };
+        assert!(check(patch(Some("Team Max 4"), Some("#C2410C"))).is_ok());
+        assert!(check(patch(None, Some(""))).is_ok());
         assert!(matches!(
-            check(&id, &patch(Some("   "), None)),
+            check(patch(Some("   "), None)),
             Err(ProviderChangeError::Invalid(_))
         ));
         assert!(matches!(
-            check(&id, &patch(None, Some("orange"))),
+            check(patch(None, Some("orange"))),
             Err(ProviderChangeError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn a_write_with_a_denied_variable_or_an_unknown_mode_is_refused_here() {
+        let id = InstanceId::new("dsh").unwrap();
+        let env = |name: &str| ProviderWrite {
+            env: Some(vec![emberhut_api::providers::EnvWrite {
+                name: name.to_owned(),
+                value: Some("x".to_owned()),
+                sensitive: false,
+            }]),
+            ..ProviderWrite::default()
+        };
+        for denied in ["LD_PRELOAD", "path", "EMBERHUT_TOKEN", "1X"] {
+            assert!(
+                matches!(
+                    check_write(&id, &env(denied)),
+                    Err(ProviderChangeError::Invalid(_))
+                ),
+                "{denied}"
+            );
+        }
+        assert!(check_write(&id, &env("OPENAI_API_KEY")).is_ok());
+        let modes = ProviderWrite {
+            modes: Some(vec![AccessMode::from("root")]),
+            ..ProviderWrite::default()
+        };
+        assert!(matches!(
+            check_write(&id, &modes),
+            Err(ProviderChangeError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn ids_are_made_from_labels_and_never_taken_twice() {
+        let id = |label: &str, taken: &[&str]| derive_id(label, taken).map(|i| i.to_string());
+        assert_eq!(id("Dev shell", &[]).as_deref(), Some("dev-shell"));
+        assert_eq!(id("  Team (Max) 4! ", &[]).as_deref(), Some("team--max--4"));
+        assert_eq!(
+            id("Dev shell", &["dev-shell"]).as_deref(),
+            Some("dev-shell_2")
+        );
+        assert_eq!(
+            id("Dev shell", &["dev-shell", "dev-shell_2"]).as_deref(),
+            Some("dev-shell_3")
+        );
+        assert_eq!(id("!!!", &[]), None);
+        let long = "a".repeat(80);
+        let made = id(&long, &[&"a".repeat(64)]).unwrap();
+        assert_eq!(made.len(), 64);
+        assert!(made.ends_with("_2"));
     }
 
     #[test]

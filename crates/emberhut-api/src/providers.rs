@@ -346,6 +346,10 @@ pub struct ProvidersPage {
     /// Devices that didn't answer, by name; their instances are missing from the list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unreachable: Vec<String>,
+    /// Runners a provider can be added on: every runner the server knows, by name, never the
+    /// server itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub devices: Vec<String>,
 }
 
 /// `PATCH /api/providers/{device}/{id}` (and a runner's `PUT /providers/{id}`): each field

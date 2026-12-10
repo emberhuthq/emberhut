@@ -1,0 +1,808 @@
+//! The composer's model picker for a room (`GET` and `PUT /api/rooms/{id}/picker`): the
+//! enabled provider instances of every device with their models (each with its options: Claude's
+//! effort, an ACP agent's thinking level) and access modes, the owner's favourites, and what the
+//! room runs on now.
+//!
+//! The models come from what already decides them: a Claude Code instance (`claude`, `http`)
+//! offers the server's Claude model catalog ([`EmberModels`]); an ACP instance offers the
+//! models it lists and the ones its runner's agent said it has, levels folded into their model
+//! ([`models::acp_models`]). Nothing here keeps a model list of its own.
+//!
+//! A selection is checked before it is kept: an option value the model doesn't take becomes its
+//! default ([`models::clamp_options`]) and the mode is the highest one allowed no higher than
+//! asked, within the driver's and the instance's modes and the owner's ceiling for rooms
+//! ([`ModePolicy::effective`]); the ceiling is [`ModePolicy::default`] until the owner sets one.
+//! The selection becomes the room's model choice ([`EmberModels::choose_offered`]): an ACP
+//! instance's model runs on the ACP agent at its thinking level (the level folded into the model
+//! id when the agent has it), a Claude Code instance's on Claude with the instance as its
+//! account. Its effort and mode are kept with the room ([`pick_key`]) and read where a turn
+//! starts ([`room_runtime`]).
+
+use std::sync::Arc;
+
+use emberhut_api::ember_model::{ModelChoice, Provider};
+use emberhut_api::providers::picker::{
+    ModeChoice, ModelKey, ModelOptionSpec, ModelSelection, OptionKind, OptionRole, OptionValue,
+    PickerChange, PickerInstance, PickerModel, PickerPage,
+};
+use emberhut_api::providers::{
+    AccessMode, Choice, ConfigValue, ProviderAuth, ProviderInstance, ProviderSource,
+};
+use emberhut_core::RoomId;
+use emberhut_core::providers::models::{self, ModelDescriptor, OptionDescriptor};
+use emberhut_core::providers::{DriverKind, ModePolicy, ModeScope, RuntimeMode, descriptor};
+use emberhut_db::{DbError, PrefKey, PrefStore, RoomStore, SettingKey, SettingStore};
+use serde::{Deserialize, Serialize};
+
+use crate::services::ember_model::{EmberModels, ModelError};
+use crate::services::providers::ProviderService;
+use crate::services::runners::RunnerService;
+
+/// The most favourites the owner keeps.
+pub const MAX_FAVORITES: usize = 32;
+
+/// A room's pick as kept: the instance (and the device it is on), its model, the option values
+/// and mode it was given (already checked), and the model id the room's choice got.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomPick {
+    /// The instance's id.
+    pub instance_id: String,
+    /// The device it is on.
+    pub device: String,
+    /// Its driver's word.
+    pub driver: String,
+    /// The model, as the picker lists it.
+    pub model: String,
+    /// The option values, each one the model takes.
+    #[serde(default)]
+    pub options: Vec<OptionValue>,
+    /// The access mode's word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// The model id the room's model choice was given (an ACP level folded in).
+    pub applied: String,
+}
+
+/// Where `room`'s pick is kept.
+#[must_use]
+pub fn pick_key(room: RoomId) -> SettingKey<RoomPick> {
+    SettingKey::named(format!("picker:{room}"))
+}
+
+/// What a room's turns run with besides their model.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RoomRuntime {
+    /// Claude Code's effort (`--effort`).
+    pub effort: Option<String>,
+    /// The access mode, under the owner's ceiling for rooms.
+    pub mode: Option<RuntimeMode>,
+}
+
+/// The owner's ceilings, as kept in `prefs` ([`ModePolicy::default`] when none is kept, or it
+/// can't be read).
+pub async fn policy(prefs: &PrefStore) -> ModePolicy {
+    match prefs.get(PrefKey::ModePolicy).await {
+        Ok(Some(text)) => serde_json::from_str(&text).unwrap_or_default(),
+        Ok(None) => ModePolicy::default(),
+        Err(error) => {
+            tracing::warn!(%error, "the mode ceilings could not be read");
+            ModePolicy::default()
+        }
+    }
+}
+
+/// What `room`'s turns on `model` run with from its pick: the effort of a Claude Code
+/// instance's model and the mode (lowered to the ceiling in `prefs`, when given), while `model`
+/// is still the one the pick set. Nothing otherwise.
+///
+/// # Errors
+///
+/// [`DbError`] when the room's pick could not be read.
+pub async fn room_runtime(
+    settings: &SettingStore,
+    prefs: Option<&PrefStore>,
+    room: RoomId,
+    model: Option<&str>,
+) -> Result<RoomRuntime, DbError> {
+    let Some(pick) = settings.get(&pick_key(room)).await? else {
+        return Ok(RoomRuntime::default());
+    };
+    if model != Some(pick.applied.as_str()) {
+        return Ok(RoomRuntime::default());
+    }
+    let effort = DriverKind::from(pick.driver.as_str())
+        .is_account()
+        .then(|| {
+            pick.options
+                .iter()
+                .find(|o| o.id == models::REASONING)
+                .map(|o| o.value.clone())
+        })
+        .flatten();
+    let mut mode = pick.mode.as_deref().and_then(RuntimeMode::parse);
+    if let (Some(asked), Some(prefs)) = (mode, prefs) {
+        mode = Some(asked.min(policy(prefs).await.rooms));
+    }
+    Ok(RoomRuntime { effort, mode })
+}
+
+/// Why a picker change was refused.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum PickerError {
+    /// No room has that id.
+    #[error("No such room.")]
+    NoRoom,
+    /// The change breaks a rule, in words.
+    #[error("{0}")]
+    Invalid(String),
+    /// The database failed.
+    #[error("database error")]
+    Database(#[from] DbError),
+}
+
+impl From<ModelError> for PickerError {
+    fn from(error: ModelError) -> Self {
+        match error {
+            ModelError::NoRoom => Self::NoRoom,
+            ModelError::Database(error) => Self::Database(error),
+            other => Self::Invalid(format!("{other}.")),
+        }
+    }
+}
+
+/// What [`PickerService`] is built from.
+#[derive(Clone, Debug)]
+pub struct PickerParts {
+    /// Every device's provider instances.
+    pub providers: ProviderService,
+    /// The ember's models: the Claude catalog and each room's choice.
+    pub models: EmberModels,
+    /// The runners, and the models each one's ACP agent said it has.
+    pub runners: RunnerService,
+    /// The favourites and the owner's ceilings.
+    pub prefs: PrefStore,
+    /// Each room's pick.
+    pub settings: SettingStore,
+    /// The rooms.
+    pub rooms: RoomStore,
+}
+
+/// The picker of every room.
+#[derive(Clone, Debug)]
+pub struct PickerService {
+    parts: Arc<PickerParts>,
+}
+
+/// An instance in the rail with what its checks need.
+#[derive(Debug)]
+struct Offer {
+    instance: PickerInstance,
+    driver: DriverKind,
+    models: Vec<ModelDescriptor>,
+    /// An ACP instance's model ids as its agent takes them (levels not folded).
+    ids: Vec<String>,
+    driver_modes: Vec<RuntimeMode>,
+    instance_modes: Vec<RuntimeMode>,
+}
+
+impl Offer {
+    fn model(&self, id: &str) -> Option<&ModelDescriptor> {
+        self.models.iter().find(|m| m.id == id)
+    }
+}
+
+impl PickerService {
+    /// The picker over `parts`.
+    #[must_use]
+    pub fn new(parts: PickerParts) -> Self {
+        Self {
+            parts: Arc::new(parts),
+        }
+    }
+
+    /// `room`'s picker.
+    ///
+    /// # Errors
+    ///
+    /// [`PickerError::NoRoom`]; [`PickerError::Database`].
+    pub async fn page(&self, room: RoomId) -> Result<PickerPage, PickerError> {
+        self.room(room).await?;
+        let policy = policy(&self.parts.prefs).await;
+        let offers = self.offers(&policy).await?;
+        self.page_of(room, &offers, &policy).await
+    }
+
+    /// Makes `change` to `room`'s picker and answers with the page. A selection is checked and
+    /// clamped first; the favourites replace the owner's.
+    ///
+    /// # Errors
+    ///
+    /// [`PickerError::Invalid`] for an instance or model the room can't run on, an unknown
+    /// mode, or more than [`MAX_FAVORITES`] favourites; [`PickerError::NoRoom`];
+    /// [`PickerError::Database`].
+    pub async fn change(
+        &self,
+        room: RoomId,
+        change: &PickerChange,
+    ) -> Result<PickerPage, PickerError> {
+        self.room(room).await?;
+        if let Some(favorites) = &change.favorites {
+            if favorites.len() > MAX_FAVORITES {
+                return Err(PickerError::Invalid(format!(
+                    "At most {MAX_FAVORITES} favourites."
+                )));
+            }
+            let mut kept: Vec<&ModelKey> = Vec::new();
+            for favorite in favorites {
+                if !kept.contains(&favorite) {
+                    kept.push(favorite);
+                }
+            }
+            let text = serde_json::to_string(&kept)
+                .map_err(|error| PickerError::Invalid(error.to_string()))?;
+            self.parts
+                .prefs
+                .set(PrefKey::Favorites, Some(&text))
+                .await?;
+        }
+        let policy = policy(&self.parts.prefs).await;
+        let offers = self.offers(&policy).await?;
+        if let Some(asked) = &change.selection {
+            self.select(room, asked, &offers, &policy).await?;
+        }
+        self.page_of(room, &offers, &policy).await
+    }
+
+    /// Checks that `room` is a room.
+    async fn room(&self, room: RoomId) -> Result<(), PickerError> {
+        if self
+            .parts
+            .rooms
+            .list()
+            .await?
+            .iter()
+            .any(|known| known.id == room)
+        {
+            Ok(())
+        } else {
+            Err(PickerError::NoRoom)
+        }
+    }
+
+    /// Keeps `asked`, checked and clamped, as `room`'s pick and model choice.
+    async fn select(
+        &self,
+        room: RoomId,
+        asked: &ModelSelection,
+        offers: &[Offer],
+        policy: &ModePolicy,
+    ) -> Result<(), PickerError> {
+        let offer = offers
+            .iter()
+            .find(|o| o.instance.id == asked.instance_id)
+            .ok_or_else(|| {
+                PickerError::Invalid(format!(
+                    "No enabled provider {} can run this room.",
+                    asked.instance_id
+                ))
+            })?;
+        let model = offer.model(&asked.model).ok_or_else(|| {
+            PickerError::Invalid(format!(
+                "{} is not a model of {}.",
+                asked.model, offer.instance.label
+            ))
+        })?;
+        let mode = match &asked.mode {
+            Some(word) => Some(RuntimeMode::parse(word.as_str()).ok_or_else(|| {
+                PickerError::Invalid(format!("{} is not an access mode.", word.as_str()))
+            })?),
+            None => None,
+        };
+        let selection = clamped(offer, model, &asked.options, mode, *policy);
+        let effort = selection
+            .options
+            .iter()
+            .find(|o| o.id == models::REASONING)
+            .map(|o| o.value.as_str());
+        let (provider, applied, account) = match offer.driver {
+            DriverKind::Acp => (
+                Provider::Gemini,
+                models::acp_model_at(&model.id, effort, &offer.ids),
+                None,
+            ),
+            DriverKind::Claude | DriverKind::Http => (
+                Provider::Claude,
+                model.id.clone(),
+                Some(offer.instance.id.clone()),
+            ),
+            DriverKind::Other(_) => {
+                return Err(PickerError::Invalid(format!(
+                    "{} can't run a room yet.",
+                    offer.instance.label
+                )));
+            }
+        };
+        self.parts
+            .models
+            .choose_offered(
+                room,
+                &ModelChoice {
+                    provider,
+                    model: applied.clone(),
+                    account,
+                },
+            )
+            .await?;
+        let pick = RoomPick {
+            instance_id: offer.instance.id.clone(),
+            device: offer.instance.device.clone(),
+            driver: offer.driver.as_str().to_owned(),
+            model: model.id.clone(),
+            options: selection.options,
+            mode: selection.mode.map(|m| m.as_str().to_owned()),
+            applied,
+        };
+        self.parts.settings.set(&pick_key(room), &pick).await?;
+        Ok(())
+    }
+
+    /// The page of `room` over `offers`.
+    async fn page_of(
+        &self,
+        room: RoomId,
+        offers: &[Offer],
+        policy: &ModePolicy,
+    ) -> Result<PickerPage, PickerError> {
+        Ok(PickerPage {
+            instances: offers.iter().map(|o| o.instance.clone()).collect(),
+            favorites: self.favorites(offers).await,
+            selection: self.selection(room, offers, policy).await?,
+            ceiling: AccessMode::from(policy.rooms.word()),
+        })
+    }
+
+    /// The owner's favourites that name an instance and model in `offers`.
+    async fn favorites(&self, offers: &[Offer]) -> Vec<ModelKey> {
+        let kept: Vec<ModelKey> = match self.parts.prefs.get(PrefKey::Favorites).await {
+            Ok(text) => text
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default(),
+            Err(error) => {
+                tracing::warn!(%error, "the favourite models could not be read");
+                Vec::new()
+            }
+        };
+        let mut out: Vec<ModelKey> = Vec::new();
+        for favorite in kept {
+            let known = offers.iter().any(|o| {
+                o.instance.id == favorite.instance_id && o.model(&favorite.model).is_some()
+            });
+            if known && !out.contains(&favorite) && out.len() < MAX_FAVORITES {
+                out.push(favorite);
+            }
+        }
+        out
+    }
+
+    /// What `room` runs on now: its pick while its model choice is still the one the pick set,
+    /// else its model choice on the instance that runs it; clamped either way.
+    async fn selection(
+        &self,
+        room: RoomId,
+        offers: &[Offer],
+        policy: &ModePolicy,
+    ) -> Result<Option<ModelSelection>, PickerError> {
+        let current = self.parts.models.of(room).await?.map(|(choice, _)| choice);
+        let Some(current) = current else {
+            return Ok(None);
+        };
+        if let Some(pick) = self.parts.settings.get(&pick_key(room)).await?
+            && pick.applied == current.model
+            && let Some(offer) = offers
+                .iter()
+                .find(|o| o.instance.id == pick.instance_id && o.instance.device == pick.device)
+                .or_else(|| offers.iter().find(|o| o.instance.id == pick.instance_id))
+            && let Some(model) = offer.model(&pick.model)
+        {
+            let mode = pick.mode.as_deref().and_then(RuntimeMode::parse);
+            return Ok(Some(clamped(offer, model, &pick.options, mode, *policy)));
+        }
+        Ok(from_choice(&current, offers)
+            .map(|(offer, model, options)| clamped(offer, model, &options, None, *policy)))
+    }
+
+    /// The rail: every enabled instance of every device, in the providers page's order.
+    async fn offers(&self, policy: &ModePolicy) -> Result<Vec<Offer>, PickerError> {
+        let page = self.parts.providers.page().await;
+        let default = self.parts.models.default().await?;
+        let mut claude: Vec<String> = self
+            .parts
+            .models
+            .options()
+            .into_iter()
+            .filter(|option| option.provider == Provider::Claude)
+            .map(|option| option.model)
+            .collect();
+        if let Some(default) = default.filter(|d| d.provider == Provider::Claude)
+            && let Some(at) = claude.iter().position(|m| *m == default.model)
+        {
+            let first = claude.remove(at);
+            claude.insert(0, first);
+        }
+        Ok(page
+            .instances
+            .into_iter()
+            .filter(|instance| instance.enabled)
+            .map(|instance| self.offer(instance, &claude, *policy))
+            .collect())
+    }
+
+    /// One instance in the rail, its models from `claude` (the catalog's, default first) or its
+    /// ACP agent's.
+    fn offer(&self, instance: ProviderInstance, claude: &[String], policy: ModePolicy) -> Offer {
+        let driver = DriverKind::from(instance.driver.as_str());
+        let mut ids: Vec<String> = Vec::new();
+        let models: Vec<ModelDescriptor> = match driver {
+            DriverKind::Claude | DriverKind::Http => claude
+                .iter()
+                .enumerate()
+                .map(|(at, id)| models::describe(&driver, id, &[], at == 0))
+                .collect(),
+            DriverKind::Acp => {
+                if let Some(ConfigValue::List(listed)) = instance.config.get("models") {
+                    ids.extend(listed.iter().cloned());
+                }
+                for seen in self.parts.runners.engines(&instance.device).acp_models {
+                    if !ids.contains(&seen) {
+                        ids.push(seen);
+                    }
+                }
+                models::acp_models(&ids)
+                    .iter()
+                    .enumerate()
+                    .map(|(at, (id, levels))| models::describe(&driver, id, levels, at == 0))
+                    .collect()
+            }
+            DriverKind::Other(_) => Vec::new(),
+        };
+        let driver_modes: Vec<RuntimeMode> =
+            descriptor(&driver).map_or_else(Vec::new, |d| d.modes.to_vec());
+        let instance_modes: Vec<RuntimeMode> = instance
+            .modes
+            .iter()
+            .filter_map(|m| RuntimeMode::parse(m.as_str()))
+            .collect();
+        let mode_choices = driver_modes
+            .iter()
+            .map(|&mode| {
+                let refused = policy
+                    .check(ModeScope::Room, mode, &driver_modes, &instance_modes)
+                    .err();
+                ModeChoice {
+                    mode: AccessMode::from(mode.word()),
+                    label: mode.label().to_owned(),
+                    allowed: refused.is_none(),
+                    reason: refused.map(|why| why.to_string()),
+                }
+            })
+            .collect();
+        let why = self.why_unavailable(&instance, &driver, models.is_empty());
+        let picker = PickerInstance {
+            id: instance.id,
+            driver: instance.driver,
+            device: instance.device,
+            label: instance.label,
+            initials: instance.initials,
+            accent: instance.accent,
+            auth: instance.health.auth.clone(),
+            available: why.is_none(),
+            why,
+            models: models.iter().map(model_to_wire).collect(),
+            modes: mode_choices,
+        };
+        Offer {
+            instance: picker,
+            driver,
+            models,
+            ids,
+            driver_modes,
+            instance_modes,
+        }
+    }
+
+    /// Why a room can't run on `instance` now, if it can't.
+    fn why_unavailable(
+        &self,
+        instance: &ProviderInstance,
+        driver: &DriverKind,
+        no_models: bool,
+    ) -> Option<String> {
+        let health = &instance.health;
+        if health.checked_at.is_some() && !health.installed {
+            return Some(
+                health
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| format!("It isn't installed on {}.", instance.device)),
+            );
+        }
+        if health.auth == ProviderAuth::Unauthenticated {
+            return Some(health.auth_detail.as_ref().map_or_else(
+                || "It isn't signed in.".to_owned(),
+                |detail| format!("It isn't signed in: {detail}"),
+            ));
+        }
+        if no_models {
+            return Some("It offers no models yet.".to_owned());
+        }
+        if instance.source == ProviderSource::Server && driver.is_account() {
+            return self.parts.models.why_down(Provider::Claude);
+        }
+        None
+    }
+}
+
+/// The instance and model that run `choice` (a room's model choice), with the options its model
+/// id carries (an ACP level).
+fn from_choice<'a>(
+    choice: &ModelChoice,
+    offers: &'a [Offer],
+) -> Option<(&'a Offer, &'a ModelDescriptor, Vec<OptionValue>)> {
+    match choice.provider {
+        Provider::Gemini => offers
+            .iter()
+            .filter(|o| o.driver == DriverKind::Acp)
+            .find_map(|o| {
+                o.models.iter().find_map(|m| {
+                    if m.id == choice.model {
+                        return Some((o, m, Vec::new()));
+                    }
+                    let level = choice.model.strip_prefix(&m.id)?.strip_prefix('-')?;
+                    let takes = m
+                        .options
+                        .iter()
+                        .any(|opt| opt.id() == models::REASONING && opt.takes(level));
+                    takes.then(|| {
+                        (
+                            o,
+                            m,
+                            vec![OptionValue {
+                                id: models::REASONING.to_owned(),
+                                value: level.to_owned(),
+                            }],
+                        )
+                    })
+                })
+            }),
+        Provider::Claude => {
+            let accounts = || offers.iter().filter(|o| o.driver.is_account());
+            let on = |o: &'a Offer| o.model(&choice.model).map(|m| (o, m, Vec::new()));
+            choice
+                .account
+                .as_deref()
+                .and_then(|id| accounts().find(|o| o.instance.id == id))
+                .and_then(on)
+                .or_else(|| accounts().find_map(on))
+        }
+    }
+}
+
+/// `model` of `offer` with `options` kept to the ones it takes (each missing one its default)
+/// and `mode` clamped to what the instance offers under the owner's ceiling for rooms.
+fn clamped(
+    offer: &Offer,
+    model: &ModelDescriptor,
+    options: &[OptionValue],
+    mode: Option<RuntimeMode>,
+    policy: ModePolicy,
+) -> ModelSelection {
+    let asked: Vec<models::OptionValue> = options
+        .iter()
+        .map(|o| models::OptionValue {
+            id: o.id.clone(),
+            value: o.value.clone(),
+        })
+        .collect();
+    let options = models::clamp_options(model, &asked)
+        .into_iter()
+        .map(|o| OptionValue {
+            id: o.id,
+            value: o.value,
+        })
+        .collect();
+    let mode = policy.effective(
+        ModeScope::Room,
+        mode,
+        &offer.driver_modes,
+        &offer.instance_modes,
+    );
+    ModelSelection {
+        instance_id: offer.instance.id.clone(),
+        model: model.id.clone(),
+        options,
+        mode: mode.map(|m| AccessMode::from(m.word())),
+    }
+}
+
+/// A model as the picker shows it.
+fn model_to_wire(model: &ModelDescriptor) -> PickerModel {
+    PickerModel {
+        id: model.id.clone(),
+        name: model.name.clone(),
+        short_name: model.short_name.clone(),
+        is_default: model.is_default,
+        options: model.options.iter().map(option_to_wire).collect(),
+    }
+}
+
+/// An option as the picker shows it.
+fn option_to_wire(option: &OptionDescriptor) -> ModelOptionSpec {
+    match option {
+        OptionDescriptor::Select {
+            id,
+            label,
+            choices,
+            default,
+            role,
+        } => ModelOptionSpec {
+            kind: OptionKind::Select,
+            id: id.clone(),
+            label: label.clone(),
+            role: role.map(|role| match role {
+                models::OptionRole::Reasoning => OptionRole::Reasoning,
+            }),
+            choices: choices
+                .iter()
+                .map(|c| Choice {
+                    value: c.value.clone(),
+                    label: c.label.clone(),
+                })
+                .collect(),
+            default: default.clone(),
+        },
+        OptionDescriptor::Boolean { id, label, default } => ModelOptionSpec {
+            kind: OptionKind::Boolean,
+            id: id.clone(),
+            label: label.clone(),
+            role: None,
+            choices: Vec::new(),
+            default: Some(default.to_string()),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use emberhut_api::providers::ProviderDriver;
+
+    use super::*;
+
+    fn offer(
+        driver: DriverKind,
+        models: Vec<ModelDescriptor>,
+        instance_modes: &[RuntimeMode],
+    ) -> Offer {
+        Offer {
+            instance: PickerInstance {
+                id: "dsh".to_owned(),
+                driver: ProviderDriver::from(driver.as_str()),
+                device: "pc".to_owned(),
+                label: "Dev shell".to_owned(),
+                initials: "DS".to_owned(),
+                accent: None,
+                auth: ProviderAuth::Unknown,
+                available: true,
+                why: None,
+                models: Vec::new(),
+                modes: Vec::new(),
+            },
+            driver_modes: descriptor(&driver).unwrap().modes.to_vec(),
+            instance_modes: instance_modes.to_vec(),
+            driver,
+            models,
+            ids: Vec::new(),
+        }
+    }
+
+    fn value(id: &str, v: &str) -> OptionValue {
+        OptionValue {
+            id: id.to_owned(),
+            value: v.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_selection_is_clamped_to_its_model_and_the_ceiling() {
+        let claude = offer(
+            DriverKind::Claude,
+            vec![models::describe(
+                &DriverKind::Claude,
+                "claude-opus-5-5",
+                &[],
+                true,
+            )],
+            &[],
+        );
+        let model = &claude.models[0];
+        let policy = ModePolicy {
+            rooms: RuntimeMode::Auto,
+            agents: RuntimeMode::AutoEdits,
+        };
+        let s = clamped(
+            &claude,
+            model,
+            &[value("effort", "ludicrous")],
+            Some(RuntimeMode::Full),
+            policy,
+        );
+        assert_eq!(s.options, [value("effort", "high")]);
+        assert_eq!(s.mode, Some(AccessMode::Auto));
+        let s = clamped(&claude, model, &[value("effort", "max")], None, policy);
+        assert_eq!(s.options, [value("effort", "max")]);
+        assert_eq!(s.mode, Some(AccessMode::Auto));
+
+        let narrow = offer(
+            DriverKind::Claude,
+            claude.models.clone(),
+            &[RuntimeMode::Supervised, RuntimeMode::AutoEdits],
+        );
+        let s = clamped(
+            &narrow,
+            model,
+            &[],
+            Some(RuntimeMode::Full),
+            ModePolicy::default(),
+        );
+        assert_eq!(s.mode, Some(AccessMode::AutoEdits));
+    }
+
+    #[test]
+    fn a_leveled_acp_choice_reads_as_its_model_at_that_level() {
+        let ids: Vec<String> = ["gemini-4-neon", "gemini-4-neon-low", "gemini-4-neon-high"]
+            .map(str::to_owned)
+            .to_vec();
+        let grouped = models::acp_models(&ids);
+        let acp = offer(
+            DriverKind::Acp,
+            vec![models::describe(
+                &DriverKind::Acp,
+                &grouped[0].0,
+                &grouped[0].1,
+                true,
+            )],
+            &[],
+        );
+        let offers = [acp];
+        let choice = ModelChoice {
+            provider: Provider::Gemini,
+            model: "gemini-4-neon-high".to_owned(),
+            account: None,
+        };
+        let (o, m, options) = from_choice(&choice, &offers).unwrap();
+        assert_eq!(
+            (o.instance.id.as_str(), m.id.as_str()),
+            ("dsh", "gemini-4-neon")
+        );
+        assert_eq!(options, [value("effort", "high")]);
+        let other = ModelChoice {
+            model: "qwen-coder".to_owned(),
+            ..choice
+        };
+        assert!(from_choice(&other, &offers).is_none());
+    }
+
+    #[test]
+    fn options_read_as_the_picker_renders_them() {
+        let m = models::describe(&DriverKind::Claude, "claude-opus-5-5", &[], true);
+        let wire = serde_json::to_value(model_to_wire(&m)).unwrap();
+        assert_eq!(wire["shortName"], "Opus 5.5");
+        assert_eq!(wire["isDefault"], true);
+        assert_eq!(wire["options"][0]["id"], "effort");
+        assert_eq!(wire["options"][0]["label"], "Effort");
+        assert_eq!(wire["options"][0]["role"], "reasoning");
+        assert_eq!(wire["options"][0]["default"], "high");
+        assert_eq!(wire["options"][0]["choices"].as_array().unwrap().len(), 5);
+    }
+}

@@ -2601,6 +2601,150 @@
         ]
       }
     },
+    "/api/rooms/{id}/picker": {
+      "get": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "The room's picker: every enabled provider instance (the server's, then each runner's) with\nits models, their options (effort, thinking level) and the access modes it can run with, the\nowner's favourites, and the room's selection, already clamped to the owner's ceiling.",
+        "operationId": "page",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The room's picker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickerPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a room id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "Changes the room's selection (from its next message) or the owner's favourites (at most 32).\nThe selection is clamped before it is kept: an option value the model doesn't take becomes\nits default, and the mode the highest allowed no higher than asked. Answers with the page.",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickerChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The room's picker after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickerPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a room id, an instance or model the room can't run on, an unknown mode, or more than 32 favourites; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/rooms/{id}/notifications": {
       "get": {
         "tags": [
@@ -4265,9 +4409,274 @@
             "bearer": []
           }
         ]
+      },
+      "post": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Adds an instance on a runner: its driver, label, accent, config, environment and modes. Its\nid is the one given, or one made from its label (lower case, other characters `-`, with\n`_2`, `_3` and on when taken there). Secrets (an API key, a sensitive variable) go to the\nrunner's secret store; the answer only says whether each is set.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderInstance"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an instance its driver takes (a label, an accent, a field, a required field missing, a variable name the rules refuse, a mode); nothing was added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The device is the server itself, or the id given is taken there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The runner didn't answer, or can't add providers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/api/providers/{device}/{id}": {
+      "put": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Changes a runner's instance's whole configuration: each part given replaces the\ninstance's (a config key left out keeps its value; an empty text clears it, or removes a\nsecret; the environment is replaced as a whole, a sensitive variable sent without a value\nkeeps the one stored). A `PATCH` body is a write too.",
+        "operationId": "write",
+        "parameters": [
+          {
+            "name": "device",
+            "in": "path",
+            "description": "The runner the instance is on",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The instance's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The instance as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderInstance"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a write the instance takes (a label, an accent, a field, a required field missing, a variable name the rules refuse, a mode); nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device, or no such instance on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The instance is one of the server's own, set in its configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The runner didn't answer, or can't change its providers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Removes a runner's instance and its secrets. Its agent folder, and any login in it, stays on\nthe device.",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "device",
+            "in": "path",
+            "description": "The runner the instance is on",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The instance's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device, or no such instance on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The instance is one of the server's own, set in its configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The runner didn't answer, or can't remove providers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
       "patch": {
         "tags": [
           "providers"
@@ -15656,6 +16065,16 @@
   },
   "components": {
     "schemas": {
+      "AccessMode": {
+        "type": "string",
+        "description": "One of: supervised, auto-edits, auto, full. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "supervised",
+          "auto-edits",
+          "auto",
+          "full"
+        ]
+      },
       "AccessToken": {
         "type": "string",
         "description": "The short-lived token sent with every request (`Authorization: Bearer ...`)."
@@ -20679,6 +21098,22 @@
           }
         }
       },
+      "ConfigValue": {
+        "oneOf": [
+          {
+            "type": "string",
+            "description": "Text; an empty one clears an optional field, or a secret."
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A list of words."
+          }
+        ],
+        "description": "A config field's value: a line of text, or a list of words (`args`, `models`)."
+      },
       "ConfiguredAgentId": {
         "type": "string",
         "description": "A configured agent: a slug such as `client-a`; `main` is the default agent. Not a\ntask's sub-agent, which is an [`AgentId`]."
@@ -22188,6 +22623,66 @@
           }
         }
       },
+      "EnvView": {
+        "type": "object",
+        "description": "One of an instance's environment variables, as the apps see it.",
+        "required": [
+          "name",
+          "sensitive"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "sensitive": {
+            "type": "boolean",
+            "description": "Whether its value is in the device's secret store (and so never shown)."
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its value, when it isn't sensitive."
+          },
+          "secret": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SecretState",
+                "description": "A sensitive one's state."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "EnvWrite": {
+        "type": "object",
+        "description": "One environment variable in a write.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name: letters, digits and `_`. Names that change how programs load or where they\nlook (`LD_*`, `DYLD_*`, `PATH`, `NODE_OPTIONS`…) are refused."
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its value. Left out for a sensitive one already set: it keeps its value."
+          },
+          "sensitive": {
+            "type": "boolean",
+            "description": "Whether it goes to the device's secret store."
+          }
+        }
+      },
       "Environment": {
         "type": "object",
         "description": "A place the assistant works, or a connection it reads through.",
@@ -23505,6 +24000,26 @@
             "description": "The rules on trial, the oldest first."
           }
         }
+      },
+      "FieldControl": {
+        "type": "string",
+        "description": "One of: text, path, args, list, secret, select. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "text",
+          "path",
+          "args",
+          "list",
+          "secret",
+          "select"
+        ]
+      },
+      "FieldScope": {
+        "type": "string",
+        "description": "One of: device, shared. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "device",
+          "shared"
+        ]
       },
       "FileKind": {
         "type": "string",
@@ -30944,6 +31459,36 @@
           }
         }
       },
+      "ModeChoice": {
+        "type": "object",
+        "description": "An access mode in the footer, and whether it can be picked for an instance.",
+        "required": [
+          "mode",
+          "label",
+          "allowed"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/AccessMode",
+            "description": "The mode."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name in words."
+          },
+          "allowed": {
+            "type": "boolean",
+            "description": "Whether it can be picked."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why not, when it can't."
+          }
+        }
+      },
       "ModelBadge": {
         "type": "object",
         "description": "The open room's model, as its header shows it (the state's `emberModel`).",
@@ -31002,6 +31547,24 @@
           }
         }
       },
+      "ModelKey": {
+        "type": "object",
+        "description": "An instance's model, as a favourite names it.",
+        "required": [
+          "instanceId",
+          "model"
+        ],
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "description": "The instance's id."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model's id."
+          }
+        }
+      },
       "ModelOption": {
         "type": "object",
         "description": "A model that can be chosen.",
@@ -31041,6 +31604,90 @@
               "null"
             ],
             "description": "Why not, in one plain line, when it can't (\"Its plan's limit was reached\")."
+          }
+        }
+      },
+      "ModelOptionSpec": {
+        "type": "object",
+        "description": "An option a model takes.",
+        "required": [
+          "kind",
+          "id",
+          "label"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/OptionKind",
+            "description": "How it is picked."
+          },
+          "id": {
+            "type": "string",
+            "description": "Its id, as a selection names it."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name, as the right pane's heading (`Effort`, `Thinking level`)."
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OptionRole",
+                "description": "What it is for."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "description": "A select's values, least first."
+          },
+          "default": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its value when none is picked."
+          }
+        }
+      },
+      "ModelSelection": {
+        "type": "object",
+        "description": "What runs: an instance, one of its models, option values and an access mode.",
+        "required": [
+          "instanceId",
+          "model"
+        ],
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "description": "The instance's id."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model's id."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionValue"
+            },
+            "description": "Option values; one left out takes its default."
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccessMode",
+                "description": "The access mode; left out: the most the instance and the ceiling allow."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -31795,6 +32442,39 @@
           "ok": {
             "type": "boolean",
             "description": "`true` when it was done."
+          }
+        }
+      },
+      "OptionKind": {
+        "type": "string",
+        "description": "One of: select, boolean. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "select",
+          "boolean"
+        ]
+      },
+      "OptionRole": {
+        "type": "string",
+        "description": "One of: reasoning. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "reasoning"
+        ]
+      },
+      "OptionValue": {
+        "type": "object",
+        "description": "An option's value in a selection.",
+        "required": [
+          "id",
+          "value"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The option's id."
+          },
+          "value": {
+            "type": "string",
+            "description": "Its value."
           }
         }
       },
@@ -33044,6 +33724,180 @@
           }
         }
       },
+      "PickerChange": {
+        "type": "object",
+        "description": "`PUT /api/rooms/{id}/picker`: each part given replaces the room's. Answered with the page.",
+        "properties": {
+          "selection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelSelection",
+                "description": "What the room runs on from its next message."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "favorites": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ModelKey"
+            },
+            "description": "The favourites, replacing the owner's (at most 32; the server refuses more)."
+          }
+        }
+      },
+      "PickerInstance": {
+        "type": "object",
+        "description": "A provider instance in the rail.",
+        "required": [
+          "id",
+          "driver",
+          "device",
+          "label",
+          "initials",
+          "auth",
+          "available",
+          "models",
+          "modes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "driver": {
+            "$ref": "#/components/schemas/ProviderDriver",
+            "description": "Its driver."
+          },
+          "device": {
+            "type": "string",
+            "description": "The device it runs on."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name in words."
+          },
+          "initials": {
+            "type": "string",
+            "description": "Its badge letters."
+          },
+          "accent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its colour, `#rrggbb`; left out for a neutral badge."
+          },
+          "auth": {
+            "$ref": "#/components/schemas/ProviderAuth",
+            "description": "Its login, as last looked at."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether the room can run on it now."
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why not, when it can't."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickerModel"
+            },
+            "description": "Its models, the default first."
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModeChoice"
+            },
+            "description": "The access modes, each with whether it can be picked on this instance."
+          }
+        }
+      },
+      "PickerModel": {
+        "type": "object",
+        "description": "A model an instance offers.",
+        "required": [
+          "id",
+          "name",
+          "shortName",
+          "isDefault"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name in words (`Claude Opus 5.5`)."
+          },
+          "shortName": {
+            "type": "string",
+            "description": "Its name without its family (`Opus 5.5`), for the chip."
+          },
+          "isDefault": {
+            "type": "boolean",
+            "description": "Whether the instance runs it when none is picked."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelOptionSpec"
+            },
+            "description": "The options it takes."
+          }
+        }
+      },
+      "PickerPage": {
+        "type": "object",
+        "description": "`GET /api/rooms/{id}/picker`: everything the composer's picker shows for a room.",
+        "required": [
+          "instances",
+          "ceiling"
+        ],
+        "properties": {
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickerInstance"
+            },
+            "description": "The instances the room can run on, enabled ones only: the server's, then each\nrunner's, each in failover order."
+          },
+          "favorites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelKey"
+            },
+            "description": "The owner's favourite models, shared by every device, in the order they were starred."
+          },
+          "selection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelSelection",
+                "description": "What the room runs on now, already clamped; left out when nothing can run."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ceiling": {
+            "$ref": "#/components/schemas/AccessMode",
+            "description": "The owner's ceiling for rooms: no mode above it can be picked."
+          }
+        }
+      },
       "PinMessageReply": {
         "type": "object",
         "description": "`POST /api/messages/{id}/pin` and `DELETE /api/messages/{id}/pin`'s answer: the room's\npinned messages after the change, newest-pinned first.",
@@ -34188,13 +35042,51 @@
           "unknown"
         ]
       },
+      "ProviderCreate": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProviderWrite",
+            "description": "Its label, accent, config, environment and modes; the label is required."
+          },
+          {
+            "type": "object",
+            "required": [
+              "device",
+              "driver"
+            ],
+            "properties": {
+              "device": {
+                "type": "string",
+                "description": "The runner to add it on."
+              },
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its id: a letter or digit, then up to 63 letters, digits, `-` and `_`. Left out: one is\nmade from its label (`_2` and on when taken)."
+              },
+              "driver": {
+                "$ref": "#/components/schemas/ProviderDriver",
+                "description": "Its driver."
+              }
+            }
+          }
+        ],
+        "description": "`POST /api/providers`: a new instance on a device."
+      },
       "ProviderDescriptor": {
         "type": "object",
         "description": "What a driver is, for the apps to render.",
         "required": [
           "driver",
           "label",
-          "multiInstance"
+          "multiInstance",
+          "description",
+          "featured",
+          "fields",
+          "env",
+          "modes"
         ],
         "properties": {
           "driver": {
@@ -34215,6 +35107,32 @@
               "type": "string"
             },
             "description": "Model-id prefixes its agent runs without an instance listing them."
+          },
+          "description": {
+            "type": "string",
+            "description": "A sentence on it, under its name in the Add provider wizard."
+          },
+          "featured": {
+            "type": "boolean",
+            "description": "Whether the wizard shows it first."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderField"
+            },
+            "description": "Its instances' config fields, in the order a form lists them."
+          },
+          "env": {
+            "type": "boolean",
+            "description": "Whether its instances take environment variables."
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessMode"
+            },
+            "description": "The access modes it can honour, least first."
           }
         }
       },
@@ -34226,6 +35144,69 @@
           "acp",
           "http"
         ]
+      },
+      "ProviderField": {
+        "type": "object",
+        "description": "One field of a driver's configuration: the apps render forms from these alone.",
+        "required": [
+          "key",
+          "title",
+          "help",
+          "control",
+          "scope",
+          "required"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Its key in an instance's `config` (or `secrets`, for a secret)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its label."
+          },
+          "help": {
+            "type": "string",
+            "description": "A sentence on what it does."
+          },
+          "placeholder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What an empty field shows."
+          },
+          "control": {
+            "$ref": "#/components/schemas/FieldControl",
+            "description": "How it is entered."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "description": "A select's choices."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/FieldScope",
+            "description": "Where it lives."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Whether an instance needs it."
+          },
+          "visibleWhen": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VisibleWhen",
+                "description": "When it is shown; always, when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "ProviderHealth": {
         "type": "object",
@@ -34348,6 +35329,40 @@
           "source": {
             "$ref": "#/components/schemas/ProviderSource",
             "description": "Where its record is kept."
+          },
+          "config": {
+            "type": "object",
+            "description": "Its config fields that are set, by key; never a secret.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ConfigValue"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "secrets": {
+            "type": "object",
+            "description": "Its secret fields, by key: whether each is set, never its value.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SecretState"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvView"
+            },
+            "description": "Its environment variables."
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessMode"
+            },
+            "description": "The access modes it may run with; left out: all of its driver's."
           }
         }
       },
@@ -34517,6 +35532,66 @@
           }
         }
       },
+      "ProviderWrite": {
+        "type": "object",
+        "description": "`PUT /api/providers/{device}/{id}` (and a runner's `PUT /providers/{id}`): each part given\nreplaces the instance's. A [`ProviderPatch`] is one too.",
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it may be picked."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name in words, 1 to 60 characters."
+          },
+          "accent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its colour, `#rrggbb`; an empty string clears it."
+          },
+          "config": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Config fields by key (its driver's `fields`); one left out keeps its value, an empty\ntext clears it. A secret field's text goes to the device's secret store.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ConfigValue"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EnvWrite"
+            },
+            "description": "Its whole environment, replacing the one it has."
+          },
+          "modes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AccessMode"
+            },
+            "description": "The access modes it may run with; all of its driver's when every one is given."
+          }
+        }
+      },
       "ProvidersPage": {
         "type": "object",
         "description": "`GET /api/providers`.",
@@ -34545,6 +35620,13 @@
               "type": "string"
             },
             "description": "Devices that didn't answer, by name; their instances are missing from the list."
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Runners a provider can be added on: every runner the server knows, by name, never the\nserver itself."
           }
         }
       },
@@ -37144,6 +38226,26 @@
               "type": "object"
             },
             "description": "One entry per day and device: `date`, `device` (`iPhone`, `Mac`), `minutes`, `apps`."
+          }
+        }
+      },
+      "SecretState": {
+        "type": "object",
+        "description": "What the apps see of a secret: never its value.",
+        "required": [
+          "set"
+        ],
+        "properties": {
+          "set": {
+            "type": "boolean",
+            "description": "Whether one is set."
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A masked hint (`sk-a••••`, or `••••` for a short one); left out when not set."
           }
         }
       },
@@ -41854,6 +42956,27 @@
               "type": "string"
             },
             "description": "The paths of the step's files, read by the server."
+          }
+        }
+      },
+      "VisibleWhen": {
+        "type": "object",
+        "description": "A field shown only while another field has one of some values.",
+        "required": [
+          "key",
+          "anyOf"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The other field's key."
+          },
+          "anyOf": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The values that show this one."
           }
         }
       },

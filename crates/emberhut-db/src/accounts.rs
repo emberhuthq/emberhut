@@ -165,6 +165,11 @@ pub enum PrefKey {
     /// The server's own agent accounts the person removed (a JSON list of ids): left out of
     /// the configured ones from then on.
     Removed,
+    /// The owner's favourite models in the composer's picker (a JSON list of instance and
+    /// model ids), in the order they were starred.
+    Favorites,
+    /// The owner's ceilings on access modes (JSON, rooms' and agents').
+    ModePolicy,
 }
 
 impl PrefKey {
@@ -179,6 +184,8 @@ impl PrefKey {
             Self::McpSeen => "mcpSeen",
             Self::SkillsSeen => "skillsSeen",
             Self::Removed => "assistant-removed",
+            Self::Favorites => "picker-favorites",
+            Self::ModePolicy => "mode-policy",
         }
     }
 }

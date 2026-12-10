@@ -307,8 +307,11 @@ in its failover order. A runner that doesn't answer in time is named in `unreach
       "health": { "installed": true, "version": "2.1.341", "auth": "authenticated",
                   "authDetail": "max", "checkedAt": "<instant>" },
       "source": "runner" } ],
-  "unreachable": ["build"] }
+  "unreachable": ["build"],
+  "devices": ["build", "runner"] }
 ```
+
+`devices` names every runner a provider can be added on (never the server itself), by name.
 
 `auth` is `authenticated`, `unauthenticated` or `unknown`. A model id goes to the ACP agent
 when an enabled ACP instance lists it or it starts with one of the ACP descriptor's
@@ -321,6 +324,76 @@ Changes an instance's `label` (1 to 60 characters), `accent` (`#rrggbb`; `""` cl
 and login never change. The runner holding it writes the change and the answer is the updated
 instance. 400 for a bad body, 404 for an unknown device or instance, 409 for the server's own
 accounts (its configuration), 502 when the runner can't be reached.
+
+Each descriptor lists its instances' config `fields` (`key`, `title`, `help`, `control`:
+`text`, `path`, `args`, `list`, `secret` or `select` with `options`, `required`, and
+`visibleWhen`), whether they take an environment (`env`), and the access `modes` it can honour.
+An instance carries its set `config` values, its `secrets` (`{ "set": true, "hint": "sk-a••••" }`,
+never a value), its `env` (a sensitive variable's state only) and its allowed `modes`.
+
+### POST /api/providers
+
+Adds an instance on a runner (`ProviderCreate`), on a signed-in device: its `device`, `driver`,
+`label`, and optionally `id`, `accent`, `config`, `env` and `modes`. Without an `id` one is made
+from the label (lower case, other characters `-`, trimmed; `_2`, `_3`… when taken there). A
+secret field's text and a sensitive variable's value go to the runner's secret store (one
+owner-only file each) and are never answered with. 201 with the instance; 400 for a write its
+driver doesn't take (a field, a required field missing, a variable name the rules refuse such as
+`LD_*`, `DYLD_*`, `PATH` or `EMBERHUT_*`, a mode); 404 for an unknown device; 409 for the server
+itself or an id taken there; 502 when the runner can't be reached.
+
+```json
+{ "device": "pc", "driver": "acp", "label": "Dev shell",
+  "config": { "command": "dsh", "args": ["acp"] },
+  "env": [ { "name": "OPENAI_API_KEY", "value": "<secret>", "sensitive": true } ] }
+```
+
+### PUT /api/providers/{device}/{id}
+
+Changes an instance's whole configuration (`ProviderWrite`): each part given replaces the
+instance's. A `config` key left out keeps its value and an empty text clears it (or removes a
+secret); `env` replaces the whole list, and a sensitive variable sent without a value keeps the
+one stored. A `PATCH` body is a write too. Answers the instance; the statuses are `PATCH`'s.
+
+### DELETE /api/providers/{device}/{id}
+
+Removes an instance and its secrets from its runner (its agent folder stays). 204; 404 for an
+unknown device or instance, 409 for the server's own, 502 when the runner can't be reached.
+
+### GET /api/rooms/{id}/picker
+
+The composer's model picker for a room (`PickerPage`), on a signed-in device: every enabled
+instance (the server's, then each runner's) with its `models` (a Claude Code instance offers the
+server's Claude model catalog; an ACP instance the models it lists and its agent reported, each
+level folded into its model), each model's `options` (`effort`: "Effort" low…max for Claude,
+"Thinking level" for an ACP agent that reports levels), the access `modes` with whether each can
+be picked and why not; the owner's `favorites`; the room's `selection`; and the `ceiling`, the
+most a room may run with.
+
+```json
+{ "instances": [ { "id": "personal", "driver": "claude", "device": "server", "label": "personal",
+                   "initials": "PE", "auth": "authenticated", "available": true,
+                   "models": [ { "id": "claude-opus-5-5", "name": "Claude Opus 5.5",
+                                 "shortName": "Opus 5.5", "isDefault": true,
+                                 "options": [ { "kind": "select", "id": "effort", "label": "Effort",
+                                                "role": "reasoning", "default": "high",
+                                                "choices": [ { "value": "low", "label": "Low" } ] } ] } ],
+                   "modes": [ { "mode": "full", "label": "Full access", "allowed": true } ] } ],
+  "favorites": [ { "instanceId": "personal", "model": "claude-opus-5-5" } ],
+  "selection": { "instanceId": "personal", "model": "claude-opus-5-5",
+                 "options": [ { "id": "effort", "value": "high" } ], "mode": "full" },
+  "ceiling": "full" }
+```
+
+### PUT /api/rooms/{id}/picker
+
+Changes the room's `selection` (from its next message) or the `favorites` (at most 32), and
+answers with the page. The selection is clamped: an option value the model doesn't take becomes
+its default, and the mode the highest one no higher than asked that the driver, the instance and
+the owner's ceiling allow. It becomes the room's model (`/api/ember/model`): an ACP instance's
+model on the ACP agent at its level, a Claude Code instance's on Claude with the instance as its
+account. 400 for an instance or model the room can't run on, an unknown mode or too many
+favourites; 404 for an unknown room.
 
 ## Waitlists
 
