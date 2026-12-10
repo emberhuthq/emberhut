@@ -21,39 +21,35 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-interface Segment {
-  key: string;
-  label: string;
-  value: number;
-  tone: "good" | "warn" | "quiet";
-}
+type SegTone = "good" | "warn" | "quiet";
+type Segment = readonly [key: string, label: string, value: number, tone: SegTone];
 
 /** One labeled stacked bar (legend below, each segment named on hover), for the cascade's three ways. */
-function SplitBar({ segments, label }: { segments: Segment[]; label: string }) {
-  const total = segments.reduce((sum, s) => sum + s.value, 0);
+function SplitBar({ segments, label }: { segments: readonly Segment[]; label: string }) {
+  const total = segments.reduce((sum, [, , v]) => sum + v, 0);
   return (
     <div className="lab-split">
-      <div className="lab-split-bar" role="img" aria-label={`${label}: ${segments.map((s) => `${s.label} ${s.value}`).join(", ")}`}>
+      <div className="lab-split-bar" role="img" aria-label={`${label}: ${segments.map(([, l, v]) => `${l} ${v}`).join(", ")}`}>
         {total === 0 ? (
           <span className="lab-split-empty" />
         ) : (
           segments
-            .filter((s) => s.value > 0)
-            .map((s) => (
+            .filter(([, , v]) => v > 0)
+            .map(([key, name, value, tone]) => (
               <span
-                key={s.key}
-                className={`lab-split-seg lab-split-${s.tone}`}
-                style={{ flexGrow: s.value }}
-                title={`${s.label}: ${s.value} (${pct(s.value / total)})`}
+                key={key}
+                className={`lab-split-seg lab-split-${tone}`}
+                style={{ flexGrow: value }}
+                title={`${name}: ${value} (${pct(value / total)})`}
               />
             ))
         )}
       </div>
       <div className="lab-legend">
-        {segments.map((s) => (
-          <span key={s.key} className="lab-legend-item">
-            <span className={`lab-swatch lab-split-${s.tone}`} aria-hidden="true" />
-            {s.label} <strong>{count(s.value)}</strong>
+        {segments.map(([key, name, value, tone]) => (
+          <span key={key} className="lab-legend-item">
+            <span className={`lab-swatch lab-split-${tone}`} aria-hidden="true" />
+            {name} <strong>{count(value)}</strong>
           </span>
         ))}
       </div>
@@ -66,27 +62,27 @@ function ThresholdAxis({ t }: { t: LabThresholds }) {
   return (
     <div className="lab-axis" data-testid="lab-threshold-axis">
       <div className="lab-axis-track" aria-hidden="true">
-        <span className="lab-axis-zone lab-axis-abstain" style={{ width: `${t.tauLow * 100}%` }} />
-        <span className="lab-axis-zone lab-axis-escalate" style={{ width: `${(t.tauHigh - t.tauLow) * 100}%` }} />
-        <span className="lab-axis-zone lab-axis-accept" style={{ width: `${(1 - t.tauHigh) * 100}%` }} />
+        <span className="lab-axis-zone lab-split-quiet" style={{ width: `${t.tauLow * 100}%` }} />
+        <span className="lab-axis-zone lab-split-warn" style={{ width: `${(t.tauHigh - t.tauLow) * 100}%` }} />
+        <span className="lab-axis-zone lab-split-good" style={{ width: `${(1 - t.tauHigh) * 100}%` }} />
       </div>
       <div className="lab-axis-labels">
         <span style={{ left: `${t.tauLow * 100}%` }}>τ low {t.tauLow.toFixed(3)}</span>
         <span style={{ left: `${t.tauHigh * 100}%` }}>τ high {t.tauHigh.toFixed(3)}</span>
       </div>
       <div className="lab-legend">
-        <span className="lab-legend-item">
-          <span className="lab-swatch lab-axis-abstain" aria-hidden="true" />
-          Abstain
-        </span>
-        <span className="lab-legend-item">
-          <span className="lab-swatch lab-axis-escalate" aria-hidden="true" />
-          Escalate
-        </span>
-        <span className="lab-legend-item">
-          <span className="lab-swatch lab-axis-accept" aria-hidden="true" />
-          Accept
-        </span>
+        {(
+          [
+            ["quiet", "Abstain"],
+            ["warn", "Escalate"],
+            ["good", "Accept"],
+          ] as const
+        ).map(([tone, label]) => (
+          <span key={tone} className="lab-legend-item">
+            <span className={`lab-swatch lab-split-${tone}`} aria-hidden="true" />
+            {label}
+          </span>
+        ))}
       </div>
     </div>
   );
@@ -96,29 +92,42 @@ function ThresholdAxis({ t }: { t: LabThresholds }) {
 function BaselineBars({ board }: { board: LabScoreboard }) {
   const b = board.baseline;
   const rows = [
-    { key: "gate", label: "Gates", value: b.gatePrecision, n: b.gateLabeled, strong: true },
-    { key: "random", label: "Random pick", value: b.randomPrecision, n: b.randomLabeled, strong: false },
-    { key: "base", label: "Base rate", value: b.baseRate, n: board.labels.labeled, strong: false },
-  ];
+    ["Gates", b.gatePrecision, b.gateLabeled, 1],
+    ["Random pick", b.randomPrecision, b.randomLabeled, 0],
+    ["Base rate", b.baseRate, board.labels.labeled, 0],
+  ] as const;
   return (
     <div className="lab-bars" data-testid="lab-baseline">
-      {rows.map((r) => (
-        <div key={r.key} className="lab-bar-row" title={`${r.label}: ${pct(r.value, 1)} on ${r.n} labeled`}>
-          <span className="lab-bar-label">{r.label}</span>
+      {rows.map(([label, value, n, strong]) => (
+        <div key={label} className="lab-bar-row" title={`${label}: ${pct(value, 1)} on ${n} labeled`}>
+          <span className="lab-bar-label">{label}</span>
           <span className="lab-bar-track">
-            {r.value !== null && r.value !== undefined && (
-              <span
-                className={r.strong ? "lab-bar-fill lab-bar-strong" : "lab-bar-fill"}
-                style={{ width: `${Math.max(r.value * 100, 1)}%` }}
-              />
+            {value !== null && value !== undefined && (
+              <span className={strong ? "lab-bar-fill lab-bar-strong" : "lab-bar-fill"} style={{ width: `${Math.max(value * 100, 1)}%` }} />
             )}
           </span>
-          <span className="lab-bar-value">{pct(r.value, 1)}</span>
-          <span className="lab-bar-n">n={r.n}</span>
+          <span className="lab-bar-value">{pct(value, 1)}</span>
+          <span className="lab-bar-n">n={n}</span>
         </div>
       ))}
     </div>
   );
+}
+
+function Card({ title, top, rows }: { title: string; top?: ReactNode; rows: ReadonlyArray<readonly [string, ReactNode]> }) {
+  return (
+    <section className="lab-card">
+      <h3 className="lab-card-title">{title}</h3>
+      {top}
+      {rows.map(([label, value]) => (
+        <Row key={label} label={label} value={value} />
+      ))}
+    </section>
+  );
+}
+
+function modeStat(tok?: number | null, hit?: number | null): string {
+  return `${tok === null || tok === undefined ? "—" : count(Math.round(tok))} · ${pct(hit)}`;
 }
 
 export function LabScoreboardView({ board }: { board: LabScoreboard }) {
@@ -127,117 +136,108 @@ export function LabScoreboardView({ board }: { board: LabScoreboard }) {
     baseline.gatePrecision !== null && baseline.gatePrecision !== undefined && baseline.baseRate !== null && baseline.baseRate !== undefined
       ? baseline.gatePrecision - baseline.baseRate
       : null;
+  const tiles = [
+    ["Receipts", count(board.receipts), `last ${board.days === 1 ? "24 h" : `${board.days} days`}`, "lab-tile-receipts"],
+    ["Labeled agreement", pct(labels.agreement), `${count(labels.right)} right · ${count(labels.wrong)} wrong`],
+    ["Precision · recall", `${pct(labels.precision)} · ${pct(labels.recall)}`, `${count(labels.labeled)} labeled decisions`],
+    [
+      "NO_REPLY rate",
+      pct(wake.noReplyRate),
+      `${count(wake.quietTurns)}/${count(wake.eventTurns)} quiet${
+        wake.gated ? ` · skip ${count(wake.wouldSkip ?? 0)} (${count(wake.saved ?? 0)} ok, ${count(wake.missed ?? 0)} missed)` : ""
+      }`,
+    ],
+  ] as const;
+
   return (
     <div className="lab-section" data-testid="lab-scoreboard">
       <div className="lab-tiles">
-        <Tile
-          label="Receipts"
-          value={count(board.receipts)}
-          detail={`last ${board.days === 1 ? "24 h" : `${board.days} days`}`}
-          testId="lab-tile-receipts"
-        />
-        <Tile
-          label="Labeled agreement"
-          value={pct(labels.agreement)}
-          detail={`${count(labels.right)} right · ${count(labels.wrong)} wrong`}
-        />
-        <Tile
-          label="Precision · recall"
-          value={`${pct(labels.precision)} · ${pct(labels.recall)}`}
-          detail={`${count(labels.labeled)} labeled decisions`}
-        />
-        <Tile
-          label="NO_REPLY rate"
-          value={pct(wake.noReplyRate)}
-          detail={
-            wake.gated
-              ? `${count(wake.quietTurns)} quiet of ${count(wake.eventTurns)} event turns · gate would skip ${count(wake.wouldSkip ?? 0)} (${count(wake.saved ?? 0)} quiet, ${count(wake.missed ?? 0)} replied)`
-              : `${count(wake.quietTurns)} quiet of ${count(wake.eventTurns)} event turns`
-          }
-        />
+        {tiles.map(([label, value, detail, testId]) => (
+          <Tile key={label} label={label} value={value} detail={detail} testId={testId} />
+        ))}
       </div>
 
       <div className="lab-grid">
-        <section className="lab-card">
-          <h3 className="lab-card-title">Perceive cascade</h3>
-          <SplitBar
-            label="Perceive decisions"
-            segments={[
-              { key: "accept", label: "Accept", value: perceive.accept, tone: "good" },
-              { key: "escalate", label: "Escalate", value: perceive.escalate, tone: "warn" },
-              { key: "abstain", label: "Abstain", value: perceive.abstain, tone: "quiet" },
-            ]}
-          />
-          <Row label="Decisions" value={count(perceive.decisions)} />
-          <Row label="Mean calibrated confidence" value={fixed(perceive.meanConfidence)} />
-          <Row
-            label="Mean inference latency"
-            value={
-              perceive.meanLatencyMs === null || perceive.meanLatencyMs === undefined ? "—" : `${Math.round(perceive.meanLatencyMs)} ms`
-            }
-          />
-          <Row label="Saturated (syntax hid low confidence)" value={count(perceive.saturated)} />
-        </section>
+        <Card
+          title="Perceive cascade"
+          top={
+            <SplitBar
+              label="Perceive decisions"
+              segments={[
+                ["accept", "Accept", perceive.accept, "good"],
+                ["escalate", "Escalate", perceive.escalate, "warn"],
+                ["abstain", "Abstain", perceive.abstain, "quiet"],
+              ]}
+            />
+          }
+          rows={[
+            ["Decisions", count(perceive.decisions)],
+            ["Mean calibrated confidence", fixed(perceive.meanConfidence)],
+            [
+              "Mean inference latency",
+              perceive.meanLatencyMs === null || perceive.meanLatencyMs === undefined ? "—" : `${Math.round(perceive.meanLatencyMs)} ms`,
+            ],
+            ["Saturated", count(perceive.saturated)],
+          ]}
+        />
 
-        <section className="lab-card">
-          <h3 className="lab-card-title">Calibration thresholds</h3>
-          <ThresholdAxis t={thresholds} />
-          <Row label="Mutation gate margin floor" value={fixed(thresholds.minMutationMargin)} />
-          <Row
-            label="Calibrated on"
-            value={thresholds.calibrationN > 0 ? `${count(thresholds.calibrationN)} held-out points` : "cost-derived (not yet calibrated)"}
-          />
-        </section>
+        <Card
+          title="Calibration thresholds"
+          top={<ThresholdAxis t={thresholds} />}
+          rows={[
+            ["Min mutation margin", fixed(thresholds.minMutationMargin)],
+            ["Calibrated on", thresholds.calibrationN > 0 ? `${count(thresholds.calibrationN)} pts` : "cost-derived"],
+          ]}
+        />
 
-        <section className="lab-card">
-          <h3 className="lab-card-title">Focus routing</h3>
-          <SplitBar
-            label="Focus routings"
-            segments={[
-              { key: "attach", label: "Attach", value: focus.attach, tone: "good" },
-              { key: "candidates", label: "New topic", value: focus.candidates, tone: "warn" },
-              { key: "abstain", label: "Held back", value: focus.abstain, tone: "quiet" },
-            ]}
-          />
-          <Row label="Focus switches" value={count(focus.switches)} />
-          <Row label="Mean joined posterior" value={fixed(focus.meanPosterior)} />
-          <Row
-            label="Stickiness κ · attach · margin"
-            value={`${thresholds.stickinessKappa.toFixed(2)} · ${thresholds.attachThreshold.toFixed(2)} · ${thresholds.minMargin.toFixed(2)}`}
-          />
-          <Row label="Events kept (incl. syncs)" value={count(focus.events)} />
-        </section>
+        <Card
+          title="Focus routing"
+          top={
+            <SplitBar
+              label="Focus routings"
+              segments={[
+                ["attach", "Attach", focus.attach, "good"],
+                ["candidates", "New topic", focus.candidates, "warn"],
+                ["abstain", "Held back", focus.abstain, "quiet"],
+              ]}
+            />
+          }
+          rows={[
+            ["Focus switches", count(focus.switches)],
+            ["Mean joined posterior", fixed(focus.meanPosterior)],
+            [
+              "Stickiness κ · attach · margin",
+              `${thresholds.stickinessKappa.toFixed(2)} · ${thresholds.attachThreshold.toFixed(2)} · ${thresholds.minMargin.toFixed(2)}`,
+            ],
+            ["Events kept", count(focus.events)],
+          ]}
+        />
 
-        <section className="lab-card">
-          <h3 className="lab-card-title">Beliefs (Ground + Revision)</h3>
-          <Row label="Asks withdrawn · already closed" value={`${count(beliefs.withdrawn)} · ${count(beliefs.alreadyClosed)}`} />
-          <Row label="Marked maybe stale (deferred)" value={count(beliefs.mayBeStale)} />
-          <Row label="Linked entities" value={count(beliefs.linkedEntities)} />
-          <Row label="Slot revisions · invalidations" value={`${count(beliefs.revisions)} · ${count(beliefs.invalidations)}`} />
-          <Row
-            label="Active · held · contested claims"
-            value={`${count(beliefs.activeClaims)} · ${count(beliefs.heldClaims)} · ${count(beliefs.contested)}`}
-          />
-          <Row label="Asks still watched" value={count(beliefs.openAsks)} />
-        </section>
+        <Card
+          title="Beliefs (Ground + Revision)"
+          rows={[
+            ["Withdrawn · closed asks", `${count(beliefs.withdrawn)} · ${count(beliefs.alreadyClosed)}`],
+            ["Marked stale", count(beliefs.mayBeStale)],
+            ["Linked entities", count(beliefs.linkedEntities)],
+            ["Slot revisions · invalidations", `${count(beliefs.revisions)} · ${count(beliefs.invalidations)}`],
+            ["Active · held · contested", `${count(beliefs.activeClaims)} · ${count(beliefs.heldClaims)} · ${count(beliefs.contested)}`],
+            ["Asks still watched", count(beliefs.openAsks)],
+          ]}
+        />
 
         {compact && (
-          <section className="lab-card">
-            <h3 className="lab-card-title">Context compaction</h3>
-            <Row
-              label="Turns · scored · fired · acted"
-              value={`${count(compact.turns)} · ${count(compact.scored)} · ${count(compact.fired)} · ${count(compact.acted)}`}
-            />
-            <Row label="Predicted net saving" value={`$${compact.predictedSavingUsd.toFixed(3)}`} />
-            <Row
-              label="Shadow (before) tokens / turn · hit rate"
-              value={`${compact.shadowTokensPerTurn === null || compact.shadowTokensPerTurn === undefined ? "—" : count(Math.round(compact.shadowTokensPerTurn))} · ${pct(compact.shadowCacheHitRate)}`}
-            />
-            <Row
-              label="Active (after) tokens / turn · hit rate"
-              value={`${compact.activeTokensPerTurn === null || compact.activeTokensPerTurn === undefined ? "—" : count(Math.round(compact.activeTokensPerTurn))} · ${pct(compact.activeCacheHitRate)}`}
-            />
-          </section>
+          <Card
+            title="Context compaction"
+            rows={[
+              [
+                "Turns · scored · fired · acted",
+                `${count(compact.turns)} · ${count(compact.scored)} · ${count(compact.fired)} · ${count(compact.acted)}`,
+              ],
+              ["Predicted net saving", `$${compact.predictedSavingUsd.toFixed(3)}`],
+              ["Shadow tokens/turn · hit", modeStat(compact.shadowTokensPerTurn, compact.shadowCacheHitRate)],
+              ["Active tokens/turn · hit", modeStat(compact.activeTokensPerTurn, compact.activeCacheHitRate)],
+            ]}
+          />
         )}
 
         <section className="lab-card lab-card-wide">
@@ -250,8 +250,8 @@ export function LabScoreboardView({ board }: { board: LabScoreboard }) {
           <BaselineBars board={board} />
           <p className="lab-muted">
             {lift === null
-              ? "Label a few decisions in the Breakage Queue to measure precision against the random pick."
-              : `Lift over chance: ${lift >= 0 ? "+" : ""}${(lift * 100).toFixed(1)} points. A random pick of the same size from the same decisions expects the base rate.`}
+              ? "Label decisions in Breakage Queue to compare against chance."
+              : `Lift over chance: ${lift >= 0 ? "+" : ""}${(lift * 100).toFixed(1)} pts (random pick matches base rate).`}
           </p>
         </section>
       </div>

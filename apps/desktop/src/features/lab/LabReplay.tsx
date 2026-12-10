@@ -7,34 +7,27 @@ import { previewReplay } from "./labPreview.ts";
 
 type Knob = "tauLow" | "tauHigh" | "minMutationMargin" | "stickinessKappa" | "attachThreshold" | "minMargin";
 
-const KNOBS: ReadonlyArray<{ key: Knob; label: string; hint: string; min: number; max: number; step: number }> = [
-  { key: "tauLow", label: "τ low", hint: "Perceive abstains below it", min: 0, max: 1, step: 0.005 },
-  { key: "tauHigh", label: "τ high", hint: "Perceive accepts at or above it", min: 0, max: 1, step: 0.005 },
-  { key: "minMutationMargin", label: "Mutation margin floor", hint: "A belief change below it escalates", min: 0, max: 3, step: 0.05 },
-  { key: "stickinessKappa", label: "Stickiness κ", hint: "Prior mass for the frame in focus", min: 0, max: 8, step: 0.1 },
-  { key: "attachThreshold", label: "Attach threshold", hint: "Posterior a frame needs to take a turn", min: 0, max: 1, step: 0.01 },
-  { key: "minMargin", label: "Min margin", hint: "Lead over the runner-up a frame needs", min: 0, max: 1, step: 0.01 },
+const KNOBS: ReadonlyArray<readonly [Knob, string, string, number, number]> = [
+  ["tauLow", "τ low", "Abstain below", 1, 0.005],
+  ["tauHigh", "τ high", "Accept at or above", 1, 0.005],
+  ["minMutationMargin", "Mutation margin floor", "Escalate below", 3, 0.05],
+  ["stickinessKappa", "Stickiness κ", "Focus stack prior", 8, 0.1],
+  ["attachThreshold", "Attach threshold", "Join frame floor", 1, 0.01],
+  ["minMargin", "Min margin", "Lead over runner-up", 1, 0.01],
 ];
 
-const ROWS: ReadonlyArray<{ key: keyof LabDecisionCounts; label: string; stage: string }> = [
-  { key: "accept", label: "Accept", stage: "Perceive" },
-  { key: "escalate", label: "Escalate", stage: "Perceive" },
-  { key: "abstain", label: "Abstain", stage: "Perceive" },
-  { key: "attach", label: "Attach", stage: "Focus" },
-  { key: "switches", label: "Focus switches", stage: "Focus" },
-  { key: "candidates", label: "New topic", stage: "Focus" },
-  { key: "focusAbstain", label: "Held back", stage: "Focus" },
+const ROWS: ReadonlyArray<readonly [keyof LabDecisionCounts, string, string]> = [
+  ["accept", "Accept", "Perceive"],
+  ["escalate", "Escalate", "Perceive"],
+  ["abstain", "Abstain", "Perceive"],
+  ["attach", "Attach", "Focus"],
+  ["switches", "Focus switches", "Focus"],
+  ["candidates", "New topic", "Focus"],
+  ["focusAbstain", "Held back", "Focus"],
 ];
 
 function pick(t: LabThresholds): Record<Knob, number> {
-  return {
-    tauLow: t.tauLow,
-    tauHigh: t.tauHigh,
-    minMutationMargin: t.minMutationMargin,
-    stickinessKappa: t.stickinessKappa,
-    attachThreshold: t.attachThreshold,
-    minMargin: t.minMargin,
-  };
+  return Object.fromEntries(KNOBS.map(([k]) => [k, t[k]])) as Record<Knob, number>;
 }
 
 function Delta({ before, after }: { before: number; after: number }) {
@@ -86,14 +79,11 @@ export function LabReplayView({ days }: { days: number }) {
     };
   }, [client, preview, key]);
 
-  const moved = Boolean(current && knobs && KNOBS.some((k) => Math.abs(knobs[k.key] - current[k.key]) > 1e-9));
+  const moved = Boolean(current && knobs && KNOBS.some(([k]) => Math.abs(knobs[k] - current[k]) > 1e-9));
 
   return (
     <div className="lab-section" data-testid="lab-replay">
-      <p className="lab-lede">
-        Re-decides the last {days === 1 ? "24 hours" : `${days} days`} of kept Perceive decisions and Focus routings under the thresholds
-        below, in memory. Nothing live changes.
-      </p>
+      <p className="lab-lede">What-if over the last {days === 1 ? "24 h" : `${days} days`}. Nothing live changes.</p>
       <div className="lab-replay">
         <section className="lab-card lab-knobs" aria-label="Candidate thresholds">
           <div className="lab-card-head">
@@ -108,33 +98,34 @@ export function LabReplayView({ days }: { days: number }) {
               Reset
             </Button>
           </div>
-          {KNOBS.map((k) => {
-            const value = knobs?.[k.key] ?? 0;
-            const changed = current ? Math.abs(value - current[k.key]) > 1e-9 : false;
+          {KNOBS.map(([key, label, hint, max, step]) => {
+            const value = knobs?.[key] ?? 0;
+            const changed = current ? Math.abs(value - current[key]) > 1e-9 : false;
+            const d = step < 0.01 ? 3 : 2;
             return (
-              <label key={k.key} className="lab-knob">
+              <label key={key} className="lab-knob">
                 <span className="lab-knob-head">
-                  <span className="lab-knob-label">{k.label}</span>
+                  <span className="lab-knob-label">{label}</span>
                   <span className={changed ? "lab-knob-value lab-knob-changed" : "lab-knob-value"}>
-                    {value.toFixed(k.step < 0.01 ? 3 : 2)}
-                    {changed && current && <span className="lab-knob-was"> was {current[k.key].toFixed(k.step < 0.01 ? 3 : 2)}</span>}
+                    {value.toFixed(d)}
+                    {changed && current && <span className="lab-knob-was"> was {current[key].toFixed(d)}</span>}
                   </span>
                 </span>
                 <input
                   type="range"
                   className="lab-range"
-                  min={k.min}
-                  max={k.max}
-                  step={k.step}
+                  min={0}
+                  max={max}
+                  step={step}
                   value={value}
                   disabled={!knobs}
-                  aria-label={k.label}
+                  aria-label={label}
                   onChange={(e) => {
                     const next = Number(e.target.value);
-                    setKnobs((prev) => (prev ? { ...prev, [k.key]: next } : prev));
+                    setKnobs((prev) => (prev ? { ...prev, [key]: next } : prev));
                   }}
                 />
-                <span className="lab-knob-hint">{k.hint}</span>
+                <span className="lab-knob-hint">{hint}</span>
               </label>
             );
           })}
@@ -164,15 +155,15 @@ export function LabReplayView({ days }: { days: number }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {ROWS.map((r) => (
-                    <tr key={r.key} className={result.before[r.key] !== result.after[r.key] ? "lab-tr-changed" : undefined}>
+                  {ROWS.map(([key, label, stage]) => (
+                    <tr key={key} className={result.before[key] !== result.after[key] ? "lab-tr-changed" : undefined}>
                       <th scope="row">
-                        <span className="lab-tr-stage">{r.stage}</span> {r.label}
+                        <span className="lab-tr-stage">{stage}</span> {label}
                       </th>
-                      <td>{count(result.before[r.key])}</td>
-                      <td>{count(result.after[r.key])}</td>
+                      <td>{count(result.before[key])}</td>
+                      <td>{count(result.after[key])}</td>
                       <td>
-                        <Delta before={result.before[r.key]} after={result.after[r.key]} />
+                        <Delta before={result.before[key]} after={result.after[key]} />
                       </td>
                     </tr>
                   ))}
@@ -204,7 +195,7 @@ export function LabReplayView({ days }: { days: number }) {
                   {result.changed > result.flips.length ? ` · first ${result.flips.length} shown, labeled first` : ""}
                 </h4>
                 {result.flips.length === 0 ? (
-                  <p className="lab-muted">Move a slider to see which decisions would flip.</p>
+                  <p className="lab-muted">Move a slider to preview flips.</p>
                 ) : (
                   <ul className="lab-flip-list">
                     {result.flips.map((f) => (

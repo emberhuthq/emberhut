@@ -108,11 +108,7 @@ export function LabReceiptCard({ receipt, defaultOpen = false, onLabel, labeling
               ))}
             </div>
           ) : (
-            <p className="lab-muted">
-              {receipt.stage === "revision"
-                ? "Settled on a fact, not a score: what settled it is below."
-                : "No numbers kept: this event is context, not a gate decision."}
-            </p>
+            <p className="lab-muted">{receipt.stage === "revision" ? "Settled on facts below." : "Context event (no scores)."}</p>
           )}
           {receipt.facts.length > 0 && (
             <dl className="lab-facts">

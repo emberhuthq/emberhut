@@ -25,20 +25,24 @@ import "./lab.css";
 type LabTab = "trace" | "scoreboard" | "breakage" | "replay";
 type StageFilter = "all" | LabStage;
 
-const WINDOWS = [
-  { value: "1", label: "24 h" },
-  { value: "7", label: "7 days" },
-  { value: "30", label: "30 days" },
-] as const;
+const WINDOWS = (
+  [
+    ["1", "24 h"],
+    ["7", "7 days"],
+    ["30", "30 days"],
+  ] as const
+).map(([value, label]) => ({ value, label }));
 
-const STAGE_FILTERS: ReadonlyArray<{ value: StageFilter; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "perceive", label: "Perceive" },
-  { value: "revision", label: "Revision" },
-  { value: "focus", label: "Focus" },
-  { value: "wake", label: "Wake" },
-  { value: "compact", label: "Compact" },
-];
+const STAGE_FILTERS: ReadonlyArray<{ value: StageFilter; label: string }> = (
+  [
+    ["all", "All"],
+    ["perceive", "Perceive"],
+    ["revision", "Revision"],
+    ["focus", "Focus"],
+    ["wake", "Wake"],
+    ["compact", "Compact"],
+  ] as const
+).map(([value, label]) => ({ value, label }));
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : "The Lab could not be read.";
@@ -179,7 +183,7 @@ function TraceView({ days, reloadKey }: { days: number; reloadKey: number }) {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onClear={() => setQ("")}
-            placeholder="Search decisions, frames, reasons…"
+            placeholder="Search receipts…"
             aria-label="Search receipts"
           />
         </div>
@@ -210,7 +214,7 @@ function TraceView({ days, reloadKey }: { days: number; reloadKey: number }) {
         openFirst
         empty={{
           title: "No receipts yet",
-          description: "Focus, Perceive, Beliefs, Wake and Compact keep a receipt for every decision; they show here as they happen.",
+          description: "Stage receipts appear here as turns run.",
         }}
       />
     </div>
@@ -225,10 +229,7 @@ function BreakageView({ days, reloadKey }: { days: number; reloadKey: number }) 
   return (
     <div className="lab-section" data-testid="lab-breakage">
       <div className="lab-filters">
-        <p className="lab-lede">
-          Escalations, abstentions, held-back routings and asks only marked stale. One click says what should have happened; labeled cases
-          feed calibration and evals.
-        </p>
+        <p className="lab-lede">Anomalies worth labeling; verdicts feed calibration and evals.</p>
         <Switch checked={unlabeled} onCheckedChange={setUnlabeled} label="Unlabeled only" />
       </div>
       <ReceiptList
@@ -283,7 +284,7 @@ export function LabPage() {
               Lab <Badge tone="accent">Developer Mode</Badge>
               {preview && <Badge tone="neutral">Preview data</Badge>}
             </h1>
-            <p className="lab-lede">The exact numbers behind each gate, measured against your labels and an equal-budget random pick.</p>
+            <p className="lab-lede">Gate numbers, scoreboard metrics, and offline replay.</p>
           </div>
           <div className="lab-header-actions">
             <SegmentedControl size="sm" aria-label="Window" options={WINDOWS} value={windowDays} onChange={setWindowDays} />
@@ -304,18 +305,18 @@ export function LabPage() {
             <Tab value="breakage">Breakage Queue</Tab>
             <Tab value="replay">7-Day Replay</Tab>
           </TabList>
-          <TabPanel value="trace" className="lab-panel">
-            <TraceView days={days} reloadKey={reloadKey} />
-          </TabPanel>
-          <TabPanel value="scoreboard" className="lab-panel">
-            <ScoreboardTab days={days} reloadKey={reloadKey} />
-          </TabPanel>
-          <TabPanel value="breakage" className="lab-panel">
-            <BreakageView days={days} reloadKey={reloadKey} />
-          </TabPanel>
-          <TabPanel value="replay" className="lab-panel">
-            <LabReplayView days={days} />
-          </TabPanel>
+          {(
+            [
+              ["trace", <TraceView days={days} reloadKey={reloadKey} />],
+              ["scoreboard", <ScoreboardTab days={days} reloadKey={reloadKey} />],
+              ["breakage", <BreakageView days={days} reloadKey={reloadKey} />],
+              ["replay", <LabReplayView days={days} />],
+            ] as const
+          ).map(([value, panel]) => (
+            <TabPanel key={value} value={value} className="lab-panel">
+              {panel}
+            </TabPanel>
+          ))}
         </Tabs>
       </div>
     </div>

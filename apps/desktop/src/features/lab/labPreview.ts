@@ -27,84 +27,59 @@ const THRESHOLDS: LabThresholds = {
 
 const NOW = Math.floor(Date.UTC(2026, 11, 10, 9, 30) / 1000);
 
-interface Sample {
-  stage: "perceive" | "focus";
-  value: number;
-  decision: string;
-  summary: string;
-  switched?: boolean;
-}
+type Sample = readonly ["perceive" | "focus", number, string, string, 1?];
 
 const SAMPLES: Sample[] = [
-  { stage: "perceive", value: 0.93, decision: "accept_local", summary: "Read as commit (fact), tone neutral" },
-  { stage: "focus", value: 0.71, decision: "attach", summary: "Routed turn msg-412 -> attach", switched: true },
-  { stage: "perceive", value: 0.62, decision: "escalate", summary: "Read as inform (fact), tone tense" },
-  { stage: "perceive", value: 0.31, decision: "abstain", summary: "Read as joke (non_literal), tone playful" },
-  { stage: "focus", value: 0.49, decision: "abstain", summary: "Routed turn msg-415 -> abstain" },
-  { stage: "perceive", value: 0.88, decision: "accept_local", summary: "Read as confirm (fact), tone warm" },
-  { stage: "focus", value: 0.64, decision: "attach", summary: "Routed turn msg-419 -> attach" },
-  { stage: "perceive", value: 0.79, decision: "escalate", summary: "Read as inform (plan), tone neutral" },
+  ["perceive", 0.93, "accept_local", "Read as commit (fact)"],
+  ["focus", 0.71, "attach", "msg-412 -> attach", 1],
+  ["perceive", 0.62, "escalate", "Read as inform (fact)"],
+  ["focus", 0.49, "abstain", "msg-415 -> abstain"],
 ];
 
-function receiptOf(sample: Sample, i: number): LabReceipt {
+const num = (key: string, value: number, threshold?: number) => (threshold === undefined ? { key, value } : { key, value, threshold });
+const fact = (key: string, value: string) => ({ key, value });
+
+function receiptOf([stage, value, decision, summary, switched]: Sample, i: number): LabReceipt {
   const at = NOW - (i + 1) * 1_380;
-  if (sample.stage === "perceive") {
+  if (stage === "perceive") {
     return {
       id: `perceive:preview-${i}`,
-      stage: "perceive",
+      stage,
       at,
       roomId: 1,
-      decision: sample.decision,
-      acted: sample.decision === "accept_local",
+      decision,
+      acted: decision === "accept_local",
       gateDecision: true,
-      summary: sample.summary,
-      anomaly: sample.decision !== "accept_local",
-      numbers: [
-        { key: "calibrated_confidence", value: sample.value, threshold: THRESHOLDS.tauHigh },
-        { key: "tau_low", value: THRESHOLDS.tauLow },
-        { key: "tau_high", value: THRESHOLDS.tauHigh },
-        { key: "raw_confidence", value: Math.min(0.99, sample.value + 0.04) },
-        { key: "mutation_gate_margin", value: 1.1 + sample.value, threshold: THRESHOLDS.minMutationMargin },
-        { key: "key_field_min_prob", value: Math.max(0.05, sample.value - 0.07) },
-        { key: "latency_ms", value: 180 + i * 37 },
-      ],
+      summary,
+      anomaly: decision !== "accept_local",
+      numbers: [num("calibrated_confidence", value, THRESHOLDS.tauHigh), num("latency_ms", 180 + i * 37)],
       facts: [
-        { key: "dialogue_act", value: sample.summary.split(" ")[2] ?? "inform" },
-        ...(sample.decision === "accept_local"
-          ? []
-          : [
-              {
-                key: "reason",
-                value: `calibrated confidence ${sample.value.toFixed(3)} ${sample.decision === "abstain" ? "below tau_low" : "in escalation band"}`,
-              },
-            ]),
+        fact("dialogue_act", summary.split(" ")[2] ?? "inform"),
+        ...(decision === "accept_local" ? [] : [fact("reason", `confidence ${value.toFixed(3)}`)]),
       ],
     };
   }
-  const second = Math.max(0.02, 1 - sample.value - 0.12);
+  const second = Math.max(0.02, 1 - value - 0.12);
   return {
     id: `focus:preview-${i}`,
-    stage: "focus",
+    stage,
     at,
     roomId: 1,
-    messageId: Number(/msg-(\d+)/.exec(sample.summary)?.[1]),
-    decision: sample.decision,
-    acted: sample.decision !== "abstain",
+    messageId: Number(/msg-(\d+)/.exec(summary)?.[1]),
+    decision,
+    acted: decision !== "abstain",
     gateDecision: true,
-    summary: sample.summary,
-    anomaly: sample.decision === "abstain",
+    summary,
+    anomaly: decision === "abstain",
     numbers: [
-      ...(sample.decision === "attach" ? [{ key: "posterior", value: sample.value, threshold: THRESHOLDS.attachThreshold }] : []),
-      { key: "posterior_new", value: 0.12, threshold: THRESHOLDS.newTopicThreshold },
-      { key: "margin", value: sample.value - second, threshold: THRESHOLDS.minMargin },
-      { key: "stickiness_kappa", value: THRESHOLDS.stickinessKappa },
-      { key: "posterior:task-12", value: sample.value },
-      { key: "posterior:task-31", value: second },
+      ...(decision === "attach" ? [num("posterior", value, THRESHOLDS.attachThreshold)] : []),
+      num("margin", value - second, THRESHOLDS.minMargin),
+      num("posterior:task-12", value),
     ],
     facts: [
-      ...(sample.decision === "attach" ? [{ key: "frame", value: "task-12" }] : []),
-      ...(sample.switched ? [{ key: "switched", value: "focus moved to another frame" }] : []),
-      ...(sample.decision === "abstain" ? [{ key: "reason", value: "competing frame posteriors within ambiguity margin" }] : []),
+      ...(decision === "attach" ? [fact("frame", "task-12")] : []),
+      ...(switched ? [fact("switched", "moved frame")] : []),
+      ...(decision === "abstain" ? [fact("reason", "ambiguous margin")] : []),
     ],
   };
 }
@@ -118,13 +93,10 @@ const RECEIPTS: LabReceipt[] = [
     decision: "withdrawn",
     acted: true,
     gateDecision: true,
-    summary: "Merge the release notes PR?",
+    summary: "Merge release PR?",
     anomaly: false,
     numbers: [],
-    facts: [
-      { key: "task", value: "T-12" },
-      { key: "settled_by", value: "pull request merged" },
-    ],
+    facts: [fact("task", "T-12")],
   },
   {
     id: "beliefs:preview-b2",
@@ -133,10 +105,10 @@ const RECEIPTS: LabReceipt[] = [
     decision: "may_be_stale",
     acted: false,
     gateDecision: true,
-    summary: "Upload the Android build?",
+    summary: "Upload Android build?",
     anomaly: true,
     numbers: [],
-    facts: [{ key: "task", value: "T-31" }],
+    facts: [fact("task", "T-31")],
   },
   {
     id: "compact:preview-c1",
@@ -147,24 +119,15 @@ const RECEIPTS: LabReceipt[] = [
     decision: "fire",
     acted: false,
     gateDecision: true,
-    summary: "Would start fresh from a checkpoint: 142k -> 28k tokens, saving $0.480 over 8 turns",
+    summary: "142k -> 28k, saves $0.480",
     anomaly: true,
     numbers: [
-      { key: "tokens_before", value: 142_000 },
-      { key: "tokens_after", value: 28_000 },
-      { key: "tokens_saved_by_masking", value: 18_400 },
-      { key: "masked_count", value: 6 },
-      { key: "idle_secs", value: 4_000, threshold: 300 },
-      { key: "net_saving_usd", value: 0.48, threshold: 0 },
-      { key: "actual_cache_hit_rate", value: 0.89 },
+      num("tokens_before", 142_000),
+      num("tokens_after", 28_000),
+      num("net_saving_usd", 0.48, 0),
+      num("actual_cache_hit_rate", 0.89),
     ],
-    facts: [
-      { key: "mode", value: "shadow" },
-      { key: "action", value: "cold_reset_checkpoint" },
-      { key: "shadow", value: "true" },
-      { key: "acted", value: "false" },
-      { key: "cache_surprise", value: "false" },
-    ],
+    facts: [fact("mode", "shadow"), fact("action", "cold_reset_checkpoint")],
   },
 ].sort((a, b) => b.at - a.at);
 
@@ -223,8 +186,6 @@ export function previewScoreboard(days: number): LabScoreboard {
       predictedSavingUsd: 0.84,
       shadowTokensPerTurn: 68_400,
       shadowCacheHitRate: 0.84,
-      activeTokensPerTurn: null,
-      activeCacheHitRate: null,
     },
     labels: { labeled: 6, right: 4, wrong: 2, agreement: 4 / 6, precision: 0.75, recall: 0.75 },
     baseline: {
@@ -247,26 +208,26 @@ export function previewReplay(request: LabReplayRequest): LabReplay {
   const before: LabDecisionCounts = { accept: 0, escalate: 0, abstain: 0, attach: 0, switches: 0, candidates: 0, focusAbstain: 0 };
   const after: LabDecisionCounts = { ...before };
   const flips: LabFlip[] = [];
-  SAMPLES.forEach((s, i) => {
+  SAMPLES.forEach(([stage, value, decision, , switched], i) => {
     let next: string;
-    if (s.stage === "perceive") {
-      next = s.value < candidate.tauLow ? "abstain" : s.value < candidate.tauHigh ? "escalate" : "accept_local";
-      bump(before, s.decision);
+    if (stage === "perceive") {
+      next = value < candidate.tauLow ? "abstain" : value < candidate.tauHigh ? "escalate" : "accept_local";
+      bump(before, decision);
       bump(after, next);
     } else {
       const kappaShift = (candidate.stickinessKappa - THRESHOLDS.stickinessKappa) * 0.02;
-      const p = Math.min(1, Math.max(0, s.value + (s.switched ? 0 : kappaShift)));
-      const second = Math.max(0.02, 1 - s.value - 0.12);
+      const p = Math.min(1, Math.max(0, value + (switched ? 0 : kappaShift)));
+      const second = Math.max(0.02, 1 - value - 0.12);
       next = p >= candidate.attachThreshold && p - second >= candidate.minMargin ? "attach" : "abstain";
-      bump(before, s.decision === "attach" ? "attach" : "focus_abstain");
+      bump(before, decision === "attach" ? "attach" : "focus_abstain");
       bump(after, next === "attach" ? "attach" : "focus_abstain");
-      if (s.switched) {
+      if (switched) {
         before.switches += 1;
         if (next === "attach") after.switches += 1;
       }
     }
-    if (next !== s.decision) {
-      flips.push({ receiptId: `${s.stage}:preview-${i}`, stage: s.stage, before: s.decision, after: next, value: s.value });
+    if (next !== decision) {
+      flips.push({ receiptId: `${stage}:preview-${i}`, stage, before: decision, after: next, value });
     }
   });
   return {
@@ -287,18 +248,20 @@ export function previewReplay(request: LabReplayRequest): LabReplay {
   };
 }
 
-function bump(counts: LabDecisionCounts, decision: string) {
-  if (decision === "accept_local") counts.accept += 1;
-  else if (decision === "escalate") counts.escalate += 1;
-  else if (decision === "abstain") counts.abstain += 1;
-  else if (decision === "attach") counts.attach += 1;
-  else counts.focusAbstain += 1;
+function bump(c: LabDecisionCounts, d: string) {
+  c[
+    d === "accept_local"
+      ? "accept"
+      : d === "escalate"
+        ? "escalate"
+        : d === "abstain"
+          ? "abstain"
+          : d === "attach"
+            ? "attach"
+            : "focusAbstain"
+  ] += 1;
 }
 
 function stripUndefined(request: LabReplayRequest): Partial<LabThresholds> {
-  const out: Partial<LabThresholds> = {};
-  for (const [k, v] of Object.entries(request)) {
-    if (k !== "days" && typeof v === "number") (out as Record<string, number>)[k] = v;
-  }
-  return out;
+  return Object.fromEntries(Object.entries(request).filter(([k, v]) => k !== "days" && typeof v === "number"));
 }
