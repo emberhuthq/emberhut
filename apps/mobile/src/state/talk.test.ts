@@ -132,6 +132,16 @@ describe("talk store", () => {
     });
   });
 
+  it("lets go of a message queued behind the running turn: the tray shows it, not a bubble", async () => {
+    const { server, store, sent } = setup();
+    server.on("POST", "/api/talk", () => json(200, { ok: true, started: true, queued: 31 }));
+    await store.getState().send(1, { text: "and then the docs", files: [] });
+    expect(store.getState().pending[1]).toBeUndefined();
+    expect(sent).toEqual([1]);
+    vi.advanceTimersByTime(60_000);
+    expect(store.getState().pending[1]).toBeUndefined();
+  });
+
   it("lets go when nothing is started", async () => {
     const { server, store } = setup();
     server.on("POST", "/api/talk", () => json(200, { ok: true }));

@@ -846,6 +846,12 @@ export function useRoomLive(room: number) {
                 }
                 break;
               }
+              case "queue": {
+                // The tray follows the server's queue as it changes: queued, edited, cancelled, started.
+                const queued = event.payload.queued;
+                client.setQueryData<EmberhutState>(queryKeys.state(room), (prev) => (prev ? { ...prev, queued } : prev));
+                break;
+              }
               case "turn_end":
                 state.endTurn(room, event.payload.turn);
                 if ((liveStore.getState().byRoom[room] ?? null) === null) clearCachedLive();

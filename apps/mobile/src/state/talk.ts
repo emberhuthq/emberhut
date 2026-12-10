@@ -88,15 +88,14 @@ export function createTalkStore({ api, chat, onSent, lostMs = 45_000 }: TalkDeps
         }, lostMs);
         try {
           const quoteWire = quotesToWire(sent.quotes);
-          const started = draft.isThread
-            ? !(
-                await api.chat.steerThread(room, {
-                  text,
-                  files: sent.files,
-                  ...quoteWire,
-                })
-              ).queued
-            : (await api.chat.talk({ text, files: sent.files, room, ...quoteWire })).started;
+          let started: boolean;
+          if (draft.isThread) {
+            started = !(await api.chat.steerThread(room, { text, files: sent.files, ...quoteWire })).queued;
+          } else {
+            const reply = await api.chat.talk({ text, files: sent.files, room, ...quoteWire });
+            // Queued behind the running turn, it shows in the tray, not as a bubble, until its turn starts.
+            started = reply.started && reply.queued === undefined;
+          }
           if (!started) update(room, sent, null);
         } catch (cause) {
           const reason = cause instanceof ApiError && !cause.unreachable ? cause.message : "can't reach Emberhut";

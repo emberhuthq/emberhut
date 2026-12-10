@@ -271,7 +271,8 @@ export type RoomStreamEvent =
   | { kind: "plan"; payload: LivePlanEvent }
   | { kind: "subagent"; payload: LiveSubagentEvent }
   | { kind: "chat_message"; payload: LiveMessageEvent }
-  | { kind: "turn_end"; payload: LiveTurnEnd };
+  | { kind: "turn_end"; payload: LiveTurnEnd }
+  | { kind: "queue"; payload: LiveQueueEvent };
 
 /** One step of a turn's trail: a stretch of thinking, a tool call, a helper agent or the agent's own work. */
 export interface LiveStep {
@@ -292,9 +293,18 @@ export type BusySendMode = "queue" | "interrupt";
 
 /** A user message queued behind the room's running turn. */
 export interface QueuedMessage {
+  /** The queued message's own id (its chat message gets another when its turn starts). */
   id: number;
+  /** One-line preview for the tray. */
   text: string;
+  /** The whole text, for editing it (left out by older servers). */
+  fullText?: string;
   at: Instant;
+}
+
+/** `event: queue`: the room's queued messages, whole, after any change. */
+export interface LiveQueueEvent {
+  queued: QueuedMessage[];
 }
 
 /** POST /api/talk. */
@@ -317,4 +327,6 @@ export interface TalkResult {
   started: boolean;
   /** Family rooms: the message's id. */
   id?: number;
+  /** Set when the message waits in the room's queue (its queued id): not in the chat until its turn starts. */
+  queued?: number;
 }

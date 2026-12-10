@@ -9,6 +9,7 @@ import type {
   LiveDelta,
   LiveMessageEvent,
   LivePlanEvent,
+  LiveQueueEvent,
   LiveSnapshot,
   LiveStepEvent,
   LiveSubagentEvent,
@@ -98,6 +99,7 @@ export const PLAN_EVENT = "plan";
 export const SUBAGENT_EVENT = "subagent";
 export const MESSAGE_EVENT = "chat_message";
 export const TURN_END_EVENT = "turn_end";
+export const QUEUE_EVENT = "queue";
 
 /** The room stream's event when an approval request changes; its data is an ApprovalsEvent. */
 export const APPROVALS_EVENT = "approvals";
@@ -115,7 +117,7 @@ export interface RoomLiveOptions extends FollowOptions {
   onRoomNotifications?: (event: RoomNotificationsEvent) => void;
   /** A room's context window usage updated or reset (`room_context` event). */
   onRoomContext?: (event: RoomContextEvent) => void;
-  /** A typed v2 live stream event (`snapshot`, `delta`, `think`, `step`, `chat_message`, `turn_end`). */
+  /** A typed v2 live stream event (`snapshot`, `delta`, `think`, `step`, `chat_message`, `turn_end`, `queue`). */
   onStreamEvent?: (event: RoomStreamEvent) => void;
 }
 
@@ -172,6 +174,12 @@ export function decodeRoomStreamEvent(http: EmberhutHttp, event: string, data: s
     case TURN_END_EVENT: {
       const payload = parseJson<LiveTurnEnd>(http, data);
       return payload && typeof payload === "object" && typeof payload.turn === "number" ? { kind: "turn_end", payload } : undefined;
+    }
+    case QUEUE_EVENT: {
+      const payload = parseJson<LiveQueueEvent>(http, data);
+      return payload && typeof payload === "object" && Array.isArray(payload.queued)
+        ? { kind: "queue", payload: { queued: payload.queued } }
+        : undefined;
     }
     default:
       return undefined;

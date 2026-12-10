@@ -122,7 +122,6 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     }),
   );
   const queued = useMemo(() => (here ? (data?.queued ?? []) : []), [here, data?.queued]);
-  const queuedIds = useMemo(() => new Set(queued.map((item) => item.id)), [queued]);
   const busySendMode = data?.busySendMode ?? "queue";
   const pending = useTalk((s) => s.pending[room]);
   const sent = pending !== undefined && chat !== undefined && delivered(pending, chat);
@@ -463,7 +462,6 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           startedAt={live?.startedAt ?? null}
           turnId={live?.turn ?? null}
           handedOffId={handedOffId}
-          queuedIds={queuedIds}
           hasEarlier={here && data?.earlier === true && !complete}
           onLoadEarlier={() => chatStore.getState().loadEarlier(room)}
           onReply={handleReply}
@@ -581,6 +579,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
               busy={settings.isPending}
               onRunNow={(id) => settings.mutate({ queueRunNow: { room, message: id } })}
               onCancel={(id) => settings.mutate({ queueCancel: { room, message: id } })}
+              onEdit={(id, text) => settings.mutateAsync({ queueEdit: { room, message: id, text } }).then(() => undefined)}
             />
           ) : null}
         </View>

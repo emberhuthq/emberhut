@@ -9,6 +9,11 @@ export interface QueueTarget {
   message: number;
 }
 
+/** `queueEdit`: a queued message's new text (its quotes and files stay). */
+export interface QueueEdit extends QueueTarget {
+  text: string;
+}
+
 /**
  * POST /api/settings. One body may carry several of these; the server runs them in a fixed order and answers
  * `{ ok: true, ...state }` for `room` (or Main), or `{ ok: false, error }`.
@@ -95,6 +100,8 @@ export interface SettingsChange {
   queueCancel?: QueueTarget;
   /** Promote a queued message and cleanly interrupt the running turn so it runs next. */
   queueRunNow?: QueueTarget;
+  /** Change what a queued message says before its turn starts; its quotes and files stay. */
+  queueEdit?: QueueEdit;
 }
 
 /** GET /api/switches: Emberhut's MCP servers and skills, each on or off. */

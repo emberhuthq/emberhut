@@ -68,8 +68,6 @@ export interface MessageListProps {
   turnId?: number | null;
   /** Id of the message that was just morphed atomically from the live stream. */
   handedOffId?: number | null;
-  /** User message ids currently queued behind the active turn. */
-  queuedIds?: ReadonlySet<number>;
   hasEarlier: boolean;
   onLoadEarlier: () => Promise<void>;
   onReply: (m: ChatMsg) => void;
@@ -401,7 +399,6 @@ export function MessageList(props: MessageListProps) {
             reply={m.reply}
             quotes={m.quotes}
             threads={m.threads}
-            queued={props.queuedIds?.has(m.id) ?? false}
             onOpenThread={props.onOpenThread}
             onLink={onLink}
             onMenu={() => setMenu(m)}
@@ -497,10 +494,7 @@ export function MessageList(props: MessageListProps) {
       ]
     : [];
 
-  const listExtra = useMemo(
-    () => ({ queuedIds: props.queuedIds, pinnedIds, highlightedId, quickId }),
-    [props.queuedIds, pinnedIds, highlightedId, quickId],
-  );
+  const listExtra = useMemo(() => ({ pinnedIds, highlightedId, quickId }), [pinnedIds, highlightedId, quickId]);
 
   return (
     <View style={styles.fill}>

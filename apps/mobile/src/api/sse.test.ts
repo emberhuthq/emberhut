@@ -108,6 +108,34 @@ describe("followRoomLive", () => {
     expect(events[0]).toMatchObject({ kind: "plan", payload: { turn: 2, source: "acp_steps" } });
     expect(events[1]).toMatchObject({ kind: "subagent", payload: { turn: 2, subagents: [{ role: "Researcher" }] } });
   });
+
+  it("decodes the room's queue, whole, whenever it changes", async () => {
+    const { server, http } = fakeApi();
+    const streams: ReturnType<typeof streamBody>[] = [];
+    server.on("GET", "/api/live", () => {
+      const s = streamBody();
+      streams.push(s);
+      return sse(s.body);
+    });
+    const events: unknown[] = [];
+    const controller = new AbortController();
+    const done = followRoomLive(http, 3, () => undefined, {
+      signal: controller.signal,
+      retryMs: 5,
+      onStreamEvent: (e) => events.push(e),
+    });
+    await until(() => streams.length === 1);
+    streams[0]!.write('event: queue\ndata: {"queued":[{"id":4,"text":"Also…","fullText":"Also Friday","at":"2026-12-10T08:00:00Z"}]}\n\n');
+    streams[0]!.write('event: queue\ndata: {"queued":[]}\n\n');
+    await until(() => events.length === 2);
+    controller.abort();
+    await done;
+    expect(events[0]).toEqual({
+      kind: "queue",
+      payload: { queued: [{ id: 4, text: "Also…", fullText: "Also Friday", at: "2026-12-10T08:00:00Z" }] },
+    });
+    expect(events[1]).toEqual({ kind: "queue", payload: { queued: [] } });
+  });
 });
 
 describe("a quiet stream", () => {
