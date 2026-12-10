@@ -35,6 +35,7 @@ pub mod messaging;
 pub mod pairing;
 pub mod plan;
 pub mod private_network;
+pub mod providers;
 pub mod push;
 mod random;
 pub mod refs;
