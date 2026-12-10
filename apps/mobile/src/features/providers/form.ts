@@ -66,9 +66,9 @@ export function idProblem(id: string, taken: ReadonlySet<string>, device: string
   return null;
 }
 
-/** The devices a provider can be added on: each runner with instances, in the page's order (never the server's own). */
-export function addDevices(page: Pick<ProvidersPage, "instances"> | undefined): string[] {
-  const devices: string[] = [];
+/** The devices a provider can be added on: every runner the server lists, then any other runner with instances (never the server's own). */
+export function addDevices(page: Pick<ProvidersPage, "instances" | "devices"> | undefined): string[] {
+  const devices: string[] = [...(page?.devices ?? [])].filter((d) => d !== "server");
   for (const i of page?.instances ?? []) if (i.device !== "server" && !devices.includes(i.device)) devices.push(i.device);
   return devices;
 }

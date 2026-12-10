@@ -65,7 +65,7 @@ export interface ProviderEditorProps {
  */
 export default function ProviderEditor({ mode, page, src, instance: i, onClose }: ProviderEditorProps) {
   const { pushToast } = useToast();
-  const devices = [...new Set(page.instances.filter((x) => x.source !== "server").map((x) => x.device))];
+  const devices = [...new Set([...(page.devices ?? []), ...page.instances.filter((x) => x.source !== "server").map((x) => x.device)])];
   const [device, setDevice] = useState(i?.device ?? devices[0] ?? "");
   const [driver, setDriver] = useState(i?.driver ?? "");
   const [step, setStep] = useState(mode === "add" ? 0 : 2);

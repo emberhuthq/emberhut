@@ -146,6 +146,10 @@ describe("the wizard's first step", () => {
     expect(addDevices(demoProviders)).toEqual(["Home (PC)"]);
   });
 
+  it("offers every runner the server lists, even one with no instances yet", () => {
+    expect(addDevices({ ...demoProviders, devices: ["Laptop", "server"] })).toEqual(["Laptop", "Home (PC)"]);
+  });
+
   it("shows the featured drivers first and keeps the rest for Show more", () => {
     const grid = descriptorGrid([http, acp, claude]);
     expect(grid.featured.map((d) => d.driver)).toEqual(["acp", "claude"]);

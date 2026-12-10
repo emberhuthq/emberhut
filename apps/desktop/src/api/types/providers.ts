@@ -137,6 +137,8 @@ export interface ProvidersPage {
   instances: ProviderInstance[];
   /** Devices that didn't answer; their instances are missing from the list. */
   unreachable?: string[];
+  /** Runners a provider can be added on, by name (never the server's own). */
+  devices?: string[];
 }
 
 /** `PATCH /api/providers/{device}/{id}`: each field given replaces the instance's; an empty `accent` clears it. */
