@@ -740,8 +740,16 @@ impl Sessions {
         self.engines.wants_acp(model)
     }
 
-    /// Why `model` can't run here: it is an ACP agent's and none is set up.
+    /// Why `model` can't run here: it is an ACP agent's and none is set up, or its instance is
+    /// turned off.
     fn acp_refusal(&self, model: Option<&str>) -> Option<Refused> {
+        if let Some(label) = self.engines.acp_off(model) {
+            return Some(Refused::conflict(format!(
+                "{} runs on the ACP agent {label}, which is turned off on {}",
+                model.unwrap_or("that model"),
+                self.config.name
+            )));
+        }
         (self.engines.wants_acp(model) && !self.engines.has_acp()).then(|| {
             Refused::conflict(format!(
                 "{} runs on an ACP agent, and none is set up on {}",

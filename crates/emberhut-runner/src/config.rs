@@ -67,7 +67,7 @@ pub struct Instructions {
 /// The runner's settings, resolved: every path absolute, every default filled in.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// The runner's home: its database, accounts file, inboxes and secrets.
+    /// The runner's home: its database, providers file, inboxes and secrets.
     pub home: PathBuf,
     /// The user's home folder (where `~` points, and the agent's default folder lives).
     pub user: PathBuf,
@@ -90,8 +90,12 @@ pub struct Config {
     /// The Home this runner reaches through the relay, as a Device of it (`join`): its
     /// connections to the server then go through sealed sessions ([`crate::relay`]).
     pub relay: Option<RelayRoute>,
-    /// The accounts file.
+    /// The accounts file of runners from before `providers.json`: read once, by the import that
+    /// writes `providers_file` when there is none (`crate::providers::store`), and never again.
     pub accounts_file: PathBuf,
+    /// The providers file: every provider instance (account) this runner has, the one list it
+    /// reads and writes (`<home>/providers.json`).
+    pub providers_file: PathBuf,
     /// Where session worktrees are made: `<worktrees_dir>/<repo>/<branch>`.
     pub worktrees_dir: PathBuf,
     /// The prefix of the branch a session's worktree gets when it names none.
@@ -415,8 +419,9 @@ fn regex(key: &str, s: &str) -> Result<Regex, ConfigError> {
 impl Config {
     /// The settings: `<home>/config.json`, then the environment (`EMBERHUT_RUNNER_HOME`,
     /// `EMBERHUT_RUNNER_NAME`, `EMBERHUT_SERVER`, `EMBERHUT_RUNNER_PORT`,
-    /// `EMBERHUT_RUNNER_TOKEN_FILE`, `EMBERHUT_RUNNER_ACCOUNTS`, `EMBERHUT_RUNNER_AGENT`), then the
-    /// defaults.
+    /// `EMBERHUT_RUNNER_TOKEN_FILE`, `EMBERHUT_RUNNER_ACCOUNTS` (the old accounts file, only
+    /// imported from), `EMBERHUT_RUNNER_PROVIDERS` (the providers file),
+    /// `EMBERHUT_RUNNER_AGENT`), then the defaults.
     ///
     /// # Errors
     /// A file that can't be read or parsed, or a setting that is wrong.
@@ -523,6 +528,7 @@ impl Config {
                 env("EMBERHUT_RUNNER_ACCOUNTS").or(f.accounts_file),
                 "accounts.json",
             ),
+            providers_file: path(env("EMBERHUT_RUNNER_PROVIDERS"), "providers.json"),
             worktrees_dir: untilde(
                 f.worktrees_dir
                     .as_deref()

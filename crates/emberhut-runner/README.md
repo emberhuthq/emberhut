@@ -86,8 +86,11 @@ code; the runner then reaches the Home only through the relay. `install --pair` 
 
 ## Accounts and limits
 
-A runner runs sessions on **accounts**, listed in `accounts.json` in its home. A new runner lists one: `default`,
-whatever login the machine's Claude Code already has. Each account is one of:
+A runner runs sessions on **accounts**, listed in `providers.json` in its home with its other provider instances
+(the ACP agent). A new runner lists one: `default`, whatever login the machine's Claude Code already has. A runner
+from before `providers.json` makes it once, at its first start, from its accounts file (`accountsFile`) and an older
+`accounts.json` beside it; it copies each to `<file>.pre-providers` and never changes or reads them again (to start
+over, stop the runner and delete `providers.json`). Each account is one of:
 
 | `provider`         | What it is                                                                            | Its login                                                                                                                     |
 | ------------------ | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -96,12 +99,20 @@ whatever login the machine's Claude Code already has. Each account is one of:
 | `bedrock`          | Claude on AWS Bedrock (`region`; `models` maps model ids to your inference profiles)  | A Bedrock API key in `secrets/` (`keyFile`, default `aws-bedrock-api-key`).                                                   |
 
 ```json
-[
-  { "id": "work", "name": "Work subscription", "configDir": "~/.claude-work", "order": 1 },
-  { "id": "me", "name": "My subscription", "order": 2 },
-  { "id": "api", "name": "API key", "provider": "api", "optIn": true }
-]
+{
+  "version": 1,
+  "instances": [
+    { "id": "work", "driver": "claude", "label": "Work subscription", "configDir": "~/.claude-work", "order": 1 },
+    { "id": "me", "driver": "claude", "label": "My subscription", "order": 2 },
+    { "id": "api", "driver": "http", "endpoint": "api", "label": "API key", "optIn": true },
+    { "id": "acp", "driver": "acp", "label": "agy", "acpModels": ["qwen-coder"] }
+  ]
+}
 ```
+
+An `api` account is driver `http` with `endpoint: "api"`, a `bedrock` one `endpoint: "bedrock"` (its `models` are
+`modelMap`). `GET /providers` lists the instances with their health (the program's version, whether the login works)
+and `PUT /providers/{id}` changes one's `label`, `accent` or `enabled`; neither ever changes its id or its folder.
 
 To add a subscription, `emberhut-runner accounts add` makes the next `claude-N` folder in the runner's home and runs
 Claude Code's own browser sign-in in it (`claude auth login --claudeai`); the runner never sees the login.
@@ -171,7 +182,7 @@ writes `name` and `server`; the rest is optional.
 | `listen`         | `["127.0.0.1"]`             | The addresses it listens on.                                                                                                                                                                               |
 | `advertise`      | `http://<listen[0]>:<port>` | The address the server calls it at.                                                                                                                                                                        |
 | `connect`        | `true`                      | Whether it dials out to the server and keeps a connection open, over which the server reaches it; `true` unless `advertise` names an address another machine reaches (see [Network](#network)).            |
-| `accountsFile`   | `accounts.json`             | The accounts.                                                                                                                                                                                              |
+| `accountsFile`   | `accounts.json`             | The accounts file of a runner from before `providers.json`: only read once, to make `providers.json`.                                                                                                      |
 | `defaultAccount` |                             | An account that goes first for any work it may take.                                                                                                                                                       |
 | `groups`         | `{}`                        | Work groups: `{ "client": { "projects": "regex", "folders": "regex" } }`.                                                                                                                                  |
 | `worktreesDir`   | `~/Documents/worktrees`     | Where a session's git worktree is made: `<worktreesDir>/<repo>/<branch>`.                                                                                                                                  |
@@ -187,7 +198,8 @@ writes `name` and `server`; the rest is optional.
 | `acp`            | `agy` when on `PATH` or in install folders  | The ACP agent: `false` for none, or `{ "command": "agy", "args": ["acp", "--dangerously-skip-permissions"], "models": [] }` (`models`: its models besides Gemini's).                                     |
 
 The environment overrides a few, for service managers and tests: `EMBERHUT_RUNNER_NAME`, `EMBERHUT_SERVER`,
-`EMBERHUT_RUNNER_PORT`, `EMBERHUT_RUNNER_TOKEN_FILE`, `EMBERHUT_RUNNER_ACCOUNTS`, `EMBERHUT_RUNNER_AGENT`,
+`EMBERHUT_RUNNER_PORT`, `EMBERHUT_RUNNER_TOKEN_FILE`, `EMBERHUT_RUNNER_ACCOUNTS`, `EMBERHUT_RUNNER_PROVIDERS` (the
+providers file, `<home>/providers.json` by default), `EMBERHUT_RUNNER_AGENT`,
 `EMBERHUT_RUNNER_ACP` (the ACP agent's command, or `off`).
 `EMBERHUT_RUNNER_LOG` sets the log's level (`info` by default; `debug` for more).
 

@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 use crate::config::Config;
 use crate::engine::{Engine, Launch};
+use crate::providers::store::ProviderStore;
 use crate::store::now;
 
 pub mod list;
@@ -172,8 +173,10 @@ pub fn says_provider_down(text: &str) -> bool {
         .is_some_and(|re| re.is_match(text))
 }
 
-const WRONG: &str = "logged in as another account";
-const NOT_LOGGED_IN: &str = "not logged in";
+/// What a usage look's error starts with when the account's folder holds another login.
+pub(crate) const WRONG: &str = "logged in as another account";
+/// What a usage look's error says when the account has no login.
+pub(crate) const NOT_LOGGED_IN: &str = "not logged in";
 
 fn parse_time(s: &str) -> Option<Timestamp> {
     s.parse().ok()
@@ -235,7 +238,7 @@ pub fn room(u: Option<&Use>) -> f64 {
 /// The runner's accounts: the list, their use and the pick.
 #[derive(Debug)]
 pub struct Accounts {
-    file: PathBuf,
+    providers: ProviderStore,
     groups: std::collections::BTreeMap<String, crate::config::Group>,
     default_account: Option<String>,
     skills_dir: Option<PathBuf>,
@@ -298,7 +301,7 @@ impl Accounts {
         .all(&db)
         .await?;
         Ok(Self {
-            file: config.accounts_file.clone(),
+            providers: ProviderStore::new(config),
             groups: config.groups.clone(),
             default_account: config.default_account.clone(),
             skills_dir: config.skills_dir.clone(),
@@ -310,22 +313,34 @@ impl Accounts {
         })
     }
 
+    /// The providers file the accounts are the account instances of.
+    #[must_use]
+    pub const fn providers(&self) -> &ProviderStore {
+        &self.providers
+    }
+
     /// The list, read each time (the owner may edit it while the runner runs). A list that
     /// can't be read is empty, with the reason logged.
     #[must_use]
     pub fn list(&self) -> Vec<Account> {
-        list::read_accounts(&self.file).unwrap_or_else(|e| {
+        self.try_list().unwrap_or_else(|e| {
             tracing::warn!("accounts: {e}");
             Vec::new()
         })
     }
 
-    /// The list, or why it can't be read.
+    /// The list (the providers file's account instances, in its order), or why it can't be
+    /// read.
     ///
     /// # Errors
     /// The file is wrong.
     pub fn try_list(&self) -> Result<Vec<Account>, AccountsError> {
-        list::read_accounts(&self.file)
+        let records = self.providers.read().map_err(|e| AccountsError(e.0))?;
+        Ok(records
+            .iter()
+            .filter(|r| r.driver.is_account())
+            .map(Account::from)
+            .collect())
     }
 
     /// One account.
@@ -333,6 +348,22 @@ impl Accounts {
     pub fn get(&self, id: Option<&str>) -> Option<Account> {
         let id = id?;
         self.list().into_iter().find(|a| a.id == id)
+    }
+
+    /// Adds an account at the end of the list.
+    ///
+    /// # Errors
+    /// Its id is taken or isn't an instance id, or the list can't be read or written.
+    pub fn add(&self, account: &Account) -> Result<(), AccountsError> {
+        let record = emberhut_core::providers::ProviderRecord::try_from(account)
+            .map_err(|e| AccountsError(format!("{}: {e}", account.id)))?;
+        self.providers.change(|list| {
+            if list.iter().any(|r| r.id == record.id) {
+                return Err(AccountsError(format!("{} is already listed", record.id)));
+            }
+            list.push(record);
+            Ok(((), true))
+        })
     }
 
     /// An account's name, or its id, or "an account".
@@ -373,14 +404,14 @@ impl Accounts {
                 "an account id is letters, digits, - and _".to_owned(),
             ));
         }
-        let mut accounts = self.try_list()?;
-        let gone = accounts
-            .iter()
-            .position(|a| a.id == id)
-            .map(|at| accounts.remove(at));
-        if gone.is_some() {
-            list::write_accounts(&self.file, &accounts)?;
-        }
+        let gone = self.providers.change(|list| {
+            let gone = list
+                .iter()
+                .position(|r| r.id.as_str() == id && r.driver.is_account())
+                .map(|at| Account::from(&list.remove(at)));
+            let changed = gone.is_some();
+            Ok::<_, AccountsError>((gone, changed))
+        })?;
         if let Ok(mut m) = self.uses.lock() {
             m.remove(id);
         }
@@ -667,52 +698,15 @@ impl Accounts {
     /// left) after the others; then the one it is on, the lowest order and the most room.
     #[must_use]
     pub fn ranked(&self, w: &Work) -> Vec<Ranked> {
-        let def = self.default_account();
         let in_groups = self.groups_of(w.project.as_deref(), w.cwd.as_deref());
-        let mut r: Vec<Ranked> = self
-            .list()
-            .into_iter()
-            .filter(|a| {
-                a.takes(&in_groups)
-                    && !w.exclude.contains(&a.id)
-                    && w.only.as_ref().is_none_or(|o| o.contains(&a.id))
-                    && a.can_run(w.model.as_deref())
-                    && self.logins.logged_in(a)
-            })
-            .filter_map(|a| {
-                let u = self.use_of(&a.id);
-                let bad = u
-                    .as_ref()
-                    .and_then(|u| u.error.as_deref())
-                    .is_some_and(|e| e == NOT_LOGGED_IN || e.starts_with(WRONG));
-                (!limited(u.as_ref()) && !bad).then(|| Ranked {
-                    room: room(u.as_ref()),
-                    account: a,
-                })
-            })
-            .collect();
-        let side = |a: &Account| {
-            u8::from(a.is_opt_in() && Some(&a.id) != def.as_ref()) ^ u8::from(w.opt_in)
-        };
-        let first = |a: &Account| u8::from(Some(&a.id) != def.as_ref());
-        r.sort_by(|x, y| {
-            side(&x.account)
-                .cmp(&side(&y.account))
-                .then(first(&x.account).cmp(&first(&y.account)))
-                .then((x.room < 10.0).cmp(&(y.room < 10.0)))
-                .then(
-                    (Some(&y.account.id) == w.prefer.as_ref())
-                        .cmp(&(Some(&x.account.id) == w.prefer.as_ref())),
-                )
-                .then(
-                    x.account
-                        .order
-                        .unwrap_or(i64::MAX)
-                        .cmp(&y.account.order.unwrap_or(i64::MAX)),
-                )
-                .then(y.room.total_cmp(&x.room))
-        });
-        r
+        rank(
+            self.list(),
+            w,
+            &in_groups,
+            self.default_account.as_deref(),
+            |a| self.logins.logged_in(a),
+            |id| self.use_of(id),
+        )
     }
 
     /// The best account for this work now.
@@ -823,6 +817,66 @@ impl Accounts {
             })
             .collect()
     }
+}
+
+/// The accounts of `list` that can take this work now, best first (see [`Accounts::ranked`]):
+/// `in_groups` are the work's groups, `default` the configured default account (first when it
+/// is listed and enabled), `logged_in` whether an account has its login and `use_of` its use as
+/// last seen. It reads nothing else, so the same list ranks the same wherever it came from.
+#[must_use]
+pub fn rank(
+    list: Vec<Account>,
+    w: &Work,
+    in_groups: &[String],
+    default: Option<&str>,
+    logged_in: impl Fn(&Account) -> bool,
+    use_of: impl Fn(&str) -> Option<Use>,
+) -> Vec<Ranked> {
+    let def = default
+        .filter(|d| list.iter().any(|a| a.id == *d && a.is_enabled()))
+        .map(str::to_owned);
+    let mut r: Vec<Ranked> = list
+        .into_iter()
+        .filter(|a| {
+            a.takes(in_groups)
+                && !w.exclude.contains(&a.id)
+                && w.only.as_ref().is_none_or(|o| o.contains(&a.id))
+                && a.can_run(w.model.as_deref())
+                && logged_in(a)
+        })
+        .filter_map(|a| {
+            let u = use_of(&a.id);
+            let bad = u
+                .as_ref()
+                .and_then(|u| u.error.as_deref())
+                .is_some_and(|e| e == NOT_LOGGED_IN || e.starts_with(WRONG));
+            (!limited(u.as_ref()) && !bad).then(|| Ranked {
+                room: room(u.as_ref()),
+                account: a,
+            })
+        })
+        .collect();
+    let side =
+        |a: &Account| u8::from(a.is_opt_in() && Some(&a.id) != def.as_ref()) ^ u8::from(w.opt_in);
+    let first = |a: &Account| u8::from(Some(&a.id) != def.as_ref());
+    r.sort_by(|x, y| {
+        side(&x.account)
+            .cmp(&side(&y.account))
+            .then(first(&x.account).cmp(&first(&y.account)))
+            .then((x.room < 10.0).cmp(&(y.room < 10.0)))
+            .then(
+                (Some(&y.account.id) == w.prefer.as_ref())
+                    .cmp(&(Some(&x.account.id) == w.prefer.as_ref())),
+            )
+            .then(
+                x.account
+                    .order
+                    .unwrap_or(i64::MAX)
+                    .cmp(&y.account.order.unwrap_or(i64::MAX)),
+            )
+            .then(y.room.total_cmp(&x.room))
+    });
+    r
 }
 
 /// Whether a rate-limit event says the account refused the turn (and no paid overage covers it).

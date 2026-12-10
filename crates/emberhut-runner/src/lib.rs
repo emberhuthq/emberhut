@@ -19,6 +19,7 @@ pub mod jobs;
 pub mod link;
 pub mod machine;
 pub mod pair;
+pub mod providers;
 pub mod relay;
 pub mod report;
 pub mod runner;

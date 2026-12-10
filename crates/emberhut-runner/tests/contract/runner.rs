@@ -878,6 +878,106 @@ async fn removing_an_account_takes_it_off_the_list_and_keeps_its_folder() {
 }
 
 #[tokio::test]
+async fn the_providers_list_in_failover_order_and_take_the_owners_change() {
+    let h = hut(false).await;
+    let (status, listed) = h.call("GET", "/providers", None).await;
+    assert_eq!(status, 200, "{listed}");
+    let ids: Vec<&str> = listed["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["id"].as_str())
+        .collect();
+    assert_eq!(ids, ["a", "b"]);
+    let a = &listed["instances"][0];
+    assert_eq!(
+        (
+            &a["driver"],
+            &a["device"],
+            &a["label"],
+            &a["initials"],
+            &a["source"]
+        ),
+        (
+            &json!("claude"),
+            &json!("build"),
+            &json!("Account a"),
+            &json!("AA"),
+            &json!("runner")
+        )
+    );
+    assert_eq!(a["health"]["auth"], "unknown", "no usage look yet");
+    assert!(a.get("configDir").is_none(), "no folder on the wire");
+
+    let (status, changed) = h
+        .call(
+            "PUT",
+            "/providers/b",
+            Some(json!({ "enabled": false, "accent": "#C2410C", "label": "Spare" })),
+        )
+        .await;
+    assert_eq!(status, 200, "{changed}");
+    assert_eq!(
+        (
+            &changed["id"],
+            &changed["enabled"],
+            &changed["accent"],
+            &changed["initials"]
+        ),
+        (&json!("b"), &json!(false), &json!("#c2410c"), &json!("SP"))
+    );
+    let (_, accounts) = h.call("GET", "/accounts", None).await;
+    let b = accounts["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == "b")
+        .unwrap();
+    assert_eq!(
+        (&b["enabled"], &b["name"]),
+        (&json!(false), &json!("Spare"))
+    );
+    assert_eq!(accounts["engines"][0]["kind"], "claude");
+    assert!(accounts["engines"][1].get("extra").is_none());
+
+    let (status, refused) = h
+        .call("PUT", "/providers/b", Some(json!({ "accent": "red" })))
+        .await;
+    assert_eq!(status, 400, "{refused}");
+    assert!(refused["error"].as_str().unwrap().contains("#rrggbb"));
+    let (status, _) = h
+        .call("PUT", "/providers/nobody", Some(json!({ "enabled": true })))
+        .await;
+    assert_eq!(status, 404);
+    let (status, _) = h
+        .call("PUT", "/providers/b", Some(json!({ "enabled": "yes" })))
+        .await;
+    assert_eq!(status, 400);
+
+    // A turned-off ACP instance refuses its models instead of moving them to Claude Code.
+    let file = h.runner.as_ref().unwrap().config.providers_file.clone();
+    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    doc["instances"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "acp", "driver": "acp", "label": "agy", "enabled": false }));
+    std::fs::write(&file, doc.to_string()).unwrap();
+    let (status, refused) = h
+        .call(
+            "POST",
+            "/sessions",
+            Some(json!({ "cwd": h.work, "prompt": "Hi", "model": "gemini-4-neon" })),
+        )
+        .await;
+    assert_eq!(status, 409, "{refused}");
+    assert!(
+        refused["error"].as_str().unwrap().contains("turned off"),
+        "{refused}"
+    );
+    h.close().await;
+}
+
+#[tokio::test]
 #[expect(
     clippy::too_many_lines,
     reason = "one ACP session's whole life, checked step by step"

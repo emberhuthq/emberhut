@@ -1,8 +1,9 @@
 //! The runner's HTTP API, which its server calls with the runner's token: open a session, send
 //! it a turn, stop or interrupt it, change its settings, read its transcript or watch it live,
-//! the folders and branches for a new session, the accounts and their use, the background jobs,
-//! files in and out, the switched-off MCP servers and skills, and guided engine setup. `/health` answers without the
-//! token. A refusal is a status and `{ "error": "<words for a person>" }`.
+//! the folders and branches for a new session, the accounts and their use, the provider instances
+//! and their health, the background jobs, files in and out, the switched-off MCP servers and
+//! skills, and guided engine setup. `/health` answers without the token. A refusal is a status
+//! and `{ "error": "<words for a person>" }`.
 //!
 //! The routes are the runner protocol's (ADR 0017), not the server's documented API, so they
 //! are matched here by method and path in one handler rather than listed in the API document.
@@ -16,6 +17,8 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use emberhut_api::providers::RunnerProviders;
+use emberhut_core::providers::ProviderPatch;
 use futures_util::StreamExt as _;
 use serde_json::{Map, Value, json};
 use subtle::ConstantTimeEq as _;
@@ -23,6 +26,7 @@ use subtle::ConstantTimeEq as _;
 use crate::accounts::Accounts;
 use crate::config::Config;
 use crate::files::Files;
+use crate::providers::UpdateError;
 use crate::sessions::engine::Sessions;
 use crate::sessions::folders;
 use crate::store::Store;
@@ -219,6 +223,16 @@ async fn route(
                 &json!({ "ok": true, "removed": gone.is_some(), "accounts": api.accounts.summary() }),
             ))
         }
+        ("GET", "/providers") => {
+            let engines = api.sessions.engines();
+            engines.refresh_versions();
+            let instances = crate::providers::instances(&api.accounts, engines, name)
+                .map_err(|e| Refused::new(500, e.0))?;
+            Ok(ok(&json!(RunnerProviders { instances })))
+        }
+        ("PUT", p) if p.starts_with("/providers/") => {
+            update_provider(api, &p["/providers/".len()..], body).await
+        }
         (_, p) if p.starts_with("/engines/") => engines(api, method, p, body).await,
         ("GET", "/jobs") => Ok(ok(&crate::jobs::scan(api.config.job_labels.as_ref()).await)),
         ("POST", "/jobs/stop") => stop_job(&json_body(body).await?).await,
@@ -252,6 +266,29 @@ async fn route(
             session(api, id, action, method, q, headers, body).await
         }
     }
+}
+
+/// An owner's change to one provider instance (`PUT /providers/{id}`): its label, accent or
+/// whether it may be picked. Answers the instance as it is now.
+async fn update_provider(api: &Api, id: &str, body: Body) -> Result<Response, Refused> {
+    let patch: ProviderPatch = serde_json::from_value(Value::Object(json_body(body).await?))
+        .map_err(|e| Refused::bad(format!("not a provider change: {e}")))?;
+    let record = api
+        .accounts
+        .providers()
+        .update(id, &patch)
+        .map_err(|e| match e {
+            UpdateError::Missing(_) => Refused::missing(e.to_string()),
+            UpdateError::Patch(_) => Refused::bad(e.to_string()),
+            UpdateError::File(f) => Refused::new(500, f.0),
+        })?;
+    let instance = crate::providers::instance(
+        &record,
+        &api.accounts,
+        api.sessions.engines(),
+        &api.config.name,
+    );
+    Ok(ok(&json!(instance)))
 }
 
 /// Guided engine setup: the machine's report, starting a setup, and following one.

@@ -16,11 +16,13 @@ use crate::engine::switch::Engines;
 use crate::files::Files;
 use crate::http::{self, Api};
 use crate::machine::{MachineInfo, Sampler, SessionsSummary};
+use crate::providers::Health;
 use crate::report::{Link, Reporter};
 use crate::sessions::engine::Sessions;
 use crate::store::{Store, now};
 
-/// How often the accounts' use is looked at, and the shared MCP servers asked for.
+/// How often the accounts' use and the agents' versions are looked at, and the shared MCP servers
+/// asked for.
 const LOOK_EVERY: Duration = Duration::from_mins(10);
 
 /// What a test may put in place of the real thing.
@@ -32,7 +34,7 @@ pub struct Options {
     pub acp_engine: Option<Arc<dyn Engine>>,
     /// Look only at credential files for logins, never the macOS Keychain.
     pub credential_files: bool,
-    /// Don't look at the accounts' use (no agent process for it).
+    /// Don't look at the accounts' use or the agents' versions (no agent process for them).
     pub no_probe: bool,
     /// Don't sample the machine.
     pub no_samples: bool,
@@ -104,6 +106,18 @@ impl Runner {
                 agent
             })
         });
+        let user = config.user.clone();
+        let logins = Logins::new(
+            user,
+            config.secrets_dir(),
+            cfg!(target_os = "macos") && !o.credential_files,
+        );
+        let accounts = Arc::new(Accounts::open(&config, logins, Arc::clone(&engine)).await?);
+        // The providers file is made from the accounts file the first time; a runner whose old
+        // file is wrong still starts, and says why its list is empty.
+        if let Err(e) = accounts.providers().ensure() {
+            tracing::warn!("providers: {e}");
+        }
         let engines = Engines::new(
             Arc::clone(&engine),
             acp,
@@ -113,14 +127,9 @@ impl Runner {
                 .map_or_else(Vec::new, |a| a.models.clone()),
             config.acp.as_ref().map(|a| a.command.display().to_string()),
         )
-        .with_claude_command(config.agent_command.clone(), config.user.clone());
-        let user = config.user.clone();
-        let logins = Logins::new(
-            user,
-            config.secrets_dir(),
-            cfg!(target_os = "macos") && !o.credential_files,
-        );
-        let accounts = Arc::new(Accounts::open(&config, logins, Arc::clone(&engine)).await?);
+        .with_claude_command(config.agent_command.clone(), config.user.clone())
+        .with_providers(accounts.providers().clone())
+        .with_health(Arc::new(Health::new(!o.no_probe)));
         let token_config = Arc::clone(&config);
         let link = Link {
             server: config.server.clone(),
@@ -149,7 +158,7 @@ impl Runner {
             Arc::clone(&reporter),
             Arc::clone(&files),
             Arc::clone(&config),
-            engines,
+            engines.clone(),
         );
         // The first MCP answer before boot resumes what a restart cut off, so those turns open
         // with them too (15 s at most).
@@ -212,6 +221,7 @@ impl Runner {
             tasks.push(tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 loop {
+                    engines.check_versions().await;
                     a.probe_all().await;
                     tokio::time::sleep(LOOK_EVERY).await;
                 }

@@ -364,7 +364,7 @@ async fn accounts_command(c: &Config, action: Option<AccountsCommand>) -> Result
             order,
             no_login,
         } => {
-            let mut list = a.try_list().map_err(CliError::of)?;
+            let list = a.try_list().map_err(CliError::of)?;
             let (id, name) = if let Some(id) = id {
                 let name = name.unwrap_or_else(|| id.clone());
                 (id, name)
@@ -398,8 +398,7 @@ async fn accounts_command(c: &Config, action: Option<AccountsCommand>) -> Result
                 order,
                 ..Account::default()
             };
-            list.push(acc.clone());
-            crate::accounts::list::write_accounts(&c.accounts_file, &list).map_err(CliError::of)?;
+            a.add(&acc).map_err(CliError::of)?;
             if provider != Provider::Claude {
                 out(&format!(
                     "Added {id}. Put its key in {} (see the README).",
