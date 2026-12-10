@@ -79,6 +79,7 @@ emberhut/
 | `packages/` | TypeScript shared by mobile and web, kept in one pnpm workspace. |
 | `packages/api-client` | The TS client generated from the server's OpenAPI document, so mobile and web share one checked contract. |
 | `packages/connect` | (planned) The route rules and the statement encoding in TypeScript for mobile and web, held to the Rust ones by the shared test vectors in `crates/emberhut-api/tests/fixtures/connect/`. |
+| `packages/tool-lines` | How a session's tool calls read in the desktop and phone apps: one plain line per call (a verb and what it acted on), its input and output kept short, without the harness's own notes, and with anything that looks like a secret or a key's path masked. |
 | `packages/design-tokens` | One source of colours, type and spacing, read by the TS builds and app stylesheets. |
 | `docs/` | Decisions (`adr/`) and this map, next to the code they describe. |
 | `deploy/` | What self-hosters run: the server's Docker image and a compose file. |
