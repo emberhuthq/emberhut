@@ -42,6 +42,7 @@ bunyan-wake = { git = "https://github.com/aboudzein/bunyan", rev = "ae536448c91b
 jisr-core = { git = "https://github.com/aboudzein/jisr", rev = "e9be524e04114940a2948a76854516854c365209", default-features = false }
 jisr-github = { git = "https://github.com/aboudzein/jisr", rev = "e9be524e04114940a2948a76854516854c365209", default-features = false }
 jisr-runtime = { git = "https://github.com/aboudzein/jisr", rev = "e9be524e04114940a2948a76854516854c365209", default-features = false }
+bayt-identity = { git = "https://github.com/aboudzein/bayt", rev = "77e1b43cbaf24d690ad65873faa208b6c6cd8cca", default-features = false }
 anyhow = "1.0.100"
 axum = { version = "0.8.9", default-features = false }
 base64 = "0.23.1"
@@ -58,7 +59,6 @@ getrandom = "0.2"
 hmac = "0.13.0"
 http = "1.5.0"
 http-body-util = "0.1.5"
-idna = "1.1.0"
 jiff = { version = "1.0.3", default-features = false }
 jsonschema = { version = "0.63.1", default-features = false }
 # The account directory checks Clerk's tokens (ADR 0007), with the rust_crypto backend.
@@ -68,7 +68,6 @@ log = "0.4.28"
 # minisign-verify in the app (ADR 0005).
 minisign = "0.10.0"
 minisign-verify = "0.3.0"
-proptest = "1.12.0"
 qrcode = { version = "0.14", default-features = false }
 regex = { version = "1.13.2", default-features = false }
 reqwest = { version = "0.13.5", default-features = false }

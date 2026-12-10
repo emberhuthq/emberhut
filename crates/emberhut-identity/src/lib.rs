@@ -1,6 +1,10 @@
 //! An emberhut machine's identity: its Ed25519 key pair, the machine id derived from the public key,
 //! and the statements it signs.
 //!
+//! The types and their encodings are `bayt-identity`'s; this crate binds them to emberhut's
+//! protocol domain ([`Emberhut`]): the namespace `emberhut`, which starts every prefix, and the
+//! address pairing links point at.
+//!
 //! - [`SecretKey`] is made from the operating system's random source, or read back from its
 //!   32 bytes. Its bytes are wiped when it is dropped, and its `Debug` shows only the public
 //!   key.
@@ -44,52 +48,117 @@
 //!   normal forms, as their text (and [`UnixMillis`] as a number). Deserializing checks them
 //!   as parsing does.
 
-mod account;
-mod addr;
-mod base64_bytes;
-mod device_key;
-mod encoding;
-mod host;
-mod keys;
-mod link;
-mod machine_id;
-mod machine_name;
-mod nonce;
-mod pairing_link;
-mod probe;
-mod random;
-mod relay_auth;
-mod relay_domain;
-mod sealed;
-#[cfg(feature = "serde")]
-mod serde_text;
-pub mod statement;
-mod ticket;
-mod time;
+use bayt_identity::{Namespace, ProtocolDomain, scoped};
 
-pub use account::{AccountId, AccountIdError};
-pub use addr::{LocalAddr, LocalAddrError};
-pub use base64_bytes::Base64Bytes;
-pub use device_key::{CodeHash, DeviceKeyStatement, KeyHandoverStatement, Role, RoleError};
-pub use encoding::DecodeError;
-pub use host::{Host, HostError, Scheme};
-pub use keys::{
-    KeyError, PUBLIC_KEY_LEN, PublicKey, SECRET_KEY_LEN, SIGNATURE_LEN, SecretKey, Signature,
-    SignatureError,
+pub use bayt_identity::{
+    AccountId, AccountIdError, Base64Bytes, CodeHash, DecodeError, Host, HostError, KeyError,
+    LocalAddr, LocalAddrError, MachineName, MachineNameError, Nonce, PUBLIC_KEY_LEN,
+    PairingLinkError, PairingLinkKey, ProbeKind, ProbeKindError, RandomError, Reached,
+    ReachedError, RelayDomain, RelayDomainError, Role, RoleError, SEALED_ROUTE_KIND,
+    SECRET_KEY_LEN, SIGNATURE_LEN, STATIC_KEY_LEN, Scheme, Signature, SignatureError, Statement,
+    StaticWindowError, TicketId, TimeOutOfRange, UnixMillis, Via, ViaError,
 };
-pub use link::{LinkStatement, UnlinkStatement};
-pub use machine_id::{MachineId, WrongKey};
-pub use machine_name::{MachineName, MachineNameError};
-pub use nonce::Nonce;
-pub use pairing_link::{PairingLink, PairingLinkError, PairingLinkKey};
-pub use probe::{ProbeKind, ProbeKindError, ProbeStatement, Reached, ReachedError, Via, ViaError};
-pub use random::RandomError;
-pub use relay_auth::RelayAuthStatement;
-pub use relay_domain::{RelayDomain, RelayDomainError};
-pub use sealed::{
-    SEALED_ROUTE_KIND, STATIC_KEY_LEN, SealedStaticStatement, StaticWindowError, sealed_confirm,
-    sealed_pair_channel, sealed_prologue,
-};
-pub use statement::Statement;
-pub use ticket::{RelayTicketStatement, TicketId};
-pub use time::{TimeOutOfRange, UnixMillis};
+
+/// Emberhut's protocol domain: what tells its ids and signatures from any other protocol's.
+///
+/// Both values are part of the wire format (`docs/api.md`, "Connect"): changing either one
+/// unpairs every device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Emberhut {}
+
+impl ProtocolDomain for Emberhut {
+    const NAMESPACE: Namespace = Namespace::from_static("emberhut");
+    const PAIRING_BASE: &'static str = "https://emberhut.com/pair";
+}
+
+/// A machine's (or a device's) secret Ed25519 key.
+pub type SecretKey = scoped::SecretKey<Emberhut>;
+/// An Ed25519 public key: the machine's, or a device's.
+pub type PublicKey = scoped::PublicKey<Emberhut>;
+/// A machine's id, derived from its public key.
+pub type MachineId = scoped::MachineId<Emberhut>;
+/// A public key that doesn't have the machine id it was given with.
+pub type WrongKey = scoped::WrongKey<Emberhut>;
+/// `emberhut probe v1`: nonce, machine id, kind, via, local, host.
+pub type ProbeStatement = scoped::ProbeStatement<Emberhut>;
+/// `emberhut relay auth v1`: relay domain, nonce, machine name, time.
+pub type RelayAuthStatement = scoped::RelayAuthStatement<Emberhut>;
+/// `emberhut link v1`: account user id, relay domain, machine name, time.
+pub type LinkStatement = scoped::LinkStatement<Emberhut>;
+/// `emberhut unlink v1`: machine id, relay domain, time.
+pub type UnlinkStatement = scoped::UnlinkStatement<Emberhut>;
+/// `emberhut relay ticket v1`: machine id, relay domain, ticket id, expires.
+pub type RelayTicketStatement = scoped::RelayTicketStatement<Emberhut>;
+/// `emberhut device key v1`: machine id, code hash.
+pub type DeviceKeyStatement = scoped::DeviceKeyStatement<Emberhut>;
+/// `emberhut key handover v1`: role, old public key, new public key, time.
+pub type KeyHandoverStatement = scoped::KeyHandoverStatement<Emberhut>;
+/// `emberhut sealed static v1`: role, static public key, expires.
+pub type SealedStaticStatement = scoped::SealedStaticStatement<Emberhut>;
+/// A pairing link, `https://emberhut.com/pair#…`: the machine's id, a one-time code, and routes
+/// to try.
+pub type PairingLink = scoped::PairingLink<Emberhut>;
+
+/// `emberhut sealed prologue v1`'s bytes: machine id, route kind, route host. Both sides give
+/// them to Noise's `Initialize`; never signed.
+///
+/// `host` is the relay domain in the host normal form for `https` (lowercase, IDNA A-labels,
+/// the port dropped when it is 443).
+#[must_use]
+pub fn sealed_prologue(machine: &MachineId, host: &Host) -> Vec<u8> {
+    scoped::sealed_prologue(machine, host)
+}
+
+/// `emberhut sealed pair v1`'s bytes: CPace's channel identifier for pairing with `machine`.
+#[must_use]
+pub fn sealed_pair_channel(machine: &MachineId) -> Vec<u8> {
+    scoped::sealed_pair_channel(machine)
+}
+
+/// `emberhut sealed confirm v1`'s bytes: role, slot (one byte), handshake hash. The input of a
+/// pairing slot's confirmation tag, keyed by that slot's CPace key.
+#[must_use]
+pub fn sealed_confirm(role: Role, slot: u8, handshake_hash: &[u8; 32]) -> Vec<u8> {
+    scoped::sealed_confirm::<Emberhut>(role, slot, handshake_hash)
+}
+
+/// The one byte encoding of everything a machine signs, and of the machine id's hash input.
+///
+/// `statement(prefix, fields)` is the ASCII prefix and a `0x00` byte, then each field as a 4-byte
+/// big-endian length followed by its bytes (`docs/api.md`, "Connect").
+pub mod statement {
+    pub use bayt_identity::Statement;
+
+    /// The domain-separation prefixes, one per kind of statement, as `docs/api.md` lists them.
+    pub mod prefix {
+        use bayt_identity::statement::Prefixes;
+
+        use crate::Emberhut;
+
+        /// The machine id's hash input: the public key. Hashed, never signed.
+        pub const MACHINE_ID: &str = Prefixes::<Emberhut>::MACHINE_ID;
+        /// A probe's answer: nonce, machine id, kind, via, local, host.
+        pub const PROBE: &str = Prefixes::<Emberhut>::PROBE;
+        /// The relay handshake: relay domain, nonce, machine name, time.
+        pub const RELAY_AUTH: &str = Prefixes::<Emberhut>::RELAY_AUTH;
+        /// Linking a machine to an account: account user id, relay domain, machine name, time.
+        pub const LINK: &str = Prefixes::<Emberhut>::LINK;
+        /// A machine leaving its account: machine id, relay domain, time.
+        pub const UNLINK: &str = Prefixes::<Emberhut>::UNLINK;
+        /// A relay ticket: machine id, relay domain, ticket id, expires.
+        pub const RELAY_TICKET: &str = Prefixes::<Emberhut>::RELAY_TICKET;
+        /// A device's proof of its key at pairing: machine id, code hash.
+        pub const DEVICE_KEY: &str = Prefixes::<Emberhut>::DEVICE_KEY;
+        /// A key naming its successor: role, old public key, new public key, time.
+        pub const KEY_HANDOVER: &str = Prefixes::<Emberhut>::KEY_HANDOVER;
+        /// A sealed session's static key: role, static key, expires.
+        pub const SEALED_STATIC: &str = Prefixes::<Emberhut>::SEALED_STATIC;
+        /// A sealed session's Noise prologue: machine id, route kind, route host. Never signed.
+        pub const SEALED_PROLOGUE: &str = Prefixes::<Emberhut>::SEALED_PROLOGUE;
+        /// CPace's channel identifier in sealed pairing: machine id. Never signed.
+        pub const SEALED_PAIR: &str = Prefixes::<Emberhut>::SEALED_PAIR;
+        /// A sealed pairing slot's confirmation input: role, slot, handshake hash. Keyed, never
+        /// signed.
+        pub const SEALED_CONFIRM: &str = Prefixes::<Emberhut>::SEALED_CONFIRM;
+    }
+}

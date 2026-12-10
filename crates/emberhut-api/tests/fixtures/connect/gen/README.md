@@ -2,7 +2,7 @@
 
 `gen.py` writes every JSON file in `crates/emberhut-api/tests/fixtures/connect/`. The Rust tests
 (`crates/emberhut-api/tests/contract/connect.rs`, and the signature cases in
-`crates/emberhut-identity/src/keys.rs`) and the TypeScript tests of `packages/connect` read those
+`crates/emberhut-identity/tests/binding.rs`) and the TypeScript tests of `packages/connect` read those
 files and must agree with every case.
 
 **Don't edit the JSON files by hand.** Change `gen.py` and run it again; a change to a rule is a
