@@ -3506,6 +3506,16 @@ mod tests {
     #[derive(Debug)]
     struct CaptureAgent {
         said: Arc<StdMutex<Vec<String>>>,
+        tx: StdMutex<Option<mpsc::UnboundedSender<AgentOutput>>>,
+    }
+
+    impl CaptureAgent {
+        fn new(said: Arc<StdMutex<Vec<String>>>) -> Self {
+            Self {
+                said,
+                tx: StdMutex::new(None),
+            }
+        }
     }
 
     impl Control for CaptureAgent {
@@ -3544,6 +3554,10 @@ mod tests {
         }
 
         fn close(&self) -> futures_util::future::BoxFuture<'_, ()> {
+            *self
+                .tx
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             Box::pin(async move {})
         }
     }
@@ -3559,10 +3573,11 @@ mod tests {
             _launch: &Launch,
         ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), crate::engine::EngineError>
         {
-            let (_tx, rx) = mpsc::unbounded_channel();
+            let (tx, rx) = mpsc::unbounded_channel();
             Ok((
                 Agent::new(Arc::new(CaptureAgent {
                     said: Arc::clone(&self.said),
+                    tx: StdMutex::new(Some(tx)),
                 })),
                 rx,
             ))
@@ -3773,9 +3788,9 @@ mod tests {
         {
             let live = sessions.live(&ret_id);
             let mut l = live.lock().await;
-            l.set_agent(Some(Agent::new(Arc::new(CaptureAgent {
-                said: Arc::clone(&said),
-            }))));
+            l.set_agent(Some(Agent::new(Arc::new(CaptureAgent::new(Arc::clone(
+                &said,
+            ))))));
             l.used_at = Instant::now().checked_sub(Duration::from_secs(70)).unwrap();
         }
         sessions.idle_close(&ret_id).await;
@@ -3788,9 +3803,9 @@ mod tests {
             let live = sessions.live(&ret_id);
             let mut l = live.lock().await;
             l.generation = gen_ret;
-            l.set_agent(Some(Agent::new(Arc::new(CaptureAgent {
-                said: Arc::clone(&said),
-            }))));
+            l.set_agent(Some(Agent::new(Arc::new(CaptureAgent::new(Arc::clone(
+                &said,
+            ))))));
             l.last_turn_ended_at = Some(
                 Instant::now()
                     .checked_sub(Duration::from_secs(360))
@@ -3833,9 +3848,9 @@ mod tests {
         {
             let live = sessions.live(&cache_id);
             let mut l = live.lock().await;
-            l.set_agent(Some(Agent::new(Arc::new(CaptureAgent {
-                said: Arc::clone(&said),
-            }))));
+            l.set_agent(Some(Agent::new(Arc::new(CaptureAgent::new(Arc::clone(
+                &said,
+            ))))));
             l.last_turn_ended_at = Some(
                 Instant::now()
                     .checked_sub(Duration::from_secs(250))
@@ -3859,9 +3874,9 @@ mod tests {
         {
             let live = sessions.live(&never_id);
             let mut l = live.lock().await;
-            l.set_agent(Some(Agent::new(Arc::new(CaptureAgent {
-                said: Arc::clone(&said),
-            }))));
+            l.set_agent(Some(Agent::new(Arc::new(CaptureAgent::new(Arc::clone(
+                &said,
+            ))))));
             l.last_turn_ended_at = Some(
                 Instant::now()
                     .checked_sub(Duration::from_secs(400))
