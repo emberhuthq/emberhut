@@ -1,12 +1,15 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { ProviderDescriptor, ProvidersPage } from "@/api";
+import type { AcpRegistryAgent, ProviderDescriptor, ProvidersPage, SandboxMode } from "@/api";
 import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
-import { useCreateProvider, useProviders } from "@/state/queries";
+import { api } from "@/services";
+import { useAcpRegistry, useCreateProvider, useProviders } from "@/state/queries";
+import { normalizeAcpRegistryQuery, queryKeys } from "@/state/query";
 import { minTap, useTheme } from "@/theme";
-import { Button, EmptyState, ErrorState, Icon, KeyboardAvoider, Loading, PickChip, Text } from "@/ui";
+import { Button, Chip, EmptyState, ErrorState, Icon, KeyboardAvoider, Loading, PickChip, SectionHeading, Text, TextField } from "@/ui";
 import {
   accentOf,
   addDevices,
@@ -24,6 +27,16 @@ import {
 } from "./form";
 import { deviceLabel, readError } from "./list";
 import { ConfigFields, IdentityFields, Problems, Stepper, wizardSteps } from "./ProviderForm";
+import {
+  cleanVersion,
+  distributionLabel,
+  externalAgentUrl,
+  isRegistryAgentInstalled,
+  needsPackageManagerOptIn,
+  needsUnverifiedOptIn,
+  readRegistryError,
+} from "./registry";
+import { RegistryAgentIcon, RegistryTrustSheet } from "./RegistryTrustSheet";
 
 /**
  * Settings › Providers › Add provider: a full-height sheet in three steps. 1 Provider: the device to add it on and the
@@ -72,6 +85,7 @@ function Wizard({
   const [driver, setDriver] = useState<string | null>(null);
   const [draft, setDraft] = useState<ProviderDraft | null>(null);
   const [touched, setTouched] = useState(false);
+  const [trustTarget, setTrustTarget] = useState<{ agent: AcpRegistryAgent; sandboxAvailable: SandboxMode | null } | null>(null);
 
   const descriptor = page.descriptors.find((d) => d.driver === driver);
   const taken = takenIds(page, device);
@@ -81,6 +95,16 @@ function Wizard({
   const pickDriver = (d: ProviderDescriptor) => {
     if (d.driver !== driver || !draft) setDraft(newDraft(d));
     setDriver(d.driver);
+    setTouched(false);
+    setStep(1);
+  };
+
+  const pickLocalAcp = () => {
+    const acpDescriptor = page.descriptors.find((d) => d.driver === "acp");
+    if (!acpDescriptor || !canAdd(acpDescriptor, page, device)) return;
+    const nextDraft = acpDescriptor.driver === driver && draft ? draft : newDraft(acpDescriptor);
+    setDraft(nextDraft.label.trim() ? nextDraft : { ...nextDraft, label: "Local ACP" });
+    setDriver(acpDescriptor.driver);
     setTouched(false);
     setStep(1);
   };
@@ -120,7 +144,16 @@ function Wizard({
         <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }} keyboardShouldPersistTaps="handled">
           <Stepper step={step} />
           {step === 0 ? (
-            <ProviderStep page={page} devices={devices} device={device} onDevice={setDevice} driver={driver} onPick={pickDriver} />
+            <ProviderStep
+              page={page}
+              devices={devices}
+              device={device}
+              onDevice={setDevice}
+              driver={driver}
+              onPick={pickDriver}
+              onLocalAcp={pickLocalAcp}
+              onPickRegistryAgent={(agent, sandboxAvailable) => setTrustTarget({ agent, sandboxAvailable })}
+            />
           ) : draft && descriptor ? (
             <>
               <View style={[styles.line, { gap: spacing.sm, paddingHorizontal: spacing.xs }]}>
@@ -174,11 +207,23 @@ function Wizard({
           </View>
         ) : null}
       </KeyboardAvoider>
+      <RegistryTrustSheet
+        visible={trustTarget !== null}
+        mode="install"
+        device={device}
+        agent={trustTarget?.agent ?? null}
+        sandboxAvailable={trustTarget?.sandboxAvailable ?? null}
+        onClose={() => setTrustTarget(null)}
+        onDone={(made) => {
+          setTrustTarget(null);
+          onDone(made.device, made.id, made.label);
+        }}
+      />
     </View>
   );
 }
 
-/** Step 1: the device to add it on, and the drivers as cards (featured first; the rest behind "Show more"). */
+/** Step 1: the device to add it on, the drivers as cards, a Local ACP command shortcut, and the ACP Registry catalog. */
 function ProviderStep({
   page,
   devices,
@@ -186,6 +231,8 @@ function ProviderStep({
   onDevice,
   driver,
   onPick,
+  onLocalAcp,
+  onPickRegistryAgent,
 }: {
   page: ProvidersPage;
   devices: string[];
@@ -193,11 +240,34 @@ function ProviderStep({
   onDevice: (device: string) => void;
   driver: string | null;
   onPick: (descriptor: ProviderDescriptor) => void;
+  onLocalAcp: () => void;
+  onPickRegistryAgent: (agent: AcpRegistryAgent, sandboxAvailable: SandboxMode | null) => void;
 }) {
-  const { spacing } = useTheme();
+  const { colors, radius, spacing } = useTheme();
+  const queryClient = useQueryClient();
   const grid = descriptorGrid(page.descriptors);
   const [more, setMore] = useState(grid.featured.every((d) => d.driver !== driver) && grid.more.some((d) => d.driver === driver));
+  const [search, setSearch] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const shown = more ? [...grid.featured, ...grid.more] : grid.featured;
+  const acpDescriptor = page.descriptors.find((d) => d.driver === "acp");
+  const registry = useAcpRegistry({ q: search, device }, true);
+  const agents = registry.data?.agents ?? [];
+
+  const refreshRegistry = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    inBackground(
+      api.providers
+        .registry({ q: search, device, refresh: true })
+        .then((fresh) => {
+          queryClient.setQueryData(queryKeys.acpRegistry(normalizeAcpRegistryQuery({ q: search, device })), fresh);
+        })
+        .finally(() => setRefreshing(false)),
+      "AddProvider: refreshRegistry",
+    );
+  };
+
   return (
     <View style={{ gap: spacing.lg }}>
       <View style={{ gap: spacing.sm }}>
@@ -229,10 +299,180 @@ function ProviderStep({
             onPress={() => onPick(d)}
           />
         ))}
+        {acpDescriptor ? (
+          <Button
+            label="Local ACP command"
+            icon="terminal-outline"
+            variant="secondary"
+            block
+            disabled={!canAdd(acpDescriptor, page, device)}
+            onPress={onLocalAcp}
+          />
+        ) : null}
       </View>
       {grid.more.length > 0 ? (
         <Button label={more ? "Show fewer" : `Show more (${grid.more.length})`} variant="plain" onPress={() => setMore(!more)} />
       ) : null}
+
+      <View style={{ gap: spacing.sm }}>
+        <View style={[styles.line, { gap: spacing.sm, paddingHorizontal: spacing.xs }]}>
+          <SectionHeading style={styles.grow}>ACP Registry</SectionHeading>
+          <Pressable
+            onPress={refreshRegistry}
+            disabled={refreshing}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh ACP Registry"
+            hitSlop={8}
+            style={({ pressed }) => [styles.line, { gap: 4, opacity: refreshing || pressed ? 0.5 : 1 }]}
+          >
+            {refreshing ? (
+              <ActivityIndicator size="small" color={colors.accent} />
+            ) : (
+              <Icon name="refresh-outline" size={16} color={colors.accent} />
+            )}
+            <Text variant="footnote" weight="600" tone="accent">
+              Refresh
+            </Text>
+          </Pressable>
+        </View>
+
+        <TextField
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search ACP Registry…"
+          autoCapitalize="none"
+          autoCorrect={false}
+          clearButtonMode="while-editing"
+          returnKeyType="search"
+          accessibilityLabel="Search ACP Registry"
+        />
+
+        {registry.data?.stale ? (
+          <Text variant="caption" tone="warning" style={{ paddingHorizontal: spacing.xs }}>
+            Showing cached registry results while offline.
+          </Text>
+        ) : null}
+
+        {registry.isPending ? (
+          <View style={[styles.line, { gap: spacing.sm, padding: spacing.md }]}>
+            <ActivityIndicator size="small" color={colors.accent} />
+            <Text variant="footnote" tone="secondary">
+              Loading ACP Registry…
+            </Text>
+          </View>
+        ) : registry.isError && !registry.data ? (
+          <View
+            style={{
+              gap: spacing.sm,
+              padding: spacing.md,
+              borderRadius: radius.lg,
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: StyleSheet.hairlineWidth,
+            }}
+          >
+            <Text variant="footnote" tone="danger">
+              {readRegistryError(registry.error)}
+            </Text>
+            <Button label="Try again" variant="secondary" onPress={() => inBackground(registry.refetch(), "AddProvider: retryRegistry")} />
+          </View>
+        ) : agents.length === 0 ? (
+          <View
+            style={{
+              padding: spacing.md,
+              borderRadius: radius.lg,
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: StyleSheet.hairlineWidth,
+            }}
+          >
+            <Text variant="footnote" tone="secondary">
+              {search.trim()
+                ? `No registry agents match "${search.trim()}".`
+                : "No compatible ACP Registry agents available for this device."}
+            </Text>
+          </View>
+        ) : (
+          <View style={{ gap: spacing.sm }}>
+            {agents.map((agent) => (
+              <RegistryAgentRow
+                key={agent.id}
+                agent={agent}
+                added={isRegistryAgentInstalled(page, device, agent.id)}
+                onAdd={() => onPickRegistryAgent(agent, registry.data?.sandboxAvailable ?? null)}
+              />
+            ))}
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
+
+/** One ACP Registry agent card: icon/initials, version, distribution & integrity chips, external link, and Add button. */
+function RegistryAgentRow({ agent, added, onAdd }: { agent: AcpRegistryAgent; added: boolean; onAdd: () => void }) {
+  const { colors, radius, spacing } = useTheme();
+  const extUrl = externalAgentUrl(agent);
+  const unverified = needsUnverifiedOptIn(agent);
+  const pkg = needsPackageManagerOptIn(agent);
+  return (
+    <View
+      style={{
+        gap: spacing.sm,
+        padding: spacing.md,
+        borderRadius: radius.lg,
+        backgroundColor: colors.surface,
+        borderColor: colors.border,
+        borderWidth: StyleSheet.hairlineWidth,
+      }}
+    >
+      <View style={[styles.line, { gap: spacing.md }]}>
+        <RegistryAgentIcon name={agent.name} icon={agent.icon} size={36} />
+        <View style={[styles.grow, { gap: 2 }]}>
+          <View style={[styles.line, { gap: spacing.xs, flexWrap: "wrap" }]}>
+            <Text weight="600" numberOfLines={1}>
+              {agent.name}
+            </Text>
+            <Text variant="caption" tone="secondary">
+              {`v${cleanVersion(agent.version)}`}
+            </Text>
+          </View>
+          {agent.authors && agent.authors.length > 0 ? (
+            <Text variant="caption" tone="tertiary" numberOfLines={1}>
+              {agent.authors.join(", ")}
+            </Text>
+          ) : null}
+        </View>
+        {extUrl ? (
+          <Pressable
+            onPress={() => inBackground(Linking.openURL(extUrl), "AddProvider: openExternalLink")}
+            accessibilityRole="link"
+            accessibilityLabel={`Open ${agent.name} website`}
+            hitSlop={8}
+            style={({ pressed }) => [styles.linkButton, { opacity: pressed ? 0.6 : 1 }]}
+          >
+            <Icon name="open-outline" size={18} color={colors.textSecondary} />
+          </Pressable>
+        ) : null}
+      </View>
+      {agent.description ? (
+        <Text variant="footnote" tone="secondary" numberOfLines={2}>
+          {agent.description}
+        </Text>
+      ) : null}
+      <View style={[styles.line, { justifyContent: "space-between", gap: spacing.sm }]}>
+        <View style={[styles.line, styles.grow, { gap: spacing.xs, flexWrap: "wrap" }]}>
+          <Chip label={distributionLabel(agent.distribution)} tone="muted" />
+          {unverified ? (
+            <Chip label="Unverified" tone="warning" icon="warning-outline" />
+          ) : pkg ? (
+            <Chip label="Package" tone="warning" />
+          ) : (
+            <Chip label="SHA-256" tone="done" icon="shield-checkmark-outline" />
+          )}
+        </View>
+        <Button label={added ? "Added" : "Add"} variant={added ? "secondary" : "primary"} disabled={added} onPress={onAdd} />
+      </View>
     </View>
   );
 }
@@ -294,5 +534,6 @@ const styles = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center" },
   grow: { flex: 1 },
   card: { flexDirection: "row", alignItems: "center" },
+  linkButton: { minWidth: 36, minHeight: 36, alignItems: "center", justifyContent: "center" },
   footer: { flexDirection: "row", alignItems: "center", borderTopWidth: StyleSheet.hairlineWidth },
 });

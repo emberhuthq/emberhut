@@ -1,8 +1,23 @@
 import type { EmberhutHttp } from "../http";
-import type { PickerChange, PickerPage, ProviderCreate, ProviderInstance, ProviderPatch, ProvidersPage, ProviderWrite } from "../types";
+import type {
+  AcpRegistryPage,
+  AcpRegistryQuery,
+  PickerChange,
+  PickerPage,
+  ProviderCreate,
+  ProviderInstance,
+  ProviderPatch,
+  ProvidersPage,
+  ProviderWrite,
+  RegistryInstallReply,
+  RegistryInstallRequest,
+  RegistryUpdateRequest,
+} from "../types";
 
 /** `/api/providers/{device}/{id}`, both names escaped. */
 const one = (device: string, id: string) => `/api/providers/${encodeURIComponent(device)}/${encodeURIComponent(id)}`;
+
+const registryInstallMs = 120_000;
 
 export function providerEndpoints(http: EmberhutHttp) {
   return {
@@ -25,6 +40,31 @@ export function providerEndpoints(http: EmberhutHttp) {
     /** DELETE /api/providers/{device}/{id}: takes it off its device. */
     async remove(device: string, id: string): Promise<void> {
       await http.delete<unknown>(one(device, id));
+    },
+    /** GET /api/acp-registry: searches host-compatible ACP Registry agents on a device. */
+    registry(query: AcpRegistryQuery = {}, signal?: AbortSignal): Promise<AcpRegistryPage> {
+      return http.get<AcpRegistryPage>(
+        "/api/acp-registry",
+        {
+          q: query.q?.trim() || undefined,
+          device: query.device || undefined,
+          limit: query.limit,
+          refresh: query.refresh ? true : undefined,
+        },
+        { signal, timeoutMs: 30_000 },
+      );
+    },
+    /** POST /api/providers/{device}/registry: requests an `install_agent` Proof approval or completes installation once approved. */
+    installRegistry(device: string, body: RegistryInstallRequest): Promise<RegistryInstallReply> {
+      return http.post<RegistryInstallReply>(`/api/providers/${encodeURIComponent(device)}/registry`, body, {
+        timeoutMs: registryInstallMs,
+      });
+    },
+    /** POST /api/providers/{device}/{id}/update: requests an `install_agent` Proof approval or updates an installed registry agent. */
+    updateRegistry(device: string, id: string, body: RegistryUpdateRequest): Promise<RegistryInstallReply> {
+      return http.post<RegistryInstallReply>(`${one(device, id)}/update`, body, {
+        timeoutMs: registryInstallMs,
+      });
     },
     /** GET /api/rooms/{id}/picker: the room's instances, models, options and modes, favourites and selection. */
     picker(room: number, signal?: AbortSignal): Promise<PickerPage> {

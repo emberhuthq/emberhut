@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import type { ApprovalsQuery, RunnerMachine, TaskQueryRequest, TasksQuery } from "@/api";
+import type { AcpRegistryQuery, ApprovalsQuery, RunnerMachine, TaskQueryRequest, TasksQuery } from "@/api";
 
 /** Server data: one cache for the app, importable outside React. */
 export const queryClient = new QueryClient({
@@ -7,6 +7,16 @@ export const queryClient = new QueryClient({
     queries: { staleTime: 10_000, retry: 2, retryDelay: (failures) => Math.min(1_000 * 2 ** failures, 4_000) },
   },
 });
+
+export function normalizeAcpRegistryQuery(query: AcpRegistryQuery = {}): AcpRegistryQuery {
+  const q = query.q?.trim();
+  return {
+    ...(q ? { q } : {}),
+    ...(query.device ? { device: query.device } : {}),
+    ...(query.limit !== undefined ? { limit: query.limit } : {}),
+    ...(query.refresh ? { refresh: true } : {}),
+  };
+}
 
 export const queryKeys = {
   allStates: ["state"] as const,
@@ -60,6 +70,10 @@ export const queryKeys = {
   tasksModel: ["tasksModel"] as const,
   /** Every provider instance on every device, with its health (`GET /api/providers`). */
   providers: ["providers"] as const,
+  /** Every ACP Registry search query. */
+  allAcpRegistry: ["acpRegistry"] as const,
+  /** Host-compatible ACP Registry catalog (`GET /api/acp-registry`). */
+  acpRegistry: (query: AcpRegistryQuery = {}) => ["acpRegistry", query] as const,
   /** `room`'s model picker: instances, models, options, modes, favourites and selection (`GET /api/rooms/{id}/picker`). */
   picker: (room: number) => ["picker", room] as const,
   /** Every room's picker: what a change to a provider refreshes. */

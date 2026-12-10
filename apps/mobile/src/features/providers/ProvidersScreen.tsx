@@ -21,6 +21,7 @@ import {
   type DeviceFilter,
 } from "./list";
 import { ProviderBadge } from "./ProviderBadge";
+import { updateBadgeText } from "./registry";
 import { useNow } from "./useNow";
 
 /**
@@ -125,12 +126,13 @@ function ProviderRow({
   const { colors, spacing } = useTheme();
   const auth = authLook(instance);
   const line = rowLine(page, instance);
+  const updateBadge = updateBadgeText(instance);
   return (
     <View style={[styles.line, { paddingRight: spacing.lg, backgroundColor: colors.surface }]}>
       <Pressable
         onPress={onOpen}
         accessibilityRole="button"
-        accessibilityLabel={[instance.label, instance.enabled ? null : "off", line, auth.label].filter(Boolean).join(", ")}
+        accessibilityLabel={[instance.label, instance.enabled ? null : "off", line, auth.label, updateBadge].filter(Boolean).join(", ")}
         accessibilityHint="Opens its details"
         style={({ pressed }) => [
           styles.line,
@@ -157,6 +159,7 @@ function ProviderRow({
           <View style={[styles.line, { gap: spacing.xs, flexWrap: "wrap" }]}>
             {instance.enabled ? null : <Chip label="Off" tone="muted" />}
             <Chip label={auth.label} tone={auth.tone} />
+            {updateBadge ? <Chip label={updateBadge} tone="needsYou" /> : null}
           </View>
           {instance.health.error ? (
             <Text variant="caption" tone="danger" numberOfLines={2}>

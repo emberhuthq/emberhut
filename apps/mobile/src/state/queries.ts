@@ -4,6 +4,7 @@ import { AppState } from "react-native";
 import {
   ApiError,
   followRoomLive,
+  type AcpRegistryQuery,
   type AgentChange,
   type ApprovalsQuery,
   type Approver,
@@ -22,6 +23,9 @@ import {
   type ProviderPatch,
   type ProvidersPage,
   type ProviderWrite,
+  type RegistryInstallReply,
+  type RegistryInstallRequest,
+  type RegistryUpdateRequest,
   type RoomAccountChange,
   type RoomContextUsage,
   type RoomNotificationPage,
@@ -58,7 +62,7 @@ import {
 import { delivered } from "./talk";
 import { clearPolledRoomLive, reconcilePolledState } from "./live";
 import { usePrefs, useServerInUse, useSession } from "./hooks";
-import { queryKeys } from "./query";
+import { normalizeAcpRegistryQuery, queryKeys } from "./query";
 import { applyRoomNotificationsToState } from "./roomNotifications";
 
 const pollMs = 3_000;
@@ -371,6 +375,84 @@ export function useRemoveProvider() {
       client.setQueryData<ProvidersPage>(queryKeys.providers, (page) =>
         page ? { ...page, instances: page.instances.filter((i) => !(i.device === device && i.id === id)) } : page,
       ),
+    onSettled: () => providersChanged(client),
+  });
+}
+
+/** Host-compatible ACP Registry catalog (`GET /api/acp-registry`). */
+export function useAcpRegistry(query: AcpRegistryQuery = {}, enabled = true) {
+  const hasServer = useHasServer();
+  const normalized = normalizeAcpRegistryQuery(query);
+  return useQuery({
+    queryKey: queryKeys.acpRegistry(normalized),
+    queryFn: ({ signal }) => api.providers.registry(normalized, signal),
+    enabled: enabled && hasServer,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+    retry: (failures, error) => !(error instanceof ApiError && error.status === 404) && failures < 2,
+  });
+}
+
+/** Runs a Proof-gated registry install/update: approves an `install_agent` request as owner and retries with `approvalId`. */
+export async function runWithInstallApproval<TBody extends { approvalId?: number }>(
+  send: (body: TBody) => Promise<RegistryInstallReply>,
+  approve: (id: number, payloadHash: string) => Promise<unknown>,
+  body: TBody,
+): Promise<ProviderInstance> {
+  const first = await send(body);
+  if (first.status === "installed" && first.instance) return first.instance;
+  if (first.status !== "approval_required" || !first.approval) {
+    throw new Error("Installation requires owner approval.");
+  }
+  if (body.approvalId !== undefined) {
+    throw new Error("Approval was not accepted.");
+  }
+  const approvalId = first.approval.id;
+  await approve(approvalId, first.approval.payloadHash);
+  const second = await send({ ...body, approvalId });
+  if (second.status !== "installed" || !second.instance) {
+    throw new Error("Installation did not complete.");
+  }
+  return second.instance;
+}
+
+export interface RegistryInstallChange {
+  device: string;
+  request: RegistryInstallRequest;
+}
+
+export interface RegistryUpdateChange {
+  device: string;
+  id: string;
+  request: RegistryUpdateRequest;
+}
+
+/** Installs an ACP Registry agent on a runner, approving its owner-only Proof `install_agent` request. */
+export function useInstallRegistryProvider() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ device, request }: RegistryInstallChange) =>
+      runWithInstallApproval(
+        (body) => api.providers.installRegistry(device, body),
+        (id, payloadHash) => api.approvals.decide(id, "approve", payloadHash),
+        request,
+      ),
+    onSuccess: (instance) => client.setQueryData<ProvidersPage>(queryKeys.providers, (page) => keepInstance(page, instance)),
+    onSettled: () => providersChanged(client),
+  });
+}
+
+/** Updates a registry-installed provider on a runner, approving its owner-only Proof `install_agent` request. */
+export function useUpdateRegistryProvider() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ device, id, request }: RegistryUpdateChange) =>
+      runWithInstallApproval(
+        (body) => api.providers.updateRegistry(device, id, body),
+        (approvalId, payloadHash) => api.approvals.decide(approvalId, "approve", payloadHash),
+        request,
+      ),
+    onSuccess: (instance) => client.setQueryData<ProvidersPage>(queryKeys.providers, (page) => keepInstance(page, instance)),
     onSettled: () => providersChanged(client),
   });
 }

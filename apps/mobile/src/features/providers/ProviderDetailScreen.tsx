@@ -3,7 +3,7 @@ import { Alert, Pressable, StyleSheet, View } from "react-native";
 import type { ProviderInstance, ProviderPatch } from "@/api";
 import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
-import { usePatchProvider, useProviders, useRemoveProvider } from "@/state/queries";
+import { useAcpRegistry, usePatchProvider, useProviders, useRemoveProvider } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, EmptyState, ErrorState, Icon, ListRow, Loading, Screen, Section, Text, TextField, Toggle, usePullRefresh } from "@/ui";
 import { accentSwatches, badgeInk, sameAccent } from "./badge";
@@ -11,6 +11,8 @@ import { instanceById } from "./catalog";
 import { editable, rowsOf, secretLine, textOf, visibleFields } from "./form";
 import { authLook, checkedLine, deviceLabel, driverLabel, failoverPlace, ordinal, readError, refusedLine, validLabel } from "./list";
 import { ProviderBadge } from "./ProviderBadge";
+import { cleanVersion, distributionLabel, registryAgentFromInstance, sandboxLabel } from "./registry";
+import { RegistryTrustSheet } from "./RegistryTrustSheet";
 import { useNow } from "./useNow";
 
 /**
@@ -27,12 +29,18 @@ export function ProviderDetailScreen({ navigation, route }: RootScreenProps<"Pro
   const now = useNow();
   const [draft, setDraft] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
+  const [updateOpen, setUpdateOpen] = useState(false);
+
+  const page = providers.data;
+  const lookedUp = page ? instanceById(page, id, device) : undefined;
+  const reg = lookedUp && lookedUp.device === device ? (lookedUp.registry ?? null) : null;
+  const registryLookup = useAcpRegistry({ q: reg?.agentId, device: lookedUp?.device }, Boolean(reg && updateOpen));
+
   if (providers.isPending) return <Loading />;
   if (providers.isError)
     return <ErrorState message={readError(providers.error)} onRetry={() => inBackground(providers.refetch(), "Provider: refetch")} />;
-  const page = providers.data;
-  const instance = instanceById(page, id, device);
-  if (!instance || instance.device !== device)
+  const instance = lookedUp;
+  if (!instance || instance.device !== device || !page)
     return <EmptyState title="Not listed any more" message="Its device may be asleep, or it was taken off. Pull to check again." />;
 
   const send = (change: ProviderPatch, after?: () => void) => {
@@ -204,7 +212,50 @@ export function ProviderDetailScreen({ navigation, route }: RootScreenProps<"Pro
           <Fact key="login" label="Login" value={auth.label} />
           {health.error ? <Fact key="error" label="Last error" value={health.error} danger /> : null}
         </Section>
+
+        {reg ? (
+          <Section title="Registry">
+            <Fact key="reg-agent" label="Agent ID" value={reg.agentId} />
+            <Fact key="reg-version" label="Pinned version" value={`v${cleanVersion(reg.installedVersion)}`} />
+            <Fact key="reg-distribution" label="Distribution" value={distributionLabel(reg.distribution)} />
+            <Fact
+              key="reg-sha256"
+              label="SHA-256"
+              value={
+                reg.sha256
+                  ? `Verified (${reg.sha256.slice(0, 12)}\u2026)`
+                  : reg.distribution === "binary"
+                    ? "Unverified"
+                    : `Package (${reg.distribution})`
+              }
+            />
+            <Fact key="reg-sandbox" label="Sandbox" value={sandboxLabel(reg.sandbox)} />
+            {reg.updateAvailable ? (
+              <View key="reg-update" style={{ padding: spacing.md }}>
+                <Button
+                  label={reg.latestVersion ? `Update to v${cleanVersion(reg.latestVersion)}` : "Update available"}
+                  icon="download-outline"
+                  block
+                  onPress={() => setUpdateOpen(true)}
+                />
+              </View>
+            ) : null}
+          </Section>
+        ) : null}
       </View>
+      {reg ? (
+        <RegistryTrustSheet
+          visible={updateOpen}
+          mode="update"
+          device={instance.device}
+          agent={registryLookup.data?.agents.find((a) => a.id === reg.agentId) ?? registryAgentFromInstance(instance, reg)}
+          instance={instance}
+          sandboxAvailable={registryLookup.data?.sandboxAvailable ?? null}
+          loadingAgent={registryLookup.isLoading && !registryLookup.isError}
+          onClose={() => setUpdateOpen(false)}
+          onDone={() => setUpdateOpen(false)}
+        />
+      ) : null}
     </Screen>
   );
 }

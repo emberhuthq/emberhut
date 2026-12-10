@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { PickerPage } from "@/api";
-import { demoProviders } from "@/features/providers/fixtures";
+import type { Approval, PickerPage, RegistryInstallReply } from "@/api";
+import { demoProviders, demoRegistryInstance, demoRegistryPage } from "@/features/providers/fixtures";
 import { json, fakeApi } from "@/test/fakes";
 
 describe("the providers endpoints", () => {
@@ -81,5 +81,71 @@ describe("the providers endpoints", () => {
       status: 409,
       message: "Home (PC) already has a provider team.",
     });
+  });
+
+  it("queries the ACP registry with search, device, limit and refresh parameters", async () => {
+    const { server, api } = fakeApi();
+    server.on("GET", "/api/acp-registry", () => json(200, demoRegistryPage));
+    expect(await api.providers.registry()).toEqual(demoRegistryPage);
+    await api.providers.registry({ q: "amp", device: "Home (PC)", limit: 25, refresh: true });
+    const calls = server.to("/api/acp-registry");
+    expect(calls[0]!.url.search).toBe("");
+    expect(Object.fromEntries(calls[1]!.url.searchParams)).toEqual({
+      q: "amp",
+      device: "Home (PC)",
+      limit: "25",
+      refresh: "true",
+    });
+  });
+
+  it("requests install approval and retries with approvalId on POST /api/providers/{device}/registry", async () => {
+    const { server, api } = fakeApi();
+    const pendingApproval: Approval = {
+      id: 42,
+      agent: "main",
+      kind: "install_agent",
+      target: "Home (PC)",
+      summary: "Install Amp v0.13.0",
+      payloadHash: "ab".repeat(32),
+      approver: "owner",
+      waitsOnOwner: true,
+      state: "pending",
+      createdAt: "2026-12-10T10:00:00Z",
+    };
+    const needApproval: RegistryInstallReply = { status: "approval_required", approval: pendingApproval };
+    const installedReply: RegistryInstallReply = { status: "installed", instance: demoRegistryInstance };
+    server.on("POST", "/api/providers/Home%20(PC)/registry", (req) => {
+      const body = req.body as { approvalId?: number };
+      return body.approvalId === 42 ? json(201, installedReply) : json(202, needApproval);
+    });
+    const first = await api.providers.installRegistry("Home (PC)", { agentId: "amp-acp", version: "0.13.0", sandbox: "auto" });
+    expect(first).toEqual(needApproval);
+    const second = await api.providers.installRegistry("Home (PC)", {
+      agentId: "amp-acp",
+      version: "0.13.0",
+      sandbox: "auto",
+      approvalId: 42,
+    });
+    expect(second).toEqual(installedReply);
+    const sent = server.to("/api/providers/Home%20(PC)/registry");
+    expect(sent).toHaveLength(2);
+    expect(sent[0]!.body).toEqual({ agentId: "amp-acp", version: "0.13.0", sandbox: "auto" });
+    expect(sent[1]!.body).toEqual({ agentId: "amp-acp", version: "0.13.0", sandbox: "auto", approvalId: 42 });
+  });
+
+  it("sends update requests to POST /api/providers/{device}/{id}/update", async () => {
+    const { server, api } = fakeApi();
+    const updated: RegistryInstallReply = { status: "installed", instance: demoRegistryInstance };
+    server.on("POST", "/api/providers/Home%20(PC)/amp-acp/update", () => json(200, updated));
+    expect(
+      await api.providers.updateRegistry("Home (PC)", "amp-acp", {
+        version: "0.13.0",
+        sandbox: "bwrap",
+        approvalId: 77,
+      }),
+    ).toEqual(updated);
+    const sent = server.to("/api/providers/Home%20(PC)/amp-acp/update");
+    expect(sent[0]!.method).toBe("POST");
+    expect(sent[0]!.body).toEqual({ version: "0.13.0", sandbox: "bwrap", approvalId: 77 });
   });
 });

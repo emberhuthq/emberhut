@@ -5,10 +5,35 @@
  * a secret comes back only as set or not, with a masked hint.
  */
 
+import type { Approval } from "./approvals";
 import type { Instant } from "./common";
 
 /** A kind of agent runtime; a newer server may send one this app doesn't know yet. */
-export type ProviderDriver = "claude" | "acp" | "http" | (string & {});
+export type ProviderDriver = "claude" | "acp" | "codex" | "opencode" | "http" | (string & {});
+
+/** How an ACP Registry agent is packaged and installed on a runner. */
+export type RegistryDistribution = "binary" | "npx" | "uvx" | (string & {});
+
+/** Integrity guarantee of a registry agent distribution. */
+export type RegistryIntegrity = "sha256" | "unverified" | "package" | (string & {});
+
+/** OS filesystem/process sandbox wrapper used when launching a registry-installed agent. */
+export type SandboxMode = "off" | "auto" | "bwrap" | "sandbox-exec" | (string & {});
+
+/** Outcome of `POST /api/providers/{device}/registry` or `/update`. */
+export type RegistryInstallStatus = "approval_required" | "installed" | (string & {});
+
+/** Pinned ACP Registry provenance and update availability carried on a provider instance. */
+export interface ProviderRegistryInfo {
+  agentId: string;
+  installedVersion: string;
+  latestVersion?: string | null;
+  updateAvailable?: boolean;
+  distribution: RegistryDistribution;
+  sha256?: string | null;
+  icon?: string | null;
+  sandbox: SandboxMode;
+}
 
 /** Whether an instance's login works. */
 export type ProviderAuth = "authenticated" | "unauthenticated" | "unknown" | (string & {});
@@ -120,6 +145,8 @@ export interface ProviderInstance {
   env?: EnvView[];
   /** The access modes it allows; none: every mode its driver has. */
   modes?: AccessMode[];
+  /** ACP Registry provenance, pinned version, and update availability, when installed from the registry. */
+  registry?: ProviderRegistryInfo | null;
 }
 
 /** What a driver is, for the apps to render. */
@@ -187,4 +214,68 @@ export interface ProviderCreate extends ProviderWrite {
   id?: string;
   driver: ProviderDriver;
   label: string;
+}
+
+/** Query parameters for `GET /api/acp-registry`. */
+export interface AcpRegistryQuery {
+  q?: string;
+  device?: string;
+  limit?: number;
+  refresh?: boolean;
+}
+
+/** One validated ACP Registry agent returned by `GET /api/acp-registry`. */
+export interface AcpRegistryAgent {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  authors?: string[];
+  license?: string | null;
+  website?: string | null;
+  repository?: string | null;
+  icon?: string | null;
+  distribution: RegistryDistribution;
+  integrity: RegistryIntegrity;
+  sha256?: string | null;
+  artifact: string;
+  envNames?: string[];
+}
+
+/** Response of `GET /api/acp-registry`. */
+export interface AcpRegistryPage {
+  agents: AcpRegistryAgent[];
+  total: number;
+  cachedAt?: Instant | null;
+  stale?: boolean;
+  sandboxAvailable?: SandboxMode | null;
+}
+
+/** `POST /api/providers/{device}/registry`: request a Proof `install_agent` approval, or install once approved. */
+export interface RegistryInstallRequest {
+  agentId: string;
+  version: string;
+  label?: string;
+  id?: string;
+  accent?: string;
+  sandbox?: SandboxMode;
+  allowUnverified?: boolean;
+  allowPackageManagers?: boolean;
+  approvalId?: number;
+}
+
+/** `POST /api/providers/{device}/{id}/update`: Proof-gated version bump for an installed registry agent. */
+export interface RegistryUpdateRequest {
+  version?: string;
+  allowUnverified?: boolean;
+  allowPackageManagers?: boolean;
+  sandbox?: SandboxMode;
+  approvalId?: number;
+}
+
+/** Response for `POST /api/providers/{device}/registry` and `POST /api/providers/{device}/{id}/update`. */
+export interface RegistryInstallReply {
+  status: RegistryInstallStatus;
+  approval?: Approval | null;
+  instance?: ProviderInstance | null;
 }
