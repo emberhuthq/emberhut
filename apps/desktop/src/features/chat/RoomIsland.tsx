@@ -8,6 +8,9 @@ import { hideIsland, useRoomIsland } from "./roomIslandStore.ts";
 /** The room canvas keeps this much room above its first message, so the island floats over empty space. */
 export const ROOM_ISLAND_CLEARANCE = 56;
 
+/** The collapsed pill stays centered and keeps 100px clear on each side, past the Focus toggle at the top right. */
+const ISLAND_PILL_MAX_WIDTH = "min(440px, calc(100% - 200px))";
+
 /** A thread's ring: its share of steps, amber while it waits on you, a check once it has finished. */
 export function ThreadRing({ thread, size = 16 }: { thread: RoomAgentThread; size?: number }) {
   const state: RingState = thread.waiting ? "waiting" : thread.finished ? "done" : thread.running ? "running" : "idle";
@@ -89,7 +92,14 @@ export function RoomIsland({ roomId, roomName }: { roomId: number; roomName: str
 
   return (
     <div className="pointer-events-none absolute inset-x-0 top-2.5 z-30 flex justify-center px-4">
-      <div ref={rootRef} data-testid="room-island" data-open={open} className="pointer-events-auto flex w-full justify-center">
+      {/* Hit area hugs the pill or card, so the chat and Focus toggle beside it stay clickable and clicks there close the card. */}
+      <div
+        ref={rootRef}
+        data-testid="room-island"
+        data-open={open}
+        className={open ? "pointer-events-auto flex w-full min-w-0" : "pointer-events-auto flex min-w-0"}
+        style={{ maxWidth: open ? 468 : ISLAND_PILL_MAX_WIDTH }}
+      >
         {open ? (
           <section
             aria-label={`Live in ${roomName}`}
@@ -157,10 +167,7 @@ export function RoomIsland({ roomId, roomName }: { roomId: number; roomName: str
             </div>
           </section>
         ) : (
-          <div
-            className={`group flex min-w-0 items-center rounded-full pr-1 shadow-[var(--eh-shadow-md)] ${shell}`}
-            style={{ height: 34, maxWidth: 440 }}
-          >
+          <div className={`group flex min-w-0 items-center rounded-full pr-1 shadow-[var(--eh-shadow-md)] ${shell}`} style={{ height: 34 }}>
             <button
               type="button"
               data-testid="room-island-pill"

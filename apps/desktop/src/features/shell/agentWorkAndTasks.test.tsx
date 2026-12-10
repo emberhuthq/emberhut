@@ -165,6 +165,34 @@ describe("Room-scoped agent work", () => {
     expect(store.getState().route).toEqual({ kind: "task", taskId: 302 });
   });
 
+  it("hugs the pill and the card, so the Focus toggle beside it takes clicks and a click there folds the card", () => {
+    let focusClicks = 0;
+    renderWith(
+      <>
+        <button type="button" data-testid="beside" onClick={() => (focusClicks += 1)}>
+          Focus
+        </button>
+        <RoomIsland roomId={3} roomName="Design System" />
+      </>,
+    );
+    const island = screen.getByTestId("room-island");
+    // Collapsed: no full-width hit layer, only the pill takes clicks, kept clear of the top-right corner.
+    expect(island.parentElement).toHaveClass("pointer-events-none");
+    expect(island).toHaveClass("pointer-events-auto");
+    expect(island).not.toHaveClass("w-full");
+    expect(island.style.maxWidth).toBe("min(440px, calc(100% - 200px))");
+
+    // Open: the card's width, so a click beside it is outside and folds it back.
+    fireEvent.click(screen.getByTestId("room-island-pill"));
+    expect(island).toHaveAttribute("data-open", "true");
+    expect(island.style.maxWidth).toBe("468px");
+    const beside = screen.getByTestId("beside");
+    fireEvent.mouseDown(beside);
+    fireEvent.click(beside);
+    expect(screen.getByTestId("room-island")).toHaveAttribute("data-open", "false");
+    expect(focusClicks).toBe(1);
+  });
+
   it("hides into the room header on Hide, comes back from there, and resurfaces when something new waits on you", () => {
     const store = createWorkspaceStore({ demoMode: null });
     store.getState().selectRoom(3);
