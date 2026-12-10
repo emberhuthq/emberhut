@@ -19,7 +19,7 @@ import { instanceKey } from "./providerModel.ts";
 import { loadProviders, patchProviderInstance, useProviders } from "./providersStore.ts";
 
 const ProviderEditor = lazy(() => import("./ProviderEditor.tsx"));
-type Editing = { mode: "add" | "edit" | "remove"; instance?: ProviderInstance } | null;
+type Editing = { mode: "add" | "edit" | "remove" | "update"; instance?: ProviderInstance } | null;
 
 const deviceName = (d: string) => (d === "server" ? "Server" : d);
 /** A toast for a change that didn't save (the instance is already back as it was). */
@@ -160,6 +160,11 @@ export function SettingsProvidersPane() {
                           <Badge tone={tone} dot className="shrink-0">
                             {auth}
                           </Badge>
+                          {i.registry?.updateAvailable && (
+                            <Badge tone="info" data-testid="provider-update-badge" className="shrink-0">
+                              {`Update v${i.registry.latestVersion ?? i.registry.installedVersion}`}
+                            </Badge>
+                          )}
                           <span className={cn("truncate", MUTED)}>
                             {[i.driver, deviceName(i.device), ...(i.groups ?? [])].join(" · ")}
                             {i.groups?.length ? (i.groupsOnly ? " group only" : " group") : ""}
@@ -220,18 +225,26 @@ function ProviderDetail({
   rank?: string;
   src: Parameters<typeof patchProviderInstance>[0];
   page: ProvidersPage;
-  onEdit: (mode: "edit" | "remove") => void;
+  onEdit: (mode: "edit" | "remove" | "update") => void;
 }) {
   const { pushToast } = useToast();
   const [label, setLabel] = useState(i.label);
   const [accent, setAccent] = useState(i.accent ?? "");
   const [saving, setSaving] = useState(false);
   const h = i.health;
+  const reg = i.registry;
   const rows: [string, string | null | undefined][] = [
     ["ID", i.id],
     ["Driver", i.driver],
     ["Device", deviceName(i.device)],
     ["Source", i.source],
+    ...(reg
+      ? ([
+          ["Registry", `${reg.agentId} · v${reg.installedVersion}`],
+          ["Sandbox", reg.sandbox],
+          ["SHA-256", reg.sha256 ? "Verified" : reg.distribution === "binary" ? "Unverified" : reg.distribution],
+        ] as [string, string][])
+      : []),
     ["Groups", (i.groups ?? []).join(", ") + (i.groupsOnly ? " (only)" : "") || "Any"],
     ["Failover", rank ?? "Off"],
     ["Version", h.installed ? h.version : "Not installed"],
@@ -288,6 +301,16 @@ function ProviderDetail({
         )}
       </dl>
       {h.error && <p className="text-caption text-[var(--eh-danger)]">{h.error}</p>}
+      {reg?.updateAvailable && i.source !== "server" && (
+        <Button
+          size="sm"
+          data-testid="provider-update-btn"
+          iconLeft={<Icon name="download" className="h-3.5 w-3.5" />}
+          onClick={() => onEdit("update")}
+        >
+          {`Update to v${reg.latestVersion ?? reg.installedVersion}`}
+        </Button>
+      )}
       <Input label="Label" inputSize="sm" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} />
       <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Accent colour">
         {["", ...ROOM_ICON_PALETTE.map((c) => c.deep)].map(swatch)}

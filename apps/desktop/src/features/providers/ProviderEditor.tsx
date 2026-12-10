@@ -1,10 +1,20 @@
-import { useState } from "react";
-import type { ConfigValue, EnvWrite, ProviderField, ProviderInstance, ProvidersPage, ProviderWrite } from "@/api/types.ts";
+import { Suspense, lazy, useState } from "react";
+import type {
+  AcpRegistryAgent,
+  ConfigValue,
+  EnvWrite,
+  ProviderField,
+  ProviderInstance,
+  ProvidersPage,
+  ProviderWrite,
+} from "@/api/types.ts";
 import { Button, Dialog, Icon, IconButton, Input, ROOM_ICON_PALETTE, Select, Switch, useToast } from "@/design-system/index.ts";
 import { ProviderBadge } from "./ProviderBadge.tsx";
 import type { ProvidersSource } from "./providersStore.ts";
 import { createProvider, removeProvider, writeProvider } from "./providerWrites.ts";
 import "./providerEditor.css";
+
+const AcpRegistryPicker = lazy(() => import("./AcpRegistryPicker.tsx"));
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -34,7 +44,7 @@ export const shown = (f: ProviderField, v: Record<string, ConfigValue>): boolean
   !f.visibleWhen || f.visibleWhen.anyOf.includes(String(v[f.visibleWhen.key] ?? ""));
 
 const filled = (v: ConfigValue | undefined) => (Array.isArray(v) ? v.some((x) => x.trim()) : Boolean(v?.trim()));
-const initials = (label: string) =>
+export const initials = (label: string) =>
   label
     .split(/\s+/)
     .map((w) => w[0] ?? "")
@@ -51,7 +61,7 @@ interface EnvRow {
 }
 
 export interface ProviderEditorProps {
-  mode: "add" | "edit" | "remove";
+  mode: "add" | "edit" | "remove" | "update";
   page: ProvidersPage;
   src: ProvidersSource;
   instance?: ProviderInstance;
@@ -60,8 +70,8 @@ export interface ProviderEditorProps {
 }
 
 /**
- * Add provider (Provider · Identity · Config), Edit configuration and Remove provider. Every form
- * field comes from the driver's descriptor; secrets are write-only and never shown again.
+ * Add provider (Provider · Identity · Config), Edit configuration, Update registry agent and Remove provider.
+ * Every form field comes from the driver's descriptor; secrets are write-only and never shown again.
  */
 export default function ProviderEditor({ mode, page, src, instance: i, onClose }: ProviderEditorProps) {
   const { pushToast } = useToast();
@@ -81,6 +91,23 @@ export default function ProviderEditor({ mode, page, src, instance: i, onClose }
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [trust, setTrust] = useState<AcpRegistryAgent>();
+
+  if (trust || mode === "update") {
+    return (
+      <Suspense>
+        <AcpRegistryPicker
+          mode="trust"
+          src={src}
+          device={device}
+          agent={trust}
+          instance={i}
+          onBack={trust ? () => setTrust(undefined) : undefined}
+          onClose={onClose}
+        />
+      </Suspense>
+    );
+  }
 
   const d = page.descriptors.find((x) => x.driver === driver);
   const fields = d?.fields ?? [];
@@ -88,7 +115,8 @@ export default function ProviderEditor({ mode, page, src, instance: i, onClose }
     ...Object.fromEntries(fields.flatMap((f) => (f.options?.[0] ? [[f.key, f.options[0].value]] : []))),
     ...values,
   };
-  const taken = page.instances.filter((x) => x.device === device).map((x) => x.id);
+  const onDev = page.instances.filter((x) => x.device === device);
+  const taken = onDev.map((x) => x.id);
   const theId = id ?? deriveId(label || d?.label || "", taken);
   const idProblem =
     mode !== "add"
@@ -352,6 +380,7 @@ export default function ProviderEditor({ mode, page, src, instance: i, onClose }
     </div>
   );
 
+  const pickLabel = (next: string) => (!label || page.descriptors.some((y) => y.label === label)) && setLabel(next);
   const list = page.descriptors.filter((x) => more || x.featured !== false);
   const pickStep = (
     <div className="pe-form">
@@ -359,7 +388,7 @@ export default function ProviderEditor({ mode, page, src, instance: i, onClose }
       {!devices.length && <p className="pe-help">Pair a device first: providers run on your devices.</p>}
       <div className="pe-cards" role="radiogroup" aria-label="Provider">
         {list.map((x) => {
-          const has = !x.multiInstance && page.instances.some((y) => y.device === device && y.driver === x.driver);
+          const has = !x.multiInstance && onDev.some((y) => y.driver === x.driver);
           return (
             <button
               key={x.driver}
@@ -370,7 +399,7 @@ export default function ProviderEditor({ mode, page, src, instance: i, onClose }
               className="pe-card"
               onClick={() => {
                 setDriver(x.driver);
-                if (!label || page.descriptors.some((y) => y.label === label)) setLabel(x.label);
+                pickLabel(x.label);
               }}
             >
               <span className="pe-title">{x.label}</span>
@@ -384,6 +413,20 @@ export default function ProviderEditor({ mode, page, src, instance: i, onClose }
           Show more
         </Button>
       )}
+      <Suspense>
+        <AcpRegistryPicker
+          mode="search"
+          src={src}
+          device={device}
+          installedIds={onDev.map((x) => x.registry?.agentId ?? x.id)}
+          onSelectLocal={() => {
+            setDriver("acp");
+            pickLabel("Local ACP");
+            setStep(1);
+          }}
+          onPickAgent={setTrust}
+        />
+      </Suspense>
     </div>
   );
 

@@ -13,6 +13,7 @@ export interface DialogProps {
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
+  "data-testid"?: string;
   /** Styles for the portaled root, e.g. theme variables the dialog can no longer inherit from its page. */
   style?: CSSProperties;
 }
@@ -28,7 +29,18 @@ const SIZE_CLASSES = {
  * Accessible modal dialog with Escape dismiss, backdrop dismiss, and focus restoration. Portaled into `document.body` and
  * marked no-drag: over a window drag region, macOS would otherwise take its clicks as window drags.
  */
-export function Dialog({ open, onOpenChange, title, description, size = "md", children, footer, className, style }: DialogProps) {
+export function Dialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  size = "md",
+  children,
+  footer,
+  className,
+  "data-testid": testId,
+  style,
+}: DialogProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -88,6 +100,7 @@ export function Dialog({ open, onOpenChange, title, description, size = "md", ch
       <div
         ref={panelRef}
         role="dialog"
+        data-testid={testId}
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
         aria-describedby={description ? descId : undefined}

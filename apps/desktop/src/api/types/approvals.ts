@@ -12,6 +12,7 @@ export type ActionKind =
   | "secret"
   | "account_security"
   | "as_owner"
+  | "install_agent"
   | (string & {});
 
 export type ApprovalState = "pending" | "approved" | "rejected" | "used" | "expired" | "withdrawn" | (string & {});

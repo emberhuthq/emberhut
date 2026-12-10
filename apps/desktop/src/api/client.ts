@@ -10,6 +10,7 @@ import {
 import type {
   AccountUseResult,
   RemoveAccountResult,
+  AcpRegistryPage,
   Agent,
   AgentChange,
   AgentPage,
@@ -137,6 +138,9 @@ import type {
   ProviderRequest,
   ProvidersPage,
   ProviderTest,
+  RegistryInstallReply,
+  RegistryInstallRequest,
+  RegistryUpdateRequest,
   Reply,
   RoomContextEvent,
   RoomNotificationPage,
@@ -1172,6 +1176,24 @@ export class EmberhutApiClient {
 
   deleteProvider(device: string, id: string): Promise<void> {
     return this.del<void>(providerPath(device, id));
+  }
+
+  /** Searches the host-compatible ACP Registry catalog for `device`. */
+  getAcpRegistry(
+    params?: { q?: string; device?: string; limit?: number; refresh?: boolean },
+    signal?: AbortSignal,
+  ): Promise<AcpRegistryPage> {
+    return this.get<AcpRegistryPage>("/api/acp-registry", params, signal && { signal });
+  }
+
+  /** Installs an ACP Registry agent on `device` (202 approval_required or 201 installed). */
+  installRegistryProvider(device: string, body: RegistryInstallRequest): Promise<RegistryInstallReply> {
+    return this.post<RegistryInstallReply>(providerPath(device, "registry"), body, { timeoutMs: 120_000 });
+  }
+
+  /** Updates an installed ACP Registry agent on `device` (202 approval_required or 200 installed). */
+  updateRegistryProvider(device: string, id: string, body: RegistryUpdateRequest): Promise<RegistryInstallReply> {
+    return this.post<RegistryInstallReply>(`${providerPath(device, id)}/update`, body, { timeoutMs: 120_000 });
   }
 
   /** The composer's model picker for a room: instances, their models, favourites and the selection. */

@@ -29,6 +29,7 @@ function providersClient() {
       ),
     ),
     deleteProvider: vi.fn().mockResolvedValue(undefined),
+    getAcpRegistry: vi.fn().mockResolvedValue({ agents: [], total: 0 }),
   };
 }
 
@@ -63,7 +64,12 @@ describe("Add provider wizard", () => {
     const w = await openWizard();
     expect(w.getByRole("listitem", { current: "step" })).toHaveTextContent("Provider");
     expect(w.getByRole("combobox")).toHaveTextContent("Home (PC)");
-    expect(w.getAllByRole("radio").map((r) => r.querySelector("span")?.textContent)).toEqual(["Claude Code", "ACP agent", "API key"]);
+    expect(w.getAllByRole("radio").map((r) => r.querySelector("span")?.textContent)).toEqual([
+      "Claude Code",
+      "Codex",
+      "ACP agent",
+      "API key",
+    ]);
     expect(w.getByRole("button", { name: "Next" })).toBeDisabled();
 
     fireEvent.click(w.getByRole("radio", { name: /ACP agent/ }));

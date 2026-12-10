@@ -1,14 +1,19 @@
 import { ROOM_ICON_PALETTE } from "@/design-system/theme/brandColors.ts";
 import type {
+  AcpRegistryAgent,
+  AcpRegistryPage,
   ModeChoice,
   PickerInstance,
   PickerModel,
   PickerPage,
   ProviderCreate,
   ProviderDescriptor,
+  ProviderField,
   ProviderInstance,
   ProvidersPage,
   ProviderWrite,
+  RegistryInstallRequest,
+  RegistryUpdateRequest,
 } from "@/api/types.ts";
 
 // Preview Mode's providers and model picker. Loaded on demand, so none of it is in the entry chunk.
@@ -18,145 +23,57 @@ const MODES = ["supervised", "auto-edits", "auto", "full"];
 const LEVELS = ["Low", "Medium", "High", "Extra high", "Max"];
 const lower = (s: string) => s.toLowerCase().replace(/\W+/g, "-");
 
+const fld = (key: string, title: string, control: ProviderField["control"], extra?: Partial<ProviderField>): ProviderField => ({
+  key,
+  title,
+  help: "",
+  control,
+  scope: "device",
+  required: false,
+  ...extra,
+});
+
+const drv = (
+  driver: ProviderDescriptor["driver"],
+  label: string,
+  description: string,
+  fields: ProviderField[],
+  extra?: Partial<ProviderDescriptor>,
+): ProviderDescriptor => ({ driver, label, description, featured: true, multiInstance: true, env: true, modes: MODES, fields, ...extra });
+
+const CMD = fld("command", "Binary path", "path");
+const ARGS = fld("args", "Launch arguments", "args");
+const MODELS = fld("models", "Models", "list", { scope: "shared" });
+const BASE = [CMD, ARGS, MODELS];
+
 const DESCRIPTORS: ProviderDescriptor[] = [
-  {
-    driver: "claude",
-    label: "Claude Code",
-    description: "Claude Code on a subscription login, each in its own folder.",
-    featured: true,
-    multiInstance: true,
-    env: true,
-    modes: MODES,
-    fields: [
-      {
-        key: "command",
-        title: "Binary path",
-        help: "The Claude Code program. Empty: claude, found on the device's PATH.",
-        placeholder: "claude",
-        control: "path",
-        scope: "device",
-        required: false,
-      },
-      {
-        key: "configDir",
-        title: "CLAUDE_CONFIG_DIR path",
-        help: "Keeps this login's .claude.json and .claude apart from the others.",
-        placeholder: "~/.claude",
-        control: "path",
-        scope: "device",
-        required: false,
-      },
-      {
-        key: "email",
-        title: "Login email",
-        help: "The login this folder must hold; another login there is never picked.",
-        placeholder: "you@example.com",
-        control: "text",
-        scope: "device",
-        required: false,
-      },
-      {
-        key: "args",
-        title: "Launch arguments",
-        help: "Added to every start of the program, one literal argument per row.",
-        placeholder: "e.g. --chrome",
-        control: "args",
-        scope: "device",
-        required: false,
-      },
-    ],
-  },
-  {
-    driver: "acp",
-    label: "ACP agent",
-    description: "Any agent that speaks the Agent Client Protocol, run as a local command.",
-    featured: true,
-    multiInstance: true,
-    modelPrefixes: ["gemini-"],
-    env: true,
-    modes: MODES,
-    fields: [
-      {
-        key: "command",
-        title: "Executable",
-        help: "The agent's program, run on the device with the arguments below. It must speak the Agent Client Protocol on stdio.",
-        placeholder: "e.g. agy",
-        control: "path",
-        scope: "device",
-        required: true,
-      },
-      {
-        key: "args",
-        title: "Arguments",
-        help: "One literal argument per row, passed as they are (no shell).",
-        placeholder: "e.g. acp",
-        control: "args",
-        scope: "device",
-        required: false,
-      },
-      {
-        key: "models",
-        title: "Models",
-        help: "Model ids this agent runs, besides the ones it reports itself.",
-        placeholder: "e.g. qwen-coder",
-        control: "list",
-        scope: "shared",
-        required: false,
-      },
-    ],
-  },
-  {
-    driver: "http",
-    label: "API key",
-    description: "Claude Code paid per token, through an API key or AWS Bedrock.",
-    featured: true,
-    multiInstance: true,
-    env: true,
-    modes: MODES,
-    fields: [
-      {
-        key: "endpoint",
-        title: "Endpoint",
-        help: "How it reaches the model.",
-        control: "select",
-        options: [
-          { value: "api", label: "API key" },
-          { value: "bedrock", label: "AWS Bedrock" },
-        ],
-        scope: "device",
-        required: true,
-      },
-      {
-        key: "apiKey",
-        title: "API key",
-        help: "Stored on the device only, never sent back.",
-        placeholder: "Not set",
-        control: "secret",
-        scope: "device",
-        required: true,
-      },
-      {
-        key: "baseUrl",
-        title: "Base URL",
-        help: "An Anthropic-compatible endpoint. Empty: Anthropic's.",
-        placeholder: "https://api.anthropic.com",
-        control: "text",
-        scope: "device",
-        required: false,
-        visibleWhen: { key: "endpoint", anyOf: ["api"] },
-      },
-      {
-        key: "region",
-        title: "AWS region",
-        help: "The Bedrock region the models are in.",
-        placeholder: "us-east-1",
-        control: "text",
-        scope: "device",
-        required: true,
-        visibleWhen: { key: "endpoint", anyOf: ["bedrock"] },
-      },
-    ],
-  },
+  drv("claude", "Claude Code", "Claude Code login.", [
+    CMD,
+    fld("configDir", "CLAUDE_CONFIG_DIR path", "path"),
+    fld("email", "Login email", "text"),
+    ARGS,
+  ]),
+  drv("codex", "Codex", "Codex.", BASE),
+  drv("opencode", "OpenCode", "OpenCode.", BASE, { featured: false }),
+  drv(
+    "acp",
+    "ACP agent",
+    "Local ACP command.",
+    [fld("command", "Executable", "path", { required: true }), fld("args", "Arguments", "args"), MODELS],
+    { modelPrefixes: ["gemini-"] },
+  ),
+  drv("http", "API key", "API key or AWS Bedrock.", [
+    fld("endpoint", "Endpoint", "select", {
+      required: true,
+      options: [
+        { value: "api", label: "API key" },
+        { value: "bedrock", label: "AWS Bedrock" },
+      ],
+    }),
+    fld("apiKey", "API key", "secret", { required: true, help: "Stored on the device only, never sent back." }),
+    fld("baseUrl", "Base URL", "text", { visibleWhen: { key: "endpoint", anyOf: ["api"] } }),
+    fld("region", "AWS region", "text", { required: true, visibleWhen: { key: "endpoint", anyOf: ["bedrock"] } }),
+  ]),
 ];
 
 /** Preview Mode: a mix of providers on two devices and the server. */
@@ -209,8 +126,88 @@ export function previewProvidersPage(now = Date.now()): ProvidersPage {
         config: { endpoint: "bedrock", region: "us-east-1" },
         secrets: { apiKey: { set: true, hint: "sk-a••••" } },
       }),
+      regInstance("Home (PC)", "autohand", "0.9.13", true, { accent: hue(6) }),
     ],
     unreachable: ["Build box"],
+  };
+}
+
+const reg = (id: string, name: string, version: string, extra?: Partial<AcpRegistryAgent>): AcpRegistryAgent => ({
+  id,
+  name,
+  version,
+  description: name,
+  distribution: "binary",
+  integrity: "sha256",
+  sha256: extra?.integrity ? null : "a".repeat(64),
+  artifact: `${id}${extra?.distribution ? `@${version}` : ".tgz"}`,
+  icon: extra?.integrity ? null : `https://cdn.agentclientprotocol.com/${id}.svg`,
+  ...extra,
+});
+
+const PREVIEW_REGISTRY: AcpRegistryAgent[] = [
+  reg("amp-acp", "Amp", "0.13.0", {
+    authors: ["Sourcegraph"],
+    license: "Apache-2.0",
+    website: "https://ampcode.com",
+    envNames: ["AMP_API_KEY"],
+  }),
+  reg("autohand", "Autohand", "0.9.14"),
+  reg("demo-unverified", "Demo Unverified", "0.2.0", { integrity: "unverified" }),
+  reg("auggie", "Auggie", "0.4.1", { distribution: "npx", integrity: "package" }),
+];
+
+export function previewRegistryPage(q?: string): AcpRegistryPage {
+  const s = q?.trim().toLowerCase();
+  const agents = s ? PREVIEW_REGISTRY.filter((a) => (a.id + a.name).toLowerCase().includes(s)) : PREVIEW_REGISTRY;
+  return { agents, total: agents.length };
+}
+
+function regInstance(
+  device: string,
+  agentId: string,
+  version: string,
+  updateAvailable: boolean,
+  more?: Partial<ProviderInstance>,
+  sandbox = "auto",
+): ProviderInstance {
+  const a = PREVIEW_REGISTRY.find((x) => x.id === agentId);
+  const label = more?.label || a?.name || agentId;
+  return {
+    id: agentId,
+    driver: "acp",
+    device,
+    enabled: true,
+    health: { installed: true, version, auth: "authenticated" },
+    source: "runner",
+    config: {},
+    ...more,
+    label,
+    initials: initialsOf(label),
+    registry: {
+      agentId,
+      installedVersion: version,
+      latestVersion: a?.version ?? version,
+      updateAvailable,
+      distribution: a?.distribution ?? "binary",
+      sha256: a?.sha256 ?? null,
+      icon: a?.icon ?? null,
+      sandbox,
+    },
+  };
+}
+
+export function previewInstallRegistry(device: string, r: RegistryInstallRequest): ProviderInstance {
+  return regInstance(device, r.agentId, r.version, false, { id: r.id || r.agentId, accent: r.accent, label: r.label }, r.sandbox);
+}
+
+export function previewUpdateRegistry(i: ProviderInstance, r: RegistryUpdateRequest): ProviderInstance {
+  const g = i.registry!;
+  const ver = r.version ?? g.latestVersion ?? g.installedVersion;
+  return {
+    ...i,
+    health: { ...i.health, version: ver },
+    registry: { ...g, installedVersion: ver, updateAvailable: false, sandbox: r.sandbox ?? g.sandbox },
   };
 }
 
