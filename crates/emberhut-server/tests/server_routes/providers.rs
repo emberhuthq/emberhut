@@ -7,13 +7,19 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use emberhut_api::agent_provider::{ClaudeCliState, ClaudeCliStatus};
+use emberhut_api::approvals::{Approval, ApprovalReply};
 use emberhut_api::ember_model::Provider;
+use emberhut_api::ids::ApprovalId;
 use emberhut_api::paths;
 use emberhut_api::providers::picker::PickerPage;
+use emberhut_api::providers::registry::{
+    AcpRegistryPage, RegistryInstallReply, RegistryInstallStatus,
+};
 use emberhut_api::providers::{
     AccessMode, ProviderAuth, ProviderDriver, ProviderInstance, ProviderSource, ProvidersPage,
 };
 use emberhut_api::runner::pairing::RunnersPage;
+use emberhut_core::session::Session;
 use emberhut_db::{Database, PrefKey};
 use emberhut_server::app::{Dependencies, WorkerSetup};
 use emberhut_server::config::AuthMode;
@@ -130,7 +136,7 @@ pub(crate) async fn the_list_has_the_server_s_accounts_then_each_runner_s_by_nam
     let page: ProvidersPage = answer.read_as();
 
     let drivers: Vec<&str> = page.descriptors.iter().map(|d| d.driver.as_str()).collect();
-    assert_eq!(drivers, ["claude", "acp", "http"]);
+    assert_eq!(drivers, ["claude", "codex", "opencode", "acp", "http"]);
     let rows: Vec<(&str, &str, &ProviderSource)> = page
         .instances
         .iter()
@@ -351,7 +357,7 @@ pub(crate) async fn the_runners_list_the_engines_each_last_said_it_has() {
             { "kind": "claude", "available": true, "installed": true, "version": "2.1.341" },
             { "kind": "acp", "available": true, "command": "agy", "version": "1.2.0",
               "models": ["gemini-pro-orchestrator-neon"] },
-            { "kind": "codex", "available": false }
+            { "kind": "custom_engine", "available": false }
         ] }),
     );
     // An older one: Claude's row says only whether it is installed, and the ACP agent's
@@ -383,7 +389,7 @@ pub(crate) async fn the_runners_list_the_engines_each_last_said_it_has() {
         .read_as();
     let build = page.runner("build").unwrap();
     let kinds: Vec<&str> = build.engines.iter().map(|e| e.kind.as_str()).collect();
-    assert_eq!(kinds, ["claude", "acp", "codex"]);
+    assert_eq!(kinds, ["claude", "acp", "custom_engine"]);
     assert_eq!(build.engines[0].version.as_deref(), Some("2.1.341"));
     assert_eq!(build.engines[1].command.as_deref(), Some("agy"));
     assert!(!build.engines[2].kind.is_known() && !build.engines[2].available);
@@ -1016,4 +1022,644 @@ pub(crate) async fn the_picker_needs_a_signed_in_device() {
         let answer = app.call(call).await;
         assert_eq!(answer.status, 401, "{}", answer.text);
     }
+}
+
+fn sample_registry_catalog() -> Value {
+    json!({
+        "agents": [
+            {
+                "id": "amp-acp",
+                "name": "Amp",
+                "version": "0.13.0",
+                "description": "Amp coding agent",
+                "distribution": "binary",
+                "integrity": "sha256",
+                "sha256": "aa".repeat(32),
+                "artifact": "https://example.test/amp-0.13.0.tar.gz",
+                "envNames": ["AMP_API_KEY"]
+            },
+            {
+                "id": "unverified-acp",
+                "name": "Unverified",
+                "version": "1.0.0",
+                "description": "Binary without digest",
+                "distribution": "binary",
+                "integrity": "unverified",
+                "artifact": "https://example.test/unverified.tar.gz"
+            },
+            {
+                "id": "npx-acp",
+                "name": "Npx Agent",
+                "version": "2.0.0",
+                "description": "Node agent",
+                "distribution": "npx",
+                "integrity": "package",
+                "artifact": "npx-acp@2.0.0"
+            }
+        ],
+        "total": 3,
+        "sandboxAvailable": "auto"
+    })
+}
+
+fn installed_amp_instance(version: &str, sandbox: &str) -> Value {
+    json!({
+        "id": "amp",
+        "driver": "acp",
+        "device": "build",
+        "label": "Amp",
+        "initials": "AM",
+        "enabled": true,
+        "health": { "installed": true, "auth": "unknown" },
+        "source": "runner",
+        "registry": {
+            "agentId": "amp-acp",
+            "installedVersion": version,
+            "distribution": "binary",
+            "sha256": "aa".repeat(32),
+            "sandbox": sandbox
+        }
+    })
+}
+
+#[tokio::test]
+pub(crate) async fn acp_registry_searches_and_refuses_bad_requests() {
+    let probe = Arc::new(SignedInProbe::default());
+    let app = app(Arc::clone(&probe)).await;
+
+    let unauth = app.call(Call::get(paths::ACP_REGISTRY)).await;
+    assert_eq!(unauth.status, 401, "{}", unauth.text);
+
+    let session = app.sign_in().await;
+    app.runners.acp_registry("build", sample_registry_catalog());
+
+    let searched = app
+        .call(
+            Call::get(paths::ACP_REGISTRY)
+                .query("q=amp&limit=10")
+                .token(&session),
+        )
+        .await;
+    assert_eq!(searched.status, 200, "{}", searched.text);
+    let page: AcpRegistryPage = searched.read_as();
+    assert_eq!(page.total, 3);
+    assert_eq!(page.agents[0].id, "amp-acp");
+    assert_eq!(
+        app.runners
+            .requests_to("/acp-registry")
+            .last()
+            .unwrap()
+            .path,
+        "/acp-registry?q=amp&limit=10"
+    );
+
+    let refreshed = app
+        .call(
+            Call::get(paths::ACP_REGISTRY)
+                .query("device=build&refresh=true")
+                .token(&session),
+        )
+        .await;
+    assert_eq!(refreshed.status, 200, "{}", refreshed.text);
+    assert_eq!(
+        app.runners
+            .requests_to("/acp-registry")
+            .last()
+            .unwrap()
+            .path,
+        "/acp-registry?refresh=true"
+    );
+
+    for bad_query in ["limit=0", "limit=not-a-number"] {
+        let bad = app
+            .call(
+                Call::get(paths::ACP_REGISTRY)
+                    .query(bad_query)
+                    .token(&session),
+            )
+            .await;
+        assert_eq!(bad.status, 400, "{bad_query}: {}", bad.text);
+    }
+
+    let missing = app
+        .call(
+            Call::get(paths::ACP_REGISTRY)
+                .query("device=nobody")
+                .token(&session),
+        )
+        .await;
+    assert_eq!(missing.status, 404, "{}", missing.text);
+
+    let server_dev = app
+        .call(
+            Call::get(paths::ACP_REGISTRY)
+                .query("device=server")
+                .token(&session),
+        )
+        .await;
+    assert_eq!(server_dev.status, 409, "{}", server_dev.text);
+
+    app.runners
+        .refuse("build", "/acp-registry", "registry unavailable");
+    app.runners
+        .refuse("laptop", "/acp-registry", "registry unavailable");
+    let down = app
+        .call(
+            Call::get(paths::ACP_REGISTRY)
+                .query("device=build")
+                .token(&session),
+        )
+        .await;
+    assert_eq!(down.status, 502, "{}", down.text);
+    let none = app
+        .call(Call::get(paths::ACP_REGISTRY).token(&session))
+        .await;
+    assert_eq!(none.status, 502, "{}", none.text);
+}
+
+async fn approve_owner_request(app: &TestApp, session: &Session, approval: &Approval) {
+    let decided = app
+        .call(
+            Call::post(&paths::approval_decision(approval.id))
+                .token(session)
+                .json(&json!({
+                    "decision": "approve",
+                    "payloadHash": approval.payload_hash,
+                })),
+        )
+        .await;
+    assert_eq!(decided.status, 200, "{}", decided.text);
+    let _reply: ApprovalReply = decided.read_as();
+}
+
+async fn assert_registry_install_pre_proof_refusals(app: &TestApp, session: &Session) {
+    let install_path = paths::provider_registry_install("build");
+
+    let server_refused = app
+        .call(
+            Call::post(&paths::provider_registry_install("server"))
+                .token(session)
+                .json(&json!({ "agentId": "amp-acp", "version": "0.13.0" })),
+        )
+        .await;
+    assert_eq!(server_refused.status, 409, "{}", server_refused.text);
+
+    let unknown_device = app
+        .call(
+            Call::post(&paths::provider_registry_install("nobody"))
+                .token(session)
+                .json(&json!({ "agentId": "amp-acp", "version": "0.13.0" })),
+        )
+        .await;
+    assert_eq!(unknown_device.status, 404, "{}", unknown_device.text);
+
+    for bad_body in [
+        json!({ "agentId": "unverified-acp", "version": "1.0.0" }),
+        json!({ "agentId": "npx-acp", "version": "2.0.0" }),
+        json!({ "agentId": "amp-acp", "version": "0.12.0" }),
+    ] {
+        let bad = app
+            .call(Call::post(&install_path).token(session).json(&bad_body))
+            .await;
+        assert_eq!(bad.status, 400, "{bad_body}: {}", bad.text);
+    }
+
+    let secrets = app.dir().join("secrets");
+    let created = std::fs::create_dir_all(&secrets);
+    assert!(created.is_ok(), "{created:?}");
+    let written = std::fs::write(secrets.join("team-lead-webhook"), "lead-secret-bytes");
+    assert!(written.is_ok(), "{written:?}");
+    let approver = app
+        .call(Call::post("/api/approvers").token(session).json(&json!({
+            "id": "team-lead",
+            "name": "Team lead",
+            "webhookUrl": "https://approver.example.test/webhook",
+            "webhookSecret": "team-lead-webhook",
+            "link": true,
+        })))
+        .await;
+    assert_eq!(approver.status, 200, "{}", approver.text);
+    let agent = app
+        .call(Call::post("/api/agents").token(session).json(&json!({
+            "id": "helper-a",
+            "name": "Helper A",
+            "principal": "Helper Ltd",
+        })))
+        .await;
+    assert_eq!(agent.status, 200, "{}", agent.text);
+    let non_owner = app
+        .call(
+            Call::put("/api/agents/helper-a/policies")
+                .token(session)
+                .json(&json!({
+                    "policies": [{ "kind": "install_agent", "approver": "team-lead" }]
+                })),
+        )
+        .await;
+    assert_eq!(non_owner.status, 400, "{}", non_owner.text);
+}
+
+#[tokio::test]
+pub(crate) async fn registry_install_enforces_opt_ins_and_proof_approval() {
+    let probe = Arc::new(SignedInProbe::default());
+    let app = app(Arc::clone(&probe)).await;
+    app.runners.acp_registry("build", sample_registry_catalog());
+    app.runners
+        .answer("build", "/providers", json!({ "instances": [] }));
+
+    let install_path = paths::provider_registry_install("build");
+    let unauth = app
+        .call(Call::post(&install_path).json(&json!({
+            "agentId": "amp-acp",
+            "version": "0.13.0",
+        })))
+        .await;
+    assert_eq!(unauth.status, 401, "{}", unauth.text);
+
+    let session = app.sign_in().await;
+    assert_registry_install_pre_proof_refusals(&app, &session).await;
+
+    let ask_body = json!({
+        "agentId": "amp-acp",
+        "version": "0.13.0",
+        "sandbox": "bwrap",
+    });
+    let asked = app
+        .call(Call::post(&install_path).token(&session).json(&ask_body))
+        .await;
+    assert_eq!(asked.status, 202, "{}", asked.text);
+    let approval = asked.read_as::<RegistryInstallReply>().approval.unwrap();
+    assert_eq!(approval.kind.as_str(), "install_agent");
+    assert_eq!(approval.target, "build:amp-acp@0.13.0");
+
+    for bad_aid in [approval.id.get(), 999_999] {
+        let forbidden = app
+            .call(Call::post(&install_path).token(&session).json(&json!({
+                "agentId": "amp-acp",
+                "version": "0.13.0",
+                "sandbox": "bwrap",
+                "approvalId": bad_aid,
+            })))
+            .await;
+        assert_eq!(forbidden.status, 403, "aid={bad_aid}: {}", forbidden.text);
+    }
+
+    approve_owner_request(&app, &session, &approval).await;
+
+    let tampered = app
+        .call(Call::post(&install_path).token(&session).json(&json!({
+            "agentId": "amp-acp",
+            "version": "0.13.0",
+            "sandbox": "off",
+            "approvalId": approval.id,
+        })))
+        .await;
+    assert_eq!(tampered.status, 403, "{}", tampered.text);
+
+    app.runners
+        .registry_install("build", installed_amp_instance("0.13.0", "bwrap"));
+    let installed = app
+        .call(Call::post(&install_path).token(&session).json(&json!({
+            "agentId": "amp-acp",
+            "version": "0.13.0",
+            "sandbox": "bwrap",
+            "approvalId": approval.id,
+        })))
+        .await;
+    assert_eq!(installed.status, 201, "{}", installed.text);
+    let reply: RegistryInstallReply = installed.read_as();
+    assert_eq!(reply.status, RegistryInstallStatus::Installed);
+    assert_eq!(reply.instance.expect("instance").id, "amp");
+
+    let reused = app
+        .call(Call::post(&install_path).token(&session).json(&json!({
+            "agentId": "amp-acp",
+            "version": "0.13.0",
+            "sandbox": "bwrap",
+            "approvalId": approval.id,
+        })))
+        .await;
+    assert_eq!(reused.status, 403, "{}", reused.text);
+
+    let asked2 = app
+        .call(Call::post(&install_path).token(&session).json(&json!({
+            "agentId": "amp-acp",
+            "version": "0.13.0",
+            "id": "amp_two",
+            "sandbox": "bwrap",
+        })))
+        .await;
+    assert_eq!(asked2.status, 202, "{}", asked2.text);
+    let approval2 = asked2.read_as::<RegistryInstallReply>().approval.unwrap();
+    assert_install_collision_and_runner_failure(&app, &session, &install_path, &approval2).await;
+}
+
+async fn assert_install_collision_and_runner_failure(
+    app: &TestApp,
+    session: &Session,
+    install_path: &str,
+    approval2: &Approval,
+) {
+    app.runners.answer(
+        "build",
+        "/providers",
+        json!({ "instances": [installed_amp_instance("0.13.0", "bwrap")] }),
+    );
+    let taken = app
+        .call(Call::post(install_path).token(session).json(&json!({
+            "agentId": "amp-acp",
+            "version": "0.13.0",
+            "id": "amp",
+            "sandbox": "bwrap",
+        })))
+        .await;
+    assert_eq!(taken.status, 409, "{}", taken.text);
+
+    approve_owner_request(app, session, approval2).await;
+    app.runners.refuse_to(
+        "build",
+        "POST",
+        "/providers/registry/install",
+        "SHA-256 verification failed",
+    );
+    let failed_install = app
+        .call(Call::post(install_path).token(session).json(&json!({
+            "agentId": "amp-acp",
+            "version": "0.13.0",
+            "id": "amp_two",
+            "sandbox": "bwrap",
+            "approvalId": approval2.id,
+        })))
+        .await;
+    assert_eq!(failed_install.status, 502, "{}", failed_install.text);
+}
+
+fn setup_update_runner(app: &TestApp) {
+    app.runners.acp_registry(
+        "build",
+        json!({
+            "agents": [
+                {
+                    "id": "amp-acp",
+                    "name": "Amp",
+                    "version": "0.14.0",
+                    "description": "Amp coding agent",
+                    "distribution": "binary",
+                    "integrity": "sha256",
+                    "sha256": "bb".repeat(32),
+                    "artifact": "https://example.test/amp-0.14.0.tar.gz",
+                    "envNames": ["AMP_API_KEY"]
+                },
+                {
+                    "id": "npx-acp",
+                    "name": "Npx Agent",
+                    "version": "2.1.0",
+                    "description": "Node agent",
+                    "distribution": "npx",
+                    "integrity": "package",
+                    "artifact": "npx-acp@2.1.0"
+                }
+            ],
+            "total": 2,
+            "sandboxAvailable": "auto"
+        }),
+    );
+    app.runners.answer(
+        "build",
+        "/providers",
+        json!({
+            "instances": [
+                installed_amp_instance("0.13.0", "auto"),
+                instance("dev4", "Team Max 4", true),
+                {
+                    "id": "npx-inst",
+                    "driver": "acp",
+                    "device": "build",
+                    "label": "Npx Agent",
+                    "initials": "NA",
+                    "enabled": true,
+                    "health": { "installed": true, "auth": "unknown" },
+                    "source": "runner",
+                    "registry": {
+                        "agentId": "npx-acp",
+                        "installedVersion": "2.0.0",
+                        "distribution": "npx",
+                        "sandbox": "auto"
+                    }
+                }
+            ]
+        }),
+    );
+}
+
+async fn assert_registry_update_refusals(app: &TestApp, session: &Session) {
+    let server_refused = app
+        .call(
+            Call::post(&paths::provider_registry_update("server", "personal"))
+                .token(session)
+                .json(&json!({})),
+        )
+        .await;
+    assert_eq!(server_refused.status, 409, "{}", server_refused.text);
+
+    for missing_path in [
+        paths::provider_registry_update("nobody", "amp"),
+        paths::provider_registry_update("build", "missing"),
+    ] {
+        let missing = app
+            .call(Call::post(&missing_path).token(session).json(&json!({})))
+            .await;
+        assert_eq!(missing.status, 404, "{missing_path}: {}", missing.text);
+    }
+
+    for invalid_path in [
+        paths::provider_registry_update("build", "dev4"),
+        paths::provider_registry_update("build", "npx-inst"),
+    ] {
+        let invalid = app
+            .call(Call::post(&invalid_path).token(session).json(&json!({})))
+            .await;
+        assert_eq!(invalid.status, 400, "{invalid_path}: {}", invalid.text);
+    }
+}
+
+#[tokio::test]
+pub(crate) async fn registry_update_requires_proof_and_updates_version() {
+    let probe = Arc::new(SignedInProbe::default());
+    let app = app(Arc::clone(&probe)).await;
+    setup_update_runner(&app);
+
+    let update_path = paths::provider_registry_update("build", "amp");
+    let unauth = app.call(Call::post(&update_path).json(&json!({}))).await;
+    assert_eq!(unauth.status, 401, "{}", unauth.text);
+
+    let session = app.sign_in().await;
+    assert_registry_update_refusals(&app, &session).await;
+
+    let asked = app
+        .call(Call::post(&update_path).token(&session).json(&json!({})))
+        .await;
+    assert_eq!(asked.status, 202, "{}", asked.text);
+    let approval = asked.read_as::<RegistryInstallReply>().approval.unwrap();
+    assert_eq!(approval.kind.as_str(), "install_agent");
+    assert_eq!(approval.target, "build:amp-acp@0.14.0");
+
+    let unapproved = app
+        .call(
+            Call::post(&update_path)
+                .token(&session)
+                .json(&json!({ "approvalId": approval.id })),
+        )
+        .await;
+    assert_eq!(unapproved.status, 403, "{}", unapproved.text);
+
+    approve_owner_request(&app, &session, &approval).await;
+
+    let tampered = app
+        .call(
+            Call::post(&update_path)
+                .token(&session)
+                .json(&json!({ "sandbox": "off", "approvalId": approval.id })),
+        )
+        .await;
+    assert_eq!(tampered.status, 403, "{}", tampered.text);
+
+    app.runners
+        .registry_update("build", "amp", installed_amp_instance("0.14.0", "auto"));
+    let updated = app
+        .call(
+            Call::post(&update_path)
+                .token(&session)
+                .json(&json!({ "approvalId": approval.id })),
+        )
+        .await;
+    assert_eq!(updated.status, 200, "{}", updated.text);
+    let reply: RegistryInstallReply = updated.read_as();
+    assert_eq!(reply.status, RegistryInstallStatus::Installed);
+    assert_eq!(
+        reply
+            .instance
+            .as_ref()
+            .and_then(|i| i.registry.as_ref())
+            .map(|r| r.installed_version.as_str()),
+        Some("0.14.0")
+    );
+
+    let replayed = app
+        .call(
+            Call::post(&update_path)
+                .token(&session)
+                .json(&json!({ "approvalId": ApprovalId::new(approval.id.get()) })),
+        )
+        .await;
+    assert_eq!(replayed.status, 403, "{}", replayed.text);
+
+    let asked_again = app
+        .call(Call::post(&update_path).token(&session).json(&json!({})))
+        .await;
+    assert_eq!(asked_again.status, 202, "{}", asked_again.text);
+    let approval2 = asked_again
+        .read_as::<RegistryInstallReply>()
+        .approval
+        .unwrap();
+    approve_owner_request(&app, &session, &approval2).await;
+    app.runners
+        .refuse_to("build", "POST", "/providers/amp/update", "download failed");
+    let failed = app
+        .call(
+            Call::post(&update_path)
+                .token(&session)
+                .json(&json!({ "approvalId": approval2.id })),
+        )
+        .await;
+    assert_eq!(failed.status, 502, "{}", failed.text);
+}
+
+#[tokio::test]
+pub(crate) async fn picker_offers_and_selects_codex_and_opencode_instances() {
+    let app = picker_app().await;
+    app.runners.answer(
+        "build",
+        "/providers",
+        json!({ "instances": [
+            instance("dev4", "Team Max 4", true),
+            {
+                "id": "codex-main",
+                "driver": "codex",
+                "device": "build",
+                "label": "Codex",
+                "initials": "CX",
+                "enabled": true,
+                "health": { "installed": true, "auth": "authenticated" },
+                "source": "runner"
+            },
+            {
+                "id": "opencode-main",
+                "driver": "opencode",
+                "device": "build",
+                "label": "OpenCode",
+                "initials": "OC",
+                "enabled": true,
+                "health": { "installed": true, "auth": "unknown" },
+                "source": "runner"
+            }
+        ] }),
+    );
+    let session = app.sign_in().await;
+
+    let answer = app.call(Call::get(&picker_path()).token(&session)).await;
+    assert_eq!(answer.status, 200, "{}", answer.text);
+    let page: PickerPage = answer.read_as();
+
+    let codex = page
+        .instances
+        .iter()
+        .find(|i| i.id == "codex-main")
+        .expect("codex offered in picker");
+    let codex_models: Vec<&str> = codex.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(codex_models, ["gpt-5.4", "gpt-5.4-mini", "o3"]);
+    let effort_choices: Vec<&str> = codex.models[0].options[0]
+        .choices
+        .iter()
+        .map(|c| c.value.as_str())
+        .collect();
+    assert_eq!(effort_choices, ["low", "medium", "high", "xhigh"]);
+
+    let opencode = page
+        .instances
+        .iter()
+        .find(|i| i.id == "opencode-main")
+        .expect("opencode offered in picker");
+    let opencode_models: Vec<&str> = opencode.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(opencode_models, ["opencode/default"]);
+
+    let set_codex = app
+        .call(Call::put(&picker_path()).token(&session).json(&json!({
+            "selection": {
+                "instanceId": "codex-main",
+                "model": "gpt-5.4",
+                "options": [{ "id": "effort", "value": "xhigh" }]
+            }
+        })))
+        .await;
+    assert_eq!(set_codex.status, 200, "{}", set_codex.text);
+    let selected_codex: PickerPage = set_codex.read_as();
+    let codex_selection = selected_codex.selection.expect("codex selection");
+    assert_eq!(codex_selection.instance_id, "codex-main");
+    assert_eq!(codex_selection.model, "gpt-5.4");
+    assert_eq!(codex_selection.options[0].value, "xhigh");
+
+    let set_opencode = app
+        .call(Call::put(&picker_path()).token(&session).json(&json!({
+            "selection": {
+                "instanceId": "opencode-main",
+                "model": "opencode/default"
+            }
+        })))
+        .await;
+    assert_eq!(set_opencode.status, 200, "{}", set_opencode.text);
+    let selected_oc: PickerPage = set_opencode.read_as();
+    let oc_selection = selected_oc.selection.expect("opencode selection");
+    assert_eq!(oc_selection.instance_id, "opencode-main");
+    assert_eq!(oc_selection.model, "opencode/default");
 }

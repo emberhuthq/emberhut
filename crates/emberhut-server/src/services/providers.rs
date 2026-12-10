@@ -20,12 +20,24 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use emberhut_api::agent_provider::{ClaudeCliState, ClaudeCliStatus};
+use emberhut_api::approvals::Approval;
+use emberhut_api::providers::registry::{
+    AcpRegistryAgent, AcpRegistryPage, AcpRegistryQuery, RegistryInstallReply,
+    RegistryInstallRequest, RegistryInstallStatus, RegistryUpdateRequest, RunnerRegistryInstall,
+    RunnerRegistryUpdate, SandboxMode as ApiSandboxMode,
+};
 use emberhut_api::providers::{
     AccessMode, Choice, FieldControl, NewProvider, ProviderAuth, ProviderCreate,
     ProviderDescriptor, ProviderDriver, ProviderField, ProviderHealth, ProviderInstance,
     ProviderPatch, ProviderSource, ProviderWrite, ProvidersPage, RunnerProviders, VisibleWhen,
 };
 use emberhut_core::Clock;
+use emberhut_core::agents::AgentId;
+use emberhut_core::approvals::{ActionKind, SUMMARY_MAX};
+use emberhut_core::providers::registry::{
+    RegistryDistributionKind, SandboxMode as CoreSandboxMode, canonical_install_payload,
+    valid_agent_id, valid_version,
+};
 use emberhut_core::providers::{
     Control, DRIVERS, DriverKind, FieldSpec, InstanceId, ProviderRecord, RuntimeMode,
     driver_for_model, initials,
@@ -38,6 +50,9 @@ use serde_json::Value;
 use crate::convert::timestamp_to_api;
 use crate::services::accounts::SERVER_MACHINE;
 use crate::services::agent_provider::{ClaudeCliProbe, ClaudeProbeRequest};
+use crate::services::approvals::{
+    ApprovalError, ApprovalService, Asked, StepAsk, StepUse, UseOutcome,
+};
 use crate::services::claude::AgentAccount;
 use crate::services::runner_api::{RunnerError, Verb};
 use crate::services::runners::RunnerService;
@@ -106,6 +121,9 @@ pub enum ProviderChangeError {
     /// The change breaks a rule, in words (the server's, or the runner's).
     #[error("{0}")]
     Invalid(String),
+    /// A Proof approval is missing, unapproved, expired, tampered with, or already used.
+    #[error("{0}")]
+    Forbidden(String),
     /// The runner didn't answer, or answered with something that isn't an instance.
     #[error("{0}")]
     Runner(String),
@@ -306,6 +324,391 @@ impl ProviderService {
             tracing::debug!(%device, %error, "a runner's accounts could not be read after a removal");
         }
         Ok(())
+    }
+
+    /// Queries the ACP registry on `query.device` or the first connected non-server runner.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderChangeError::ServerDevice`] when `query.device` is `server`,
+    /// [`ProviderChangeError::UnknownDevice`] when a named device is not paired, or
+    /// [`ProviderChangeError::Runner`] when no runner answered cleanly within [`RUNNER_WAIT`].
+    pub async fn acp_registry(
+        &self,
+        query: &AcpRegistryQuery,
+    ) -> Result<AcpRegistryPage, ProviderChangeError> {
+        let route = acp_registry_route(query);
+        if let Some(device) = query.device.as_deref() {
+            self.runner_device(device)?;
+            return self.fetch_acp_registry(device, &route).await;
+        }
+        let errors = self.parts.runners.errors();
+        let mut machines: Vec<String> = self
+            .parts
+            .runners
+            .machines()
+            .into_iter()
+            .filter(|machine| machine != SERVER_DEVICE)
+            .collect();
+        if machines.is_empty() {
+            return Err(ProviderChangeError::Runner(
+                "No connected runner could answer the ACP registry request.".to_owned(),
+            ));
+        }
+        // Prefer runners without a recent error so one degraded peer does not hide healthy ones.
+        machines.sort_by_key(|machine| {
+            let has_error = errors.get(machine).and_then(Option::as_ref).is_some();
+            (has_error, machine.clone())
+        });
+        let mut last_error = None;
+        for machine in machines {
+            match self.fetch_acp_registry(&machine, &route).await {
+                Ok(page) => return Ok(page),
+                Err(ProviderChangeError::Runner(why) | ProviderChangeError::UnknownDevice(why)) => {
+                    last_error = Some(why);
+                }
+                Err(other) => return Err(other),
+            }
+        }
+        Err(ProviderChangeError::Runner(last_error.unwrap_or_else(
+            || "No connected runner answered the ACP registry request.".to_owned(),
+        )))
+    }
+
+    /// Requests owner Proof approval (`install_agent`) for installing a pinned ACP registry agent
+    /// on `device`, or verifies and consumes `req.approval_id` and installs it on the runner.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderChangeError`].
+    pub async fn install_registry_provider(
+        &self,
+        approvals: &ApprovalService,
+        device: &str,
+        req: &RegistryInstallRequest,
+    ) -> Result<RegistryInstallReply, ProviderChangeError> {
+        self.runner_device(device)?;
+        validate_agent_and_version(&req.agent_id, Some(&req.version))?;
+        let given_id = req
+            .id
+            .as_deref()
+            .map(|id| {
+                InstanceId::new(id)
+                    .map_err(|error| ProviderChangeError::Invalid(format!("{error}.")))
+            })
+            .transpose()?;
+        let (sandbox_api, sandbox_core) = parse_sandbox(req.sandbox.as_ref())?;
+        validate_pre_install_meta(
+            given_id.as_ref(),
+            &req.agent_id,
+            req.label.as_deref(),
+            req.accent.as_deref(),
+        )?;
+
+        let agent = self
+            .fetch_registry_agent(device, &req.agent_id, &req.version)
+            .await?;
+        let dist_kind =
+            validate_registry_policy(&agent, req.allow_unverified, req.allow_package_managers)?;
+        let label = resolved_install_label(&agent, req.label.as_deref(), req.accent.as_deref())?;
+        let id = self
+            .resolve_install_id(device, given_id, &label, &agent.id)
+            .await?;
+
+        let ctx = RegistryMutationContext {
+            device,
+            agent: &agent,
+            target_version: &req.version,
+            dist_kind,
+            sandbox_core,
+            allow_unverified: req.allow_unverified,
+            allow_package_managers: req.allow_package_managers,
+            summary: fit_approval_summary(format!(
+                "Install {} {} ({}) on {device}",
+                agent.name,
+                req.version,
+                agent.distribution.as_str()
+            )),
+            approval_id: req.approval_id,
+        };
+        let body = serde_json::to_value(RunnerRegistryInstall {
+            agent_id: agent.id.clone(),
+            version: req.version.clone(),
+            id: id.to_string(),
+            label,
+            accent: req.accent.clone(),
+            sandbox: sandbox_api,
+            allow_unverified: req.allow_unverified,
+            allow_package_managers: req.allow_package_managers,
+        })
+        .map_err(|error| ProviderChangeError::Invalid(error.to_string()))?;
+        self.execute_registry_mutation(approvals, &ctx, "/providers/registry/install", body)
+            .await
+    }
+
+    /// Requests owner Proof approval (`install_agent`) for updating an installed registry agent
+    /// `id` on `device`, or verifies and consumes `req.approval_id` and updates it on the runner.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderChangeError`].
+    pub async fn update_registry_provider(
+        &self,
+        approvals: &ApprovalService,
+        device: &str,
+        id: &str,
+        req: &RegistryUpdateRequest,
+    ) -> Result<RegistryInstallReply, ProviderChangeError> {
+        self.runner_device(device)?;
+        let instance = InstanceId::new(id).map_err(|_| unknown(device, id))?;
+        if let Some(version) = req.version.as_deref()
+            && !valid_version(version)
+        {
+            return Err(ProviderChangeError::Invalid(format!(
+                "Invalid ACP registry version {version}."
+            )));
+        }
+        let requested_sandbox = req
+            .sandbox
+            .as_ref()
+            .map(|mode| parse_sandbox(Some(mode)))
+            .transpose()?;
+
+        let registry_info = self.existing_registry_info(device, &instance).await?;
+        let (_, sandbox_core) = match requested_sandbox {
+            Some(parsed) => parsed,
+            None => parse_sandbox(Some(&registry_info.sandbox))?,
+        };
+        let agent = self
+            .fetch_registry_catalog_entry(device, &registry_info.agent_id)
+            .await?;
+        let target_version = req.version.as_deref().unwrap_or(&agent.version);
+        if !valid_version(target_version) {
+            return Err(ProviderChangeError::Invalid(format!(
+                "Invalid ACP registry version {target_version}."
+            )));
+        }
+        if agent.version != target_version {
+            return Err(ProviderChangeError::Invalid(format!(
+                "Requested version {target_version} does not match registry version {} for {}.",
+                agent.version, agent.id
+            )));
+        }
+        let dist_kind =
+            validate_registry_policy(&agent, req.allow_unverified, req.allow_package_managers)?;
+
+        let ctx = RegistryMutationContext {
+            device,
+            agent: &agent,
+            target_version,
+            dist_kind,
+            sandbox_core,
+            allow_unverified: req.allow_unverified,
+            allow_package_managers: req.allow_package_managers,
+            summary: fit_approval_summary(format!(
+                "Update {} to {target_version} ({}) on {device}",
+                agent.name,
+                agent.distribution.as_str()
+            )),
+            approval_id: req.approval_id,
+        };
+        let body = serde_json::to_value(RunnerRegistryUpdate {
+            version: target_version.to_owned(),
+            sandbox: req.sandbox.clone(),
+            allow_unverified: req.allow_unverified,
+            allow_package_managers: req.allow_package_managers,
+        })
+        .map_err(|error| ProviderChangeError::Invalid(error.to_string()))?;
+        let route = format!("/providers/{instance}/update");
+        self.execute_registry_mutation(approvals, &ctx, &route, body)
+            .await
+    }
+
+    async fn resolve_install_id(
+        &self,
+        device: &str,
+        given_id: Option<InstanceId>,
+        label: &str,
+        agent_id: &str,
+    ) -> Result<InstanceId, ProviderChangeError> {
+        let listed = self.listed(device).await.ok_or_else(|| {
+            ProviderChangeError::Runner(format!(
+                "The runner on {device} didn't list its providers."
+            ))
+        })?;
+        let taken: Vec<&str> = listed.iter().map(|item| item.id.as_str()).collect();
+        match given_id {
+            Some(id) if taken.contains(&id.as_str()) => Err(ProviderChangeError::Taken {
+                device: device.to_owned(),
+                id: id.to_string(),
+            }),
+            Some(id) => Ok(id),
+            None => derive_id(label, &taken)
+                .or_else(|| derive_id(agent_id, &taken))
+                .ok_or_else(|| {
+                    ProviderChangeError::Invalid("Not a label an id can be made from.".to_owned())
+                }),
+        }
+    }
+
+    async fn existing_registry_info(
+        &self,
+        device: &str,
+        instance: &InstanceId,
+    ) -> Result<emberhut_api::providers::registry::ProviderRegistryInfo, ProviderChangeError> {
+        let listed = self.listed(device).await.ok_or_else(|| {
+            ProviderChangeError::Runner(format!(
+                "The runner on {device} didn't list its providers."
+            ))
+        })?;
+        let existing = listed
+            .iter()
+            .find(|item| item.id == instance.as_str())
+            .ok_or_else(|| unknown(device, instance.as_str()))?;
+        existing.registry.clone().ok_or_else(|| {
+            ProviderChangeError::Invalid(format!(
+                "Provider {instance} on {device} was not installed from the ACP registry."
+            ))
+        })
+    }
+
+    async fn execute_registry_mutation(
+        &self,
+        approvals: &ApprovalService,
+        ctx: &RegistryMutationContext<'_>,
+        runner_route: &str,
+        body: Value,
+    ) -> Result<RegistryInstallReply, ProviderChangeError> {
+        let target = registry_approval_target(ctx.device, &ctx.agent.id, ctx.target_version);
+        let canonical_text = canonical_install_payload(
+            ctx.device,
+            &ctx.agent.id,
+            ctx.target_version,
+            ctx.dist_kind,
+            &ctx.agent.artifact,
+            ctx.agent.sha256.as_deref(),
+            ctx.allow_unverified,
+            ctx.allow_package_managers,
+            ctx.sandbox_core,
+            &ctx.agent.env_names,
+        );
+        if let Some(approval) = gate_registry_approval(
+            approvals,
+            ctx.device,
+            &ctx.agent.id,
+            &target,
+            &ctx.summary,
+            &canonical_text,
+            ctx.approval_id
+                .map(|aid| emberhut_core::ApprovalId::new(aid.get())),
+        )
+        .await?
+        {
+            return Ok(RegistryInstallReply {
+                status: RegistryInstallStatus::ApprovalRequired,
+                approval: Some(approval),
+                instance: None,
+            });
+        }
+        let answer = self
+            .call_runner_raw(ctx.device, Verb::Post, runner_route, Some(body))
+            .await?;
+        let instance = self.answered(ctx.device, answer).await?;
+        Ok(RegistryInstallReply {
+            status: RegistryInstallStatus::Installed,
+            approval: None,
+            instance: Some(instance),
+        })
+    }
+
+    async fn fetch_acp_registry(
+        &self,
+        device: &str,
+        route: &str,
+    ) -> Result<AcpRegistryPage, ProviderChangeError> {
+        let asked = self
+            .parts
+            .runners
+            .api()
+            .call(device, Verb::Get, route, None);
+        let answer = match tokio::time::timeout(RUNNER_WAIT, asked).await {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(RunnerError::Unknown(_))) => {
+                return Err(ProviderChangeError::UnknownDevice(device.to_owned()));
+            }
+            Ok(Err(error)) => return Err(ProviderChangeError::Runner(error.to_string())),
+            Err(_) => {
+                return Err(ProviderChangeError::Runner(format!(
+                    "The runner on {device} took too long to answer the ACP registry request."
+                )));
+            }
+        };
+        serde_json::from_value(answer).map_err(|_| {
+            ProviderChangeError::Runner(format!(
+                "The runner on {device} answered with an invalid ACP registry response."
+            ))
+        })
+    }
+
+    async fn fetch_registry_catalog_entry(
+        &self,
+        device: &str,
+        agent_id: &str,
+    ) -> Result<AcpRegistryAgent, ProviderChangeError> {
+        let route = acp_registry_route(&AcpRegistryQuery {
+            q: Some(agent_id.to_owned()),
+            device: None,
+            limit: Some(50),
+            refresh: true,
+        });
+        let page = self.fetch_acp_registry(device, &route).await?;
+        page.agents
+            .into_iter()
+            .find(|agent| agent.id == agent_id)
+            .ok_or_else(|| {
+                ProviderChangeError::Invalid(format!(
+                    "No ACP registry agent {agent_id} on {device}."
+                ))
+            })
+    }
+
+    async fn fetch_registry_agent(
+        &self,
+        device: &str,
+        agent_id: &str,
+        expected_version: &str,
+    ) -> Result<AcpRegistryAgent, ProviderChangeError> {
+        let agent = self.fetch_registry_catalog_entry(device, agent_id).await?;
+        if agent.version != expected_version {
+            return Err(ProviderChangeError::Invalid(format!(
+                "Requested version {expected_version} does not match registry version {} for {}.",
+                agent.version, agent.id
+            )));
+        }
+        Ok(agent)
+    }
+
+    async fn call_runner_raw(
+        &self,
+        device: &str,
+        verb: Verb,
+        route: &str,
+        body: Option<Value>,
+    ) -> Result<Value, ProviderChangeError> {
+        match self
+            .parts
+            .runners
+            .api()
+            .call(device, verb, route, body)
+            .await
+        {
+            Ok(answer) => Ok(answer),
+            Err(RunnerError::Unknown(_)) => {
+                Err(ProviderChangeError::UnknownDevice(device.to_owned()))
+            }
+            Err(RunnerError::Refused(why)) => Err(ProviderChangeError::Runner(why)),
+            Err(other) => Err(ProviderChangeError::Runner(other.to_string())),
+        }
     }
 
     /// Refuses the server's own device and a device no runner has.
@@ -680,6 +1083,304 @@ fn check_write(id: &InstanceId, write: &ProviderWrite) -> Result<(), ProviderCha
         return Err(invalid(format!("{} is not an access mode.", mode.as_str())));
     }
     Ok(())
+}
+
+/// Parameters shared between Proof gating and the runner install/update call.
+struct RegistryMutationContext<'a> {
+    device: &'a str,
+    agent: &'a AcpRegistryAgent,
+    target_version: &'a str,
+    dist_kind: RegistryDistributionKind,
+    sandbox_core: CoreSandboxMode,
+    allow_unverified: bool,
+    allow_package_managers: bool,
+    summary: String,
+    approval_id: Option<emberhut_api::ids::ApprovalId>,
+}
+
+/// Validates agent id and optional version string.
+fn validate_agent_and_version(
+    agent_id: &str,
+    version: Option<&str>,
+) -> Result<(), ProviderChangeError> {
+    if !valid_agent_id(agent_id) {
+        return Err(ProviderChangeError::Invalid(format!(
+            "Invalid ACP registry agent id {agent_id}."
+        )));
+    }
+    if let Some(ver) = version
+        && !valid_version(ver)
+    {
+        return Err(ProviderChangeError::Invalid(format!(
+            "Invalid ACP registry version {ver}."
+        )));
+    }
+    Ok(())
+}
+
+/// Validates explicit label/accent before hitting the runner catalog.
+fn validate_pre_install_meta(
+    given_id: Option<&InstanceId>,
+    agent_id: &str,
+    label: Option<&str>,
+    accent: Option<&str>,
+) -> Result<(), ProviderChangeError> {
+    if let Some(given_label) = label {
+        let scratch_id = given_id
+            .cloned()
+            .or_else(|| derive_id(given_label, &[]))
+            .or_else(|| derive_id(agent_id, &[]))
+            .ok_or_else(|| {
+                ProviderChangeError::Invalid("Not a label an id can be made from.".to_owned())
+            })?;
+        check_registry_meta(&scratch_id, given_label, accent)?;
+    } else if let Some(accent) = accent {
+        let scratch_id = given_id
+            .cloned()
+            .or_else(|| derive_id(agent_id, &[]))
+            .ok_or_else(|| {
+                ProviderChangeError::Invalid("Not an id an instance can have.".to_owned())
+            })?;
+        check_registry_meta(&scratch_id, scratch_id.as_str(), Some(accent))?;
+    }
+    Ok(())
+}
+
+/// Resolves and validates the final display label once the catalog entry is loaded.
+fn resolved_install_label(
+    agent: &AcpRegistryAgent,
+    given: Option<&str>,
+    accent: Option<&str>,
+) -> Result<String, ProviderChangeError> {
+    let label = match given {
+        Some(text) => text.trim().to_owned(),
+        None => default_registry_label(agent),
+    };
+    let scratch_id = derive_id(&label, &[])
+        .or_else(|| derive_id(&agent.id, &[]))
+        .ok_or_else(|| {
+            ProviderChangeError::Invalid("Not a label an id can be made from.".to_owned())
+        })?;
+    check_registry_meta(&scratch_id, &label, accent)?;
+    Ok(label)
+}
+
+/// Validates optional label and accent against provider rules via [`check_write`].
+fn check_registry_meta(
+    id: &InstanceId,
+    label: &str,
+    accent: Option<&str>,
+) -> Result<(), ProviderChangeError> {
+    check_write(
+        id,
+        &ProviderWrite {
+            label: Some(label.to_owned()),
+            accent: accent.map(str::to_owned),
+            ..ProviderWrite::default()
+        },
+    )
+}
+
+/// Builds the runner-side `/acp-registry?...` path + query string.
+fn acp_registry_route(query: &AcpRegistryQuery) -> String {
+    let mut pairs = form_urlencoded::Serializer::new(String::new());
+    if let Some(q) = query.q.as_deref() {
+        pairs.append_pair("q", q);
+    }
+    if let Some(limit) = query.limit {
+        pairs.append_pair("limit", &limit.to_string());
+    }
+    if query.refresh {
+        pairs.append_pair("refresh", "true");
+    }
+    let encoded = pairs.finish();
+    if encoded.is_empty() {
+        "/acp-registry".to_owned()
+    } else {
+        format!("/acp-registry?{encoded}")
+    }
+}
+
+/// Validates and converts an optional API [`ApiSandboxMode`] into API + core variants.
+fn parse_sandbox(
+    mode: Option<&ApiSandboxMode>,
+) -> Result<(ApiSandboxMode, CoreSandboxMode), ProviderChangeError> {
+    match mode {
+        None => Ok((ApiSandboxMode::Auto, CoreSandboxMode::Auto)),
+        Some(api_mode) => {
+            let core_mode = CoreSandboxMode::parse(api_mode.as_str()).ok_or_else(|| {
+                ProviderChangeError::Invalid(format!(
+                    "{} is not a sandbox mode.",
+                    api_mode.as_str()
+                ))
+            })?;
+            Ok((api_mode.clone(), core_mode))
+        }
+    }
+}
+
+/// Enforces unverified-binary, package-manager, and env-denylist policy rules before Proof.
+fn validate_registry_policy(
+    agent: &AcpRegistryAgent,
+    allow_unverified: bool,
+    allow_package_managers: bool,
+) -> Result<RegistryDistributionKind, ProviderChangeError> {
+    let dist_kind =
+        RegistryDistributionKind::parse(agent.distribution.as_str()).ok_or_else(|| {
+            ProviderChangeError::Invalid(format!(
+                "Unsupported ACP registry distribution {}.",
+                agent.distribution.as_str()
+            ))
+        })?;
+    if dist_kind == RegistryDistributionKind::Binary && agent.sha256.is_none() && !allow_unverified
+    {
+        return Err(ProviderChangeError::Invalid(
+            "This binary distribution has no SHA-256 checksum; set allowUnverified to opt in."
+                .to_owned(),
+        ));
+    }
+    if matches!(
+        dist_kind,
+        RegistryDistributionKind::Npx | RegistryDistributionKind::Uvx
+    ) && !allow_package_managers
+    {
+        return Err(ProviderChangeError::Invalid(format!(
+            "Package manager distribution ({}) requires allowPackageManagers opt-in.",
+            dist_kind.as_str()
+        )));
+    }
+    for name in &agent.env_names {
+        if let Some(refusal) = emberhut_core::providers::secrets::env_refusal(name) {
+            return Err(ProviderChangeError::Invalid(format!("{refusal}.")));
+        }
+    }
+    Ok(dist_kind)
+}
+
+/// Picks a 1..=60 char fallback label when `req.label` is omitted.
+fn default_registry_label(agent: &AcpRegistryAgent) -> String {
+    let candidate: String = agent.name.trim().chars().take(60).collect();
+    if candidate.is_empty() {
+        agent.id.chars().take(60).collect()
+    } else {
+        candidate
+    }
+}
+
+/// Builds the Proof target string `{device}:{agent_id}@{version}`.
+fn registry_approval_target(device: &str, agent_id: &str, version: &str) -> String {
+    format!("{device}:{agent_id}@{version}")
+}
+
+/// Fits a summary line within Proof's `SUMMARY_MAX` limit.
+fn fit_approval_summary(summary: String) -> String {
+    if summary.chars().count() <= SUMMARY_MAX {
+        summary
+    } else {
+        summary.chars().take(SUMMARY_MAX).collect()
+    }
+}
+
+/// Either creates a pending owner-only `install_agent` Proof request (`Some(Approval)`) or
+/// verifies and consumes `approval_id` once (`None`).
+async fn gate_registry_approval(
+    approvals: &ApprovalService,
+    device: &str,
+    agent_id: &str,
+    target: &str,
+    summary: &str,
+    canonical_text: &str,
+    approval_id: Option<emberhut_core::ApprovalId>,
+) -> Result<Option<Approval>, ProviderChangeError> {
+    let Some(aid) = approval_id else {
+        let asked = approvals
+            .request(
+                &AgentId::MAIN,
+                &StepAsk {
+                    kind: ActionKind::InstallAgent,
+                    target: target.to_owned(),
+                    summary: summary.to_owned(),
+                    text: Some(canonical_text.to_owned()),
+                    files: Vec::new(),
+                    amount_cents: None,
+                    task: None,
+                },
+            )
+            .await
+            .map_err(|error| approval_to_provider_err(&error))?;
+        return match asked {
+            Asked::Waiting(requested) => {
+                let shown = approvals
+                    .show(&requested.request)
+                    .await
+                    .map_err(|error| approval_to_provider_err(&error))?;
+                Ok(Some(shown))
+            }
+            Asked::NotNeeded(_) | Asked::TrustedRequest { .. } => {
+                Err(ProviderChangeError::Forbidden(
+                    "Installing an agent requires owner Proof approval.".to_owned(),
+                ))
+            }
+        };
+    };
+
+    let existing = match approvals.status(&AgentId::MAIN, aid).await {
+        Ok(row) => row,
+        Err(ApprovalError::NotFound) => {
+            return Err(ProviderChangeError::Forbidden(
+                "No such install approval.".to_owned(),
+            ));
+        }
+        Err(error) => return Err(approval_to_provider_err(&error)),
+    };
+    if existing.kind != ActionKind::InstallAgent || existing.target != target {
+        return Err(ProviderChangeError::Forbidden(
+            "Install approval does not match this device, agent, or version.".to_owned(),
+        ));
+    }
+    let outcome = match approvals
+        .use_for_step(
+            &AgentId::MAIN,
+            aid,
+            &StepUse {
+                text: Some(canonical_text.to_owned()),
+                files: Vec::new(),
+                by: format!("install_agent:{device}:{agent_id}"),
+            },
+        )
+        .await
+    {
+        Ok(outcome) => outcome,
+        Err(ApprovalError::NotFound) => {
+            return Err(ProviderChangeError::Forbidden(
+                "No such install approval.".to_owned(),
+            ));
+        }
+        Err(error) => return Err(approval_to_provider_err(&error)),
+    };
+    match outcome {
+        UseOutcome::Used(_) => Ok(None),
+        UseOutcome::Refused(why) => Err(ProviderChangeError::Forbidden(why)),
+    }
+}
+
+/// Maps an [`ApprovalError`] during `install_agent` Proof gating to [`ProviderChangeError`].
+fn approval_to_provider_err(error: &ApprovalError) -> ProviderChangeError {
+    match error {
+        ApprovalError::Invalid(_)
+        | ApprovalError::File(_)
+        | ApprovalError::Malformed(_)
+        | ApprovalError::OverCap(_) => ProviderChangeError::Invalid(error.to_string()),
+        ApprovalError::NotFound
+        | ApprovalError::NoAgent(_)
+        | ApprovalError::Disabled(_)
+        | ApprovalError::Unproven(_)
+        | ApprovalError::NotYours(_)
+        | ApprovalError::Mismatch
+        | ApprovalError::Closed
+        | ApprovalError::Gone => ProviderChangeError::Forbidden(error.to_string()),
+        _ => ProviderChangeError::Runner(error.to_string()),
+    }
 }
 
 /// What the Claude probe found, as an instance's health.

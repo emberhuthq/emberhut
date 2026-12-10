@@ -101,6 +101,26 @@ impl FakeRunner {
         ));
     }
 
+    /// `machine` answers `GET /acp-registry` (with or without query parameters) with `page`.
+    pub(crate) fn acp_registry(&self, machine: &str, page: Value) {
+        self.answer_to(machine, "GET", "/acp-registry", page);
+    }
+
+    /// `machine` answers `POST /providers/registry/install` with `instance`.
+    pub(crate) fn registry_install(&self, machine: &str, instance: Value) {
+        self.answer_to(machine, "POST", "/providers/registry/install", instance);
+    }
+
+    /// `machine` answers `POST /providers/{id}/update` with `instance`.
+    pub(crate) fn registry_update(&self, machine: &str, id: &str, instance: Value) {
+        self.answer_to(
+            machine,
+            "POST",
+            &format!("/providers/{id}/update"),
+            instance,
+        );
+    }
+
     /// A live stream sends these chunks, then ends.
     pub(crate) fn live(&self, chunks: &[&str]) {
         self.script.lock().unwrap().live = chunks.iter().map(|&c| c.to_owned()).collect();

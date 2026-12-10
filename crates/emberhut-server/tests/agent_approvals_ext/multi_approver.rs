@@ -158,6 +158,7 @@ async fn multi_approver_policy_round_trips_blocks_fixed_core_and_guards_delete()
         "credential",
         "account_security",
         "as_owner",
+        "install_agent",
     ] {
         let refused = desk
             .app

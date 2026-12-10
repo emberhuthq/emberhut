@@ -173,3 +173,164 @@ fn a_room_s_picker_is_read_and_changed() {
         json!({ "favorites": [{ "instanceId": "personal", "model": "claude-opus-5-5" }] })
     );
 }
+
+fn registry_test_server() -> TestServer {
+    let catalog = json!({
+        "agents": [{
+            "id": "amp-acp",
+            "name": "Amp",
+            "version": "0.13.0",
+            "description": "Amp coding agent",
+            "distribution": "binary",
+            "integrity": "sha256",
+            "sha256": "aa".repeat(32),
+            "artifact": "https://example.test/amp.tar.gz",
+            "envNames": ["AMP_API_KEY"]
+        }],
+        "total": 1,
+        "sandboxAvailable": "auto"
+    });
+    let pending_reply = json!({
+        "status": "approval_required",
+        "approval": {
+            "id": 91,
+            "agent": "main",
+            "kind": "install_agent",
+            "target": "build:amp-acp@0.13.0",
+            "summary": "Install Amp 0.13.0 (binary) on build",
+            "state": "pending",
+            "approver": "owner",
+            "waitsOnOwner": true,
+            "payloadHash": "ab".repeat(32),
+            "createdAt": "2026-12-10T12:00:00Z",
+            "expiresAt": "2026-12-10T12:30:00Z"
+        }
+    });
+    let installed_reply = json!({
+        "status": "installed",
+        "instance": {
+            "id": "amp",
+            "driver": "acp",
+            "device": "build",
+            "label": "Amp",
+            "initials": "AM",
+            "enabled": true,
+            "health": { "installed": true, "auth": "unknown" },
+            "source": "runner",
+            "registry": {
+                "agentId": "amp-acp",
+                "installedVersion": "0.13.0",
+                "distribution": "binary",
+                "sandbox": "auto"
+            }
+        }
+    });
+
+    TestServer::start(move |request| {
+        if request.path == "/api/acp-registry" {
+            Reply::Json(200, catalog.clone())
+        } else if request.path == "/api/providers/build/registry"
+            && request.json().get("approvalId").is_none()
+        {
+            Reply::Json(202, pending_reply.clone())
+        } else if request.path == "/api/providers/build/registry" {
+            Reply::Json(201, installed_reply.clone())
+        } else if request.path == "/api/providers/build/amp/update" {
+            Reply::Json(200, installed_reply.clone())
+        } else {
+            Reply::Json(404, json!({ "error": "not found" }))
+        }
+    })
+}
+
+#[test]
+fn registry_search_and_install_use_expected_routes() {
+    use emberhut_api::ids::ApprovalId;
+    use emberhut_api::providers::registry::{
+        AcpRegistryQuery, RegistryInstallRequest, RegistryInstallStatus, SandboxMode,
+    };
+
+    let server = registry_test_server();
+    let client = server.client(fresh("r1"));
+
+    let page = client
+        .acp_registry(&AcpRegistryQuery {
+            q: Some("amp acp".to_owned()),
+            device: Some("build".to_owned()),
+            limit: Some(10),
+            refresh: true,
+        })
+        .unwrap();
+    assert_eq!(page.total, 1);
+    assert_eq!(page.agents[0].id, "amp-acp");
+    assert_eq!(
+        server.requests_to("/api/acp-registry")[0].query,
+        "q=amp%20acp&device=build&limit=10&refresh=true"
+    );
+
+    let mut req = RegistryInstallRequest {
+        agent_id: "amp-acp".to_owned(),
+        version: "0.13.0".to_owned(),
+        label: Some("Amp".to_owned()),
+        id: None,
+        accent: None,
+        sandbox: Some(SandboxMode::Auto),
+        allow_unverified: false,
+        allow_package_managers: false,
+        approval_id: None,
+    };
+    let asked = client.install_registry_provider("build", &req).unwrap();
+    assert_eq!(asked.status, RegistryInstallStatus::ApprovalRequired);
+    assert_eq!(asked.approval.unwrap().id, ApprovalId::new(91));
+
+    req.approval_id = Some(ApprovalId::new(91));
+    let done = client.install_registry_provider("build", &req).unwrap();
+    assert_eq!(done.status, RegistryInstallStatus::Installed);
+    assert_eq!(done.instance.unwrap().id, "amp");
+}
+
+#[test]
+fn registry_update_and_path_checks_work() {
+    use emberhut_api::ids::ApprovalId;
+    use emberhut_api::providers::registry::{
+        RegistryInstallRequest, RegistryInstallStatus, RegistryUpdateRequest,
+    };
+
+    let server = registry_test_server();
+    let client = server.client(fresh("r1"));
+
+    let updated = client
+        .update_registry_provider(
+            "build",
+            "amp",
+            &RegistryUpdateRequest {
+                version: Some("0.13.1".to_owned()),
+                approval_id: Some(ApprovalId::new(92)),
+                ..RegistryUpdateRequest::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(updated.status, RegistryInstallStatus::Installed);
+
+    assert!(matches!(
+        client.install_registry_provider(
+            "../bad",
+            &RegistryInstallRequest {
+                agent_id: "amp-acp".to_owned(),
+                version: "0.13.0".to_owned(),
+                label: None,
+                id: None,
+                accent: None,
+                sandbox: None,
+                allow_unverified: false,
+                allow_package_managers: false,
+                approval_id: None,
+            },
+        ),
+        Err(Error::InvalidPath(_))
+    ));
+    assert!(matches!(
+        client.update_registry_provider("build", "../bad", &RegistryUpdateRequest::default()),
+        Err(Error::InvalidPath(_))
+    ));
+}

@@ -4782,6 +4782,374 @@
         ]
       }
     },
+    "/api/acp-registry": {
+      "get": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Searches compatible ACP Registry agents from the target runner or first reachable runner.",
+        "operationId": "acp_registry",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "path",
+            "description": "Optional search query (id, name, authors or description).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "device",
+            "in": "path",
+            "description": "Target runner name; left out uses the first reachable runner.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "Maximum agents to return (default 20, up to 512).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "path",
+            "description": "Bypass the 5-minute TTL and revalidate with `If-None-Match` against the upstream CDN.",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching host-compatible ACP Registry agents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcpRegistryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server device does not host ACP Registry searches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "No connected runner answered or invalid registry response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/providers/{device}/registry": {
+      "post": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Proof-gated install of a pinned ACP Registry agent on a runner: without `approvalId`, returns\n`202` with the owner-only `install_agent` request; with an approved `approvalId`, verifies and\nconsumes the approval once and returns `201` with the installed instance.",
+        "operationId": "install_registry",
+        "parameters": [
+          {
+            "name": "device",
+            "in": "path",
+            "description": "The runner to install the agent on",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryInstallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Agent verified and installed on the runner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryInstallReply"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Owner Proof approval required before install",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryInstallReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid install request, version mismatch, or policy opt-in missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Proof approval missing, unapproved, expired, tampered, or already used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Server device, or explicit instance id is already taken on that device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The runner didn't answer or failed to install the agent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/providers/{device}/{id}/update": {
+      "post": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Proof-gated explicit version update of an installed ACP Registry instance on a runner:\nwithout `approvalId`, returns `202` with the owner-only `install_agent` request; with an\napproved `approvalId`, verifies and consumes the approval once and returns `200`.",
+        "operationId": "update_registry",
+        "parameters": [
+          {
+            "name": "device",
+            "in": "path",
+            "description": "The runner the instance is on",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The instance's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Agent verified and updated on the runner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryInstallReply"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Owner Proof approval required before update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryInstallReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid update request, non-registry instance, version mismatch, or policy opt-in missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Proof approval missing, unapproved, expired, tampered, or already used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device, or no such instance on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The instance is one of the server's own, set in its configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The runner didn't answer or failed to update the agent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/agent/accounts": {
       "get": {
         "tags": [
@@ -16311,9 +16679,149 @@
           }
         }
       },
+      "AcpRegistryAgent": {
+        "type": "object",
+        "description": "One validated ACP Registry agent returned by `GET /api/acp-registry`.",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "distribution",
+          "integrity",
+          "artifact"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Registry id (`amp-acp`, `autohand`, …)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "version": {
+            "type": "string",
+            "description": "Latest catalog version."
+          },
+          "description": {
+            "type": "string",
+            "description": "Short summary."
+          },
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Publisher/author names."
+          },
+          "license": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "License identifier or name."
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HTTPS homepage."
+          },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HTTPS repository URL."
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Verified CDN icon URL (`cdn.agentclientprotocol.com`)."
+          },
+          "distribution": {
+            "$ref": "#/components/schemas/RegistryDistribution",
+            "description": "Selected host-compatible distribution (`binary` preferred)."
+          },
+          "integrity": {
+            "$ref": "#/components/schemas/RegistryIntegrity",
+            "description": "Integrity classification (`sha256`, `unverified`, or `package`)."
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Expected SHA-256 hex digest when `distribution == \"binary\"` carries one."
+          },
+          "artifact": {
+            "type": "string",
+            "description": "Archive URL or pinned package specifier shown in the Trust Sheet."
+          },
+          "envNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Environment variable names declared by the distribution."
+          }
+        }
+      },
+      "AcpRegistryPage": {
+        "type": "object",
+        "description": "Response of `GET /api/acp-registry`.",
+        "required": [
+          "agents",
+          "total"
+        ],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcpRegistryAgent"
+            },
+            "description": "Ranked host-compatible agents matching the query."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Total compatible agents before applying `limit`.",
+            "minimum": 0
+          },
+          "cachedAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When the catalog was last fetched or revalidated."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "True when the runner fell back to its cached copy after a network failure."
+          },
+          "sandboxAvailable": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SandboxMode",
+                "description": "OS sandbox available on the target runner (`bwrap` or `sandbox-exec`), if detected."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ActionKind": {
         "type": "string",
-        "description": "One of: post, send, merge, deploy, create, other, payment, credential, secret, account_security, as_owner. A newer server may send another word; clients keep it as it is.",
+        "description": "One of: post, send, merge, deploy, create, other, payment, credential, secret, account_security, as_owner, install_agent. A newer server may send another word; clients keep it as it is.",
         "examples": [
           "post",
           "send",
@@ -16325,7 +16833,8 @@
           "credential",
           "secret",
           "account_security",
-          "as_owner"
+          "as_owner",
+          "install_agent"
         ]
       },
       "ActivityStep": {
@@ -35138,10 +35647,12 @@
       },
       "ProviderDriver": {
         "type": "string",
-        "description": "One of: claude, acp, http. A newer server may send another word; clients keep it as it is.",
+        "description": "One of: claude, acp, codex, opencode, http. A newer server may send another word; clients keep it as it is.",
         "examples": [
           "claude",
           "acp",
+          "codex",
+          "opencode",
           "http"
         ]
       },
@@ -35363,6 +35874,17 @@
               "$ref": "#/components/schemas/AccessMode"
             },
             "description": "The access modes it may run with; left out: all of its driver's."
+          },
+          "registry": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderRegistryInfo",
+                "description": "ACP Registry provenance, pinned version, and update status, when installed from the\nregistry."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -35424,6 +35946,58 @@
               "null"
             ],
             "description": "Its colour, `#rrggbb`; an empty string clears it."
+          }
+        }
+      },
+      "ProviderRegistryInfo": {
+        "type": "object",
+        "description": "Pinned registry provenance and update availability carried on [`ProviderInstance`].",
+        "required": [
+          "agentId",
+          "installedVersion",
+          "distribution"
+        ],
+        "properties": {
+          "agentId": {
+            "type": "string",
+            "description": "Registry agent id."
+          },
+          "installedVersion": {
+            "type": "string",
+            "description": "Pinned version installed on the device."
+          },
+          "latestVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Latest version seen in the cached registry, when known."
+          },
+          "updateAvailable": {
+            "type": "boolean",
+            "description": "Whether `latest_version` differs from `installed_version`."
+          },
+          "distribution": {
+            "$ref": "#/components/schemas/RegistryDistribution",
+            "description": "Installed distribution kind."
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pinned SHA-256 digest, if verified."
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Verified CDN icon URL, if any."
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/SandboxMode",
+            "description": "Sandbox mode applied when spawning this instance."
           }
         }
       },
@@ -36029,6 +36603,179 @@
       "RefreshToken": {
         "type": "string",
         "description": "The token that renews the access token. It turns over on every use."
+      },
+      "RegistryDistribution": {
+        "type": "string",
+        "description": "One of: binary, npx, uvx. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "binary",
+          "npx",
+          "uvx"
+        ]
+      },
+      "RegistryInstallReply": {
+        "type": "object",
+        "description": "Response for `POST /api/providers/{device}/registry` and `POST /api/providers/{device}/{id}/update`.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/RegistryInstallStatus",
+            "description": "`approval_required` (202) or `installed` (201/200)."
+          },
+          "approval": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Approval",
+                "description": "Pending owner-only Proof approval when `status == \"approval_required\"`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "instance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderInstance",
+                "description": "Newly created or updated provider instance when `status == \"installed\"`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RegistryInstallRequest": {
+        "type": "object",
+        "description": "`POST /api/providers/{device}/registry`: request a Proof `install_agent` approval, or\ninstall once `approval_id` has been approved by the owner.",
+        "required": [
+          "agentId",
+          "version"
+        ],
+        "properties": {
+          "agentId": {
+            "type": "string",
+            "description": "Registry agent id to install."
+          },
+          "version": {
+            "type": "string",
+            "description": "Exact pinned version being approved and installed."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display label for the new provider instance (defaults to agent name)."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Explicit provider instance id; derived from label when omitted."
+          },
+          "accent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Accent colour `#rrggbb`."
+          },
+          "sandbox": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SandboxMode",
+                "description": "OS sandbox mode (`auto`, `bwrap`, `sandbox-exec`, or `off`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allowUnverified": {
+            "type": "boolean",
+            "description": "Explicit owner opt-in to install a binary that lacks a SHA-256 digest."
+          },
+          "allowPackageManagers": {
+            "type": "boolean",
+            "description": "Explicit owner opt-in to install an `npx` (`--ignore-scripts`) or `uvx` package."
+          },
+          "approvalId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalId",
+                "description": "Approved Proof `install_agent` request id; omit to create the approval request."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RegistryInstallStatus": {
+        "type": "string",
+        "description": "One of: approval_required, installed. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "approval_required",
+          "installed"
+        ]
+      },
+      "RegistryIntegrity": {
+        "type": "string",
+        "description": "One of: sha256, unverified, package. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "sha256",
+          "unverified",
+          "package"
+        ]
+      },
+      "RegistryUpdateRequest": {
+        "type": "object",
+        "description": "`POST /api/providers/{device}/{id}/update`: Proof-gated explicit version bump for an\ninstalled registry agent.",
+        "properties": {
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Target version to pin; when omitted uses the latest version from the registry."
+          },
+          "allowUnverified": {
+            "type": "boolean",
+            "description": "Explicit opt-in if the new binary has no SHA-256 digest."
+          },
+          "allowPackageManagers": {
+            "type": "boolean",
+            "description": "Explicit opt-in for `npx`/`uvx` distributions."
+          },
+          "sandbox": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SandboxMode",
+                "description": "Updated OS sandbox mode, if changed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approvalId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalId",
+                "description": "Approved Proof `install_agent` request id; omit to create the approval request."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "RemoveAccountReply": {
         "type": "object",
@@ -38030,6 +38777,16 @@
             "description": "The runners."
           }
         }
+      },
+      "SandboxMode": {
+        "type": "string",
+        "description": "One of: off, auto, bwrap, sandbox-exec. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "off",
+          "auto",
+          "bwrap",
+          "sandbox-exec"
+        ]
       },
       "Saved": {
         "type": "object",

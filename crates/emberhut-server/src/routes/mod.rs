@@ -244,6 +244,9 @@ fn api() -> OpenApiRouter<AppState> {
             providers::write,
             providers::remove
         ))
+        .routes(routes!(providers::acp_registry))
+        .routes(routes!(providers::install_registry))
+        .routes(routes!(providers::update_registry))
         .routes(routes!(agent_accounts::accounts))
         .routes(routes!(agent_permissions::status, agent_permissions::save))
         .routes(routes!(waitlist::lists))

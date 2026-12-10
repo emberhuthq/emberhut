@@ -5,6 +5,10 @@
 use emberhut_api::ids::RoomId;
 use emberhut_api::paths;
 use emberhut_api::providers::picker::{PickerChange, PickerPage};
+use emberhut_api::providers::registry::{
+    AcpRegistryPage, AcpRegistryQuery, RegistryInstallReply, RegistryInstallRequest,
+    RegistryUpdateRequest,
+};
 use emberhut_api::providers::{
     ProviderCreate, ProviderInstance, ProviderPatch, ProviderWrite, ProvidersPage,
 };
@@ -110,17 +114,113 @@ impl Client {
     pub fn change_picker(&self, room: RoomId, change: &PickerChange) -> Result<PickerPage, Error> {
         exchange::json(self.put(&paths::room_picker(room), change)?)
     }
+
+    /// Searches compatible ACP Registry agents (`GET /api/acp-registry`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 400 for invalid query parameters, 404 for an unknown `device`, 409 for
+    /// `server`, 502 when no runner answered cleanly; [`Error::SignInRequired`], the transport's
+    /// and decoding errors.
+    pub fn acp_registry(&self, query: &AcpRegistryQuery) -> Result<AcpRegistryPage, Error> {
+        exchange::json(self.get(paths::ACP_REGISTRY, &acp_registry_query(query))?)
+    }
+
+    /// Starts or completes a Proof-gated install of an ACP Registry agent on `device`
+    /// (`POST /api/providers/{device}/registry`): returns `status == "approval_required"` (`202`)
+    /// without `approval_id`, or `status == "installed"` (`201`) once approved.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidPath`] for a device name a runner cannot have (never sent);
+    /// [`Error::Status`] 400 for invalid request or policy violation, 403 for a missing,
+    /// unapproved, tampered, or reused `approval_id`, 404 for no such device, 409 for `server` or
+    /// an existing explicit `id`, 502 when the runner fails; [`Error::SignInRequired`], the
+    /// transport's and decoding errors.
+    pub fn install_registry_provider(
+        &self,
+        device: &str,
+        request: &RegistryInstallRequest,
+    ) -> Result<RegistryInstallReply, Error> {
+        if !is_runner_name(device) {
+            return Err(Error::InvalidPath(paths::provider_registry_install(device)));
+        }
+        exchange::json(self.post(&paths::provider_registry_install(device), request)?)
+    }
+
+    /// Starts or completes a Proof-gated version update of an installed ACP Registry instance
+    /// `id` on `device` (`POST /api/providers/{device}/{id}/update`): returns `202` without
+    /// `approval_id`, or `200` once approved.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidPath`] for a device or id no instance can have (never sent); as
+    /// [`Client::install_registry_provider`].
+    pub fn update_registry_provider(
+        &self,
+        device: &str,
+        id: &str,
+        request: &RegistryUpdateRequest,
+    ) -> Result<RegistryInstallReply, Error> {
+        check_runner_device_and_id(device, id, || paths::provider_registry_update(device, id))?;
+        exchange::json(self.post(&paths::provider_registry_update(device, id), request)?)
+    }
 }
 
-/// The path of the instance `id` on `device`, when both are ones an instance can have.
-fn provider_path(device: &str, id: &str) -> Result<String, Error> {
-    let path = paths::provider(device, id);
+/// Validates a runner device name and instance id before sending a request.
+fn check_runner_device_and_id(
+    device: &str,
+    id: &str,
+    path_on_error: impl FnOnce() -> String,
+) -> Result<(), Error> {
     let id_fits = (1..=64).contains(&id.len())
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
     if !is_runner_name(device) || !id_fits {
-        return Err(Error::InvalidPath(path));
+        return Err(Error::InvalidPath(path_on_error()));
     }
+    Ok(())
+}
+
+/// The path of the instance `id` on `device`, when both are ones an instance can have.
+fn provider_path(device: &str, id: &str) -> Result<String, Error> {
+    let path = paths::provider(device, id);
+    check_runner_device_and_id(device, id, || path.clone())?;
     Ok(path)
+}
+
+/// Query string (without `?`) for [`AcpRegistryQuery`].
+fn acp_registry_query(query: &AcpRegistryQuery) -> String {
+    let mut out = String::new();
+    let mut append = |key: &str, value: &str| {
+        const HEX: &[u8; 16] = b"0123456789ABCDEF";
+        if !out.is_empty() {
+            out.push('&');
+        }
+        out.push_str(key);
+        out.push('=');
+        for byte in value.as_bytes() {
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+                out.push(char::from(*byte));
+            } else {
+                out.push('%');
+                out.push(char::from(HEX[usize::from(byte >> 4)]));
+                out.push(char::from(HEX[usize::from(byte & 0x0F)]));
+            }
+        }
+    };
+    if let Some(q) = query.q.as_deref() {
+        append("q", q);
+    }
+    if let Some(device) = query.device.as_deref() {
+        append("device", device);
+    }
+    if let Some(limit) = query.limit {
+        append("limit", &limit.to_string());
+    }
+    if query.refresh {
+        append("refresh", "true");
+    }
+    out
 }

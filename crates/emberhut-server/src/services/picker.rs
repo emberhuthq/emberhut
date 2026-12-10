@@ -111,8 +111,8 @@ pub async fn room_runtime(
     if model != Some(pick.applied.as_str()) {
         return Ok(RoomRuntime::default());
     }
-    let effort = DriverKind::from(pick.driver.as_str())
-        .is_account()
+    let driver = DriverKind::from(pick.driver.as_str());
+    let effort = has_reasoning_effort(&driver)
         .then(|| {
             pick.options
                 .iter()
@@ -312,12 +312,12 @@ impl PickerService {
                 models::acp_model_at(&model.id, effort, &offer.ids),
                 None,
             ),
-            DriverKind::Claude | DriverKind::Http => (
+            DriverKind::Claude | DriverKind::Http | DriverKind::Codex | DriverKind::OpenCode => (
                 Provider::Claude,
                 model.id.clone(),
                 Some(offer.instance.id.clone()),
             ),
-            DriverKind::Codex | DriverKind::OpenCode | DriverKind::Other(_) => {
+            DriverKind::Other(_) => {
                 return Err(PickerError::Invalid(format!(
                     "{} can't run a room yet.",
                     offer.instance.label
@@ -465,7 +465,13 @@ impl PickerService {
                     .map(|(at, (id, levels))| models::describe(&driver, id, levels, at == 0))
                     .collect()
             }
-            DriverKind::Codex | DriverKind::OpenCode | DriverKind::Other(_) => Vec::new(),
+            DriverKind::Codex => {
+                configured_or_default_models(&instance, &driver, CODEX_DEFAULT_MODELS)
+            }
+            DriverKind::OpenCode => {
+                configured_or_default_models(&instance, &driver, OPENCODE_DEFAULT_MODELS)
+            }
+            DriverKind::Other(_) => Vec::new(),
         };
         let driver_modes: Vec<RuntimeMode> =
             descriptor(&driver).map_or_else(Vec::new, |d| d.modes.to_vec());
@@ -577,14 +583,22 @@ fn from_choice<'a>(
                 })
             }),
         Provider::Claude => {
-            let accounts = || offers.iter().filter(|o| o.driver.is_account());
+            let selectable = |o: &&Offer| {
+                o.driver.is_account()
+                    || matches!(o.driver, DriverKind::Codex | DriverKind::OpenCode)
+            };
             let on = |o: &'a Offer| o.model(&choice.model).map(|m| (o, m, Vec::new()));
             choice
                 .account
                 .as_deref()
-                .and_then(|id| accounts().find(|o| o.instance.id == id))
+                .and_then(|id| {
+                    offers
+                        .iter()
+                        .filter(selectable)
+                        .find(|o| o.instance.id == id)
+                })
                 .and_then(on)
-                .or_else(|| accounts().find_map(on))
+                .or_else(|| offers.iter().filter(selectable).find_map(on))
         }
     }
 }
@@ -673,11 +687,71 @@ fn option_to_wire(option: &OptionDescriptor) -> ModelOptionSpec {
     }
 }
 
+/// Default model ids offered for `codex` instances when `config.models` is empty.
+const CODEX_DEFAULT_MODELS: &[&str] = &["gpt-5.4", "gpt-5.4-mini", "o3"];
+
+/// Default model id offered for `opencode` instances when `config.models` is empty.
+const OPENCODE_DEFAULT_MODELS: &[&str] = &["opencode/default"];
+
+/// Whether `driver` exposes the [`models::REASONING`] effort option in room runtimes.
+fn has_reasoning_effort(driver: &DriverKind) -> bool {
+    driver.is_account() || *driver == DriverKind::Codex
+}
+
+/// Builds model descriptors from `instance.config["models"]`, falling back to `defaults` if
+/// empty.
+fn configured_or_default_models(
+    instance: &ProviderInstance,
+    driver: &DriverKind,
+    defaults: &[&str],
+) -> Vec<ModelDescriptor> {
+    let mut ids: Vec<String> = Vec::new();
+    if let Some(ConfigValue::List(listed)) = instance.config.get("models") {
+        for id in listed {
+            let trimmed = id.trim();
+            if !trimmed.is_empty() && !ids.iter().any(|existing| existing == trimmed) {
+                ids.push(trimmed.to_owned());
+            }
+        }
+    }
+    if ids.is_empty() {
+        ids.extend(defaults.iter().map(|&id| id.to_owned()));
+    }
+    ids.iter()
+        .enumerate()
+        .map(|(at, id)| models::describe(driver, id, &[], at == 0))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use emberhut_api::providers::ProviderDriver;
+    use std::collections::BTreeMap;
+
+    use emberhut_api::providers::{ProviderDriver, ProviderHealth};
 
     use super::*;
+
+    fn provider_instance(id: &str, driver: &DriverKind) -> ProviderInstance {
+        ProviderInstance {
+            id: id.to_owned(),
+            driver: ProviderDriver::from(driver.as_str()),
+            device: "pc".to_owned(),
+            label: id.to_owned(),
+            initials: "DV".to_owned(),
+            accent: None,
+            enabled: true,
+            order: None,
+            groups: Vec::new(),
+            groups_only: false,
+            health: ProviderHealth::default(),
+            source: ProviderSource::Runner,
+            config: BTreeMap::new(),
+            secrets: BTreeMap::new(),
+            env: Vec::new(),
+            modes: Vec::new(),
+            registry: None,
+        }
+    }
 
     fn offer(
         driver: DriverKind,
@@ -804,5 +878,71 @@ mod tests {
         assert_eq!(wire["options"][0]["role"], "reasoning");
         assert_eq!(wire["options"][0]["default"], "high");
         assert_eq!(wire["options"][0]["choices"].as_array().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn codex_and_opencode_models_fall_back_and_resolve_choices() {
+        let codex_instance = provider_instance("codex-work", &DriverKind::Codex);
+        let codex_models =
+            configured_or_default_models(&codex_instance, &DriverKind::Codex, CODEX_DEFAULT_MODELS);
+        let codex_ids: Vec<&str> = codex_models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(codex_ids, ["gpt-5.4", "gpt-5.4-mini", "o3"]);
+        assert!(codex_models[0].is_default);
+        assert!(
+            codex_models[0].options.iter().any(
+                |o| matches!(o, OptionDescriptor::Select { id, .. } if id == models::REASONING)
+            )
+        );
+
+        let mut custom_opencode = provider_instance("opencode-local", &DriverKind::OpenCode);
+        let default_opencode = configured_or_default_models(
+            &custom_opencode,
+            &DriverKind::OpenCode,
+            OPENCODE_DEFAULT_MODELS,
+        );
+        assert_eq!(default_opencode.len(), 1);
+        assert_eq!(default_opencode[0].id, "opencode/default");
+
+        custom_opencode.config.insert(
+            "models".to_owned(),
+            ConfigValue::List(vec!["anthropic/claude-sonnet-4".to_owned()]),
+        );
+        let custom_models = configured_or_default_models(
+            &custom_opencode,
+            &DriverKind::OpenCode,
+            OPENCODE_DEFAULT_MODELS,
+        );
+        assert_eq!(custom_models.len(), 1);
+        assert_eq!(custom_models[0].id, "anthropic/claude-sonnet-4");
+
+        let mut codex_offer = offer(DriverKind::Codex, codex_models, &[]);
+        codex_offer.instance.id = "codex-work".to_owned();
+        let mut opencode_offer = offer(DriverKind::OpenCode, custom_models, &[]);
+        opencode_offer.instance.id = "opencode-local".to_owned();
+        let offers = [codex_offer, opencode_offer];
+
+        let (resolved_codex, codex_model, _) = from_choice(
+            &ModelChoice {
+                provider: Provider::Claude,
+                model: "gpt-5.4".to_owned(),
+                account: Some("codex-work".to_owned()),
+            },
+            &offers,
+        )
+        .unwrap();
+        assert_eq!(resolved_codex.instance.id, "codex-work");
+        assert_eq!(codex_model.id, "gpt-5.4");
+
+        let (resolved_oc, oc_model, _) = from_choice(
+            &ModelChoice {
+                provider: Provider::Claude,
+                model: "anthropic/claude-sonnet-4".to_owned(),
+                account: Some("opencode-local".to_owned()),
+            },
+            &offers,
+        )
+        .unwrap();
+        assert_eq!(resolved_oc.instance.id, "opencode-local");
+        assert_eq!(oc_model.id, "anthropic/claude-sonnet-4");
     }
 }

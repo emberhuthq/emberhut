@@ -6,14 +6,19 @@
 //! and is never answered with.
 
 use axum::Json;
-use axum::extract::rejection::PathRejection;
-use axum::extract::{Path, State};
+use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use emberhut_api::error::ErrorBody;
+use emberhut_api::providers::registry::{
+    AcpRegistryPage, AcpRegistryQuery, RegistryInstallReply, RegistryInstallRequest,
+    RegistryInstallStatus, RegistryUpdateRequest,
+};
 use emberhut_api::providers::{
     ProviderCreate, ProviderInstance, ProviderPatch, ProviderWrite, ProvidersPage,
 };
+use garde::Validate as _;
 
 use crate::app::AppState;
 use crate::error::ApiError;
@@ -252,10 +257,201 @@ pub(super) async fn remove(
     }
 }
 
+/// Searches compatible ACP Registry agents from the target runner or first reachable runner.
+#[utoipa::path(
+    get,
+    path = "/api/acp-registry",
+    tag = "providers",
+    security(("bearer" = [])),
+    params(AcpRegistryQuery),
+    responses(
+        (status = 200, description = "Matching host-compatible ACP Registry agents", body = AcpRegistryPage),
+        (status = 400, description = "Invalid query parameters", body = ErrorBody),
+        (status = 401, description = "No signed-in device (in either auth mode)", body = ErrorBody),
+        (status = 404, description = "No such device", body = ErrorBody),
+        (
+            status = 409,
+            description = "The server device does not host ACP Registry searches",
+            body = ErrorBody
+        ),
+        (
+            status = 502,
+            description = "No connected runner answered or invalid registry response",
+            body = ErrorBody
+        ),
+    )
+)]
+pub(super) async fn acp_registry(
+    State(app): State<AppState>,
+    device: Result<SignedIn, ApiError>,
+    query: Result<Query<AcpRegistryQuery>, QueryRejection>,
+) -> Response {
+    if let Err(error) = SignedIn::acting(device) {
+        return error.into_response();
+    }
+    let Ok(Query(query)) = query else {
+        return refusal(
+            StatusCode::BAD_REQUEST,
+            "Invalid ACP registry query parameters.",
+        );
+    };
+    if let Err(report) = query.validate() {
+        return Invalid::Rules(report).into_response();
+    }
+    match app.providers().acp_registry(&query).await {
+        Ok(page) => Json(page).into_response(),
+        Err(error) => failure(&error),
+    }
+}
+
+/// Proof-gated install of a pinned ACP Registry agent on a runner: without `approvalId`, returns
+/// `202` with the owner-only `install_agent` request; with an approved `approvalId`, verifies and
+/// consumes the approval once and returns `201` with the installed instance.
+#[utoipa::path(
+    post,
+    path = "/api/providers/{device}/registry",
+    tag = "providers",
+    security(("bearer" = [])),
+    params(
+        ("device" = String, Path, description = "The runner to install the agent on"),
+    ),
+    request_body = RegistryInstallRequest,
+    responses(
+        (status = 201, description = "Agent verified and installed on the runner", body = RegistryInstallReply),
+        (status = 202, description = "Owner Proof approval required before install", body = RegistryInstallReply),
+        (
+            status = 400,
+            description = "Invalid install request, version mismatch, or policy opt-in missing",
+            body = ErrorBody
+        ),
+        (status = 401, description = "No signed-in device (in either auth mode)", body = ErrorBody),
+        (
+            status = 403,
+            description = "Proof approval missing, unapproved, expired, tampered, or already used",
+            body = ErrorBody
+        ),
+        (status = 404, description = "No such device", body = ErrorBody),
+        (
+            status = 409,
+            description = "Server device, or explicit instance id is already taken on that device",
+            body = ErrorBody
+        ),
+        (
+            status = 502,
+            description = "The runner didn't answer or failed to install the agent",
+            body = ErrorBody
+        ),
+    )
+)]
+pub(super) async fn install_registry(
+    State(app): State<AppState>,
+    device: Result<SignedIn, ApiError>,
+    target: Result<Path<String>, PathRejection>,
+    body: Result<Valid<RegistryInstallRequest>, Invalid>,
+) -> Response {
+    if let Err(error) = SignedIn::acting(device) {
+        return error.into_response();
+    }
+    let Ok(Path(machine)) = target else {
+        return refusal(StatusCode::NOT_FOUND, "No such route.");
+    };
+    let req = match body {
+        Ok(Valid(req)) => req,
+        Err(error) => return error.into_response(),
+    };
+    match app
+        .providers()
+        .install_registry_provider(app.approvals(), &machine, &req)
+        .await
+    {
+        Ok(reply) => {
+            let status = match reply.status {
+                RegistryInstallStatus::ApprovalRequired => StatusCode::ACCEPTED,
+                _ => StatusCode::CREATED,
+            };
+            (status, Json(reply)).into_response()
+        }
+        Err(error) => failure(&error),
+    }
+}
+
+/// Proof-gated explicit version update of an installed ACP Registry instance on a runner:
+/// without `approvalId`, returns `202` with the owner-only `install_agent` request; with an
+/// approved `approvalId`, verifies and consumes the approval once and returns `200`.
+#[utoipa::path(
+    post,
+    path = "/api/providers/{device}/{id}/update",
+    tag = "providers",
+    security(("bearer" = [])),
+    params(
+        ("device" = String, Path, description = "The runner the instance is on"),
+        ("id" = String, Path, description = "The instance's id"),
+    ),
+    request_body = RegistryUpdateRequest,
+    responses(
+        (status = 200, description = "Agent verified and updated on the runner", body = RegistryInstallReply),
+        (status = 202, description = "Owner Proof approval required before update", body = RegistryInstallReply),
+        (
+            status = 400,
+            description = "Invalid update request, non-registry instance, version mismatch, or policy opt-in missing",
+            body = ErrorBody
+        ),
+        (status = 401, description = "No signed-in device (in either auth mode)", body = ErrorBody),
+        (
+            status = 403,
+            description = "Proof approval missing, unapproved, expired, tampered, or already used",
+            body = ErrorBody
+        ),
+        (status = 404, description = "No such device, or no such instance on it", body = ErrorBody),
+        (
+            status = 409,
+            description = "The instance is one of the server's own, set in its configuration",
+            body = ErrorBody
+        ),
+        (
+            status = 502,
+            description = "The runner didn't answer or failed to update the agent",
+            body = ErrorBody
+        ),
+    )
+)]
+pub(super) async fn update_registry(
+    State(app): State<AppState>,
+    device: Result<SignedIn, ApiError>,
+    target: Result<Path<(String, String)>, PathRejection>,
+    body: Result<Valid<RegistryUpdateRequest>, Invalid>,
+) -> Response {
+    if let Err(error) = SignedIn::acting(device) {
+        return error.into_response();
+    }
+    let Ok(Path((machine, id))) = target else {
+        return refusal(StatusCode::NOT_FOUND, "No such route.");
+    };
+    let req = match body {
+        Ok(Valid(req)) => req,
+        Err(error) => return error.into_response(),
+    };
+    match app
+        .providers()
+        .update_registry_provider(app.approvals(), &machine, &id, &req)
+        .await
+    {
+        Ok(reply) => {
+            let status = match reply.status {
+                RegistryInstallStatus::ApprovalRequired => StatusCode::ACCEPTED,
+                _ => StatusCode::OK,
+            };
+            (status, Json(reply)).into_response()
+        }
+        Err(error) => failure(&error),
+    }
+}
+
 /// A change's refusal, with its status.
 fn failure(error: &ProviderChangeError) -> Response {
     let status = match error {
         ProviderChangeError::Invalid(_) => StatusCode::BAD_REQUEST,
+        ProviderChangeError::Forbidden(_) => StatusCode::FORBIDDEN,
         ProviderChangeError::UnknownDevice(_) | ProviderChangeError::UnknownInstance { .. } => {
             StatusCode::NOT_FOUND
         }

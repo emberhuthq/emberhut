@@ -288,8 +288,8 @@ configured, `accounts` is empty and `moves` is `false`.
 ## Providers
 
 A provider instance is one configured agent runtime on one device: a Claude login in its
-folder, the ACP agent, an API key. Its `id` is stable and is how sessions and the apps name it;
-`driver` (`claude`, `acp`, `http`, or a word a client keeps as sent) says what kind it is. Each
+folder, Codex CLI, OpenCode, an ACP agent, or an HTTP API endpoint. Its `id` is stable and is how sessions and the apps name it;
+`driver` (`claude`, `codex`, `opencode`, `acp`, `http`, or a word a client keeps as sent) says what kind it is. Each
 runner keeps its instances in its own `providers.json` and reports them with their health.
 
 ### GET /api/providers
@@ -360,13 +360,40 @@ one stored. A `PATCH` body is a write too. Answers the instance; the statuses ar
 Removes an instance and its secrets from its runner (its agent folder stays). 204; 404 for an
 unknown device or instance, 409 for the server's own, 502 when the runner can't be reached.
 
+### GET /api/acp-registry
+
+Searches the host-compatible ACP Registry catalog on a signed-in device (`AcpRegistryPage`),
+querying `device` if named or the first healthy connected runner (`q`, `device`, `limit`, `refresh`).
+400 for invalid query parameters, 404 for an unknown `device`, 409 for `server`, 502 if no runner
+answered cleanly.
+
+### POST /api/providers/{device}/registry
+
+Proof-gated (`install_agent`, owner-only) installation of a pinned ACP Registry agent on `device`
+(`RegistryInstallRequest` → `RegistryInstallReply`). Enforces version matching, `allowUnverified`
+opt-in when a binary lacks a SHA-256 digest, and `allowPackageManagers` opt-in for `npx`/`uvx`
+before Proof. Returns `202` with `status: "approval_required"` and a pending `approval` when
+`approvalId` is omitted; verifies and consumes the owner-approved request once and returns `201`
+with `status: "installed"` and the new `instance` once installed. 400 for invalid input or missing
+policy opt-ins, 403 for unapproved, expired, tampered, or reused `approvalId`, 404 for unknown
+`device`, 409 for `server` or a taken explicit `id`, 502 on runner failure.
+
+### POST /api/providers/{device}/{id}/update
+
+Proof-gated (`install_agent`, owner-only) version bump for an installed ACP Registry instance `id`
+on `device` (`RegistryUpdateRequest` → `RegistryInstallReply`, defaulting to the registry's latest
+version when `version` is omitted). Returns `202` without `approvalId`, or verifies and consumes
+the approval once and returns `200` after updating on the runner. Same refusal statuses as install,
+plus 400 when `id` is not a registry instance and 404 when `id` is missing on `device`.
+
 ### GET /api/rooms/{id}/picker
 
 The composer's model picker for a room (`PickerPage`), on a signed-in device: every enabled
 instance (the server's, then each runner's) with its `models` (a Claude Code instance offers the
-server's Claude model catalog; an ACP instance the models it lists and its agent reported, each
-level folded into its model), each model's `options` (`effort`: "Effort" low…max for Claude,
-"Thinking level" for an ACP agent that reports levels), the access `modes` with whether each can
+server's Claude model catalog; `codex` and `opencode` instances offer `config.models` or their
+driver defaults; an ACP instance offers the models it lists and its agent reported, each level
+folded into its model), each model's `options` (`effort`: "Effort" low…max for Claude, low…xhigh
+for Codex, "Thinking level" for an ACP agent that reports levels), the access `modes` with whether each can
 be picked and why not; the owner's `favorites`; the room's `selection`; and the `ceiling`, the
 most a room may run with.
 

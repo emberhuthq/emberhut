@@ -801,6 +801,7 @@ pub(crate) async fn the_fixed_core_is_the_owners_whatever_a_policy_says() {
         "secret",
         "account_security",
         "as_owner",
+        "install_agent",
     ] {
         let refused = app
             .call(
