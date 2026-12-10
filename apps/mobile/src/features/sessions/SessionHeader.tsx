@@ -3,7 +3,9 @@ import { Pressable, StyleSheet, View } from "react-native";
 import type { SessionHead } from "@/api";
 import { openRoom, openTask, resolveThreadRoom } from "@/navigation/openTask";
 import { prefsStore } from "@/services";
-import { useEmberhutState } from "@/state/queries";
+import { modelNames, reasoningChoices } from "@/features/ember/picker";
+import { useEmberhutState, usePicker } from "@/state/queries";
+import { usePrefs } from "@/state/hooks";
 import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
 import { Elapsed } from "./Elapsed";
@@ -46,10 +48,20 @@ export function SessionHeader({
   const { colors, radius, spacing } = useTheme();
   const navigation = useNavigation();
   const state = useEmberhutState();
+  // Names come from the open room's picker: the app keeps no model or effort list of its own.
+  const room = usePrefs((s) => s.room);
+  const picker = usePicker(room, direct);
   const where = [head?.place, head?.accountName ?? head?.account, head?.cwd ? shortPath(head.cwd) : null, head?.branch]
     .filter(Boolean)
     .join(" · ");
-  const model = direct ? [modelName(head?.model), head?.effort ? effortName(head.effort) : null].filter(Boolean).join(" · ") : "";
+  const model = direct
+    ? [
+        modelName(head?.model, modelNames(picker.data)),
+        head?.effort ? effortName(head.effort, reasoningChoices(picker.data, head.model)) : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
   return (
     <View style={{ gap: spacing.xs + 2, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface }}>
       <Text variant="headline">{shortTitle(title)}</Text>

@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 import type { ProviderInstance, ProviderPatch } from "@/api";
 import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
-import { usePatchProvider, useProviders } from "@/state/queries";
+import { usePatchProvider, useProviders, useRemoveProvider } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, EmptyState, ErrorState, Icon, ListRow, Loading, Screen, Section, Text, TextField, Toggle, usePullRefresh } from "@/ui";
 import { accentSwatches, badgeInk, sameAccent } from "./badge";
 import { instanceById } from "./catalog";
+import { editable, rowsOf, secretLine, textOf, visibleFields } from "./form";
 import { authLook, checkedLine, deviceLabel, driverLabel, failoverPlace, ordinal, readError, refusedLine, validLabel } from "./list";
 import { ProviderBadge } from "./ProviderBadge";
 import { useNow } from "./useNow";
@@ -16,11 +17,12 @@ import { useNow } from "./useNow";
  * One provider instance: its badge and name, which can be changed (label, accent), its switch, and what it is: id,
  * driver, device, where its record is kept, its groups and place in the failover order, and its health.
  */
-export function ProviderDetailScreen({ route }: RootScreenProps<"ProviderDetail">) {
+export function ProviderDetailScreen({ navigation, route }: RootScreenProps<"ProviderDetail">) {
   const { spacing } = useTheme();
   const { device, id } = route.params;
   const providers = useProviders();
   const patch = usePatchProvider();
+  const remove = useRemoveProvider();
   const pull = usePullRefresh(providers.refetch);
   const now = useNow();
   const [draft, setDraft] = useState<string | null>(null);
@@ -46,6 +48,22 @@ export function ProviderDetailScreen({ route }: RootScreenProps<"ProviderDetail"
   const place = failoverPlace(page, instance);
   const auth = authLook(instance);
   const health = instance.health;
+  const canEdit = editable(instance);
+  const descriptor = page.descriptors.find((d) => d.driver === instance.driver);
+  const shownFields = descriptor ? visibleFields(descriptor, instance.config ?? {}) : [];
+  const confirmRemove = () =>
+    Alert.alert(
+      `Remove ${instance.label}?`,
+      `It comes off ${deviceLabel(instance.device)}, with the secrets stored for it. Nothing is picked or fails over to it after.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Remove",
+          style: "destructive",
+          onPress: () => remove.mutate({ device, id }, { onSuccess: () => navigation.goBack() }),
+        },
+      ],
+    );
   return (
     <Screen scroll {...pull}>
       <View style={{ gap: spacing.lg }}>
@@ -104,6 +122,54 @@ export function ProviderDetailScreen({ route }: RootScreenProps<"ProviderDetail"
         {refused ? (
           <Text variant="footnote" tone="danger" style={{ paddingHorizontal: spacing.xs }} accessibilityLiveRegion="polite">
             {refused}
+          </Text>
+        ) : null}
+
+        {shownFields.length + (instance.env ?? []).length > 0 ? (
+          <Section
+            title="Configuration"
+            footer={
+              canEdit
+                ? "Secrets are stored on the device only: only whether one is set shows here."
+                : "The server keeps this one: it is read-only here."
+            }
+          >
+            {[
+              ...shownFields.map((f) => (
+                <Fact
+                  key={`field-${f.key}`}
+                  label={f.title}
+                  value={
+                    f.control === "secret"
+                      ? secretLine(instance.secrets?.[f.key])
+                      : f.control === "args" || f.control === "list"
+                        ? rowsOf(instance.config?.[f.key]).join(" ") || "None"
+                        : textOf(instance.config?.[f.key]) || "Not set"
+                  }
+                />
+              )),
+              ...(instance.env ?? []).map((e) => (
+                <Fact key={`env-${e.name}`} label={e.name} value={e.sensitive ? secretLine(e.secret) : (e.value ?? "")} />
+              )),
+            ]}
+          </Section>
+        ) : null}
+
+        {canEdit ? (
+          <Section key="actions">
+            <ListRow
+              key="edit"
+              icon="create-outline"
+              title="Edit configuration"
+              subtitle="Its label, colour, fields, secrets and environment"
+              onPress={() => navigation.navigate("EditProvider", { device, id, label: instance.label })}
+            />
+            <ListRow key="remove" icon="trash-outline" title="Remove provider" destructive opens={false} onPress={confirmRemove} />
+          </Section>
+        ) : null}
+        {remove.isError ? (
+          <Text variant="footnote" tone="danger" style={{ paddingHorizontal: spacing.xs }} accessibilityLiveRegion="polite">
+            {`Not removed: ${remove.error.message}`}
           </Text>
         ) : null}
 

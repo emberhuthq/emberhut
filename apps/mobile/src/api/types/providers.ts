@@ -1,7 +1,8 @@
 /**
- * Provider instances (`GET /api/providers`, `PATCH /api/providers/{device}/{id}`): every configured agent runtime on every
- * device (a Claude login, the ACP agent, an API key), with its health. An instance's `id` is stable: it is how sessions
- * and the apps name it, and a Claude account's id is its instance's. Never a key, a folder or a token.
+ * Provider instances (`GET /api/providers`, `POST`/`PATCH`/`PUT`/`DELETE /api/providers/{device}/{id}`): every configured
+ * agent runtime on every device (a Claude login, the ACP agent, an API key), with its health. An instance's `id` is
+ * stable: it is how sessions and the apps name it, and a Claude account's id is its instance's. Never a key or a token:
+ * a secret comes back only as set or not, with a masked hint.
  */
 
 import type { Instant } from "./common";
@@ -14,6 +15,66 @@ export type ProviderAuth = "authenticated" | "unauthenticated" | "unknown" | (st
 
 /** Where an instance's record is kept: a runner's providers file, or the server's own agent accounts. */
 export type ProviderSource = "runner" | "server" | (string & {});
+
+/** How much an agent may do without asking, least first; the server clamps every mode it is sent. */
+export type AccessMode = "supervised" | "auto-edits" | "auto" | "full" | (string & {});
+
+/** How a config field is entered: a line, a program or folder, literal arguments or words one per row, a write-only
+ * secret, or one of `options`. */
+export type FieldControl = "text" | "path" | "args" | "list" | "secret" | "select" | (string & {});
+
+/** Where a config field lives: on the device that runs the instance, or wherever it runs. */
+export type FieldScope = "device" | "shared" | (string & {});
+
+/** One choice of a select field or a model option. */
+export interface Choice {
+  value: string;
+  label: string;
+}
+
+/** A field shown only while another field has one of some values. */
+export interface VisibleWhen {
+  key: string;
+  anyOf: string[];
+}
+
+/** One field of a driver's configuration: the apps render their forms from these alone. */
+export interface ProviderField {
+  /** Its key in an instance's `config` (or `secrets`, for a secret). */
+  key: string;
+  title: string;
+  /** A sentence on what it does. */
+  help: string;
+  placeholder?: string;
+  control: FieldControl;
+  /** A select's choices. */
+  options?: Choice[];
+  scope: FieldScope;
+  required: boolean;
+  /** Shown only while `config[key]` is one of `anyOf`; always, when left out. */
+  visibleWhen?: VisibleWhen;
+}
+
+/** A config field's value: a line of text, or a list of words (`args` and `list` controls). */
+export type ConfigValue = string | string[];
+
+/** What the apps see of a secret: never its value. */
+export interface SecretState {
+  set: boolean;
+  /** A masked hint (`sk-a••••`, or `••••` for a short one). */
+  hint?: string;
+}
+
+/** One of an instance's environment variables, as the apps see it. */
+export interface EnvView {
+  name: string;
+  /** Whether its value is in the device's secret store (and so never shown). */
+  sensitive: boolean;
+  /** Its value, when it isn't sensitive. */
+  value?: string;
+  /** A sensitive one's state. */
+  secret?: SecretState;
+}
 
 /** What a device last found out about an instance's runtime. */
 export interface ProviderHealth {
@@ -51,6 +112,14 @@ export interface ProviderInstance {
   groupsOnly?: boolean;
   health: ProviderHealth;
   source: ProviderSource;
+  /** Its configuration by field key; never a secret. */
+  config?: Record<string, ConfigValue>;
+  /** Its secret fields' states, by field key. */
+  secrets?: Record<string, SecretState>;
+  /** Its environment variables. */
+  env?: EnvView[];
+  /** The access modes it allows; none: every mode its driver has. */
+  modes?: AccessMode[];
 }
 
 /** What a driver is, for the apps to render. */
@@ -61,6 +130,16 @@ export interface ProviderDescriptor {
   multiInstance: boolean;
   /** Model-id prefixes its agent runs without an instance listing them. */
   modelPrefixes?: string[];
+  /** A sentence on what it is. */
+  description?: string;
+  /** Whether the Add Provider grid shows it before "Show more". */
+  featured?: boolean;
+  /** Its configuration, as fields to render. */
+  fields?: ProviderField[];
+  /** Whether its instances take environment variables. */
+  env?: boolean;
+  /** The access modes it supports, least first. */
+  modes?: AccessMode[];
 }
 
 /** `GET /api/providers`. */
@@ -78,4 +157,32 @@ export interface ProviderPatch {
   enabled?: boolean;
   label?: string;
   accent?: string;
+}
+
+/** One environment variable in a write: a sensitive one sent without a value keeps the value it has. */
+export interface EnvWrite {
+  name: string;
+  value?: string;
+  sensitive: boolean;
+}
+
+/**
+ * `PUT /api/providers/{device}/{id}`, and the body of a new one. A config key left out keeps its value and `""` clears
+ * it; a secret field's text is its new secret and `""` removes it. `env` replaces the whole list. `accent: ""` clears it.
+ */
+export interface ProviderWrite {
+  enabled?: boolean;
+  label?: string;
+  accent?: string;
+  config?: Record<string, ConfigValue>;
+  env?: EnvWrite[];
+  modes?: AccessMode[];
+}
+
+/** `POST /api/providers`: a new instance on `device` (its id derived from its label when left out); `label` required. */
+export interface ProviderCreate extends ProviderWrite {
+  device: string;
+  id?: string;
+  driver: ProviderDriver;
+  label: string;
 }

@@ -15,8 +15,13 @@ import {
   type PinMessageReply,
   type PinnedMessage,
   type PoliciesRequest,
+  type PickerChange,
+  type PickerPage,
+  type ProviderCreate,
+  type ProviderInstance,
   type ProviderPatch,
   type ProvidersPage,
+  type ProviderWrite,
   type RoomAccountChange,
   type RoomContextUsage,
   type RoomNotificationPage,
@@ -33,6 +38,7 @@ import {
 } from "@/api";
 import { isOlderServer } from "@/features/diary/store";
 import { renameEmber, type RenameOutcome } from "@/features/ember/name";
+import { applyChange } from "@/features/ember/picker";
 import { applyOptimistic, replaceInstance, rollback } from "@/features/providers/list";
 import { resolveHomeDeviceName } from "@/features/machines/huts";
 import { inBackground } from "@/log";
@@ -311,6 +317,94 @@ export function usePatchProvider() {
         return client.invalidateQueries({ queryKey: queryKeys.providers });
       }
     },
+  });
+}
+
+/** Puts a new or changed instance in the cached list (added last when it isn't there), so the screens show it at once. */
+function keepInstance(page: ProvidersPage | undefined, instance: ProviderInstance): ProvidersPage | undefined {
+  if (!page) return page;
+  const listed = page.instances.some((i) => i.device === instance.device && i.id === instance.id);
+  return listed ? replaceInstance(page, instance) : { ...page, instances: [...page.instances, instance] };
+}
+
+/** After a provider is added, changed or removed: the list and every room's picker are read again. */
+function providersChanged(client: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: queryKeys.providers }),
+    client.invalidateQueries({ queryKey: queryKeys.allPickers }),
+  ]);
+}
+
+/** Adds a provider instance on a device (`POST /api/providers`). */
+export function useCreateProvider() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (create: ProviderCreate) => api.providers.create(create),
+    onSuccess: (instance) => client.setQueryData<ProvidersPage>(queryKeys.providers, (page) => keepInstance(page, instance)),
+    onSettled: () => providersChanged(client),
+  });
+}
+
+/** A whole write to one instance: which, and what. */
+export interface ProviderWriteChange {
+  device: string;
+  id: string;
+  write: ProviderWrite;
+}
+
+/** Changes an instance's identity, configuration, secrets or environment (`PUT /api/providers/{device}/{id}`). */
+export function useWriteProvider() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ device, id, write }: ProviderWriteChange) => api.providers.write(device, id, write),
+    onSuccess: (instance) => client.setQueryData<ProvidersPage>(queryKeys.providers, (page) => keepInstance(page, instance)),
+    onSettled: () => providersChanged(client),
+  });
+}
+
+/** Takes an instance off its device (`DELETE /api/providers/{device}/{id}`). */
+export function useRemoveProvider() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ device, id }: { device: string; id: string }) => api.providers.remove(device, id),
+    onSuccess: (_none, { device, id }) =>
+      client.setQueryData<ProvidersPage>(queryKeys.providers, (page) =>
+        page ? { ...page, instances: page.instances.filter((i) => !(i.device === device && i.id === id)) } : page,
+      ),
+    onSettled: () => providersChanged(client),
+  });
+}
+
+/** `room`'s model picker; a server without it (404) isn't asked again, and the older model list shows instead. */
+export function usePicker(room: number, enabled = true) {
+  const hasServer = useHasServer();
+  return useQuery({
+    queryKey: queryKeys.picker(room),
+    queryFn: ({ signal }) => api.providers.picker(room, signal),
+    enabled: enabled && hasServer,
+    staleTime: 15_000,
+    retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/** Picks a model, an option or a mode, or stars one, in `room`: shown at once, put back if the server refuses. */
+export function useChangePicker(room: number) {
+  const client = useQueryClient();
+  const key = queryKeys.picker(room);
+  return useMutation({
+    mutationFn: (change: PickerChange) => api.providers.changePicker(room, change),
+    onMutate: async (change) => {
+      await client.cancelQueries({ queryKey: key });
+      const before = client.getQueryData<PickerPage>(key);
+      if (before) client.setQueryData<PickerPage>(key, applyChange(before, change));
+      return { before };
+    },
+    onError: (_error, _change, context) => {
+      if (context?.before) client.setQueryData(key, context.before);
+    },
+    onSuccess: (page) => client.setQueryData(key, page),
+    onSettled: () =>
+      Promise.all([client.invalidateQueries({ queryKey: queryKeys.allStates }), client.invalidateQueries({ queryKey: key })]),
   });
 }
 

@@ -204,7 +204,8 @@ export type SessionLiveEvent =
   | { type: "think"; turn: string; text: string; start?: true; since?: Instant }
   | { type: "tokens"; turn: string; tokens: number };
 
-export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+/** A reasoning effort: the server lists each model's (the room's picker); a newer one may send more. */
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max" | (string & {});
 
 /** POST /api/runner/sessions: one of your own sessions. */
 export interface NewSessionRequest {

@@ -60,6 +60,10 @@ export const queryKeys = {
   tasksModel: ["tasksModel"] as const,
   /** Every provider instance on every device, with its health (`GET /api/providers`). */
   providers: ["providers"] as const,
+  /** `room`'s model picker: instances, models, options, modes, favourites and selection (`GET /api/rooms/{id}/picker`). */
+  picker: (room: number) => ["picker", room] as const,
+  /** Every room's picker: what a change to a provider refreshes. */
+  allPickers: ["picker"] as const,
   /** Every approvals list and request: what an `approvals` event or a decision refreshes. */
   allApprovals: ["approvals"] as const,
   approvals: (query: ApprovalsQuery) => ["approvals", "list", query] as const,

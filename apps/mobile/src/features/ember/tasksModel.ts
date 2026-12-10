@@ -70,15 +70,3 @@ export function taskModelLine(model: TasksModel | undefined, own: string | null 
   if (!mine) return `Default · ${model?.label ?? runnerDefault}`;
   return model?.options.find((o) => o.model === mine)?.label ?? mine;
 }
-
-/** The models a new session can run, with the tasks' options (Gemini Neon) a server list lacks. */
-export function withTasksModels<T extends { id: string; name: string }>(
-  models: readonly T[],
-  tasks: TasksModel | undefined,
-): { id: string; name: string }[] {
-  const all: { id: string; name: string }[] = models.map(({ id, name }) => ({ id, name }));
-  for (const option of tasks?.options ?? []) {
-    if (!all.some((m) => m.id === option.model)) all.push({ id: option.model, name: option.label });
-  }
-  return all;
-}

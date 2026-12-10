@@ -18,6 +18,8 @@ import { QuickNoteScreen } from "@/features/diary/QuickNoteScreen";
 import { CredentialsScreen } from "@/features/ember/CredentialsScreen";
 import { EmberModelScreen } from "@/features/ember/EmberModelScreen";
 import { TasksModelScreen } from "@/features/ember/TasksModelScreen";
+import { AddProviderScreen } from "@/features/providers/AddProviderScreen";
+import { EditProviderScreen } from "@/features/providers/EditProviderScreen";
 import { ProviderDetailScreen } from "@/features/providers/ProviderDetailScreen";
 import { ProvidersScreen } from "@/features/providers/ProvidersScreen";
 import { FocusScreen } from "@/features/focus/FocusScreen";
@@ -178,6 +180,12 @@ export function RootStack() {
             name="ProviderDetail"
             component={ProviderDetailScreen}
             options={({ route }) => ({ title: route.params.label ?? route.params.id })}
+          />
+          <Stack.Screen name="AddProvider" component={AddProviderScreen} options={{ title: "Add provider", presentation: "modal" }} />
+          <Stack.Screen
+            name="EditProvider"
+            component={EditProviderScreen}
+            options={({ route }) => ({ title: `Edit ${route.params.label ?? route.params.id}`, presentation: "modal" })}
           />
           <Stack.Screen name="Focus" component={FocusScreen} options={{ title: "Focus" }} />
           <Stack.Screen name="Notifications" component={NotificationsSettingsScreen} options={{ title: "Notifications" }} />

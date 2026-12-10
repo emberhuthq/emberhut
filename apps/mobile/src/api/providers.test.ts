@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { PickerPage } from "@/api";
 import { demoProviders } from "@/features/providers/fixtures";
 import { json, fakeApi } from "@/test/fakes";
 
@@ -27,6 +28,58 @@ describe("the providers endpoints", () => {
     await expect(api.providers.patch("server", "personal", { label: "" })).rejects.toMatchObject({
       status: 400,
       message: "A label is 1 to 60 characters.",
+    });
+  });
+
+  it("adds a provider with POST, the id and secrets in the body", async () => {
+    const { server, api } = fakeApi();
+    const made = { ...demoProviders.instances[1]!, id: "work-api", driver: "http", label: "Work API" };
+    server.on("POST", "/api/providers", () => json(201, made));
+    const body = {
+      device: "Home (PC)",
+      id: "work-api",
+      driver: "http",
+      label: "Work API",
+      config: { endpoint: "api", apiKey: "sk-test" },
+      env: [{ name: "TEAM_TOKEN", value: "t0ken", sensitive: true }],
+    };
+    expect(await api.providers.create(body)).toEqual(made);
+    const sent = server.to("/api/providers").find((r) => r.method === "POST")!;
+    expect(sent.body).toEqual(body);
+  });
+
+  it("writes a whole instance with PUT and removes one with DELETE", async () => {
+    const { server, api } = fakeApi();
+    const answer = { ...demoProviders.instances[2]!, label: "Team API" };
+    server.on("PUT", "/api/providers/Home%20(PC)/team", () => json(200, answer));
+    server.on("DELETE", "/api/providers/Home%20(PC)/team", () => new Response(null, { status: 204 }));
+    expect(await api.providers.write("Home (PC)", "team", { label: "Team API", config: { apiKey: "" } })).toEqual(answer);
+    await api.providers.remove("Home (PC)", "team");
+    const [put, del] = server.to("/api/providers/Home%20(PC)/team");
+    expect(put!.method).toBe("PUT");
+    expect(put!.body).toEqual({ label: "Team API", config: { apiKey: "" } });
+    expect(del!.method).toBe("DELETE");
+  });
+
+  it("reads a room's picker and sends a selection or the favourites with PUT", async () => {
+    const { server, api } = fakeApi();
+    const page: PickerPage = { instances: [], favorites: [], ceiling: "auto" };
+    server.on("GET", "/api/rooms/7/picker", () => json(200, page));
+    server.on("PUT", "/api/rooms/7/picker", () => json(200, page));
+    expect(await api.providers.picker(7)).toEqual(page);
+    const selection = { instanceId: "personal", model: "model-large", options: [{ id: "effort", value: "high" }], mode: "auto" };
+    await api.providers.changePicker(7, { selection });
+    await api.providers.changePicker(7, { favorites: [{ instanceId: "acp", model: "agent-pro" }] });
+    const puts = server.to("/api/rooms/7/picker").filter((r) => r.method === "PUT");
+    expect(puts.map((r) => r.body)).toEqual([{ selection }, { favorites: [{ instanceId: "acp", model: "agent-pro" }] }]);
+  });
+
+  it("throws the server's sentence when the id is taken", async () => {
+    const { server, api } = fakeApi();
+    server.on("POST", "/api/providers", () => json(409, { ok: false, error: "Home (PC) already has a provider team." }));
+    await expect(api.providers.create({ device: "Home (PC)", id: "team", driver: "claude", label: "Team" })).rejects.toMatchObject({
+      status: 409,
+      message: "Home (PC) already has a provider team.",
     });
   });
 });

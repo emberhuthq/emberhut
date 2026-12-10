@@ -7,9 +7,11 @@ import { ProviderBadge } from "@/features/providers/ProviderBadge";
 import { useProviderBadges, type ProviderBadges } from "@/features/providers/useProviderBadges";
 import { inBackground } from "@/log";
 import {
+  useChangePicker,
   useChooseModel,
   useCheckUsage,
   useEmberModel,
+  usePicker,
   useRoomAccount,
   useRoomTarget,
   useSetRoomAccount,
@@ -21,6 +23,7 @@ import { Button, Chip, Icon, ProgressBar, SectionHeading, Text } from "@/ui";
 import { EngineSetupSheet } from "./EngineSetupSheet";
 import { setupTarget, type SetupTarget } from "./engineSetup";
 import { changeFor, roomRows, type ModelRow } from "./model";
+import { ModelPicker } from "./ModelPicker";
 import { ModelRows } from "./ModelRows";
 import { formatLimitedUntil, formatResetTime, meterFillColor, resolveProviderInfo } from "./runtime";
 import { isTargetOffline } from "./target";
@@ -51,7 +54,11 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
   const [subview, setSubview] = useState<"main" | "globalDefault">("main");
   const [setup, setSetup] = useState<SetupTarget | null>(null);
 
-  const model = useEmberModel(visible);
+  const picker = usePicker(room, visible);
+  const changePicker = useChangePicker(room);
+  // A server without the picker (it answers 404) gets the older flat model list.
+  const flatList = picker.isError;
+  const model = useEmberModel(visible && flatList);
   const chooseModel = useChooseModel();
   const targetPage = useRoomTarget(room, visible);
   const setTarget = useSetRoomTarget(room);
@@ -65,6 +72,7 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
 
   const close = () => {
     chooseModel.reset();
+    changePicker.reset();
     setRoomAccount.reset();
     setTarget.reset();
     useAccount.reset();
@@ -92,6 +100,7 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
   const targetDetail = activeTarget?.folder ? activeTarget.folder : activeTarget?.machine ? "Pinned device" : "Direct Home execution";
 
   const errorMessage =
+    changePicker.error?.message ??
     chooseModel.error?.message ??
     setRoomAccount.error?.message ??
     useAccount.error?.message ??
@@ -175,7 +184,21 @@ export function RuntimeSheet({ visible, room, roomName, targetBadge, onClose, on
                 <View style={{ paddingHorizontal: spacing.lg }}>
                   <SectionHeading>Model</SectionHeading>
                 </View>
-                {model.data ? (
+                {picker.data ? (
+                  <ModelPicker
+                    page={picker.data}
+                    busy={changePicker.isPending}
+                    onSelect={(selection) =>
+                      changePicker.mutate(
+                        { selection },
+                        { onSuccess: () => inBackground(accountPage.refetch(), "RuntimeSheet: refetchAccount") },
+                      )
+                    }
+                    onFavorites={(favorites) => changePicker.mutate({ favorites })}
+                  />
+                ) : !flatList ? (
+                  <ActivityIndicator color={colors.accent} style={{ padding: spacing.md }} />
+                ) : model.data ? (
                   <ModelRows
                     rows={roomRows(model.data, room, targetPage.data?.unavailable)}
                     onChoose={pickModel}

@@ -1,12 +1,14 @@
 import * as Haptics from "expo-haptics";
 import { useEffect } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { ModelBadge, RoomAccountBadge, RoomContextUsage, TargetBadge } from "@/api";
+import type { ModelBadge, PickerPage, RoomAccountBadge, RoomContextUsage, TargetBadge } from "@/api";
 import { ContextPill } from "@/features/chat/ContextRing";
 import { hasDisplayableContext } from "@/features/chat/contextFormat";
+import { ProviderBadge } from "@/features/providers/ProviderBadge";
 import { inBackground } from "@/log";
 import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
+import { chipText, selected } from "./picker";
 import { meterFillColor, summarizeRuntime } from "./runtime";
 
 function paletteMeterColor(level: "success" | "warning" | "danger", colors: ReturnType<typeof useTheme>["colors"]) {
@@ -17,12 +19,13 @@ function paletteMeterColor(level: "success" | "warning" | "danger", colors: Retu
 
 /**
  * Compact hairline sub-header strip under the room navigation bar:
- * shows `[Target · Model]` on the left, stacked Claude 5h/7d micro-meters, and optionally the room's
+ * shows `[Target · Model]` on the left (with the room's picker: `Target · [badge] Short name · Effort`), stacked Claude 5h/7d micro-meters, and optionally the room's
  * context window occupancy pill on the right. Tapping the runtime slot opens RuntimeSheet; tapping the
  * context pill opens ContextDetailSheet.
  */
 export function RuntimeBar({
   model,
+  picker,
   target,
   account,
   contextUsage,
@@ -32,6 +35,8 @@ export function RuntimeBar({
   onHeightChange,
 }: {
   model?: ModelBadge | null;
+  /** The room's picker, once read: the chip then names the selection and its reasoning level. */
+  picker?: PickerPage;
   target?: TargetBadge | null;
   account?: RoomAccountBadge | null;
   contextUsage?: RoomContextUsage | null;
@@ -42,6 +47,8 @@ export function RuntimeBar({
 }) {
   const { colors, radius, spacing } = useTheme();
   const summary = summarizeRuntime(model, target, account);
+  const picked = chipText(picker);
+  const pickedInstance = picker ? selected(picker)?.instance : undefined;
   const showContext = showContextIndicator !== false && hasDisplayableContext(contextUsage) && onPressContext !== undefined;
 
   useEffect(() => {
@@ -88,9 +95,21 @@ export function RuntimeBar({
         >
           <View style={[styles.left, { gap: spacing.xs }]}>
             {summary.offline ? <View style={[styles.dot, { backgroundColor: colors.warning }]} /> : null}
-            <Text variant="footnote" weight="600" tone={labelTone} numberOfLines={1} ellipsizeMode="tail" style={styles.shrink}>
-              {`${summary.targetLabel} · ${summary.modelLabel}`}
-            </Text>
+            {picked && pickedInstance ? (
+              <>
+                <Text variant="footnote" weight="600" tone={labelTone} numberOfLines={1}>
+                  {`${summary.targetLabel} ·`}
+                </Text>
+                <ProviderBadge instance={pickedInstance} size={16} />
+                <Text variant="footnote" weight="600" tone={labelTone} numberOfLines={1} ellipsizeMode="tail" style={styles.shrink}>
+                  {picked}
+                </Text>
+              </>
+            ) : (
+              <Text variant="footnote" weight="600" tone={labelTone} numberOfLines={1} ellipsizeMode="tail" style={styles.shrink}>
+                {`${summary.targetLabel} · ${summary.modelLabel}`}
+              </Text>
+            )}
             {summary.own && !summary.offline ? <View style={[styles.dot, { backgroundColor: colors.accent }]} /> : null}
           </View>
 

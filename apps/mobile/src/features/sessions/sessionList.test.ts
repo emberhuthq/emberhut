@@ -5,7 +5,6 @@ import {
   effortName,
   elapsed,
   modelName,
-  fallbackModels,
   groupSessions,
   sessionsByTask,
   sessionModels,
@@ -151,20 +150,24 @@ describe("elapsed", () => {
 });
 
 describe("models", () => {
-  it("names a model and an effort", () => {
-    expect(modelName("claude-sonnet-5-5")).toBe("Sonnet 5.5");
-    expect(modelName("claude-x")).toBe("claude-x");
+  it("names a model from the server's list, else by its id", () => {
+    expect(modelName("claude-sonnet-5-5")).toBe("claude-sonnet-5-5");
+    expect(modelName("claude-x", [{ id: "claude-x", name: "X" }])).toBe("X");
     expect(modelName(null)).toBeNull();
     expect(modelName("claude-next-6", [{ id: "claude-next-6", name: "Next 6" }])).toBe("Next 6");
   });
 
-  it("offers the server's models, and the fallback only when it names none", () => {
+  it("offers only the server's models, and none of its own", () => {
     const server = [{ id: "claude-next-6", name: "Next 6", in: 3, out: 15, note: "" }];
     expect(sessionModels(server)).toEqual([{ id: "claude-next-6", name: "Next 6" }]);
     expect(sessionModels([{ id: "claude-x", name: "" }])).toEqual([{ id: "claude-x", name: "claude-x" }]);
-    expect(sessionModels([])).toBe(fallbackModels);
-    expect(sessionModels(undefined)).toBe(fallbackModels);
-    expect(effortName("xhigh")).toBe("Extra high");
+    expect(sessionModels([])).toEqual([]);
+    expect(sessionModels(undefined)).toEqual([]);
+  });
+
+  it("names an effort from the server's choices, else capitalised", () => {
+    const choices = [{ value: "xhigh", label: "Extra high" }];
+    expect(effortName("xhigh", choices)).toBe("Extra high");
     expect(effortName("max")).toBe("Max");
   });
 });

@@ -2,7 +2,7 @@ import { usePreventRemove } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ScrollView } from "react-native";
-import type { ChatFile, ClaudeAccount, Effort } from "@/api";
+import type { ChatFile, ClaudeAccount } from "@/api";
 import { Composer } from "@/features/chat/Composer";
 import { placeableMachines } from "@/features/machines/machineNames";
 import { isOlderServer } from "@/features/machines/machines";
@@ -10,7 +10,7 @@ import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
 import { api } from "@/services";
 import { usePrefs } from "@/state/hooks";
-import { useMachineSummary, useEmberhutState, useTasksModel } from "@/state/queries";
+import { useMachineSummary, useEmberhutState, usePicker, useTasksModel } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { useTheme } from "@/theme";
 import {
@@ -27,10 +27,10 @@ import {
   TextField,
   Toggle,
 } from "@/ui";
-import { withTasksModels } from "@/features/ember/tasksModel";
+import { deviceModels, optionValue, type DeviceModel } from "@/features/ember/picker";
 import { FolderBrowser } from "@/features/sessions/FolderBrowser";
 import { accountLine, accountsFor, quickFolders, sessionFolder, sessionMachine, wantsBranches } from "@/features/sessions/newSession";
-import { effortName, efforts, modelName, sessionModels, shortPath } from "@/features/sessions/sessionList";
+import { effortName, modelName, shortPath } from "@/features/sessions/sessionList";
 
 type Picking = "machine" | "account" | "model" | "effort" | "branch" | null;
 
@@ -60,13 +60,20 @@ export function RunOnDeviceScreen({ navigation, route }: RootScreenProps<"RunOnD
   const [existing, setExisting] = useState(false);
   const [branch, setBranch] = useState("");
   const [account, setAccount] = useState("");
-  // The models are the built-in session fallback options merged with the tasks' (Gemini Neon); the default tasks model
-  // (else the first) is the default until one is picked.
+  // The models are the room picker's on this device, each with its effort choices; from a server without the picker,
+  // the tasks' options. The default tasks model (else the first) is the default until one is picked.
+  const picker = usePicker(room);
   const tasksModel = useTasksModel();
-  const models = withTasksModels(sessionModels(undefined), tasksModel.data);
+  const fromPicker = deviceModels(picker.data, machine);
+  const models: DeviceModel[] =
+    fromPicker.length > 0 ? fromPicker : (tasksModel.data?.options ?? []).map((o) => ({ id: o.model, name: o.label }));
   const [pickedModel, setModel] = useState<string | null>(null);
-  const model = models.find((m) => m.id === (pickedModel ?? tasksModel.data?.default?.model))?.id ?? models[0]?.id ?? "";
-  const [effort, setEffort] = useState<Effort>("high");
+  const chosenModel = models.find((m) => m.id === (pickedModel ?? tasksModel.data?.default?.model)) ?? models[0];
+  const model = chosenModel?.id ?? "";
+  // The effort is the model's own reasoning option: its choices, its default until one is picked; none, no effort sent.
+  const reasoning = chosenModel?.reasoning;
+  const [pickedEffort, setEffort] = useState<string | null>(null);
+  const effort = reasoning ? optionValue(reasoning, pickedEffort === null ? [] : [{ id: reasoning.id, value: pickedEffort }]) : undefined;
   const [picking, setPicking] = useState<Picking>(null);
   const [text, setText] = useState("");
   const [opening, setOpening] = useState(false);
@@ -105,8 +112,8 @@ export function RunOnDeviceScreen({ navigation, route }: RootScreenProps<"RunOnD
         machine,
         cwd: folder,
         text: first,
-        model,
-        effort,
+        ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}),
         files,
         title,
         ...(account ? { account } : {}),
@@ -163,7 +170,10 @@ export function RunOnDeviceScreen({ navigation, route }: RootScreenProps<"RunOnD
         : picking === "model"
           ? { title: "Model", actions: models.map((m) => ({ label: m.name, onPress: () => setModel(m.id) })) }
           : picking === "effort"
-            ? { title: "Effort", actions: efforts.map((e) => ({ label: effortName(e), onPress: () => setEffort(e) })) }
+            ? {
+                title: reasoning?.label ?? "Effort",
+                actions: (reasoning?.choices ?? []).map((c) => ({ label: c.label, onPress: () => setEffort(c.value) })),
+              }
             : picking === "branch"
               ? { title: "Branch", actions: (branches.data?.branches ?? []).map((b) => ({ label: b, onPress: () => setBranch(b) })) }
               : null;
@@ -248,13 +258,22 @@ export function RunOnDeviceScreen({ navigation, route }: RootScreenProps<"RunOnD
               subtitle="Account"
               onPress={() => setPicking("account")}
             />
-            <ListRow
-              icon="sparkles-outline"
-              title={modelName(model, models) ?? model}
-              subtitle="Model"
-              onPress={() => setPicking("model")}
-            />
-            <ListRow icon="speedometer-outline" title={effortName(effort)} subtitle="Effort" onPress={() => setPicking("effort")} />
+            {models.length > 0 ? (
+              <ListRow
+                icon="sparkles-outline"
+                title={modelName(model, models) ?? model}
+                subtitle="Model"
+                onPress={() => setPicking("model")}
+              />
+            ) : null}
+            {reasoning && effort ? (
+              <ListRow
+                icon="speedometer-outline"
+                title={effortName(effort, reasoning.choices)}
+                subtitle={reasoning.label}
+                onPress={() => setPicking("effort")}
+              />
+            ) : null}
           </Section>
           {problem && <Text tone="danger">{problem}</Text>}
         </ScrollView>

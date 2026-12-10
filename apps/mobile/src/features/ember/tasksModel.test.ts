@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderDescriptor, TasksModel } from "@/api";
-import { runsOn, taskModelLine, taskModelRows, tasksModelChange, tasksModelRows, withTasksModels } from "./tasksModel";
+import { runsOn, taskModelLine, taskModelRows, tasksModelChange, tasksModelRows } from "./tasksModel";
 
 const model: TasksModel = {
   default: null,
@@ -35,11 +35,6 @@ describe("the tasks' model", () => {
     const rows = taskModelRows(model, "claude-opus-5-5");
     expect(rows.find((r) => r.checked)?.label).toBe("Claude Opus 5.5");
     expect(rows[0]?.label).toBe("Use default (Each runner's default)");
-  });
-
-  it("adds the tasks' models a session list lacks", () => {
-    const list = withTasksModels([{ id: "claude-opus-5-5", name: "Opus 5.5" }], model);
-    expect(list.map((m) => m.id)).toEqual(["claude-opus-5-5", "gemini-pro-orchestrator-neon"]);
   });
 
   it("says where a model runs from the providers' descriptors, else the option's provider", () => {

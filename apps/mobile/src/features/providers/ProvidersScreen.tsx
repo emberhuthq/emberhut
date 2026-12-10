@@ -5,7 +5,7 @@ import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
 import { usePatchProvider, useProviders } from "@/state/queries";
 import { minTap, useTheme } from "@/theme";
-import { Chip, ErrorState, Icon, Loading, PickChip, Screen, Section, Text, Toggle, usePullRefresh } from "@/ui";
+import { Button, Chip, ErrorState, Icon, Loading, PickChip, Screen, Section, Text, Toggle, usePullRefresh } from "@/ui";
 import {
   activeFilter,
   authLook,
@@ -26,7 +26,7 @@ import { useNow } from "./useNow";
 /**
  * Settings › Providers: every agent runtime on every device (a Claude login, the ACP agent, an API key), filtered by
  * device; each row its badge, version, login and switch, dimmed while it's off, with its place in the failover order.
- * A switch shows at once and goes back if the server refuses. A row opens its details.
+ * A switch shows at once and goes back if the server refuses. A row opens its details; "Add provider" opens the wizard.
  */
 export function ProvidersScreen({ navigation }: RootScreenProps<"Providers">) {
   const { colors, spacing } = useTheme();
@@ -104,6 +104,7 @@ export function ProvidersScreen({ navigation }: RootScreenProps<"Providers">) {
             ))
           )}
         </Section>
+        <Button label="Add provider" icon="add" variant="secondary" block onPress={() => navigation.navigate("AddProvider")} />
       </View>
     </Screen>
   );

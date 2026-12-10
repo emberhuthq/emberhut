@@ -169,21 +169,14 @@ export interface SessionModel {
   name: string;
 }
 
-/** Default models when the server does not list session models explicitly. */
-export const fallbackModels: readonly SessionModel[] = [
-  { id: "claude-opus-5-5", name: "Opus 5.5" },
-  { id: "claude-fable-5-1", name: "Fable 5.1" },
-  { id: "claude-sonnet-5-5", name: "Sonnet 5.5" },
-  { id: "claude-haiku-5-5", name: "Haiku 5.5" },
-  { id: "gemini-pro-orchestrator-neon", name: "Gemini Neon" },
-];
-
-/** The models a session can run: the server's list when provided, else the fallback. */
+/** The models a session can run, as the server lists them (none listed: none offered here). */
 export const sessionModels = (server: readonly SessionModel[] | null | undefined): readonly SessionModel[] =>
-  server && server.length > 0 ? server.map(({ id, name }) => ({ id, name: name || id })) : fallbackModels;
+  (server ?? []).map(({ id, name }) => ({ id, name: name || id }));
 
-export const efforts = ["low", "medium", "high", "xhigh", "max"] as const;
-
-export const modelName = (id: string | null | undefined, models: readonly SessionModel[] = fallbackModels): string | null =>
+/** A model's name from a list the server gave (the room's picker); its id when it isn't listed. */
+export const modelName = (id: string | null | undefined, models: readonly SessionModel[] = []): string | null =>
   id ? (models.find((m) => m.id === id)?.name ?? id) : null;
-export const effortName = (e: string): string => (e === "xhigh" ? "Extra high" : e.charAt(0).toUpperCase() + e.slice(1));
+
+/** An effort's name from the choices the server gave (`{ value, label }`); the value, capitalised, when it isn't listed. */
+export const effortName = (e: string, choices: readonly { value: string; label: string }[] = []): string =>
+  choices.find((c) => c.value === e)?.label ?? e.charAt(0).toUpperCase() + e.slice(1);

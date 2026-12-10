@@ -74,6 +74,10 @@ export type RootStackParamList = {
   Providers: undefined;
   /** One provider instance on one device: its label, accent, switch and health. */
   ProviderDetail: { device: string; id: string; label?: string };
+  /** Add a provider: a full-height sheet in three steps (Provider, Identity, Config), from the server's descriptors. */
+  AddProvider: undefined;
+  /** One provider's Edit configuration: its identity and config form, secrets write-only. */
+  EditProvider: { device: string; id: string; label?: string };
   /** Focus: how it keeps track of what each room is working on, and how it reads messages. */
   Focus: undefined;
   /** Phone push status and every room's notification settings. */

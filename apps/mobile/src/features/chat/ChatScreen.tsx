@@ -41,7 +41,7 @@ import {
   useTalk,
 } from "@/state/hooks";
 import { isRoomWorking, liveLine } from "@/state/live";
-import { useApplySettings, useEmberhutState, useMessagePin, useRoomLive, useSetRoomTarget } from "@/state/queries";
+import { useApplySettings, useEmberhutState, useMessagePin, usePicker, useRoomLive, useSetRoomTarget } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { selectRoomNotificationPrefs } from "@/state/roomNotifications";
 import { delivered } from "@/state/talk";
@@ -398,6 +398,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     const next = Math.ceil(e.nativeEvent.layout.height);
     setDock((prev) => (prev === next ? prev : next));
   }, []);
+  const picker = usePicker(room);
   const showContextPill = showContextIndicator && hasDisplayableContext(roomContext);
   const hasRuntimeBar = Boolean(model || target || roomAccount || showContextPill);
   const targetOfflineName = here && isTargetOffline(target) && target ? target.label : null;
@@ -500,6 +501,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         <View style={{ position: "absolute", left: 0, right: 0, top: runtimeBarTop }}>
           <RuntimeBar
             model={model}
+            picker={picker.data}
             target={target}
             account={roomAccount}
             contextUsage={roomContext}
