@@ -200,7 +200,8 @@ export class YamuxStream {
 
   /** Abruptly terminates the stream with `RST`. */
   reset(): void {
-    if (this.resetFlag) return;
+    // A stream closed both ways is already over: there is nothing to cut.
+    if (this.resetFlag || (this.localClosed && this.remoteClosed)) return;
     this.resetFlag = true;
     this.localClosed = true;
     this.remoteClosed = true;

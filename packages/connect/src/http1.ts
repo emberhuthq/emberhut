@@ -5,11 +5,14 @@ import type { YamuxStream } from "./yamux";
 const MAX_HEADER_BYTES = 64 * 1024;
 const textDecoder = new TextDecoder();
 
+/** Request headers as the Fetch API takes them, named here so the package type-checks without the DOM library. */
+export type HeaderInit = Headers | Record<string, string> | [string, string][];
+
 /** Lightweight case-insensitive HTTP header container safe on Hermes, Web, and Node. */
 export class SealedHeaders {
   private readonly entriesList: [string, string][] = [];
 
-  constructor(init?: HeadersInit | SealedHeaders | readonly [string, string][]) {
+  constructor(init?: HeaderInit | SealedHeaders | readonly [string, string][]) {
     if (!init) return;
     if (init instanceof SealedHeaders) {
       for (const [k, v] of init.entries()) this.append(k, v);
@@ -87,7 +90,7 @@ export interface Http1RequestOptions {
   method: string;
   target: string;
   host: string;
-  headers?: HeadersInit | SealedHeaders | readonly [string, string][];
+  headers?: HeaderInit | SealedHeaders | readonly [string, string][];
   body?: Uint8Array | string | null;
 }
 

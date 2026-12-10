@@ -25,4 +25,5 @@ export * from "./sealed/preamble";
 export * from "./sealed/record";
 export * from "./signature";
 export * from "./statements";
+export * from "./stores";
 export * from "./yamux";

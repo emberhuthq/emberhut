@@ -52,6 +52,37 @@ describe("YamuxSession", () => {
     expect(server.activeStreamCount()).toBe(0);
   });
 
+  it("cuts an open stream with RST, and leaves one already closed both ways alone", async () => {
+    const incoming: YamuxStream[] = [];
+    const client = new YamuxSession({ side: "client" });
+    const server = new YamuxSession({ side: "server", onIncomingStream: (stream) => incoming.push(stream) });
+
+    // A request whose answer streams on (an event stream): cutting it sends RST and the server sees it.
+    const open = client.openStream();
+    await open.write(utf8Encode("GET /api/live HTTP/1.1\r\n\r\n"));
+    open.closeWrite();
+    server.receive(client.takeOutput());
+    await incoming[0]!.write(utf8Encode("HTTP/1.1 200 OK\r\n\r\n"));
+    client.receive(server.takeOutput());
+    open.reset();
+    const rstWire = client.takeOutput();
+    expect(parseYamuxFrames(rstWire).frames.some((f) => (f.flags & YamuxFlag.RST) !== 0)).toBe(true);
+    server.receive(rstWire);
+    expect(incoming[0]!.isOpen()).toBe(false);
+
+    // A finished exchange: nothing left to cut, so no frame goes out.
+    const done = client.openStream();
+    await done.write(utf8Encode("GET /api/health HTTP/1.1\r\n\r\n"));
+    done.closeWrite();
+    server.receive(client.takeOutput());
+    await incoming[1]!.write(utf8Encode("HTTP/1.1 204 No Content\r\n\r\n"));
+    incoming[1]!.closeWrite();
+    client.receive(server.takeOutput());
+    await done.readAll();
+    done.reset();
+    expect(client.takeOutput().length).toBe(0);
+  });
+
   it("handles flow control WindowUpdate across payloads > 256 KiB", async () => {
     const incoming: YamuxStream[] = [];
     let serverRef: YamuxSession | null = null;

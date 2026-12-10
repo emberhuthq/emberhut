@@ -1,7 +1,7 @@
 import { concatBytes, type RandomBytes, defaultRandomBytes } from "../bytes";
 import { decodeBase64Url, encodeBase64Url } from "../encoding";
 import { parseRelayUrl } from "../hosts";
-import { executeHttp1OverStream, type Http1RequestOptions, SealedHeaders, SealedResponse } from "../http1";
+import { executeHttp1OverStream, type HeaderInit, type Http1RequestOptions, SealedHeaders, SealedResponse } from "../http1";
 import { checkMachine } from "../machineId";
 import { type StaticKeyHandle } from "../signature";
 import { DevicePairing, WrongCodeError } from "../sealed/pairing";
@@ -528,7 +528,7 @@ export class SealedSessionClient {
     path: string,
     init: {
       method?: string;
-      headers?: HeadersInit | SealedHeaders | readonly [string, string][];
+      headers?: HeaderInit | SealedHeaders | readonly [string, string][];
       body?: Uint8Array | string | null;
       signal?: AbortSignal;
     } = {},
@@ -543,6 +543,8 @@ export class SealedSessionClient {
       aborted = true;
       stream.reset();
     };
+    // The listener outlives the head: aborting while the body streams (an event stream the caller stops) resets the
+    // stream, so the machine stops sending and the stream is freed.
     init.signal?.addEventListener("abort", onAbort, { once: true });
     try {
       const opts: Http1RequestOptions & { url?: string } = {
@@ -556,8 +558,9 @@ export class SealedSessionClient {
       const res = await executeHttp1OverStream(stream, opts);
       if (aborted) throw new Error("Request aborted");
       return res;
-    } finally {
+    } catch (err) {
       init.signal?.removeEventListener("abort", onAbort);
+      throw err;
     }
   }
 
