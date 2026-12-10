@@ -375,6 +375,13 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
         Ok(rooms) => tracing::info!(rooms, "answering again what the last stop cut off"),
         Err(error) => tracing::error!(%error, "the turns the last stop cut off weren't replayed"),
     }
+    match state.talk().resume_held().await {
+        Ok(0) => {}
+        Ok(held) => tracing::info!(held, "queued again what was waiting at the last stop"),
+        Err(error) => {
+            tracing::error!(%error, "the messages waiting at the last stop weren't queued again");
+        }
+    }
     let workers = state.workers().clone();
     let served = run(
         listener,

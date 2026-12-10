@@ -144,6 +144,12 @@ numeric_id! {
 }
 
 numeric_id! {
+    /// A message of the person's held back while an earlier turn in its room runs. It is not a
+    /// [`MessageId`]: the message gets one of those when its turn starts.
+    QueuedId
+}
+
+numeric_id! {
     /// A task (shown by its key: the server's task-key prefix followed by the task's number).
     TaskId
 }

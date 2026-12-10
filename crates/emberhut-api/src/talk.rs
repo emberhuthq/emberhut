@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::chat::ChatFile;
-use crate::ids::{MessageId, RoomId};
+use crate::ids::{MessageId, QueuedId, RoomId};
 use crate::time::Timestamp;
 
 /// What sending a message does while a room is already busy.
@@ -19,15 +19,20 @@ pub enum BusySendMode {
     Interrupt,
 }
 
-/// A user message queued behind a room's active turn.
+/// A user message queued behind a room's active turn. It is not in the chat yet: it joins it,
+/// as a message of its own, when its turn starts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct QueuedMessage {
-    /// The message's id.
-    pub id: MessageId,
+    /// The queued message's own id (`queueCancel`, `queueRunNow`, `queueEdit` name it).
+    pub id: QueuedId,
     /// Short preview snippet shown in the queued messages tray.
     pub text: String,
+    /// The message's whole text, for editing it while it waits (blank when it is only files or
+    /// quote comments; left out by older servers).
+    #[serde(default)]
+    pub full_text: String,
     /// When the message was queued.
     pub at: Timestamp,
 }
@@ -194,6 +199,10 @@ pub struct TalkReply {
     /// The message's id, when the server gives it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<MessageId>,
+    /// Set when the message waits in the room's queue behind the running turn: its queued id.
+    /// It is not in the chat until its turn starts (`state.queued` has it meanwhile).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued: Option<QueuedId>,
 }
 
 #[cfg(test)]

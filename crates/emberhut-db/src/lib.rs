@@ -60,6 +60,7 @@ mod plugins;
 mod projects;
 mod pulls;
 mod push;
+mod queued_messages;
 mod recall;
 mod room_cards;
 mod room_context;
@@ -123,6 +124,7 @@ pub use plugins::{
 pub use projects::{ProjectStore, ProjectStoreError};
 pub use pulls::{PullStore, RemoteFile};
 pub use push::PushStore;
+pub use queued_messages::{HeldMessage, QueuedMessageStore};
 pub use recall::{IndexBatch, RecallStore, TranscriptOffset};
 pub use room_cards::{RoomCardStore, StoredRoomCard};
 pub use room_context::RoomContextStore;
@@ -357,6 +359,12 @@ impl Database {
     #[must_use]
     pub fn pinned_messages(&self) -> PinnedMessageStore {
         PinnedMessageStore::new(self.conn.clone())
+    }
+
+    /// The store of the person's messages held back behind a running turn.
+    #[must_use]
+    pub fn queued_messages(&self) -> QueuedMessageStore {
+        QueuedMessageStore::new(self.conn.clone())
     }
 
     /// The store of settings.

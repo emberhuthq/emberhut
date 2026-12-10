@@ -191,6 +191,36 @@ impl LiveReader {
         }
     }
 
+    /// The data of the next event named `name`, skipping the others.
+    async fn next_named(&mut self, name: &str) -> serde_json::Value {
+        loop {
+            if let Some(end) = self.buffer.find("\n\n") {
+                let block: String = self.buffer.drain(..end + 2).collect();
+                let mut event_name = None;
+                let mut data = Vec::new();
+                for line in block.lines() {
+                    if let Some(found) = line.strip_prefix("event: ") {
+                        event_name = Some(found.to_owned());
+                    } else if let Some(d) = line.strip_prefix("data: ") {
+                        data.push(d);
+                    }
+                }
+                if event_name.as_deref() == Some(name) {
+                    return serde_json::from_str(&data.join("\n")).unwrap();
+                }
+                continue;
+            }
+            let frame = tokio::time::timeout(Duration::from_secs(5), self.body.frame())
+                .await
+                .expect("live event within 5s")
+                .expect("live stream open")
+                .expect("live frame");
+            if let Ok(chunk) = frame.into_data() {
+                self.buffer.push_str(std::str::from_utf8(&chunk).unwrap());
+            }
+        }
+    }
+
     async fn next_turn_end(&mut self) -> Option<LiveTurnEnd> {
         loop {
             if let Some(end) = self.buffer.find("\n\n") {
@@ -333,7 +363,7 @@ async fn queue_mode_preserves_fifo_updates_state_and_etag_and_clears_on_start() 
 }
 
 #[tokio::test]
-async fn a_queued_message_of_quote_comments_alone_shows_them_in_the_tray_and_its_bubble() {
+async fn a_queued_message_of_quote_comments_alone_shows_them_in_the_tray_then_its_bubble() {
     let agent = Arc::new(QueueAssistant::default());
     agent.hold_all(true);
     let app = TestApp::with_agent({
@@ -367,11 +397,21 @@ async fn a_queued_message_of_quote_comments_alone_shows_them_in_the_tray_and_its
         queued
             .queued
             .iter()
-            .map(|q| q.text.as_str())
+            .map(|q| (q.text.as_str(), q.full_text.as_str()))
             .collect::<Vec<_>>(),
-        ["why not Thursday? \u{b7} and who reviews?"]
+        [("why not Thursday? \u{b7} and who reviews?", "")]
     );
-    let sent = queued.chat.iter().rev().find(|line| line.mine).unwrap();
+    assert_eq!(
+        queued.chat.iter().filter(|line| line.mine).count(),
+        1,
+        "the queued message is only in the tray until its turn starts"
+    );
+
+    agent.release_next();
+    agent.wait_started_count(2).await;
+    let (started, _) = get_state_with_etag(&app, &session).await;
+    assert_eq!(started.queued, Vec::new());
+    let sent = started.chat.iter().rev().find(|line| line.mine).unwrap();
     assert_eq!(sent.text, "");
     assert_eq!(
         sent.quotes
@@ -505,7 +545,7 @@ async fn interrupt_mode_persists_cancels_cleanly_without_stopped_noise_and_suppo
 }
 
 #[tokio::test]
-async fn queue_cancel_removes_message_clears_waiting_mark_and_never_runs_or_replays() {
+async fn queue_cancel_drops_the_message_leaving_nothing_in_the_chat_and_never_runs_or_replays() {
     let agent = Arc::new(QueueAssistant::default());
     agent.hold_all(true);
     let app = TestApp::with_agent({
@@ -535,17 +575,9 @@ async fn queue_cancel_removes_message_clears_waiting_mark_and_never_runs_or_repl
         .read_as();
     assert_eq!(cancel_reply.state.queued.len(), 1);
     assert_eq!(cancel_reply.state.queued[0].id, keep_id);
-
-    // Waiting mark must be cleared immediately so a restart does not replay the cancelled message.
-    let marks = app
-        .state
-        .messages()
-        .turn_marks(&[MessageId::new(drop_id.get())])
-        .await
-        .unwrap();
     assert!(
-        marks.is_empty(),
-        "cancelled queued message must clear TurnMark::Waiting: {marks:?}"
+        cancel_reply.state.chat.iter().all(|m| m.text != "Drop me"),
+        "a cancelled message leaves no bubble"
     );
 
     agent.release_all();
@@ -560,8 +592,13 @@ async fn queue_cancel_removes_message_clears_waiting_mark_and_never_runs_or_repl
         .map(|(_, text)| text.clone())
         .collect();
     assert_eq!(executed, ["Turn 1", "Keep me"]);
+    let (done, _) = get_state_with_etag(&app, &session).await;
+    assert_eq!(
+        texts(&done),
+        ["Turn 1", "Reply: Turn 1", "Keep me", "Reply: Keep me"]
+    );
 
-    // Restart + replay must never replay the cancelled message.
+    // A restart never brings the cancelled message back.
     let replay_agent = Arc::new(QueueAssistant::default());
     let restarted = app
         .restart_with_agent({
@@ -569,10 +606,223 @@ async fn queue_cancel_removes_message_clears_waiting_mark_and_never_runs_or_repl
             move |_, _| replay_agent
         })
         .await;
-    let replayed = restarted.state.talk().replay().await.unwrap();
+    assert_eq!(restarted.state.talk().replay().await.unwrap(), 0);
+    assert_eq!(restarted.state.talk().resume_held().await.unwrap(), 0);
     restarted.settle().await;
-    assert_eq!(replayed, 0);
     assert_eq!(replay_agent.state.lock().unwrap().started, Vec::new());
+}
+
+#[tokio::test]
+async fn a_queued_message_joins_the_chat_after_the_reply_it_waited_for() {
+    let agent = Arc::new(QueueAssistant::default());
+    agent.hold_all(true);
+    let app = TestApp::with_agent({
+        let agent = Arc::clone(&agent);
+        move |_, _| agent
+    })
+    .await;
+    let session = app.sign_in().await;
+    let mut live = LiveReader::open(&app, &session).await;
+
+    post_talk(&app, &session, "First", None).await;
+    agent.wait_started_count(1).await;
+    post_talk(&app, &session, "Second", None).await;
+
+    let queue = live.next_named("queue").await;
+    assert_eq!(queue["queued"][0]["text"], "Second");
+    assert_eq!(queue["queued"][0]["fullText"], "Second");
+    let (waiting, _) = get_state_with_etag(&app, &session).await;
+    assert_eq!(
+        texts(&waiting),
+        ["First"],
+        "only in the tray while it waits"
+    );
+    assert_eq!(waiting.queued.len(), 1);
+
+    agent.release_all();
+    app.settle().await;
+    let (done, _) = get_state_with_etag(&app, &session).await;
+    assert_eq!(
+        texts(&done),
+        ["First", "Reply: First", "Second", "Reply: Second"]
+    );
+    let ids: Vec<i64> = done.chat.iter().map(|m| m.id.get()).collect();
+    assert!(ids.windows(2).all(|pair| pair[0] < pair[1]), "{ids:?}");
+    assert_eq!(done.queued, Vec::new());
+}
+
+#[tokio::test]
+async fn queue_edit_changes_the_whole_text_and_keeps_its_quotes_and_files() {
+    let agent = Arc::new(QueueAssistant::default());
+    agent.hold_all(true);
+    let app = TestApp::with_agent({
+        let agent = Arc::clone(&agent);
+        move |_, _| agent
+    })
+    .await;
+    let session = app.sign_in().await;
+
+    post_talk(&app, &session, "Plan the launch", None).await;
+    agent.wait_started_count(1).await;
+    let (busy, _) = get_state_with_etag(&app, &session).await;
+    let first = busy.chat.iter().rev().find(|line| line.mine).unwrap().id;
+    let file = upload(&app, &session, "notes.png", "PNG bytes").await;
+    let body = json!({
+        "text": "short",
+        "room": 1,
+        "files": [file],
+        "quotes": [{ "messageId": first, "excerpt": "the launch", "comment": "which week?" }],
+    });
+    let ans = app
+        .call(Call::post(paths::TALK).token(&session).json(&body))
+        .await;
+    assert_eq!(ans.status, 200, "{}", ans.text);
+    let (queued, _) = get_state_with_etag(&app, &session).await;
+    let id = queued.queued[0].id;
+
+    let mut live = LiveReader::open(&app, &session).await;
+    let long = format!(
+        "Also: {}",
+        "check every step of the launch plan. ".repeat(8)
+    );
+    let edited: SettingsReply = app
+        .call(
+            Call::post(paths::SETTINGS)
+                .token(&session)
+                .json(&json!({ "queueEdit": { "room": 1, "message": id.get(), "text": long } })),
+        )
+        .await
+        .read_as();
+    let item = &edited.state.queued[0];
+    assert_eq!(item.id, id);
+    assert_eq!(item.full_text, long, "the whole text, never cut");
+    assert!(item.text.chars().count() <= 141, "{}", item.text);
+    assert!(item.text.starts_with("Also: check every step"));
+    let queue = live.next_named("queue").await;
+    assert_eq!(queue["queued"][0]["fullText"], long.as_str());
+    assert_eq!(texts(&edited.state), ["Plan the launch"]);
+
+    agent.release_all();
+    app.settle().await;
+    let (done, _) = get_state_with_etag(&app, &session).await;
+    let sent = done.chat.iter().rev().find(|line| line.mine).unwrap();
+    assert_eq!(sent.text, long);
+    assert_eq!(sent.files.len(), 1);
+    assert_eq!(sent.files[0].name, "notes.png");
+    assert_eq!(
+        sent.quotes
+            .iter()
+            .map(|q| (q.text.as_str(), q.comment.as_deref()))
+            .collect::<Vec<_>>(),
+        [("the launch", Some("which week?"))]
+    );
+    let started = agent.state.lock().unwrap().started.clone();
+    assert_eq!(started[1].1, long, "the assistant reads the edited text");
+
+    // Once its turn has started it is no longer queued: an edit is refused.
+    let late = app
+        .call(
+            Call::post(paths::SETTINGS).token(&session).json(
+                &json!({ "queueEdit": { "room": 1, "message": id.get(), "text": "too late" } }),
+            ),
+        )
+        .await;
+    assert_eq!(late.status, 400, "{}", late.text);
+}
+
+#[tokio::test]
+async fn queue_edit_refuses_to_blank_a_message_of_text_alone() {
+    let agent = Arc::new(QueueAssistant::default());
+    agent.hold_all(true);
+    let app = TestApp::with_agent({
+        let agent = Arc::clone(&agent);
+        move |_, _| agent
+    })
+    .await;
+    let session = app.sign_in().await;
+    post_talk(&app, &session, "Busy", None).await;
+    agent.wait_started_count(1).await;
+    post_talk(&app, &session, "Keep my words", None).await;
+    let (queued, _) = get_state_with_etag(&app, &session).await;
+    let id = queued.queued[0].id;
+    let blank = app
+        .call(
+            Call::post(paths::SETTINGS)
+                .token(&session)
+                .json(&json!({ "queueEdit": { "room": 1, "message": id.get(), "text": "  " } })),
+        )
+        .await;
+    assert_eq!(blank.status, 400, "{}", blank.text);
+    let (still, _) = get_state_with_etag(&app, &session).await;
+    assert_eq!(still.queued[0].full_text, "Keep my words");
+    agent.release_all();
+    app.settle().await;
+}
+
+#[tokio::test]
+async fn a_queued_message_survives_a_restart_and_is_answered_after_it() {
+    let agent = Arc::new(QueueAssistant::default());
+    agent.hold_all(true);
+    let app = TestApp::with_agent({
+        let agent = Arc::clone(&agent);
+        move |_, _| agent
+    })
+    .await;
+    let session = app.sign_in().await;
+    post_talk(&app, &session, "Running", None).await;
+    agent.wait_started_count(1).await;
+    post_talk(&app, &session, "Waiting", None).await;
+    let talk = app.state.talk();
+    talk.drain();
+    agent.release_all();
+    assert!(talk.drained(Duration::from_secs(5)).await);
+
+    let after = Arc::new(QueueAssistant::default());
+    let restarted = app
+        .restart_with_agent({
+            let after = Arc::clone(&after);
+            move |_, _| after
+        })
+        .await;
+    let session = restarted.sign_in().await;
+    assert_eq!(restarted.state.talk().resume_held().await.unwrap(), 1);
+    restarted.settle().await;
+    let (done, _) = get_state_with_etag(&restarted, &session).await;
+    assert_eq!(
+        texts(&done),
+        ["Running", "Reply: Running", "Waiting", "Reply: Waiting"]
+    );
+    assert_eq!(done.queued, Vec::new());
+}
+
+/// The chat's texts, oldest first.
+fn texts(state: &State) -> Vec<&str> {
+    state.chat.iter().map(|m| m.text.as_str()).collect()
+}
+
+/// Stores `body` as `name` with `POST /api/uploads`: the file to send back with a message.
+async fn upload(
+    app: &TestApp,
+    session: &Session,
+    name: &str,
+    body: &str,
+) -> emberhut_api::chat::ChatFile {
+    let query = emberhut_api::uploads::UploadQuery::new(name).to_query();
+    let request = axum::http::Request::post(format!("/api/uploads?{query}"))
+        .header("content-type", "application/octet-stream")
+        .header("content-length", body.len())
+        .header(
+            "authorization",
+            format!("Bearer {}", session.tokens.access.as_str()),
+        )
+        .body(Body::from(body.to_owned()))
+        .unwrap();
+    let response = app.send(request).await;
+    assert_eq!(response.status(), 200);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice::<emberhut_api::uploads::UploadReply>(&bytes)
+        .unwrap()
+        .file
 }
 
 #[tokio::test]

@@ -44,10 +44,11 @@ use emberhut_api::trace::TraceSummary;
 use emberhut_core::agents::VerifiedIdentity;
 use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage, ReplyQuote};
 use emberhut_core::upload::{FileKind, StoredFile};
-use emberhut_core::{Clock, FileId, MessageId, RoomId, Token};
+use emberhut_core::{Clock, FileId, MessageId, QueuedId, RoomId, Token};
 use emberhut_db::{
-    AgentStore, DbError, FileStore, MessageProposalStore, MessageRefStore, MessageStore,
-    MessageTraceStore, RoomStore, SettingKey, SettingStore, SuggestedReplyStore, TurnMark,
+    AgentStore, DbError, FileStore, HeldMessage, MessageProposalStore, MessageRefStore,
+    MessageStore, MessageTraceStore, QueuedMessageStore, RoomStore, SettingKey, SettingStore,
+    SuggestedReplyStore, TurnMark,
 };
 use futures_util::future::BoxFuture;
 use tokio::sync::{Notify, watch};
@@ -417,6 +418,27 @@ pub enum TalkError {
     Database(#[from] DbError),
 }
 
+/// What became of a message the person sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Said {
+    /// It is in the chat: its turn started (or it waits for an offline hut, or the restart).
+    Posted(Message),
+    /// An earlier turn still runs in its room: it waits in the room's queue, out of the chat,
+    /// and joins the chat, as a message of its own, when its turn starts.
+    Queued(QueuedId),
+}
+
+impl Said {
+    /// The message, when it is in the chat already.
+    #[must_use]
+    pub fn message(&self) -> Option<&Message> {
+        match self {
+            Self::Posted(message) => Some(message),
+            Self::Queued(_) => None,
+        }
+    }
+}
+
 /// How a message the server tells a room is put to its assistant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Framing {
@@ -459,6 +481,8 @@ struct Inner {
     )]
     agents: AgentStore,
     files: FileStore,
+    /// The person's messages held back behind a running turn.
+    held: QueuedMessageStore,
     uploads: UploadService,
     private: PrivatePaths,
     /// Room target resolver (for holding messages on offline huts).
@@ -478,11 +502,17 @@ struct Inner {
     pushing: watch::Sender<usize>,
 }
 
+/// A held message of the person's, as its room's queue shows it.
 #[derive(Debug)]
 struct QueuedUserMeta {
-    id: MessageId,
+    id: QueuedId,
+    /// The tray's one-line preview.
+    preview: String,
+    /// What it says, whole.
     text: String,
     at: Timestamp,
+    /// Its files, for the preview after an edit.
+    files: Vec<Attachment>,
 }
 
 #[derive(Debug)]
@@ -534,6 +564,16 @@ impl Default for RoomTurns {
 enum TurnTicket {
     Active(ActiveTurn),
     Queued { seq: u64, cancel: CancellationToken },
+}
+
+/// What waiting on a [`TurnTicket`] came to.
+enum Taken {
+    /// The room's turn is this one's now.
+    Turn(ActiveTurn),
+    /// It was cancelled before it started.
+    Cancelled,
+    /// The server began to stop first.
+    Draining,
 }
 
 struct ActiveTurn {
@@ -633,6 +673,8 @@ pub struct TalkParts {
     pub agents: AgentStore,
     /// Which files each message came with, for a turn answered again after a restart.
     pub files: FileStore,
+    /// The person's messages held back behind a running turn.
+    pub held: QueuedMessageStore,
     /// The uploads folder those files are in.
     pub uploads: UploadService,
     /// Paths that never carry tool trace details.
@@ -663,6 +705,7 @@ impl TalkService {
             learning,
             agents,
             files,
+            held,
             uploads,
             private,
         } = parts;
@@ -688,6 +731,7 @@ impl TalkService {
                 learning,
                 agents,
                 files,
+                held,
                 uploads,
                 private,
                 targets: OnceLock::new(),
@@ -734,9 +778,11 @@ impl TalkService {
     /// Stores what the person said in `room` and starts the assistant's turn on it. A reply to
     /// a message that doesn't exist is stored as a plain message.
     ///
-    /// The room's live value says the assistant is reading as soon as this returns; the turn
-    /// itself waits for any turn already running in the room. Once the server is stopping, the
-    /// message is stored without a turn and answered at the next start.
+    /// The room's live value says the assistant is reading as soon as this returns. While a turn
+    /// already runs (or waits) in the room, the message waits in the room's queue, out of the
+    /// chat ([`Said::Queued`]): it joins the chat when its own turn starts, after whatever the
+    /// earlier turns said. Once the server is stopping, the message is stored without a turn and
+    /// answered at the next start.
     ///
     /// # Errors
     ///
@@ -747,7 +793,7 @@ impl TalkService {
         room: RoomId,
         text: String,
         reply_to: Option<MessageId>,
-    ) -> Result<Message, TalkError> {
+    ) -> Result<Said, TalkError> {
         self.talk_with_files(room, text, Vec::new(), reply_to).await
     }
 
@@ -776,7 +822,7 @@ impl TalkService {
     }
 
     /// User messages currently waiting in `room`'s queue behind an active turn, in execution
-    /// order.
+    /// order. None of them is in the chat yet.
     #[must_use]
     pub fn queued(&self, room: RoomId) -> Vec<QueuedMessage> {
         self.turns().get(&room).map_or_default(|turns| {
@@ -785,8 +831,9 @@ impl TalkService {
                 .iter()
                 .filter_map(|item| {
                     item.user.as_ref().map(|meta| QueuedMessage {
-                        id: crate::convert::message_to_api(meta.id),
-                        text: meta.text.clone(),
+                        id: crate::convert::queued_to_api(meta.id),
+                        text: meta.preview.clone(),
+                        full_text: meta.text.clone(),
                         at: meta.at.clone(),
                     })
                 })
@@ -794,15 +841,19 @@ impl TalkService {
         })
     }
 
-    /// Removes a waiting message from `room`'s queue before its turn starts and clears its
-    /// waiting mark so restarts will not replay it. Returns whether the message was found in
-    /// the queue.
+    /// Tells `room`'s live stream what its queue is now.
+    fn broadcast_queue(&self, room: RoomId) {
+        self.inner.live.push_queue(room, self.queued(room));
+    }
+
+    /// Drops a waiting message from `room`'s queue before its turn starts: it never reaches the
+    /// chat, and a restart does not bring it back. Returns whether it was still waiting.
     ///
     /// # Errors
     ///
     /// [`TalkError::Database`].
-    pub async fn cancel_queued(&self, room: RoomId, message: MessageId) -> Result<bool, TalkError> {
-        let removed = {
+    pub async fn cancel_queued(&self, room: RoomId, message: QueuedId) -> Result<bool, TalkError> {
+        {
             let mut turns = self.turns();
             let Some(entry) = turns.get_mut(&room) else {
                 return Ok(false);
@@ -818,24 +869,17 @@ impl TalkService {
                 item.cancel.cancel();
             }
             entry.notify.notify_waiters();
-            true
-        };
-        if removed {
-            self.mark(&[message], None).await;
-            self.inner
-                .redelivered
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(message);
         }
-        Ok(removed)
+        self.broadcast_queue(room);
+        self.inner.held.remove(message).await?;
+        Ok(true)
     }
 
     /// Promotes a queued message to run next in `room` and cleanly interrupts any currently
     /// running turn without appending a `Stopped.` event line. Returns whether the message was
     /// found in the queue.
     #[must_use]
-    pub fn run_queued_now(&self, room: RoomId, message: MessageId) -> bool {
+    pub fn run_queued_now(&self, room: RoomId, message: QueuedId) -> bool {
         let (running, started) = {
             let mut turns = self.turns();
             let Some(entry) = turns.get_mut(&room) else {
@@ -858,6 +902,7 @@ impl TalkService {
             entry.notify.notify_waiters();
             (running, started)
         };
+        self.broadcast_queue(room);
         if let Some(started) = started
             && started.by_owner
         {
@@ -873,6 +918,66 @@ impl TalkService {
         true
     }
 
+    /// Puts `text` in place of what a waiting message in `room` says, before its turn starts;
+    /// its quotes and files stay. Returns whether it was still waiting.
+    ///
+    /// # Errors
+    ///
+    /// [`TalkError::Blank`] when `text` is blank and the message has no files or quote comments
+    /// to go on, and [`TalkError::Database`].
+    pub async fn edit_queued(
+        &self,
+        room: RoomId,
+        message: QueuedId,
+        text: String,
+    ) -> Result<bool, TalkError> {
+        let files = {
+            let turns = self.turns();
+            let Some(meta) = turns.get(&room).and_then(|entry| {
+                entry
+                    .queue
+                    .iter()
+                    .find_map(|item| item.user.as_ref().filter(|meta| meta.id == message))
+            }) else {
+                return Ok(false);
+            };
+            meta.files.clone()
+        };
+        let Some(held) = self.inner.held.get(message).await? else {
+            return Ok(false);
+        };
+        if text.trim().is_empty() && held.files.is_empty() && !any_comment(&held.quotes) {
+            return Err(TalkError::Blank);
+        }
+        // Its turn may start meanwhile: then the edit finds nothing to change, or lands first and
+        // the message goes as edited. Either way the chat and the queue agree.
+        let Some(held) = self.inner.held.edit(message, text).await? else {
+            return Ok(false);
+        };
+        let quotes = resolve_quotes(&self.inner.messages, held.quotes).await?;
+        let preview = queued_preview(&held.text, &quotes, &files);
+        let edited = {
+            let mut turns = self.turns();
+            turns
+                .get_mut(&room)
+                .and_then(|entry| {
+                    entry
+                        .queue
+                        .iter_mut()
+                        .find_map(|item| item.user.as_mut().filter(|meta| meta.id == message))
+                })
+                .map(|meta| {
+                    meta.preview = preview;
+                    meta.text = held.text;
+                })
+                .is_some()
+        };
+        if edited {
+            self.broadcast_queue(room);
+        }
+        Ok(edited)
+    }
+
     /// [`Self::talk`], with `files` (stored already, and checked: see
     /// [`crate::services::uploads::UploadService::known`]) attached in this order. Text may be
     /// blank when files come with it.
@@ -886,7 +991,7 @@ impl TalkService {
         text: String,
         files: Vec<Attachment>,
         reply_to: Option<MessageId>,
-    ) -> Result<Message, TalkError> {
+    ) -> Result<Said, TalkError> {
         self.talk_with_files_and_mode(room, text, files, reply_to, None, None)
             .await
     }
@@ -904,7 +1009,7 @@ impl TalkService {
         files: Vec<Attachment>,
         reply_to: Option<MessageId>,
         reply_quote: Option<String>,
-    ) -> Result<Message, TalkError> {
+    ) -> Result<Said, TalkError> {
         self.talk_with_files_and_mode(room, text, files, reply_to, reply_quote, None)
             .await
     }
@@ -923,7 +1028,7 @@ impl TalkService {
         reply_to: Option<MessageId>,
         reply_quote: Option<String>,
         mode: Option<BusySendMode>,
-    ) -> Result<Message, TalkError> {
+    ) -> Result<Said, TalkError> {
         let quotes = normalize_quotes(reply_to, reply_quote, Vec::new());
         self.talk_with_files_and_quotes(room, text, files, quotes, mode)
             .await
@@ -942,7 +1047,7 @@ impl TalkService {
         files: Vec<Attachment>,
         quotes: Vec<ReplyQuote>,
         mode: Option<BusySendMode>,
-    ) -> Result<Message, TalkError> {
+    ) -> Result<Said, TalkError> {
         if text.trim().is_empty() && files.is_empty() && !any_comment(&quotes) {
             return Err(TalkError::Blank);
         }
@@ -966,6 +1071,21 @@ impl TalkService {
         };
         let offline = self.offline_hut(room).await?;
         let ids: Vec<FileId> = files.iter().map(|file| file.file.id).collect();
+        let slot = match slot {
+            Some(slot) if !offline && self.waits(room) => {
+                let held = self
+                    .inner
+                    .held
+                    .hold(room, text, &persisted_quotes, &ids, self.inner.clock.now())
+                    .await?;
+                // The person answered: any one-tap answers offered before are stale.
+                crate::services::suggested_replies::clear(&self.inner.suggested_replies, room)
+                    .await;
+                self.hold_turn(room, &held, &resolved_quotes, files, slot, mode);
+                return Ok(Said::Queued(held.id));
+            }
+            slot => slot,
+        };
         let said = messages
             .append_with_files_and_quotes(
                 NewMessage {
@@ -999,7 +1119,7 @@ impl TalkService {
                 None,
             )
             .await;
-            return Ok(said);
+            return Ok(Said::Posted(said));
         };
         self.mark(&[said.id], Some(TurnMark::Waiting)).await;
         if offline {
@@ -1013,7 +1133,7 @@ impl TalkService {
                 None,
             )
             .await;
-            return Ok(said);
+            return Ok(Said::Posted(said));
         }
         self.start_user_turn(
             room,
@@ -1025,7 +1145,7 @@ impl TalkService {
             mode,
         )
         .await;
-        Ok(said)
+        Ok(Said::Posted(said))
     }
 
     #[expect(
@@ -1042,12 +1162,7 @@ impl TalkService {
         slot: Slot,
         mode: BusySendMode,
     ) {
-        let meta = QueuedUserMeta {
-            id: said.id,
-            text: queued_preview(&said.text, resolved_quotes, &files),
-            at: crate::convert::timestamp_to_api(said.created_at),
-        };
-        let ticket = self.enqueue_turn(room, Some(meta), mode);
+        let ticket = self.enqueue_turn(room, None, mode);
         self.push_chat_message(
             room,
             None,
@@ -1080,6 +1195,200 @@ impl TalkService {
         self.inner
             .tracker
             .spawn(async move { turn.run(message, files, slot, start, ticket).await });
+    }
+
+    /// Whether a turn runs or waits in `room` already: a message of the person's sent now
+    /// waits for it, held out of the chat.
+    fn waits(&self, room: RoomId) -> bool {
+        self.turns()
+            .get(&room)
+            .is_some_and(|entry| entry.active || !entry.queue.is_empty())
+    }
+
+    /// Puts the held message `held` in `room`'s queue (where `mode` says) and starts the task
+    /// that writes it to the chat and answers it once its turn starts.
+    fn hold_turn(
+        &self,
+        room: RoomId,
+        held: &HeldMessage,
+        resolved_quotes: &[(Message, ReplyQuote)],
+        files: Vec<Attachment>,
+        slot: Slot,
+        mode: BusySendMode,
+    ) {
+        let meta = QueuedUserMeta {
+            id: held.id,
+            preview: queued_preview(&held.text, resolved_quotes, &files),
+            text: held.text.clone(),
+            at: crate::convert::timestamp_to_api(held.created_at),
+            files,
+        };
+        let ticket = self.enqueue_turn(room, Some(meta), mode);
+        self.broadcast_queue(room);
+        let turn = self.clone();
+        let id = held.id;
+        self.inner
+            .tracker
+            .spawn(async move { turn.run_held(room, id, slot, ticket).await });
+    }
+
+    /// The held message `id`'s turn: once it starts, the message is written to the chat (after
+    /// whatever the turns before it said) and answered. Cancelled first, it leaves nothing; cut
+    /// off by a shutdown first, it stays held, and the next start answers it.
+    async fn run_held(self, room: RoomId, id: QueuedId, _slot: Slot, ticket: TurnTicket) {
+        let active = match self.take_turn(room, ticket).await {
+            Taken::Turn(active) if !self.is_draining() => active,
+            Taken::Turn(_) | Taken::Draining => {
+                tracing::info!(
+                    %room,
+                    queued = %id,
+                    "shutting down: a held message is answered after the restart"
+                );
+                return;
+            }
+            Taken::Cancelled => {
+                tracing::info!(%room, queued = %id, "cancelled a held message before its turn");
+                return;
+            }
+        };
+        let said = match self
+            .inner
+            .held
+            .promote(id, self.inner.clock.now(), Some(TurnMark::Waiting))
+            .await
+        {
+            Ok(Some(said)) => said,
+            Ok(None) => {
+                tracing::info!(%room, queued = %id, "a held message was gone when its turn came");
+                return;
+            }
+            Err(error) => {
+                tracing::warn!(%room, queued = %id, %error, "a held message wasn't written to the chat");
+                return;
+            }
+        };
+        self.broadcast_queue(room);
+        // The person's message comes after the earlier answer: one-tap answers it offered are stale.
+        crate::services::suggested_replies::clear(&self.inner.suggested_replies, room).await;
+        let (resolved_quotes, files) = match self.loaded(&said).await {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                tracing::warn!(%room, message = %said.id, %error, "a held message's quotes or files weren't read");
+                (Vec::new(), Vec::new())
+            }
+        };
+        let stored_files: Vec<StoredFile> = files.iter().map(|file| file.file.clone()).collect();
+        self.push_chat_message(
+            room,
+            None,
+            &said,
+            &resolved_quotes,
+            &stored_files,
+            Vec::new(),
+            None,
+        )
+        .await;
+        if self.inner.live.now(room).is_none() {
+            self.sink(room).doing(READING);
+        }
+        let start = Start {
+            prompt: format!(
+                "{}{}{}",
+                replying_to_quotes(&resolved_quotes),
+                said.text,
+                describe(&files)
+            ),
+            from_owner: true,
+            doing: READING.to_owned(),
+            marks: vec![said.id],
+            replay: false,
+            verified_sender: None,
+        };
+        self.answer_turn(said, files, start, active).await;
+    }
+
+    /// The quotes and files `said` was written with.
+    async fn loaded(
+        &self,
+        said: &Message,
+    ) -> Result<(Vec<(Message, ReplyQuote)>, Vec<Attachment>), DbError> {
+        let quotes = load_resolved_quotes(&self.inner.messages, std::slice::from_ref(said))
+            .await?
+            .remove(&said.id)
+            .unwrap_or_default();
+        let files = self
+            .inner
+            .files
+            .of_messages(&[said.id])
+            .await?
+            .remove(&said.id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|file| Attachment {
+                path: self.inner.uploads.path_of(&file),
+                file,
+            })
+            .collect();
+        Ok((quotes, files))
+    }
+
+    /// At start, after [`Self::replay`]: puts every message still held when the server last
+    /// stopped back in its room's queue, oldest first, to be answered in turn. One held longer
+    /// than an hour (`REPLAY_WITHIN`) goes to the chat unanswered, as an old turn mark is settled;
+    /// one in a room whose hut is offline goes to the chat to wait for it. How many were put
+    /// back in a queue.
+    ///
+    /// # Errors
+    ///
+    /// [`TalkError::Database`]; [`TalkError::Busy`] when a room's queue is full.
+    pub async fn resume_held(&self) -> Result<usize, TalkError> {
+        let now = self.inner.clock.now();
+        let mut resumed = 0;
+        for held in self.inner.held.all().await? {
+            let room = held.room;
+            if now.duration_since(held.created_at) > REPLAY_WITHIN {
+                tracing::info!(%room, queued = %held.id, "an old held message goes to the chat unanswered");
+                self.post_held(&held, None).await?;
+                continue;
+            }
+            if self.offline_hut(room).await? {
+                self.post_held(&held, Some(TurnMark::Waiting)).await?;
+                continue;
+            }
+            let quotes = resolve_quotes(&self.inner.messages, held.quotes.clone()).await?;
+            let files = self
+                .inner
+                .files
+                .by_ids(&held.files)
+                .await?
+                .into_iter()
+                .map(|file| Attachment {
+                    path: self.inner.uploads.path_of(&file),
+                    file,
+                })
+                .collect();
+            let slot = self.reserve(room)?;
+            self.hold_turn(room, &held, &quotes, files, slot, BusySendMode::Queue);
+            resumed += 1;
+        }
+        Ok(resumed)
+    }
+
+    /// Writes the held message `held` to the chat now, its turn marked `mark`, without a turn.
+    async fn post_held(&self, held: &HeldMessage, mark: Option<TurnMark>) -> Result<(), TalkError> {
+        let Some(said) = self
+            .inner
+            .held
+            .promote(held.id, self.inner.clock.now(), mark)
+            .await?
+        else {
+            return Ok(());
+        };
+        let (quotes, files) = self.loaded(&said).await?;
+        let stored: Vec<StoredFile> = files.into_iter().map(|file| file.file).collect();
+        self.push_chat_message(held.room, None, &said, &quotes, &stored, Vec::new(), None)
+            .await;
+        Ok(())
     }
 
     /// The server tells `room`'s assistant something (`text`: an event batch's lines, a
@@ -1836,6 +2145,26 @@ impl TalkService {
         }
     }
 
+    /// `room`'s turn for `ticket`, once the turns before it have ended.
+    async fn take_turn(&self, room: RoomId, ticket: TurnTicket) -> Taken {
+        match ticket {
+            TurnTicket::Active(turn) => {
+                if self.is_draining() {
+                    Taken::Draining
+                } else {
+                    Taken::Turn(turn)
+                }
+            }
+            TurnTicket::Queued { seq, cancel } => {
+                match self.wait_for_turn(room, seq, cancel.clone()).await {
+                    Some(turn) => Taken::Turn(turn),
+                    None if !self.is_draining() && cancel.is_cancelled() => Taken::Cancelled,
+                    None => Taken::Draining,
+                }
+            }
+        }
+    }
+
     /// One turn, after the room's turns before it; given up if draining begins first. Its
     /// messages' marks say how it ended.
     async fn run(
@@ -1847,62 +2176,48 @@ impl TalkService {
         ticket: TurnTicket,
     ) {
         let room = said.room;
-        let active_turn = match ticket {
-            TurnTicket::Active(turn) => {
-                if self.is_draining() {
-                    if start.marks.is_empty() {
-                        tracing::warn!(
-                            %room,
-                            message = %said.id,
-                            "shutting down: dropped a turn that had not started"
-                        );
-                    } else {
-                        tracing::info!(
-                            %room,
-                            message = %said.id,
-                            "shutting down: a turn that had not started is answered after the restart"
-                        );
-                    }
-                    self.settle(&start, Ended::CutOff).await;
-                    return;
-                }
-                turn
+        let active_turn = match self.take_turn(room, ticket).await {
+            Taken::Turn(turn) if !self.is_draining() => turn,
+            Taken::Cancelled => {
+                tracing::info!(
+                    %room,
+                    message = %said.id,
+                    "cancelled a queued turn before it started"
+                );
+                self.mark(&start.marks, None).await;
+                return;
             }
-            TurnTicket::Queued { seq, cancel } => {
-                if let Some(turn) = self.wait_for_turn(room, seq, cancel.clone()).await {
-                    if self.is_draining() {
-                        self.settle(&start, Ended::CutOff).await;
-                        return;
-                    }
-                    turn
+            Taken::Turn(_) | Taken::Draining => {
+                if start.marks.is_empty() {
+                    tracing::warn!(
+                        %room,
+                        message = %said.id,
+                        "shutting down: dropped a turn that had not started"
+                    );
                 } else {
-                    if !self.is_draining() && cancel.is_cancelled() {
-                        tracing::info!(
-                            %room,
-                            message = %said.id,
-                            "cancelled a queued turn before it started"
-                        );
-                        self.mark(&start.marks, None).await;
-                    } else {
-                        if start.marks.is_empty() {
-                            tracing::warn!(
-                                %room,
-                                message = %said.id,
-                                "shutting down: dropped a turn that had not started"
-                            );
-                        } else {
-                            tracing::info!(
-                                %room,
-                                message = %said.id,
-                                "shutting down: a turn that had not started is answered after the restart"
-                            );
-                        }
-                        self.settle(&start, Ended::CutOff).await;
-                    }
-                    return;
+                    tracing::info!(
+                        %room,
+                        message = %said.id,
+                        "shutting down: a turn that had not started is answered after the restart"
+                    );
                 }
+                self.settle(&start, Ended::CutOff).await;
+                return;
             }
         };
+        self.answer_turn(said, files, start, active_turn).await;
+    }
+
+    /// The assistant answers `said` in the turn `active_turn` holds; its messages' marks say how
+    /// it ended.
+    async fn answer_turn(
+        &self,
+        said: Message,
+        files: Vec<Attachment>,
+        start: Start,
+        active_turn: ActiveTurn,
+    ) {
+        let room = said.room;
         let interrupt = active_turn.interrupt.clone();
         let turn_id = self.inner.live.begin_turn(
             room,

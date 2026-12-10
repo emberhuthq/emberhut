@@ -6,7 +6,7 @@ use std::time::Duration;
 use emberhut_api::error::ErrorBody;
 use emberhut_api::state::State;
 use emberhut_core::RoomId;
-use emberhut_server::services::talk::{MAX_WAITING, TalkError};
+use emberhut_server::services::talk::{MAX_WAITING, Said, TalkError};
 use serde_json::json;
 
 use crate::common::{Call, TestApp};
@@ -150,14 +150,22 @@ async fn shutdown_lets_the_running_turn_finish_and_keeps_the_rest_for_the_restar
     let talk = app.state.talk();
     app.assistant.answers(&["Thinking"], Some("Finished."));
     app.assistant.hold();
-    let mut said = Vec::new();
-    for text in ["first", "second", "third"] {
-        said.push(
+    let mut said = vec![
+        talk.talk(RoomId::MAIN, "first".to_owned(), None)
+            .await
+            .unwrap()
+            .message()
+            .expect("in the chat")
+            .id,
+    ];
+    // The first turn runs: the other two wait in the queue, out of the chat.
+    for text in ["second", "third"] {
+        assert!(matches!(
             talk.talk(RoomId::MAIN, text.to_owned(), None)
                 .await
-                .unwrap()
-                .id,
-        );
+                .unwrap(),
+            Said::Queued(_)
+        ));
     }
     // The first turn is running (held); the other two wait for it.
     while app.assistant.turns().is_empty() {
@@ -173,6 +181,8 @@ async fn shutdown_lets_the_running_turn_finish_and_keeps_the_rest_for_the_restar
         talk.talk(RoomId::MAIN, "late".to_owned(), None)
             .await
             .unwrap()
+            .message()
+            .expect("in the chat")
             .id,
     );
     let session = app.sign_in().await;
@@ -200,16 +210,26 @@ async fn shutdown_lets_the_running_turn_finish_and_keeps_the_rest_for_the_restar
     assert_eq!(app.assistant.turns().len(), 1, "the queued turns never ran");
     let chat = app.state.state().state(RoomId::MAIN).await.unwrap().chat;
     let texts: Vec<&str> = chat.iter().map(|m| m.text.as_str()).collect();
-    assert_eq!(
-        texts,
-        ["first", "second", "third", "late", "later", "Finished."]
-    );
+    assert_eq!(texts, ["first", "late", "later", "Finished."]);
     let db = emberhut_db::Database::connect(&app.url).await.unwrap();
     let marked = db.messages().turn_marks(&said).await.unwrap();
     assert!(!marked.contains_key(&said[0]), "the first was answered");
     for id in &said[1..] {
         assert_eq!(marked.get(id), Some(&emberhut_db::TurnMark::Interrupted));
     }
+    let held: Vec<String> = db
+        .queued_messages()
+        .all()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|held| held.text)
+        .collect();
+    assert_eq!(
+        held,
+        ["second", "third"],
+        "the queued two wait for the restart"
+    );
 }
 
 #[tokio::test]

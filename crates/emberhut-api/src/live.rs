@@ -46,6 +46,9 @@ pub const SUBAGENT_EVENT: &str = "subagent";
 pub const MESSAGE_EVENT: &str = "chat_message";
 /// SSE `event:` name for the end of a turn on the v2 stream.
 pub const TURN_END_EVENT: &str = "turn_end";
+/// SSE `event:` name for a change to the room's queued messages (one queued, edited, cancelled,
+/// moved up, or started).
+pub const QUEUE_EVENT: &str = "queue";
 
 /// What the assistant is doing while it works in a room.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -556,6 +559,16 @@ open_enum! {
     }
 }
 
+/// The room's queued messages, whole, after any change to them (`event: queue`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LiveQueueEvent {
+    /// The messages waiting behind the running turn, in the order they will run.
+    #[serde(default)]
+    pub queued: Vec<crate::talk::QueuedMessage>,
+}
+
 /// Turn completion event on the v2 live stream.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -591,6 +604,8 @@ pub enum RoomStreamEvent {
     Message(Box<LiveMessageEvent>),
     /// End of a turn (`event: turn_end`).
     TurnEnd(LiveTurnEnd),
+    /// The room's queued messages changed (`event: queue`).
+    Queue(LiveQueueEvent),
 }
 
 /// The query of `GET /api/state` and `GET /api/live`: the room.

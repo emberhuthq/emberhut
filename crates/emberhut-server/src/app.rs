@@ -758,6 +758,7 @@ impl AppState {
             learning: learning.clone(),
             agents: db.agents(),
             files: db.files(),
+            held: db.queued_messages(),
             uploads: uploads.clone(),
             private: private.clone(),
         });

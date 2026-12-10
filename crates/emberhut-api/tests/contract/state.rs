@@ -66,7 +66,7 @@ fn reads_the_state_fixture() {
     assert_eq!(ctx.model.as_deref(), Some("claude-opus-5-5"));
     assert!(!ctx.estimated);
     assert_eq!(state.queued.len(), 1);
-    assert_eq!(state.queued[0].id, MessageId::new(44));
+    assert_eq!(state.queued[0].id, emberhut_api::ids::QueuedId::new(44));
 }
 
 #[test]

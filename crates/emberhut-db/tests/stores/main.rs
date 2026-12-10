@@ -21,6 +21,7 @@ mod pairing;
 mod pinned_messages;
 mod plugins;
 mod push;
+mod queued_messages;
 mod room_context;
 mod room_links_cards;
 mod room_notifications;

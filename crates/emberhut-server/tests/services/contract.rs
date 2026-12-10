@@ -51,7 +51,11 @@ async fn the_state_has_the_fixture_s_shape() {
         .talk()
         .talk(RoomId::MAIN, "Hello".to_owned(), None)
         .await
-        .unwrap();
+        .unwrap()
+        .message()
+        .cloned()
+        .expect("in the chat");
+    app.settle().await;
     app.state
         .talk()
         .talk(RoomId::MAIN, "And this".to_owned(), Some(first.id))

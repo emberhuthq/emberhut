@@ -25,7 +25,8 @@ pub(crate) async fn what_is_said_is_in_the_chat_and_the_reply_comes_after() {
         TalkReply {
             ok: true,
             started: true,
-            id: None
+            id: None,
+            queued: None,
         }
     );
     app.settle().await;

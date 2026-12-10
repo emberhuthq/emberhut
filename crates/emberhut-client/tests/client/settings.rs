@@ -2,7 +2,7 @@
 
 use emberhut_api::chrome::ChromeAction;
 use emberhut_api::facts::FactCategory;
-use emberhut_api::ids::{ChromeProfileId, MessageId, RoomId, TrialId};
+use emberhut_api::ids::{ChromeProfileId, QueuedId, RoomId, TrialId};
 use emberhut_api::settings::SettingsAction;
 use emberhut_api::switches::SwitchAction;
 use emberhut_api::talk::BusySendMode;
@@ -31,13 +31,13 @@ fn a_change_posts_its_own_keys() {
     client
         .settings(SettingsAction::QueueCancel {
             room: RoomId::new(2),
-            message: MessageId::new(15),
+            message: QueuedId::new(15),
         })
         .unwrap();
     client
         .settings(SettingsAction::QueueRunNow {
             room: RoomId::new(2),
-            message: MessageId::new(16),
+            message: QueuedId::new(16),
         })
         .unwrap();
     let error = client

@@ -415,10 +415,15 @@ pub(super) async fn talk(
         .talk(room, text, None)
         .await
         .map_err(ApiError::from)?;
-    Ok(Json(FamilyTalkReply {
-        ok: true,
-        id: message_to_api(said.id),
-    }))
+    // A message held behind a running turn gets its message id when its turn starts: until
+    // then its queued id stands for it.
+    let id = match said {
+        crate::services::talk::Said::Posted(message) => message_to_api(message.id),
+        crate::services::talk::Said::Queued(queued) => {
+            emberhut_api::ids::MessageId::new(queued.get())
+        }
+    };
+    Ok(Json(FamilyTalkReply { ok: true, id }))
 }
 
 /// Their iPhone's push address. Kept apart from the owner's phones: the owner's alerts never

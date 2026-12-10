@@ -27,6 +27,16 @@ pub(crate) fn message_from_api(message: api::ids::MessageId) -> emberhut_core::M
     emberhut_core::MessageId::from(i64::from(message))
 }
 
+/// The contract's queued message id for a domain one.
+pub(crate) fn queued_to_api(queued: emberhut_core::QueuedId) -> api::ids::QueuedId {
+    api::ids::QueuedId::from(i64::from(queued))
+}
+
+/// The domain's queued message id for a contract one.
+pub(crate) fn queued_from_api(queued: api::ids::QueuedId) -> emberhut_core::QueuedId {
+    emberhut_core::QueuedId::from(i64::from(queued))
+}
+
 /// The contract's device id for a domain one.
 pub(crate) fn device_to_api(device: emberhut_core::DeviceId) -> api::ids::DeviceId {
     api::ids::DeviceId::from(i64::from(device))

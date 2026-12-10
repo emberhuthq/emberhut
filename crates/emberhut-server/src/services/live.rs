@@ -11,8 +11,8 @@ use emberhut_api::chat::ChatMessage;
 use emberhut_api::ids::MessageId as ApiMessageId;
 use emberhut_api::live::{
     Live, LiveActivityGroup, LiveDelta, LiveMessageEvent, LivePlanEvent, LivePlanItem,
-    LiveSnapshot, LiveStep, LiveStepEvent, LiveSubagent, LiveSubagentEvent, LiveThink, LiveTurnEnd,
-    RoomStreamEvent, TurnEndReason,
+    LiveQueueEvent, LiveSnapshot, LiveStep, LiveStepEvent, LiveSubagent, LiveSubagentEvent,
+    LiveThink, LiveTurnEnd, RoomStreamEvent, TurnEndReason,
 };
 use emberhut_api::plugins::PluginLiveEvent;
 use emberhut_api::time::Timestamp as ApiTimestamp;
@@ -427,6 +427,18 @@ impl LiveHub {
                         turn,
                         message,
                     }))),
+            );
+        }
+    }
+
+    /// Pushes `room`'s queued messages, whole, to v2 room stream subscribers after a change.
+    pub fn push_queue(&self, room: RoomId, queued: Vec<emberhut_api::talk::QueuedMessage>) {
+        let rooms = self.channels();
+        if let Some(entry) = rooms.get(&room) {
+            drop(
+                entry
+                    .broadcast
+                    .send(RoomStreamEvent::Queue(LiveQueueEvent { queued })),
             );
         }
     }

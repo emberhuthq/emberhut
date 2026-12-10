@@ -665,7 +665,7 @@
         "tags": [
           "live"
         ],
-        "summary": "The room's live stream: the room as it is now, then each change, each event's data a\n`LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,\nwith `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,\n`turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a\n`room_notifications` event (`RoomNotificationsEvent`) when room notification preferences\nchange; a `room_context` event (`RoomContextEvent`) when this room's context usage updates or\nresets; a `rooms` event (`RoomsEvent`) when a room is created, updated, archived, or restored;\na `task_live` event (`TaskLiveEvent`) when a task worker starts, updates its activity, or ends;\nand a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or\nthe server stops.",
+        "summary": "The room's live stream: the room as it is now, then each change, each event's data a\n`LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,\nwith `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,\n`turn_end`, and `queue` with the room's queued messages whenever they change); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a\n`room_notifications` event (`RoomNotificationsEvent`) when room notification preferences\nchange; a `room_context` event (`RoomContextEvent`) when this room's context usage updates or\nresets; a `rooms` event (`RoomsEvent`) when a room is created, updated, archived, or restored;\na `task_live` event (`TaskLiveEvent`) when a task worker starts, updates its activity, or ends;\nand a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or\nthe server stops.",
         "operationId": "live",
         "parameters": [
           {
@@ -32289,6 +32289,29 @@
           }
         }
       },
+      "QueueEdit": {
+        "type": "object",
+        "description": "`queueEdit`: a queued user message's new text.",
+        "required": [
+          "room",
+          "message",
+          "text"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The room holding the queued message."
+          },
+          "message": {
+            "$ref": "#/components/schemas/QueuedId",
+            "description": "The queued message id."
+          },
+          "text": {
+            "type": "string",
+            "description": "What it says now: whole, not blank unless it comes with files or quote comments; at most\n100 000 UTF-16 units."
+          }
+        }
+      },
       "QueueTarget": {
         "type": "object",
         "description": "`queueCancel` / `queueRunNow`: identify a queued user message in a room.",
@@ -32302,14 +32325,19 @@
             "description": "The room holding the queued message."
           },
           "message": {
-            "$ref": "#/components/schemas/MessageId",
+            "$ref": "#/components/schemas/QueuedId",
             "description": "The queued message id."
           }
         }
       },
+      "QueuedId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "A message of the person's held back while an earlier turn in its room runs. It is not a\n[`MessageId`]: the message gets one of those when its turn starts."
+      },
       "QueuedMessage": {
         "type": "object",
-        "description": "A user message queued behind a room's active turn.",
+        "description": "A user message queued behind a room's active turn. It is not in the chat yet: it joins it,\nas a message of its own, when its turn starts.",
         "required": [
           "id",
           "text",
@@ -32317,12 +32345,16 @@
         ],
         "properties": {
           "id": {
-            "$ref": "#/components/schemas/MessageId",
-            "description": "The message's id."
+            "$ref": "#/components/schemas/QueuedId",
+            "description": "The queued message's own id (`queueCancel`, `queueRunNow`, `queueEdit` name it)."
           },
           "text": {
             "type": "string",
             "description": "Short preview snippet shown in the queued messages tray."
+          },
+          "fullText": {
+            "type": "string",
+            "description": "The message's whole text, for editing it while it waits (blank when it is only files or\nquote comments; left out by older servers)."
           },
           "at": {
             "$ref": "#/components/schemas/Timestamp",
@@ -35420,6 +35452,17 @@
                 "type": "null"
               }
             ]
+          },
+          "queueEdit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QueueEdit",
+                "description": "Change what a queued message says before its turn starts."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -36494,6 +36537,17 @@
               {
                 "$ref": "#/components/schemas/MessageId",
                 "description": "The message's id, when the server gives it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queued": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QueuedId",
+                "description": "Set when the message waits in the room's queue behind the running turn: its queued id.\nIt is not in the chat until its turn starts (`state.queued` has it meanwhile)."
               },
               {
                 "type": "null"

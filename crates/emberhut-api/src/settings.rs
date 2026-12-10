@@ -30,7 +30,7 @@ use crate::answers::AnswerRequest;
 use crate::builds::BuildReport;
 use crate::facts::FactCategory;
 use crate::ids::{
-    ArtifactId, DeviceId, FactId, GoalId, JobId, MessageId, ProjectId, RoomId, TaskId, TrialId,
+    ArtifactId, DeviceId, FactId, GoalId, JobId, ProjectId, QueuedId, RoomId, TaskId, TrialId,
     WatchId,
 };
 use crate::patch::Patch;
@@ -136,7 +136,7 @@ pub enum SettingsAction {
         /// The room holding the queued message.
         room: RoomId,
         /// The queued message id.
-        message: MessageId,
+        message: QueuedId,
     },
     /// Promote a queued message and interrupt the room's active turn so it runs next:
     /// `{ queueRunNow: { room, message } }`.
@@ -144,8 +144,11 @@ pub enum SettingsAction {
         /// The room holding the queued message.
         room: RoomId,
         /// The queued message id.
-        message: MessageId,
+        message: QueuedId,
     },
+    /// Change what a waiting message says before its turn starts (its quotes and files stay):
+    /// `{ queueEdit: { room, message, text } }`.
+    QueueEdit(QueueEdit),
 }
 
 /// `queueCancel` / `queueRunNow`: identify a queued user message in a room.
@@ -159,7 +162,25 @@ pub struct QueueTarget {
     pub room: RoomId,
     /// The queued message id.
     #[cfg_attr(feature = "validate", garde(dive))]
-    pub message: MessageId,
+    pub message: QueuedId,
+}
+
+/// `queueEdit`: a queued user message's new text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "validate", derive(garde::Validate))]
+pub struct QueueEdit {
+    /// The room holding the queued message.
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub room: RoomId,
+    /// The queued message id.
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub message: QueuedId,
+    /// What it says now: whole, not blank unless it comes with files or quote comments; at most
+    /// 100 000 UTF-16 units.
+    #[cfg_attr(feature = "validate", garde(length(utf16, max = 100_000)))]
+    pub text: String,
 }
 
 /// `taskSet`: the fields given change, the rest stay.
@@ -546,6 +567,10 @@ pub struct SettingsRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(dive))]
     pub queue_run_now: Option<QueueTarget>,
+    /// Change what a queued message says before its turn starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub queue_edit: Option<QueueEdit>,
 }
 
 /// `ui`: what the app hides from now on. A switch left out (or not `true`/`false`) stays.
@@ -711,6 +736,10 @@ impl From<SettingsAction> for SettingsRequest {
                 queue_run_now: Some(QueueTarget { room, message }),
                 ..none
             },
+            SettingsAction::QueueEdit(edit) => Self {
+                queue_edit: Some(edit),
+                ..none
+            },
         }
     }
 }
@@ -767,16 +796,24 @@ mod tests {
         assert_eq!(
             wire(SettingsAction::QueueCancel {
                 room: RoomId::new(2),
-                message: MessageId::new(15),
+                message: QueuedId::new(15),
             }),
             r#"{"queueCancel":{"room":2,"message":15}}"#
         );
         assert_eq!(
             wire(SettingsAction::QueueRunNow {
                 room: RoomId::new(2),
-                message: MessageId::new(15),
+                message: QueuedId::new(15),
             }),
             r#"{"queueRunNow":{"room":2,"message":15}}"#
+        );
+        assert_eq!(
+            wire(SettingsAction::QueueEdit(QueueEdit {
+                room: RoomId::new(2),
+                message: QueuedId::new(15),
+                text: "Also Friday".to_owned(),
+            })),
+            r#"{"queueEdit":{"room":2,"message":15,"text":"Also Friday"}}"#
         );
     }
 

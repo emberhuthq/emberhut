@@ -62,7 +62,7 @@ pub use clock::{Clock, ManualClock, SystemClock};
 pub use device::DeviceDetails;
 pub use etag::ETag;
 pub use ids::{
-    ApprovalId, DeviceId, EventId, FileId, LogLineId, MessageId, PairingCodeId, RoomId,
+    ApprovalId, DeviceId, EventId, FileId, LogLineId, MessageId, PairingCodeId, QueuedId, RoomId,
     SecretLinkId,
 };
 pub use random::{OsRandom, RandomError, RandomSource};

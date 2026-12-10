@@ -4,8 +4,8 @@ use std::io::BufRead;
 
 use emberhut_api::approvals::{APPROVALS_EVENT, ApprovalsEvent};
 use emberhut_api::live::{
-    DELTA_EVENT, LiveEvent, MESSAGE_EVENT, PLAN_EVENT, RoomStreamEvent, SNAPSHOT_EVENT, STEP_EVENT,
-    SUBAGENT_EVENT, THINK_EVENT, TURN_END_EVENT,
+    DELTA_EVENT, LiveEvent, MESSAGE_EVENT, PLAN_EVENT, QUEUE_EVENT, RoomStreamEvent,
+    SNAPSHOT_EVENT, STEP_EVENT, SUBAGENT_EVENT, THINK_EVENT, TURN_END_EVENT,
 };
 use emberhut_api::room_context::{ROOM_CONTEXT_EVENT, RoomContextEvent};
 use emberhut_api::rooms::{ROOMS_EVENT, RoomsEvent};
@@ -147,6 +147,9 @@ fn room_event(event: &SseEvent) -> Option<RoomEvent> {
         }
         Some(TURN_END_EVENT) => {
             decoded(&event.data).map(|e| RoomEvent::Stream(RoomStreamEvent::TurnEnd(e)))
+        }
+        Some(QUEUE_EVENT) => {
+            decoded(&event.data).map(|q| RoomEvent::Stream(RoomStreamEvent::Queue(q)))
         }
         Some(other) => {
             tracing::debug!(

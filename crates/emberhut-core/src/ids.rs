@@ -59,6 +59,11 @@ row_id!(
     MessageId
 );
 row_id!(
+    /// A message of the person's held back while an earlier turn in its room runs: it joins the
+    /// room's messages, with a [`MessageId`] of its own, when its turn starts.
+    QueuedId
+);
+row_id!(
     /// One line of the activity log.
     LogLineId
 );

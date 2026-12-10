@@ -249,6 +249,7 @@ impl Hut for FakeHut {
             ok: true,
             started: true,
             id: Some(MessageId::new(100)),
+            queued: None,
         })
     }
 

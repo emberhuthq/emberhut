@@ -165,52 +165,7 @@ impl MessageStore {
             quotes
         };
         let txn = begin_write(&self.conn).await?;
-        let reply_to_id = effective_quotes.first().map(|q| q.target.get());
-        let row = message::ActiveModel {
-            room_id: Set(new.room.get()),
-            author: Set(new.author.into()),
-            text: Set(new.text),
-            created_at: Set(millis(now)),
-            reply_to_id: Set(reply_to_id),
-            ..Default::default()
-        }
-        .insert(&txn)
-        .await?;
-        files::attach(&txn, MessageId::new(row.id), files).await?;
-        for (seq, quote) in effective_quotes.iter().enumerate() {
-            let excerpt = quote
-                .excerpt
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-            let comment = quote
-                .comment
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-            let seq_i32 = i32::try_from(seq).unwrap_or(i32::MAX);
-            message_quote::ActiveModel {
-                message_id: Set(row.id),
-                seq: Set(seq_i32),
-                target_message_id: Set(quote.target.get()),
-                excerpt: Set(excerpt.clone()),
-                comment: Set(comment),
-            }
-            .insert(&txn)
-            .await?;
-            if seq == 0
-                && let Some(quote_text) = excerpt
-            {
-                message_reply_quote::ActiveModel {
-                    message_id: Set(row.id),
-                    quote_text: Set(quote_text),
-                }
-                .insert(&txn)
-                .await?;
-            }
-        }
+        let row = insert(&txn, new, files, effective_quotes, now).await?;
         txn.commit().await?;
         from_row(row)
     }
@@ -712,6 +667,64 @@ pub(crate) async fn quotes_of(
             });
     }
     Ok(grouped)
+}
+
+/// Writes `new`, said at `now`, with `files` attached in order and `quotes` (in order; the first
+/// mirrored into `messages.reply_to_id` and its excerpt into `message_reply_quotes`) on `conn`.
+pub(crate) async fn insert(
+    conn: &impl ConnectionTrait,
+    new: NewMessage,
+    files: &[FileId],
+    effective_quotes: &[ReplyQuote],
+    now: Timestamp,
+) -> Result<message::Model, DbError> {
+    let reply_to_id = effective_quotes.first().map(|q| q.target.get());
+    let row = message::ActiveModel {
+        room_id: Set(new.room.get()),
+        author: Set(new.author.into()),
+        text: Set(new.text),
+        created_at: Set(millis(now)),
+        reply_to_id: Set(reply_to_id),
+        ..Default::default()
+    }
+    .insert(conn)
+    .await?;
+    files::attach(conn, MessageId::new(row.id), files).await?;
+    for (seq, quote) in effective_quotes.iter().enumerate() {
+        let excerpt = quote
+            .excerpt
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let comment = quote
+            .comment
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let seq_i32 = i32::try_from(seq).unwrap_or(i32::MAX);
+        message_quote::ActiveModel {
+            message_id: Set(row.id),
+            seq: Set(seq_i32),
+            target_message_id: Set(quote.target.get()),
+            excerpt: Set(excerpt.clone()),
+            comment: Set(comment),
+        }
+        .insert(conn)
+        .await?;
+        if seq == 0
+            && let Some(quote_text) = excerpt
+        {
+            message_reply_quote::ActiveModel {
+                message_id: Set(row.id),
+                quote_text: Set(quote_text),
+            }
+            .insert(conn)
+            .await?;
+        }
+    }
+    Ok(row)
 }
 
 pub(crate) fn from_row(row: message::Model) -> Result<Message, DbError> {

@@ -130,12 +130,17 @@ async fn the_chat_shows_messages_oldest_first_with_replies_quoted() {
         .talk()
         .talk(RoomId::MAIN, "first".to_owned(), None)
         .await
-        .unwrap();
+        .unwrap()
+        .message()
+        .cloned()
+        .expect("in the chat");
+    app.settle().await;
     app.state
         .talk()
         .talk(RoomId::MAIN, "second".to_owned(), Some(first.id))
         .await
         .unwrap();
+    app.settle().await;
     let state: State = app
         .call(Call::get("/api/state").token(&session))
         .await

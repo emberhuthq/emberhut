@@ -12,8 +12,8 @@ use emberhut_api::approvals::{APPROVALS_EVENT, ApprovalsEvent};
 use emberhut_api::error::ErrorBody;
 use emberhut_api::live::{
     DELTA_EVENT, LIVE_STREAM_V2, LIVE_STREAM_V3, Live, LiveDelta, LiveEvent, LiveThink,
-    MESSAGE_EVENT, PING_INTERVAL_SECS, PLAN_EVENT, RoomQuery, RoomStreamEvent, SNAPSHOT_EVENT,
-    STEP_EVENT, SUBAGENT_EVENT, THINK_EVENT, TURN_END_EVENT,
+    MESSAGE_EVENT, PING_INTERVAL_SECS, PLAN_EVENT, QUEUE_EVENT, RoomQuery, RoomStreamEvent,
+    SNAPSHOT_EVENT, STEP_EVENT, SUBAGENT_EVENT, THINK_EVENT, TURN_END_EVENT,
 };
 use emberhut_api::room_context::{ROOM_CONTEXT_EVENT, RoomContextEvent};
 use emberhut_api::room_notifications::{ROOM_NOTIFICATIONS_EVENT, RoomNotificationsEvent};
@@ -61,7 +61,7 @@ impl<S: Send + Sync> FromRequestParts<S> for LiveVersion {
 /// The room's live stream: the room as it is now, then each change, each event's data a
 /// `LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,
 /// with `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,
-/// `turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a
+/// `turn_end`, and `queue` with the room's queued messages whenever they change); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a
 /// `room_notifications` event (`RoomNotificationsEvent`) when room notification preferences
 /// change; a `room_context` event (`RoomContextEvent`) when this room's context usage updates or
 /// resets; a `rooms` event (`RoomsEvent`) when a room is created, updated, archived, or restored;
@@ -343,6 +343,7 @@ fn stream_event(event: &RoomStreamEvent) -> Event {
         RoomStreamEvent::Subagent(sub) => (SUBAGENT_EVENT, serde_json::to_string(sub)),
         RoomStreamEvent::Message(msg) => (MESSAGE_EVENT, serde_json::to_string(msg)),
         RoomStreamEvent::TurnEnd(end) => (TURN_END_EVENT, serde_json::to_string(end)),
+        RoomStreamEvent::Queue(queue) => (QUEUE_EVENT, serde_json::to_string(queue)),
     };
     let payload = json.unwrap_or_else(|_| "null".to_owned());
     Event::default().event(name).data(payload)

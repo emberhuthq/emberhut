@@ -248,10 +248,56 @@ impl Action for QueueRunNow {
     }
 }
 
+/// `{ queueEdit: { room, message, text } }`: change what a waiting message says before its turn
+/// starts.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct QueueEdit;
+
+impl Action for QueueEdit {
+    fn key(&self) -> &'static str {
+        "queueEdit"
+    }
+
+    fn needs_device(&self) -> bool {
+        true
+    }
+
+    async fn apply(&self, ctx: &ActionContext, body: &Body) -> Result<(), ActionError> {
+        let Some(raw) = body.get("queueEdit") else {
+            return Ok(());
+        };
+        let edit: emberhut_api::settings::QueueEdit = serde_json::from_value(raw.clone())
+            .map_err(|_| ActionError::Refused("Invalid queue edit".to_owned()))?;
+        if edit.room.get() <= 0 || edit.message.get() <= 0 {
+            return Err(ActionError::Refused(
+                "Queue room and message ids must be positive".to_owned(),
+            ));
+        }
+        if edit.text.encode_utf16().count() > QUEUE_EDIT_MAX {
+            return Err(ActionError::Refused("The message is too long".to_owned()));
+        }
+        let room = crate::convert::room_from_api(edit.room);
+        let message = crate::convert::queued_from_api(edit.message);
+        match ctx.app.talk().edit_queued(room, message, edit.text).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(ActionError::Refused(
+                "That message is no longer queued".to_owned(),
+            )),
+            Err(crate::services::talk::TalkError::Blank) => Err(ActionError::Refused(
+                "A queued message can't be blank".to_owned(),
+            )),
+            Err(error) => Err(ActionError::failed(error)),
+        }
+    }
+}
+
+/// The most UTF-16 units an edited queued message may have, as `POST /api/talk` takes.
+const QUEUE_EDIT_MAX: usize = 100_000;
+
 fn parse_queue_target(
     body: &Body,
     key: &str,
-) -> Result<Option<(emberhut_core::RoomId, emberhut_core::MessageId)>, ActionError> {
+) -> Result<Option<(emberhut_core::RoomId, emberhut_core::QueuedId)>, ActionError> {
     let Some(raw) = body.get(key) else {
         return Ok(None);
     };
@@ -264,6 +310,6 @@ fn parse_queue_target(
     }
     Ok(Some((
         crate::convert::room_from_api(target.room),
-        crate::convert::message_from_api(target.message),
+        crate::convert::queued_from_api(target.message),
     )))
 }

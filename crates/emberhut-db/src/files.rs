@@ -59,6 +59,28 @@ impl FileStore {
             .transpose()
     }
 
+    /// The files with these ids that exist, in the order asked.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn by_ids(&self, ids: &[FileId]) -> Result<Vec<StoredFile>, DbError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found: BTreeMap<i64, StoredFile> = file::Entity::find()
+            .filter(file::Column::Id.is_in(ids.iter().map(|id| id.get())))
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(|row| from_row(row).map(|stored| (stored.id.get(), stored)))
+            .collect::<Result<_, _>>()?;
+        Ok(ids
+            .iter()
+            .filter_map(|id| found.get(&id.get()).cloned())
+            .collect())
+    }
+
     /// The files each of these messages came with, in the order they were attached. A message
     /// without files has no entry.
     ///

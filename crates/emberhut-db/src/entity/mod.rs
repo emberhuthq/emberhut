@@ -70,6 +70,7 @@ pub(crate) mod pref;
 pub(crate) mod project;
 pub(crate) mod pull;
 pub(crate) mod push_device;
+pub(crate) mod queued_message;
 pub(crate) mod room;
 pub(crate) mod room_card;
 pub(crate) mod room_context_usage;

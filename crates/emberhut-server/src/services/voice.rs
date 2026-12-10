@@ -534,6 +534,12 @@ impl VoiceService {
         let said = talk
             .talk(room, format!("(by voice) {request}"), None)
             .await?;
+        let Some(said) = said.message() else {
+            return Ok(
+                "It's queued behind what the assistant is doing now; the answer will be in the chat."
+                    .to_owned(),
+            );
+        };
         if talk.is_draining() {
             return Ok(
                 "The server is restarting; the answer will be in the chat right after.".to_owned(),

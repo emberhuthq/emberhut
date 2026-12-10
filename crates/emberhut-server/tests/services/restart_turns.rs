@@ -14,6 +14,7 @@ use std::time::Duration;
 use emberhut_core::message::HistoryQuery;
 use emberhut_core::{MessageId, RoomId};
 use emberhut_db::TurnMark;
+use emberhut_server::services::talk::Said;
 use serde_json::json;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -80,6 +81,8 @@ async fn say(app: &TestApp, text: &str) -> MessageId {
         .talk()
         .talk(RoomId::MAIN, text.to_owned(), None)
         .await
+        .unwrap()
+        .message()
         .unwrap()
         .id
 }
@@ -383,6 +386,8 @@ async fn every_turn_that_ends_without_a_shutdown_leaves_no_mark_and_nothing_to_r
         talk.talk(RoomId::MAIN, "in reply".to_owned(), Some(quoted))
             .await
             .unwrap()
+            .message()
+            .unwrap()
             .id,
     );
     app.settle().await;
@@ -432,37 +437,48 @@ async fn a_turn_the_owner_stops_leaves_no_mark() {
 }
 
 #[tokio::test]
-async fn turns_waiting_for_their_room_when_the_drain_starts_are_answered_together_after() {
+async fn messages_queued_when_the_drain_starts_are_answered_in_turn_after_the_restart() {
     let app = TestApp::new().await;
     app.assistant.answers(&["Thinking"], Some("Done."));
     app.assistant.hold();
     let first = say(&app, "first").await;
     until(|| !app.assistant.turns().is_empty()).await;
-    let second = say(&app, "second").await;
-    let third = say(&app, "third").await;
     let talk = app.state.talk();
+    for text in ["second", "third"] {
+        assert!(matches!(
+            talk.talk(RoomId::MAIN, text.to_owned(), None)
+                .await
+                .unwrap(),
+            Said::Queued(_)
+        ));
+    }
     talk.drain();
     app.assistant.release();
     assert!(talk.drained(Duration::from_secs(5)).await);
     assert_eq!(app.assistant.turns().len(), 1, "the waiting turns gave up");
-    assert_eq!(
-        marks(&app, &[first, second, third]).await,
-        BTreeMap::from([
-            (second, TurnMark::Interrupted),
-            (third, TurnMark::Interrupted)
-        ])
-    );
+    assert!(marks(&app, &[first]).await.is_empty());
+    assert_eq!(chat(&app, RoomId::MAIN).await, ["first", "Done."]);
 
     let app = app.restart().await;
-    app.assistant.answers(&[], Some("Both."));
-    assert_eq!(app.state.talk().replay().await.unwrap(), 1);
+    app.assistant.answers(&[], Some("Got it."));
+    assert_eq!(app.state.talk().replay().await.unwrap(), 0);
+    assert_eq!(app.state.talk().resume_held().await.unwrap(), 2);
     app.settle().await;
-    let turns = app.assistant.turns();
-    assert_eq!(turns.len(), 1, "one turn for the room");
-    assert_eq!(turns[0].said.id, third);
-    assert_eq!(turns[0].prompt, "second\n\nthird");
+    let prompts: Vec<String> = app
+        .assistant
+        .turns()
+        .into_iter()
+        .map(|turn| turn.prompt)
+        .collect();
+    assert_eq!(
+        prompts,
+        ["second", "third"],
+        "each in its own turn, in order"
+    );
     assert_eq!(
         chat(&app, RoomId::MAIN).await,
-        ["first", "second", "third", "Done.", "Both."]
+        ["first", "Done.", "second", "Got it.", "third", "Got it."]
     );
+    let db = emberhut_db::Database::connect(&app.url).await.unwrap();
+    assert_eq!(db.queued_messages().all().await.unwrap().len(), 0);
 }

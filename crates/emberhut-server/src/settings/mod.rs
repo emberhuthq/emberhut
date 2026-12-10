@@ -53,6 +53,7 @@ fn actions() -> Vec<Box<dyn AnyAction>> {
         action(agent::ShowContextIndicator),
         action(agent::QueueCancel),
         action(agent::QueueRunNow),
+        action(agent::QueueEdit),
         action(agent::TestLimit),
         action(agent::CancelCheckin),
         action(agent::StopWatch),
@@ -79,6 +80,7 @@ pub(crate) const ORDER: &[&str] = &[
     "showContextIndicator",
     "queueCancel",
     "queueRunNow",
+    "queueEdit",
     "testLimit",
     "cancelCheckin",
     "stopWatch",
@@ -139,9 +141,9 @@ impl Body {
             .map(RoomId::new)
     }
 
-    /// The room named by a queue action (`queueCancel` / `queueRunNow`), if present.
+    /// The room named by a queue action (`queueCancel` / `queueRunNow` / `queueEdit`), if present.
     pub(crate) fn queue_room(&self) -> Option<RoomId> {
-        ["queueCancel", "queueRunNow"]
+        ["queueCancel", "queueRunNow", "queueEdit"]
             .into_iter()
             .find_map(|key| self.get(key)?.get("room").and_then(parse_positive_i64))
             .map(RoomId::new)

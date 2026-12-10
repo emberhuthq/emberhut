@@ -85,15 +85,23 @@ pub(super) async fn talk(
             ok: true,
             started: true,
             id: Some(reply.message),
+            queued: None,
         }));
     }
-    app.talk()
+    let said = app
+        .talk()
         .talk_with_files_and_quotes(room, request.text, files, quotes, request.mode)
         .await?;
     Ok(Json(TalkReply {
         ok: true,
         started: true,
         id: None,
+        queued: match said {
+            crate::services::talk::Said::Queued(queued) => {
+                Some(crate::convert::queued_to_api(queued))
+            }
+            crate::services::talk::Said::Posted(_) => None,
+        },
     }))
 }
 
