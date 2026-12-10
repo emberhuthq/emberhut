@@ -47,6 +47,7 @@ mod health;
 mod health_data;
 mod history;
 mod jobs;
+mod lab;
 mod link;
 mod live;
 mod mac;
@@ -112,6 +113,7 @@ const BEARER: &str = "bearer";
         (name = "live", description = "What the assistant is doing, as it does it"),
         (name = "talk", description = "Saying something, and marking a room read"),
         (name = "settings", description = "The app's small changes, answered with the state"),
+        (name = "lab", description = "Developer mode's Lab: the gates' receipts, labels, scoreboard and offline replay"),
         (name = "theme", description = "The colour theme, the same on every device"),
         (name = "ember", description = "What the person calls their ember, the same on every device"),
         (name = "mcp", description = "The tools a room's agent session calls (MCP)"),
@@ -194,6 +196,10 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(engine_setup::lite_token))
         .routes(routes!(builtin_ai::get, builtin_ai::put))
         .routes(routes!(builtin_ai::test))
+        .routes(routes!(lab::trace))
+        .routes(routes!(lab::labels, lab::label))
+        .routes(routes!(lab::scoreboard))
+        .routes(routes!(lab::replay))
         .routes(routes!(room_account::account, room_account::set_account))
         .routes(routes!(room_notifications::get, room_notifications::patch))
         .routes(routes!(nodes::card, nodes::set_card))

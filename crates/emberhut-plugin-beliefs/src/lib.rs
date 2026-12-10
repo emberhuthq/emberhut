@@ -17,6 +17,7 @@
 
 mod beliefs;
 pub mod dto;
+pub mod lab;
 mod refs;
 mod routes;
 mod service;

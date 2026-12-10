@@ -46,6 +46,7 @@ pub(crate) mod import_schema;
 pub(crate) mod import_table;
 pub(crate) mod issue;
 pub(crate) mod issue_event;
+pub(crate) mod lab_label;
 pub(crate) mod latest_build;
 pub(crate) mod link;
 pub(crate) mod log_line;

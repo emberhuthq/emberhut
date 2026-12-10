@@ -95,6 +95,9 @@ const CUT_OFF_WAIT: Duration = Duration::from_secs(3);
 /// A reply that is only this says the assistant looked and has nothing to say.
 pub const NO_REPLY: &str = "NO_REPLY";
 
+/// The activity line a turn answered with [`NO_REPLY`] leaves (the Lab counts them).
+pub const QUIET_TURN_LINE: &str = "Checked · nothing for the owner";
+
 /// Characters of a quoted message the assistant is shown with a reply to it.
 const QUOTED_LENGTH: usize = 600;
 
@@ -2608,10 +2611,7 @@ impl TalkService {
                 None,
                 tools,
             );
-            self.inner
-                .activity
-                .note("Checked · nothing for the owner")
-                .await?;
+            self.inner.activity.note(QUIET_TURN_LINE).await?;
             return Ok(Ended::Settled);
         }
         if text.is_empty() && outgoing.is_empty() {

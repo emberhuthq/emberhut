@@ -342,6 +342,18 @@ pub const BUILTIN_AI: &str = "/api/settings/builtin-ai";
 /// `POST`: tries a built-in AI choice on a sample message
 /// ([`crate::builtin_ai::BuiltinAiTestResult`]).
 pub const BUILTIN_AI_TEST: &str = "/api/settings/builtin-ai/test";
+/// `GET`: the gates' receipts with the numbers behind each ([`crate::lab::LabTrace`]),
+/// developer mode's Lab.
+pub const LAB_TRACE: &str = "/api/lab/trace";
+/// `GET`/`POST`: the owner's verdicts on receipts ([`crate::lab::LabLabels`],
+/// [`crate::lab::LabLabelRequest`]).
+pub const LAB_LABELS: &str = "/api/lab/labels";
+/// `GET`: the window measured, against an equal-budget random baseline
+/// ([`crate::lab::LabScoreboard`]).
+pub const LAB_SCOREBOARD: &str = "/api/lab/scoreboard";
+/// `POST`: the window's receipts decided again under candidate thresholds, changing nothing
+/// ([`crate::lab::LabReplay`]).
+pub const LAB_REPLAY: &str = "/api/lab/replay";
 /// `PUT`: the app's fresh sign-in for Ember Lite, held in memory
 /// ([`crate::engine_setup::LiteTokenRequest`]).
 pub const LITE_TOKEN: &str = "/api/account/lite-token";

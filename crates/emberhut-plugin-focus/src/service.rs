@@ -85,6 +85,8 @@ pub(crate) struct SemanticRoute {
     pub(crate) completed_steps: usize,
     /// Frame the reading completed.
     pub(crate) completed_frame: Option<FrameId>,
+    /// Everything the 3-way gate read, kept with the receipt so the Lab can replay it.
+    pub(crate) gate: Value,
 }
 
 /// Routes one validated reading through `bunyan_focus` Sticky-CRP with the semantic scorer
@@ -101,12 +103,14 @@ pub(crate) fn route_semantic_turn(
     }
     ensure_semantic_router(engine)?;
     let before = engine.export_snapshot();
+    let gate_context = crate::lab::GateContext::before(engine);
     let receipt = engine.route_turn_with(
         turn,
         &SemanticTurnScorer::new(extraction),
         &SemanticCandidateExtractor::new(extraction),
     )?;
     let mut route = SemanticRoute {
+        gate: gate_context.inputs(&receipt),
         receipt,
         candidate_meta: None,
         promoted_frame_id: None,
@@ -1189,6 +1193,7 @@ fn enrich_route_payload(
             json!(route.promoted_frame_id.as_ref().map(FrameId::as_str)),
         );
         obj.insert("completedSteps".to_owned(), json!(route.completed_steps));
+        obj.insert("gate".to_owned(), route.gate.clone());
         obj.insert(
             "completedFrameId".to_owned(),
             json!(route.completed_frame.as_ref().map(FrameId::as_str)),

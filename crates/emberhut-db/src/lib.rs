@@ -42,6 +42,7 @@ mod family;
 mod files;
 mod health_data;
 pub mod import;
+mod lab;
 mod links;
 mod log_lines;
 mod machines;
@@ -104,6 +105,10 @@ pub use external_plugins::{
 pub use family::{FamilyStore, HOME_ROOM};
 pub use files::FileStore;
 pub use health_data::HealthStore;
+pub use lab::{
+    BeliefsReceiptRow, FocusEventRow, LabLabel, LabStore, MAX_LAB_LABELS, PerceiveDecisionRow,
+    WakeCounts,
+};
 pub use links::{Link, LinkStore};
 pub use log_lines::LogStore;
 pub use machines::{MachineStore, StoredSample};
@@ -485,6 +490,12 @@ impl Database {
     #[must_use]
     pub fn message_refs(&self) -> MessageRefStore {
         MessageRefStore::new(self.conn.clone())
+    }
+
+    /// The Lab's reads of the gates' receipts, and its labels (developer mode).
+    #[must_use]
+    pub fn lab(&self) -> LabStore {
+        LabStore::new(self.conn.clone())
     }
 
     /// The answers' tool traces.

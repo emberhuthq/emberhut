@@ -231,6 +231,7 @@ struct Inner {
     plugins: PluginRegistry,
     ember_lite: crate::services::ember_lite::EmberLite,
     builtin_ai: crate::services::builtin_ai::BuiltinAi,
+    lab: crate::services::lab::LabService,
 }
 
 /// What the services are built from, besides the database: the dependencies a test swaps.
@@ -1276,6 +1277,7 @@ impl AppState {
                 plugins,
                 ember_lite,
                 builtin_ai,
+                lab: crate::services::lab::LabService::new(db.lab()),
             }),
         }
     }
@@ -1284,6 +1286,12 @@ impl AppState {
     #[must_use]
     pub fn engine_setup(&self) -> &crate::services::engine_setup::EngineSetupService {
         &self.inner.engine_setup
+    }
+
+    /// Developer mode's Lab: the gates' receipts, labels, scoreboard and replay.
+    #[must_use]
+    pub fn lab(&self) -> &crate::services::lab::LabService {
+        &self.inner.lab
     }
 
     /// How the built-in services run their model calls.

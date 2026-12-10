@@ -2147,6 +2147,316 @@
         ]
       }
     },
+    "/api/lab/trace": {
+      "get": {
+        "tags": [
+          "lab"
+        ],
+        "summary": "The gates' receipts in the window (Perceive's decisions, Focus's routings, Beliefs'\nwithdrawals), newest first, each with the numbers behind it and its label.",
+        "operationId": "trace",
+        "parameters": [
+          {
+            "name": "stage",
+            "in": "query",
+            "description": "Only this stage.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LabStage"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only receipts whose summary, decision or facts contain this (any case).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "anomalies",
+            "in": "query",
+            "description": "Only decisions worth a look.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "unlabeled",
+            "in": "query",
+            "description": "Only receipts not labeled yet.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "decisions",
+            "in": "query",
+            "description": "Only gate decisions (no task syncs or sweeps).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "message",
+            "in": "query",
+            "description": "Only receipts about this message (the one a turn read).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "The window, in days (default 7, at most 90).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most receipts listed (default 200, at most 1000).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The receipts and the thresholds in effect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabTrace"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/lab/labels": {
+      "get": {
+        "tags": [
+          "lab"
+        ],
+        "summary": "Every label the owner gave, newest first.",
+        "operationId": "labels",
+        "responses": {
+          "200": {
+            "description": "The labels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabLabels"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "lab"
+        ],
+        "summary": "Keeps the owner's verdict on a receipt; labeling it again replaces the verdict.",
+        "operationId": "label",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabLabelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The label, kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabLabel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a receipt id, a verdict, or a short enough note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/lab/scoreboard": {
+      "get": {
+        "tags": [
+          "lab"
+        ],
+        "summary": "The window measured: each gate's counts, the owner's labels, and the gates against an\nequal-budget random pick from the same candidates.",
+        "operationId": "scoreboard",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "The window, in days (default 7, at most 90).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The scoreboard",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabScoreboard"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/lab/replay": {
+      "post": {
+        "tags": [
+          "lab"
+        ],
+        "summary": "The window's Perceive decisions and Focus routings decided again under candidate\nthresholds, side by side with what was decided. Nothing live changes.",
+        "operationId": "replay",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabReplayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Before and after",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabReplay"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Thresholds out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/rooms/{id}/account": {
       "get": {
         "tags": [
@@ -26797,6 +27107,1061 @@
           }
         }
       },
+      "LabBaseline": {
+        "type": "object",
+        "description": "The gates against a random pick of the same size from the same candidates.",
+        "required": [
+          "candidates",
+          "budget",
+          "seed",
+          "gateLabeled",
+          "randomLabeled"
+        ],
+        "properties": {
+          "candidates": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Receipts the gates could have acted on.",
+            "minimum": 0
+          },
+          "budget": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many they acted on: the budget the random pick gets too.",
+            "minimum": 0
+          },
+          "seed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The pick's seed (from the window), so it is the same each time.",
+            "minimum": 0
+          },
+          "gatePrecision": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The gates' precision on labeled receipts."
+          },
+          "randomPrecision": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The random pick's precision on labeled receipts."
+          },
+          "baseRate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "What any random pick scores in expectation: the share of labeled receipts that\nshould have been acted on."
+          },
+          "gateLabeled": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Labeled receipts the gates acted on.",
+            "minimum": 0
+          },
+          "randomLabeled": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Labeled receipts the random pick took.",
+            "minimum": 0
+          }
+        }
+      },
+      "LabBeliefsScore": {
+        "type": "object",
+        "description": "Beliefs over the window, and its kept state.",
+        "required": [
+          "receipts",
+          "withdrawn",
+          "alreadyClosed",
+          "mayBeStale",
+          "linkedEntities",
+          "openAsks",
+          "activeClaims",
+          "heldClaims",
+          "revisions",
+          "invalidations",
+          "contested"
+        ],
+        "properties": {
+          "receipts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Receipts kept.",
+            "minimum": 0
+          },
+          "withdrawn": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Asks taken down.",
+            "minimum": 0
+          },
+          "alreadyClosed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Asks found already closed.",
+            "minimum": 0
+          },
+          "mayBeStale": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Asks only marked as maybe stale (a chat claim, never enough alone).",
+            "minimum": 0
+          },
+          "linkedEntities": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Things linked to one entity.",
+            "minimum": 0
+          },
+          "openAsks": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Asks still watched.",
+            "minimum": 0
+          },
+          "activeClaims": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Claims believed now.",
+            "minimum": 0
+          },
+          "heldClaims": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Claims held, never believed.",
+            "minimum": 0
+          },
+          "revisions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Slot revisions (claims a newer one replaced).",
+            "minimum": 0
+          },
+          "invalidations": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Invalidations (claims withdrawn).",
+            "minimum": 0
+          },
+          "contested": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Claims in an unresolved conflict.",
+            "minimum": 0
+          }
+        }
+      },
+      "LabDecisionCounts": {
+        "type": "object",
+        "description": "Counts of each decision, before or after a replay.",
+        "required": [
+          "accept",
+          "escalate",
+          "abstain",
+          "attach",
+          "switches",
+          "candidates",
+          "focusAbstain"
+        ],
+        "properties": {
+          "accept": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Perceive: accepted.",
+            "minimum": 0
+          },
+          "escalate": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Perceive: escalated.",
+            "minimum": 0
+          },
+          "abstain": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Perceive: abstained.",
+            "minimum": 0
+          },
+          "attach": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Focus: joined to a frame.",
+            "minimum": 0
+          },
+          "switches": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Focus: moved the focus to another frame.",
+            "minimum": 0
+          },
+          "candidates": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Focus: opened or reinforced a candidate.",
+            "minimum": 0
+          },
+          "focusAbstain": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Focus: held back.",
+            "minimum": 0
+          }
+        }
+      },
+      "LabFact": {
+        "type": "object",
+        "description": "One named fact behind a decision (a dialogue act, a reason, a frame).",
+        "required": [
+          "key",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Its key."
+          },
+          "value": {
+            "type": "string",
+            "description": "Its value."
+          }
+        }
+      },
+      "LabFlip": {
+        "type": "object",
+        "description": "One receipt a replay decides differently.",
+        "required": [
+          "receiptId",
+          "stage",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "receiptId": {
+            "type": "string",
+            "description": "The receipt."
+          },
+          "stage": {
+            "$ref": "#/components/schemas/LabStage",
+            "description": "Its stage."
+          },
+          "before": {
+            "type": "string",
+            "description": "What was decided."
+          },
+          "after": {
+            "type": "string",
+            "description": "What the candidates decide."
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The deciding number (confidence or posterior)."
+          },
+          "verdict": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LabVerdict",
+                "description": "Its label, if the owner labeled it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "LabFocusScore": {
+        "type": "object",
+        "description": "Focus's routings over the window.",
+        "required": [
+          "events",
+          "routed",
+          "attach",
+          "switches",
+          "candidates",
+          "abstain"
+        ],
+        "properties": {
+          "events": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Events kept (routings, task syncs, sweeps).",
+            "minimum": 0
+          },
+          "routed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Turns routed.",
+            "minimum": 0
+          },
+          "attach": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Turns joined to a frame.",
+            "minimum": 0
+          },
+          "switches": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, ones that moved the focus to another frame.",
+            "minimum": 0
+          },
+          "candidates": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Candidate workstreams opened or reinforced.",
+            "minimum": 0
+          },
+          "abstain": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Turns the router held back on.",
+            "minimum": 0
+          },
+          "meanPosterior": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Mean posterior of the joined frame."
+          }
+        }
+      },
+      "LabLabel": {
+        "type": "object",
+        "description": "A kept label.",
+        "required": [
+          "receiptId",
+          "verdict",
+          "at"
+        ],
+        "properties": {
+          "receiptId": {
+            "type": "string",
+            "description": "The receipt labeled."
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/LabVerdict",
+            "description": "The verdict."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A short note, if any."
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was labeled (epoch seconds)."
+          }
+        }
+      },
+      "LabLabelRequest": {
+        "type": "object",
+        "description": "`POST /api/lab/labels`: keep a verdict for a receipt (replacing any it had).",
+        "required": [
+          "receiptId",
+          "verdict"
+        ],
+        "properties": {
+          "receiptId": {
+            "type": "string",
+            "description": "The receipt (`perceive:<id>`, `focus:<id>`, `beliefs:<id>`)."
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/LabVerdict",
+            "description": "The verdict."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A short note (at most 280 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LabLabelScore": {
+        "type": "object",
+        "description": "How the owner's labels judge the gates.",
+        "required": [
+          "labeled",
+          "right",
+          "wrong"
+        ],
+        "properties": {
+          "labeled": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Receipts in the window labeled.",
+            "minimum": 0
+          },
+          "right": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Labeled right.",
+            "minimum": 0
+          },
+          "wrong": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Labeled wrong (any way).",
+            "minimum": 0
+          },
+          "agreement": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "`right / labeled`."
+          },
+          "precision": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Of the labeled receipts the gates acted on, the share that should have been."
+          },
+          "recall": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Of the labeled receipts that should have been acted on, the share that were."
+          }
+        }
+      },
+      "LabLabels": {
+        "type": "object",
+        "description": "`GET /api/lab/labels`: every label, newest first.",
+        "required": [
+          "labels"
+        ],
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabLabel"
+            },
+            "description": "The labels."
+          }
+        }
+      },
+      "LabNumber": {
+        "type": "object",
+        "description": "One named number behind a decision, with the cutoff it was compared to, if any.",
+        "required": [
+          "key",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Its key (`calibrated_confidence`, `posterior`, `latency_ms`, ...)."
+          },
+          "value": {
+            "type": "number",
+            "format": "double",
+            "description": "Its value."
+          },
+          "threshold": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The cutoff it was compared to, if one."
+          }
+        }
+      },
+      "LabPerceiveScore": {
+        "type": "object",
+        "description": "Perceive's cascade over the window.",
+        "required": [
+          "decisions",
+          "accept",
+          "escalate",
+          "abstain",
+          "saturated"
+        ],
+        "properties": {
+          "decisions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Decisions made.",
+            "minimum": 0
+          },
+          "accept": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accepted locally.",
+            "minimum": 0
+          },
+          "escalate": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sent up to a stronger model.",
+            "minimum": 0
+          },
+          "abstain": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Held back.",
+            "minimum": 0
+          },
+          "saturated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whose forced syntax hid a low decision confidence.",
+            "minimum": 0
+          },
+          "meanConfidence": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Mean calibrated confidence."
+          },
+          "meanLatencyMs": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Mean inference latency, where measured."
+          }
+        }
+      },
+      "LabReceipt": {
+        "type": "object",
+        "description": "One gate receipt with the numbers behind it.",
+        "required": [
+          "id",
+          "stage",
+          "at",
+          "decision",
+          "acted",
+          "gateDecision",
+          "summary",
+          "anomaly",
+          "numbers",
+          "facts"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id, stable across reads (`perceive:<id>`, `focus:<id>`, `beliefs:<id>`)."
+          },
+          "stage": {
+            "$ref": "#/components/schemas/LabStage",
+            "description": "The stage it comes from."
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was made (epoch seconds)."
+          },
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The room it is about, if one."
+          },
+          "messageId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The message it read, if one."
+          },
+          "decision": {
+            "type": "string",
+            "description": "What the gate decided (`accept_local`, `escalate`, `abstain`, `attach`,\n`create_candidate`, `withdrawn`, `may_be_stale`, ...)."
+          },
+          "acted": {
+            "type": "boolean",
+            "description": "Whether the gate acted (accepted, attached, opened a topic, settled an ask)."
+          },
+          "gateDecision": {
+            "type": "boolean",
+            "description": "Whether it is a gate decision (one the scoreboard counts and a label judges); a task\nsync or a sweep is context only."
+          },
+          "summary": {
+            "type": "string",
+            "description": "One line on what happened."
+          },
+          "anomaly": {
+            "type": "boolean",
+            "description": "Whether it is a decision worth a look (escalated, abstained, deferred, contested)."
+          },
+          "numbers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabNumber"
+            },
+            "description": "The numbers behind it, in reading order."
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabFact"
+            },
+            "description": "The facts behind it."
+          },
+          "label": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LabLabel",
+                "description": "The owner's label, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "LabReplay": {
+        "type": "object",
+        "description": "`POST /api/lab/replay`: the window decided again, side by side. Nothing live changes.",
+        "required": [
+          "days",
+          "since",
+          "elapsedMicros",
+          "current",
+          "candidate",
+          "replayed",
+          "exact",
+          "before",
+          "after",
+          "changed",
+          "flips",
+          "labeled"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The window, in days.",
+            "minimum": 0
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its start (epoch seconds)."
+          },
+          "elapsedMicros": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long the replay took, in microseconds.",
+            "minimum": 0
+          },
+          "current": {
+            "$ref": "#/components/schemas/LabThresholds",
+            "description": "The thresholds in effect."
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/LabThresholds",
+            "description": "The candidates replayed."
+          },
+          "replayed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Receipts replayed.",
+            "minimum": 0
+          },
+          "exact": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, replayed exactly (the rest kept too little to; see each stage).",
+            "minimum": 0
+          },
+          "before": {
+            "$ref": "#/components/schemas/LabDecisionCounts",
+            "description": "Decisions as made."
+          },
+          "after": {
+            "$ref": "#/components/schemas/LabDecisionCounts",
+            "description": "Decisions under the candidates."
+          },
+          "changed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many receipts flip under the candidates.",
+            "minimum": 0
+          },
+          "flips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabFlip"
+            },
+            "description": "The changed receipts, labeled ones first (at most 100)."
+          },
+          "precisionBefore": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Precision on labeled receipts as decided."
+          },
+          "precisionAfter": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Precision on labeled receipts under the candidates."
+          },
+          "labeled": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Labeled receipts the precision is measured on.",
+            "minimum": 0
+          }
+        }
+      },
+      "LabReplayRequest": {
+        "type": "object",
+        "description": "`POST /api/lab/replay`: candidate thresholds (any left out keep the current one).",
+        "properties": {
+          "tauLow": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Perceive's abstain cutoff."
+          },
+          "tauHigh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Perceive's accept cutoff."
+          },
+          "minMutationMargin": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Perceive's mutation gate margin floor."
+          },
+          "stickinessKappa": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Focus's stickiness."
+          },
+          "attachThreshold": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Focus's attach cutoff."
+          },
+          "minMargin": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Focus's margin over the runner-up."
+          },
+          "newTopicThreshold": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Focus's new-topic cutoff."
+          },
+          "days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The window, in days (default 7, at most 90).",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "LabScoreboard": {
+        "type": "object",
+        "description": "`GET /api/lab/scoreboard`.",
+        "required": [
+          "days",
+          "since",
+          "receipts",
+          "perceive",
+          "focus",
+          "beliefs",
+          "wake",
+          "labels",
+          "baseline",
+          "thresholds"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The window, in days.",
+            "minimum": 0
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its start (epoch seconds)."
+          },
+          "receipts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Receipts in the window, every stage.",
+            "minimum": 0
+          },
+          "perceive": {
+            "$ref": "#/components/schemas/LabPerceiveScore",
+            "description": "Perceive."
+          },
+          "focus": {
+            "$ref": "#/components/schemas/LabFocusScore",
+            "description": "Focus."
+          },
+          "beliefs": {
+            "$ref": "#/components/schemas/LabBeliefsScore",
+            "description": "Beliefs (Ground and Revision)."
+          },
+          "wake": {
+            "$ref": "#/components/schemas/LabWakeScore",
+            "description": "Wakes."
+          },
+          "labels": {
+            "$ref": "#/components/schemas/LabLabelScore",
+            "description": "The owner's labels."
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/LabBaseline",
+            "description": "The equal-budget random baseline."
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/LabThresholds",
+            "description": "The thresholds in effect."
+          }
+        }
+      },
+      "LabSource": {
+        "type": "object",
+        "description": "Whether a stage's receipts could be read, and how many there are in the window.",
+        "required": [
+          "stage",
+          "receipts",
+          "live"
+        ],
+        "properties": {
+          "stage": {
+            "$ref": "#/components/schemas/LabStage",
+            "description": "The stage."
+          },
+          "receipts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Receipts in the window.",
+            "minimum": 0
+          },
+          "live": {
+            "type": "boolean",
+            "description": "Whether the stage keeps receipts yet (`wake` and `compact` come later)."
+          }
+        }
+      },
+      "LabStage": {
+        "type": "string",
+        "description": "A gate stage a receipt comes from.",
+        "enum": [
+          "perceive",
+          "ground",
+          "revision",
+          "focus",
+          "wake",
+          "compact"
+        ]
+      },
+      "LabThresholds": {
+        "type": "object",
+        "description": "The thresholds the gates decide with (or a replay's candidates).",
+        "required": [
+          "tauLow",
+          "tauHigh",
+          "minMutationMargin",
+          "stickinessKappa",
+          "attachThreshold",
+          "minMargin",
+          "newTopicThreshold",
+          "calibrationN"
+        ],
+        "properties": {
+          "tauLow": {
+            "type": "number",
+            "format": "double",
+            "description": "Perceive: below it, abstain."
+          },
+          "tauHigh": {
+            "type": "number",
+            "format": "double",
+            "description": "Perceive: at or above it, accept."
+          },
+          "minMutationMargin": {
+            "type": "number",
+            "format": "double",
+            "description": "Perceive: a mutating reading below this gate margin is escalated."
+          },
+          "stickinessKappa": {
+            "type": "number",
+            "format": "double",
+            "description": "Focus: prior mass added to the frame on top of the stack."
+          },
+          "attachThreshold": {
+            "type": "number",
+            "format": "double",
+            "description": "Focus: posterior a frame needs to take a turn."
+          },
+          "minMargin": {
+            "type": "number",
+            "format": "double",
+            "description": "Focus: lead over the runner-up a frame needs."
+          },
+          "newTopicThreshold": {
+            "type": "number",
+            "format": "double",
+            "description": "Focus: new-topic posterior needed to open a candidate."
+          },
+          "calibrationN": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Perceive: held-out points its cutoffs were calibrated on (0: cost-derived).",
+            "minimum": 0
+          }
+        }
+      },
+      "LabTrace": {
+        "type": "object",
+        "description": "`GET /api/lab/trace`.",
+        "required": [
+          "days",
+          "since",
+          "total",
+          "receipts",
+          "sources",
+          "thresholds"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The window, in days.",
+            "minimum": 0
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its start (epoch seconds)."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Receipts matching the filters (before the limit).",
+            "minimum": 0
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabReceipt"
+            },
+            "description": "The receipts, newest first."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabSource"
+            },
+            "description": "Each stage and its receipts in the window."
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/LabThresholds",
+            "description": "The thresholds in effect."
+          }
+        }
+      },
+      "LabVerdict": {
+        "type": "string",
+        "description": "The owner's verdict on a receipt.",
+        "enum": [
+          "right",
+          "wrong_should_wake",
+          "wrong_stay_quiet",
+          "wrong_cluster",
+          "wrong_revision"
+        ]
+      },
+      "LabWakeScore": {
+        "type": "object",
+        "description": "The event turns the assistant was woken for.",
+        "required": [
+          "eventTurns",
+          "quietTurns"
+        ],
+        "properties": {
+          "eventTurns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Event turns put in the chats.",
+            "minimum": 0
+          },
+          "quietTurns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Turns answered with nothing for the owner (`NO_REPLY`).",
+            "minimum": 0
+          },
+          "noReplyRate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "`quiet_turns / event_turns`, when there were any."
+          }
+        }
+      },
       "Landed": {
         "type": "string",
         "description": "One of: landed, partly, not_landed, superseded, unchecked. A newer server may send another word; clients keep it as it is.",
@@ -41209,6 +42574,10 @@
     {
       "name": "settings",
       "description": "The app's small changes, answered with the state"
+    },
+    {
+      "name": "lab",
+      "description": "Developer mode's Lab: the gates' receipts, labels, scoreboard and offline replay"
     },
     {
       "name": "theme",

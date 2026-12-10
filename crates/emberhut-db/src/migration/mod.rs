@@ -57,6 +57,7 @@ mod m20261209_000001_message_quote_comments;
 mod m20261209_000002_message_proposals;
 mod m20261209_000003_message_suggested_replies;
 mod m20261210_000001_queued_messages;
+mod m20261210_000002_lab_labels;
 
 /// Every migration of the server's database.
 #[derive(Debug)]
@@ -114,6 +115,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261209_000002_message_proposals::Migration),
             Box::new(m20261209_000003_message_suggested_replies::Migration),
             Box::new(m20261210_000001_queued_messages::Migration),
+            Box::new(m20261210_000002_lab_labels::Migration),
         ]
     }
 }

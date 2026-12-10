@@ -11,6 +11,7 @@ mod common;
 mod dark;
 mod files;
 mod import;
+mod lab;
 mod memory;
 mod message_proposals;
 mod message_suggested_replies;

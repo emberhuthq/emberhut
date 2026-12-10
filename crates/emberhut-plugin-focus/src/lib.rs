@@ -6,6 +6,7 @@
 pub mod dto;
 mod hooks;
 mod hygiene;
+pub mod lab;
 mod routes;
 pub mod semantic;
 mod service;

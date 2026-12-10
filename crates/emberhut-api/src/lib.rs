@@ -74,6 +74,7 @@ pub mod health_today;
 pub mod ids;
 pub mod interrupt;
 pub mod jobs;
+pub mod lab;
 pub mod live;
 pub mod mac;
 pub mod machines;

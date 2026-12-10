@@ -8,6 +8,7 @@ pub mod dto;
 mod focus_feed;
 mod ground_feed;
 mod hooks;
+pub mod lab;
 pub mod manifest;
 mod routes;
 mod service;

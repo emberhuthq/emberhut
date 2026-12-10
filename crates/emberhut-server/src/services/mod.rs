@@ -42,6 +42,7 @@ pub mod health_data;
 pub mod history;
 pub mod hut_turns;
 pub mod jobs;
+pub mod lab;
 pub mod learning;
 pub mod live;
 pub mod live_call;

@@ -139,6 +139,20 @@ pub(crate) enum Watch {
     TooBroad,
 }
 
+/// Counts over the belief state (see [`Beliefs::tallies`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BeliefTallies {
+    pub(crate) linked_entities: usize,
+    pub(crate) open_asks: usize,
+    pub(crate) settled_asks: usize,
+    pub(crate) active_claims: usize,
+    pub(crate) held_claims: usize,
+    pub(crate) superseded_claims: usize,
+    pub(crate) retracted_claims: usize,
+    pub(crate) contested_claims: usize,
+    pub(crate) other_claims: usize,
+}
+
 /// The persisted form.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Snapshot {
@@ -627,6 +641,33 @@ impl Beliefs {
             settled.extend(self.settled(&receipt.invalidation_events)?);
         }
         Ok(settled)
+    }
+
+    /// How many of each kind of claim the revision store keeps, and how many things are linked
+    /// to an entity; what the Lab shows of the belief state.
+    pub(crate) fn tallies(&self) -> Result<BeliefTallies, BeliefError> {
+        let claims = self
+            .revision
+            .store()
+            .list_claims(&Self::scope())
+            .map_err(fail)?;
+        let mut tallies = BeliefTallies {
+            linked_entities: self.entities.len(),
+            open_asks: self.asks.values().filter(|a| a.open).count(),
+            settled_asks: self.asks.values().filter(|a| !a.open).count(),
+            ..BeliefTallies::default()
+        };
+        for claim in &claims {
+            match claim.status {
+                ClaimStatus::Active => tallies.active_claims += 1,
+                ClaimStatus::Held => tallies.held_claims += 1,
+                ClaimStatus::Superseded => tallies.superseded_claims += 1,
+                ClaimStatus::Retracted => tallies.retracted_claims += 1,
+                ClaimStatus::Contested => tallies.contested_claims += 1,
+                ClaimStatus::Expired => tallies.other_claims += 1,
+            }
+        }
+        Ok(tallies)
     }
 
     /// The beliefs chat grounding holds now: active ones, then held ones.
