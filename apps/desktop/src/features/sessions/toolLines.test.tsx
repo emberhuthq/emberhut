@@ -94,7 +94,7 @@ describe("tool calls in a transcript", () => {
   it("fold a long run of calls on the task page into one line in words", () => {
     const many: SessionStep[] = [
       ...steps.slice(0, 6),
-      { seq: 9, turn: "r-1:1", at, kind: "tool", name: "Bash", id: "c3", summary: "cargo test -p emberhut-api" },
+      { seq: 9, turn: "r-1:1", at, kind: "tool", name: "Bash", id: "c3", summary: "cargo test -p opensecond-api" },
       { seq: 10, turn: "r-1:1", at, kind: "tool", name: "Edit", id: "c4", summary: "/w/view.ts", diff: "- a\n+ b" },
       ...steps.slice(6),
     ];
@@ -109,12 +109,12 @@ describe("tool calls in a transcript", () => {
   it("read old imported transcripts the same way: results without ids, a lost call, the older word for the agent's text", () => {
     const old: SessionStep[] = [
       { seq: 1, turn: null, at: null, kind: "result", text: "a result whose call is gone\nShell cwd was reset to /x" },
-      { seq: 2, turn: null, at: null, kind: "tool", name: "Bash", summary: "cd /x && cargo test -p emberhut-api" },
+      { seq: 2, turn: null, at: null, kind: "tool", name: "Bash", summary: "cd /x && cargo test -p opensecond-api" },
       { seq: 3, turn: null, at: null, kind: "result", text: "test result: ok. 3 passed\nShell cwd was reset to /x" },
       { seq: 4, turn: null, at: null, kind: "assistant", text: "Tests pass." },
     ];
     const { container } = view(old);
-    expect(rows(container)).toEqual(["Tool outputRan cargo test -p emberhut-api", "Tests pass."]);
+    expect(rows(container)).toEqual(["Tool outputRan cargo test -p opensecond-api", "Tests pass."]);
     expect(screen.getByTestId("session-tool-2")).toHaveAttribute("data-status", "ok");
     fireEvent.click(screen.getByTestId("session-tool-2"));
     expect(container.textContent).toContain("test result: ok. 3 passed");

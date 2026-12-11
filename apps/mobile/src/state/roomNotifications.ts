@@ -1,5 +1,5 @@
 import { createStore } from "zustand/vanilla";
-import type { EmberhutState, RoomNotificationPage, RoomNotificationPrefs, RoomNotificationsEvent } from "@/api";
+import type { OpenSecondState, RoomNotificationPage, RoomNotificationPrefs, RoomNotificationsEvent } from "@/api";
 import {
   DEFAULT_ROOM_NOTIFICATION_PREFS,
   isDefaultRoomNotificationPrefs,
@@ -13,7 +13,7 @@ export interface RoomNotificationsState {
   byRoom: Record<number, NormalizedRoomNotificationPrefs>;
   /** Last server update timestamp per room, when known. */
   updatedAtByRoom: Record<number, string | null>;
-  hydrateFromState: (state: Pick<EmberhutState, "room" | "rooms" | "roomNotifications">) => void;
+  hydrateFromState: (state: Pick<OpenSecondState, "room" | "rooms" | "roomNotifications">) => void;
   applyUpdate: (update: RoomNotificationPage | RoomNotificationsEvent) => void;
   reset: () => void;
 }
@@ -103,11 +103,11 @@ export function selectRoomNotificationPrefs(
   return normalized;
 }
 
-/** Updates a cached `EmberhutState` snapshot in place (immutably) when a room's notification prefs change. */
+/** Updates a cached `OpenSecondState` snapshot in place (immutably) when a room's notification prefs change. */
 export function applyRoomNotificationsToState(
-  state: EmberhutState | undefined,
+  state: OpenSecondState | undefined,
   update: RoomNotificationPage | RoomNotificationsEvent,
-): EmberhutState | undefined {
+): OpenSecondState | undefined {
   if (!state) return state;
   const normalized = normalizeRoomNotificationPrefs(update.notifications);
   const custom = isDefaultRoomNotificationPrefs(normalized) ? null : normalized;

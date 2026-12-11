@@ -26,7 +26,7 @@ import { folderForServer, KEPT_MESSAGES, SnapshotCacheStore } from "./snapshotCa
 
 const tempDirs: string[] = [];
 
-function makeTempDir(prefix = "emberhut-parity-"): string {
+function makeTempDir(prefix = "opensecond-parity-"): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
@@ -154,10 +154,10 @@ describe("Cloud Account OIDC, PKCE, Device Grant, Vault & Directory", () => {
 
     expect(
       resolveAccountConfigFromEnv({
-        EMBERHUT_ACCOUNT_ISSUER: "https://auth.example.com/",
-        EMBERHUT_ACCOUNT_CLIENT_ID: "desktop-client",
-        EMBERHUT_DIRECTORY_URL: "https://relay.example.com/",
-        EMBERHUT_RELAY_DOMAIN: "RELAY.EXAMPLE.COM",
+        OPENSECOND_ACCOUNT_ISSUER: "https://auth.example.com/",
+        OPENSECOND_ACCOUNT_CLIENT_ID: "desktop-client",
+        OPENSECOND_DIRECTORY_URL: "https://relay.example.com/",
+        OPENSECOND_RELAY_DOMAIN: "RELAY.EXAMPLE.COM",
       }),
     ).toEqual({
       issuer: "https://auth.example.com",
@@ -217,7 +217,7 @@ describe("Cloud Account OIDC, PKCE, Device Grant, Vault & Directory", () => {
     ]);
     const state = new Uint8Array(16).fill(1);
     let call = 0;
-    const flow = generatePkceFlow("https://emberhut.com/oauth/callback", () => {
+    const flow = generatePkceFlow("https://opensecond.ai/oauth/callback", () => {
       call += 1;
       return call === 1 ? rfcVerifier : state;
     });
@@ -246,15 +246,15 @@ describe("Cloud Account OIDC, PKCE, Device Grant, Vault & Directory", () => {
     expect(buildAccountDeletionUrl("http://auth.example.com")).toBeNull();
     expect(buildAccountDeletionUrl("https://user:pass@example.com")).toBeNull();
 
-    expect(parsePkceCallback(flow, `https://emberhut.com/oauth/callback?code=abc123&state=${flow.state}`)).toEqual({
+    expect(parsePkceCallback(flow, `https://opensecond.ai/oauth/callback?code=abc123&state=${flow.state}`)).toEqual({
       ok: true,
       code: "abc123",
     });
-    expect(parsePkceCallback(flow, "https://emberhut.com/oauth/callback?code=abc123&state=wrong")).toMatchObject({
+    expect(parsePkceCallback(flow, "https://opensecond.ai/oauth/callback?code=abc123&state=wrong")).toMatchObject({
       ok: false,
       kind: "not_ours",
     });
-    expect(parsePkceCallback(flow, `emberhut://oauth/callback?code=deepcode&state=${flow.state}`)).toEqual({
+    expect(parsePkceCallback(flow, `opensecond://oauth/callback?code=deepcode&state=${flow.state}`)).toEqual({
       ok: true,
       code: "deepcode",
     });
@@ -563,7 +563,7 @@ describe("SnapshotCacheStore (offline on-disk cache)", () => {
     const root = makeTempDir("snapshot-cache-");
     const store = new SnapshotCacheStore(root);
 
-    expect(folderForServer("https://emberhut.example.com")).not.toBe(folderForServer("https://emberhut-example.com"));
+    expect(folderForServer("https://opensecond.example.com")).not.toBe(folderForServer("https://opensecond-example.com"));
     expect(folderForServer("http://a:8080")).not.toBe(folderForServer("http://a-8080"));
 
     const serverUrl = "https://hut.example.com:8443";

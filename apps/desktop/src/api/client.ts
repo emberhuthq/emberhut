@@ -64,7 +64,7 @@ import type {
   DropNodeLinkReply,
   EmberName,
   EmberNameReply,
-  EmberhutState,
+  OpenSecondState,
   EnvironmentsPage,
   ExternalPluginProxyRequest,
   ExternalPluginProxyResponse,
@@ -237,15 +237,15 @@ export function fileForSend(file: ChatFile): Required<ChatFile> {
   };
 }
 
-/** Complete typed HTTP + SSE v3 client aligned with `crates/emberhut-server/openapi.json`. */
+/** Complete typed HTTP + SSE v3 client aligned with `crates/opensecond-server/openapi.json`. */
 const providerPath = (device: string, id: string) => `/api/providers/${encodeURIComponent(device)}/${encodeURIComponent(id)}`;
 
-export class EmberhutApiClient {
+export class OpenSecondApiClient {
   private readonly baseUrl: string;
   private accessToken: string | null;
   private readonly auth: AuthHandler | null;
   private readonly fetchFn: typeof fetch;
-  private readonly stateCache = new Map<number, { etag: string; state: EmberhutState }>();
+  private readonly stateCache = new Map<number, { etag: string; state: OpenSecondState }>();
   /** The account sign-in token for Ember Lite, held in memory only and sent with each turn. */
   private liteToken: string | null = null;
 
@@ -443,7 +443,7 @@ export class EmberhutApiClient {
     etag?: string;
     looking?: boolean;
     signal?: AbortSignal;
-  }): Promise<{ notModified: true; etag: string | null } | { notModified: false; etag: string | null; state: EmberhutState }> {
+  }): Promise<{ notModified: true; etag: string | null } | { notModified: false; etag: string | null; state: OpenSecondState }> {
     const reqHeaders: Record<string, string> = { Accept: "application/json" };
     if (options?.etag) reqHeaders["If-None-Match"] = options.etag;
     if (options?.looking) reqHeaders[LOOKING_HEADER] = String(options.room ?? 1);
@@ -458,14 +458,14 @@ export class EmberhutApiClient {
     const etag = res.headers.get("ETag");
     if (res.status === 304) return { notModified: true, etag };
     if (!res.ok) throw await this.readError(res);
-    const state = (await res.json()) as EmberhutState;
+    const state = (await res.json()) as OpenSecondState;
     if (etag) {
       this.stateCache.set(state.room ?? options?.room ?? 1, { etag, state });
     }
     return { notModified: false, etag, state };
   }
 
-  async getStateCached(room: number, looking: boolean, signal?: AbortSignal): Promise<EmberhutState> {
+  async getStateCached(room: number, looking: boolean, signal?: AbortSignal): Promise<OpenSecondState> {
     const cached = this.stateCache.get(room);
     const res = await this.getState({ room, etag: cached?.etag, looking, signal });
     if (res.notModified && cached) {
@@ -908,8 +908,8 @@ export class EmberhutApiClient {
   // Runtime, Models, Accounts, Switches, Settings
   // ---------------------------------------------------------------------------
 
-  applySettings(change: SettingsChange): Promise<Reply & EmberhutState> {
-    return this.post<Reply & EmberhutState>("/api/settings", change, { timeoutMs: 30_000 });
+  applySettings(change: SettingsChange): Promise<Reply & OpenSecondState> {
+    return this.post<Reply & OpenSecondState>("/api/settings", change, { timeoutMs: 30_000 });
   }
 
   getEmberName(signal?: AbortSignal): Promise<EmberName> {

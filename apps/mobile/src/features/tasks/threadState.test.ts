@@ -92,7 +92,7 @@ describe("the conversation and the outputs, apart from the bookkeeping", () => {
     { at: "3", who: ASSISTANT, text: "A worker started on it" },
     { at: "4", who: "worker", text: "All four handles are free." },
     { at: "5", who: OWNER, text: "Which one is shortest?" },
-    { at: "6", who: "worker", text: "I'd take @emberhut." },
+    { at: "6", who: "worker", text: "I'd take @opensecond." },
     { at: "7", who: ASSISTANT, text: "Re-checked: still needs you" },
   ];
 
@@ -101,7 +101,7 @@ describe("the conversation and the outputs, apart from the bookkeeping", () => {
     expect(isSystemMoment({ text: "A worker started on it" })).toBe(true);
     expect(isSystemMoment({ text: "Re-checked: still needs you" })).toBe(true);
     const result = resultText({ last: null }, history);
-    expect(result).toBe("I'd take @emberhut.");
+    expect(result).toBe("I'd take @opensecond.");
     expect(conversation(history, result).map((m) => m.text)).toEqual(["All four handles are free.", "Which one is shortest?"]);
   });
 

@@ -1,7 +1,7 @@
 // Pairing from the link: opened in this profile, a link on the server this profile is paired with pairs by itself
 // (pairing again, say after a repair in the app). A link on any other server is only offered (offers.ts): the owner
 // confirms that server's address, since any page could show a pairing link, and the server a profile pairs with is
-// the one that drives it. Never from a tab Emberhut drives, opened or adopted.
+// the one that drives it. Never from a tab OpenSecond drives, opened or adopted.
 
 import { messageOf } from "../log";
 import { linkAction, originOf } from "../offers";

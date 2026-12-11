@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
-import { EmberhutApiClient as RealApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
+import { OpenSecondApiClient as RealApiClient } from "@/api/client.ts";
 import type { AcpRegistryAgent, Approval, RegistryInstallRequest, RegistryUpdateRequest } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
@@ -77,7 +77,7 @@ function registryClient(getAcpRegistryOverride?: ReturnType<typeof vi.fn>) {
 
 function renderPane(client = registryClient()) {
   const store = createWorkspaceStore({ demoMode: null });
-  store.setState({ connectionMode: "live", getClient: () => client as unknown as EmberhutApiClient });
+  store.setState({ connectionMode: "live", getClient: () => client as unknown as OpenSecondApiClient });
   render(
     <ThemeProvider>
       <ToastProvider>

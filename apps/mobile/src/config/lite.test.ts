@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { checkLiteUrl, DEFAULT_EMBERHUT_LITE_URL, EMBER_LITE_MODEL, resolveLiteUrl } from "./lite";
+import { checkLiteUrl, DEFAULT_OPENSECOND_LITE_URL, EMBER_LITE_MODEL, resolveLiteUrl } from "./lite";
 
 describe("Ember Lite config", () => {
   it("defaults to the public Ember Lite endpoint and ember-lite model", () => {
-    expect(DEFAULT_EMBERHUT_LITE_URL).toBe("https://lite.emberhut.com/v1/chat/completions");
+    expect(DEFAULT_OPENSECOND_LITE_URL).toBe("https://lite.opensecond.ai/v1/chat/completions");
     expect(EMBER_LITE_MODEL).toBe("ember-lite");
-    expect(resolveLiteUrl({})).toBe(DEFAULT_EMBERHUT_LITE_URL);
-    expect(resolveLiteUrl({ publicUrl: "  ", liteUrl: "" })).toBe(DEFAULT_EMBERHUT_LITE_URL);
+    expect(resolveLiteUrl({})).toBe(DEFAULT_OPENSECOND_LITE_URL);
+    expect(resolveLiteUrl({ publicUrl: "  ", liteUrl: "" })).toBe(DEFAULT_OPENSECOND_LITE_URL);
   });
 
   it("resolves overrides in priority order and skips invalid entries", () => {
@@ -29,8 +29,8 @@ describe("Ember Lite config", () => {
     );
   });
 
-  it("validates EMBERHUT_LITE_URL strictly", () => {
-    expect(checkLiteUrl(undefined)).toEqual({ ok: true, url: DEFAULT_EMBERHUT_LITE_URL });
+  it("validates OPENSECOND_LITE_URL strictly", () => {
+    expect(checkLiteUrl(undefined)).toEqual({ ok: true, url: DEFAULT_OPENSECOND_LITE_URL });
     expect(checkLiteUrl("https://lite.example.com/v1/chat/completions")).toEqual({
       ok: true,
       url: "https://lite.example.com/v1/chat/completions",

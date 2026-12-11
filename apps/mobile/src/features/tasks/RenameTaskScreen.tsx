@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import type { RootScreenProps } from "@/navigation/types";
-import { useEmberhutState, useRenameTask } from "@/state/queries";
+import { useOpenSecondState, useRenameTask } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, Screen, Text, TextField } from "@/ui";
 import { newTitle, renameFailure } from "./rename";
@@ -14,7 +14,7 @@ import { newTitle, renameFailure } from "./rename";
 export function RenameTaskScreen({ route, navigation }: RootScreenProps<"RenameTask">) {
   const { id } = route.params;
   const { spacing } = useTheme();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const current = state.data?.issues?.find((t) => t.id === id)?.title ?? route.params.title;
   const [typed, setTyped] = useState(current);
   const rename = useRenameTask();

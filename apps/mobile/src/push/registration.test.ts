@@ -72,7 +72,7 @@ describe("push registration", () => {
     expect(registered()).toEqual([]);
   });
 
-  it("after sign-in makes Emberhut's channel, asks for the permission and gives Emberhut the FCM token once", async () => {
+  it("after sign-in makes OpenSecond's channel, asks for the permission and gives OpenSecond the FCM token once", async () => {
     const { session, push, phone, settle, registered } = setup();
     await session.getState().start();
     await session.getState().pair("4F7K-92QX");
@@ -83,7 +83,7 @@ describe("push registration", () => {
     expect(push.getState()).toMatchObject({ permission: "granted", registered: true, error: null });
   });
 
-  it("gives Emberhut the new token when FCM turns it over", async () => {
+  it("gives OpenSecond the new token when FCM turns it over", async () => {
     const { session, phone, settle, registered } = setup();
     await session.getState().start();
     await session.getState().pair("4F7K-92QX");
@@ -107,7 +107,7 @@ describe("push registration", () => {
     expect(registered()).toHaveLength(1);
   });
 
-  it("on an iPhone gives Emberhut the APNs token and its service, with no platform", async () => {
+  it("on an iPhone gives OpenSecond the APNs token and its service, with no platform", async () => {
     const apns = "a".repeat(64);
     const { session, push, phone, settle, registered } = setup(true, undefined, "undetermined", (token) => ({ token, env: "production" }));
     vi.spyOn(phone.platform, "token").mockResolvedValue(apns);
@@ -119,7 +119,7 @@ describe("push registration", () => {
     expect(push.getState()).toMatchObject({ permission: "granted", registered: true, error: null });
   });
 
-  it("on an iPhone gives Emberhut the new APNs token when it changes", async () => {
+  it("on an iPhone gives OpenSecond the new APNs token when it changes", async () => {
     const { session, phone, settle, registered } = setup(true, undefined, "undetermined", (token) => ({ token, env: "sandbox" }));
     await session.getState().start();
     await session.getState().pair("4F7K-92QX");
@@ -153,7 +153,7 @@ describe("push registration", () => {
     expect(registered()).toEqual([]);
   });
 
-  it("says so when the build has no push, and tries again after Emberhut couldn't be reached", async () => {
+  it("says so when the build has no push, and tries again after OpenSecond couldn't be reached", async () => {
     const none = setup("noFirebase");
     await none.session.getState().start();
     await none.session.getState().pair("4F7K-92QX");
@@ -222,7 +222,7 @@ describe("an iPhone's APNs service", () => {
 
 describe("a tapped notification", () => {
   it("opens the app's own links and nothing else", () => {
-    expect(linkOf({ link: "emberhut://chat?room=4", room: "4" })).toBe("emberhut://chat?room=4");
+    expect(linkOf({ link: "opensecond://chat?room=4", room: "4" })).toBe("opensecond://chat?room=4");
     expect(linkOf({ link: "other://chat?room=4" })).toBeNull();
     expect(linkOf({ link: "https://example.com" })).toBeNull();
     expect(linkOf({})).toBeNull();
@@ -231,21 +231,21 @@ describe("a tapped notification", () => {
 
   it("finds the link where each platform puts the server's data", () => {
     // Android, the app running: the content's data.
-    expect(tappedLink({ link: "emberhut://chat?room=4" }, { type: "push" })).toBe("emberhut://chat?room=4");
+    expect(tappedLink({ link: "opensecond://chat?room=4" }, { type: "push" })).toBe("opensecond://chat?room=4");
     // Android, shown by the system with the app closed: only in FCM's message.
-    expect(tappedLink({}, { type: "push", remoteMessage: { data: { link: "emberhut://task/12" } } })).toBe("emberhut://task/12");
+    expect(tappedLink({}, { type: "push", remoteMessage: { data: { link: "opensecond://task/12" } } })).toBe("opensecond://task/12");
     // iPhone: the content's data is only an Expo push's body; the server's keys sit beside aps in the payload.
-    const apns = { aps: { alert: { title: "Emberhut", body: "Done" } }, link: "emberhut://chat?room=4", room: 4 };
-    expect(tappedLink(null, { type: "push", payload: apns })).toBe("emberhut://chat?room=4");
+    const apns = { aps: { alert: { title: "OpenSecond", body: "Done" } }, link: "opensecond://chat?room=4", room: 4 };
+    expect(tappedLink(null, { type: "push", payload: apns })).toBe("opensecond://chat?room=4");
     expect(tappedLink(null, { type: "push", payload: { aps: {} } })).toBeNull();
     expect(tappedLink(null, null)).toBeNull();
   });
 
   it("reads a link in a server's dialect as the app's own", () => {
-    const words = createDialect(parseDialect(JSON.stringify({ prefixes: [["other://", "emberhut://"]] })));
-    expect(linkOf({ link: "other://task/12" }, words)).toBe("emberhut://task/12");
-    expect(linkOf({ link: "emberhut://task/12" }, words)).toBe("emberhut://task/12");
+    const words = createDialect(parseDialect(JSON.stringify({ prefixes: [["other://", "opensecond://"]] })));
+    expect(linkOf({ link: "other://task/12" }, words)).toBe("opensecond://task/12");
+    expect(linkOf({ link: "opensecond://task/12" }, words)).toBe("opensecond://task/12");
     expect(linkOf({ link: "https://example.com" }, words)).toBeNull();
-    expect(tappedLink(null, { type: "push", payload: { link: "other://task/12" } }, words)).toBe("emberhut://task/12");
+    expect(tappedLink(null, { type: "push", payload: { link: "other://task/12" } }, words)).toBe("opensecond://task/12");
   });
 });

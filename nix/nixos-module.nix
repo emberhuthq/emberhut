@@ -1,4 +1,4 @@
-# The NixOS module: `services.emberhut` (the server, your hut) and `services.emberhut-runner`
+# The NixOS module: `services.opensecond` (the server, your hut) and `services.opensecond-runner`
 # (the runner, which runs coding-agent sessions for a server). docs/nixos.md shows them in use.
 { self }:
 {
@@ -19,14 +19,14 @@ let
     types
     ;
 
-  server = config.services.emberhut;
-  runner = config.services.emberhut-runner;
+  server = config.services.opensecond;
+  runner = config.services.opensecond-runner;
 
   flakePackages = self.packages.${pkgs.stdenv.hostPlatform.system} or { };
   packageOption =
     name:
     mkPackageOption flakePackages name {
-      pkgsText = "emberhut.packages.\${pkgs.stdenv.hostPlatform.system}";
+      pkgsText = "opensecond.packages.\${pkgs.stdenv.hostPlatform.system}";
     };
 
   # `host:port`, with an IPv6 address in brackets.
@@ -60,15 +60,15 @@ let
   };
 
   serverEnvironment = {
-    EMBERHUT_LISTEN = socketAddress server.bind server.port;
-    EMBERHUT_DATABASE_URL = "sqlite://${server.dataDir}/emberhut.db";
-    EMBERHUT_SECRETS_DIR = "${server.dataDir}/secrets";
+    OPENSECOND_LISTEN = socketAddress server.bind server.port;
+    OPENSECOND_DATABASE_URL = "sqlite://${server.dataDir}/opensecond.db";
+    OPENSECOND_SECRETS_DIR = "${server.dataDir}/secrets";
   }
-  // lib.optionalAttrs (server.publicUrl != null) { EMBERHUT_PUBLIC_URL = server.publicUrl; }
+  // lib.optionalAttrs (server.publicUrl != null) { OPENSECOND_PUBLIC_URL = server.publicUrl; }
   // server.environment;
 
   # A program as its service runs it (the service's user, directory and environment), for the
-  # commands that set it up: `sudo emberhut-server-ctl pair`, `sudo emberhut-runner-ctl status`.
+  # commands that set it up: `sudo opensecond-server-ctl pair`, `sudo opensecond-runner-ctl status`.
   ctl =
     {
       name,
@@ -95,36 +95,36 @@ let
     '';
 
   runnerEnvironment = {
-    EMBERHUT_RUNNER_HOME = runner.dataDir;
-    EMBERHUT_RUNNER_PORT = toString runner.port;
+    OPENSECOND_RUNNER_HOME = runner.dataDir;
+    OPENSECOND_RUNNER_PORT = toString runner.port;
   }
-  // lib.optionalAttrs (runner.server != null) { EMBERHUT_SERVER = runner.server; }
-  // lib.optionalAttrs (runner.name != null) { EMBERHUT_RUNNER_NAME = runner.name; }
+  // lib.optionalAttrs (runner.server != null) { OPENSECOND_SERVER = runner.server; }
+  // lib.optionalAttrs (runner.name != null) { OPENSECOND_RUNNER_NAME = runner.name; }
   // runner.environment;
 in
 {
-  options.services.emberhut = {
-    enable = mkEnableOption "the Emberhut server (your hut)";
+  options.services.opensecond = {
+    enable = mkEnableOption "the OpenSecond server (your hut)";
 
-    package = packageOption "emberhut-server";
+    package = packageOption "opensecond-server";
 
     user = mkOption {
       type = types.str;
-      default = "emberhut";
+      default = "opensecond";
       description = "The user the server runs as. The default one is made, with the data directory as its home.";
     };
 
     group = mkOption {
       type = types.str;
-      default = "emberhut";
+      default = "opensecond";
       description = "The server's group. The default one is made.";
     };
 
     dataDir = mkOption {
       type = types.path;
-      default = "/var/lib/emberhut";
+      default = "/var/lib/opensecond";
       description = ''
-        Where the server keeps its database (`emberhut.db`), its machine key and its secrets
+        Where the server keeps its database (`opensecond.db`), its machine key and its secrets
         directory. Made for the server's user only.
       '';
     };
@@ -160,12 +160,12 @@ in
       default = { };
       example = literalExpression ''
         {
-          EMBERHUT_AGENT_COMMAND = lib.getExe pkgs.claude-code;
-          EMBERHUT_TIME_ZONE = "Europe/Berlin";
+          OPENSECOND_AGENT_COMMAND = lib.getExe pkgs.claude-code;
+          OPENSECOND_TIME_ZONE = "Europe/Berlin";
         }
       '';
       description = ''
-        More settings, as `EMBERHUT_*` variables; `emberhut-server --help` lists every one with
+        More settings, as `OPENSECOND_*` variables; `opensecond-server --help` lists every one with
         its flag.
       '';
     };
@@ -173,7 +173,7 @@ in
     environmentFile = mkOption {
       type = types.nullOr types.path;
       default = null;
-      example = "/run/secrets/emberhut.env";
+      example = "/run/secrets/opensecond.env";
       description = ''
         A file of `NAME=value` lines read when the service starts, for settings that shouldn't
         be in the Nix store.
@@ -187,7 +187,7 @@ in
         "--auth-mode"
         "enforce"
       ];
-      description = "More flags for `emberhut-server serve`.";
+      description = "More flags for `opensecond-server serve`.";
     };
 
     extraPackages = mkOption {
@@ -197,19 +197,19 @@ in
       example = literalExpression "[ pkgs.git pkgs.claude-code pkgs.ffmpeg ]";
       description = ''
         Programs on the server's `PATH`: the agent CLI its rooms run (`claude` unless
-        `EMBERHUT_AGENT_COMMAND` says otherwise) and the tools its sessions use.
+        `OPENSECOND_AGENT_COMMAND` says otherwise) and the tools its sessions use.
       '';
     };
   };
 
-  options.services.emberhut-runner = {
-    enable = mkEnableOption "the Emberhut runner, which runs coding-agent sessions for an Emberhut server";
+  options.services.opensecond-runner = {
+    enable = mkEnableOption "the OpenSecond runner, which runs coding-agent sessions for an OpenSecond server";
 
-    package = packageOption "emberhut-runner";
+    package = packageOption "opensecond-runner";
 
     user = mkOption {
       type = types.str;
-      default = "emberhut-runner";
+      default = "opensecond-runner";
       example = "alice";
       description = ''
         The user the runner, and every session it starts, runs as: the folders, tools and agent
@@ -219,15 +219,15 @@ in
 
     group = mkOption {
       type = types.str;
-      default = "emberhut-runner";
+      default = "opensecond-runner";
       description = "The runner's group. The default one is made.";
     };
 
     dataDir = mkOption {
       type = types.path;
-      default = "/var/lib/emberhut-runner";
+      default = "/var/lib/opensecond-runner";
       description = ''
-        The runner's home (`EMBERHUT_RUNNER_HOME`): its `config.json`, token, accounts and
+        The runner's home (`OPENSECOND_RUNNER_HOME`): its `config.json`, token, accounts and
         session store.
       '';
     };
@@ -236,13 +236,13 @@ in
       type = types.nullOr types.str;
       default = null;
       example = "https://hut.example.com";
-      description = "The server's address (`EMBERHUT_SERVER`). Pairing records it too.";
+      description = "The server's address (`OPENSECOND_SERVER`). Pairing records it too.";
     };
 
     name = mkOption {
       type = types.nullOr types.str;
       default = null;
-      description = "The runner's name on the server (`EMBERHUT_RUNNER_NAME`); the machine's when null.";
+      description = "The runner's name on the server (`OPENSECOND_RUNNER_NAME`); the machine's when null.";
     };
 
     bind = mkOption {
@@ -258,7 +258,7 @@ in
     port = mkOption {
       type = types.port;
       default = 8806;
-      description = "The port the runner's API listens on (`EMBERHUT_RUNNER_PORT`).";
+      description = "The port the runner's API listens on (`OPENSECOND_RUNNER_PORT`).";
     };
 
     openFirewall = mkOption {
@@ -280,7 +280,7 @@ in
         branchPrefix = "ember/";
       };
       description = ''
-        Keys merged into the runner's `config.json` at every start (crates/emberhut-runner's
+        Keys merged into the runner's `config.json` at every start (crates/opensecond-runner's
         README lists them). The file stays the runner's own, since pairing writes to it: a key
         removed here stays in the file until it's removed there.
       '';
@@ -290,17 +290,17 @@ in
       type = types.attrsOf types.str;
       default = { };
       example = {
-        EMBERHUT_RUNNER_LOG = "debug";
+        OPENSECOND_RUNNER_LOG = "debug";
       };
-      description = "More `EMBERHUT_RUNNER_*` variables for the runner.";
+      description = "More `OPENSECOND_RUNNER_*` variables for the runner.";
     };
 
     environmentFile = mkOption {
       type = types.nullOr types.path;
       default = null;
-      example = "/run/secrets/emberhut-runner.env";
+      example = "/run/secrets/opensecond-runner.env";
       description = ''
-        A file of `NAME=value` lines read when the service starts. With `EMBERHUT_PAIR_CODE` in
+        A file of `NAME=value` lines read when the service starts. With `OPENSECOND_PAIR_CODE` in
         it (and the server's address), an unpaired runner pairs before it starts.
       '';
     };
@@ -320,34 +320,34 @@ in
   config = mkMerge [
     (mkIf server.enable {
       warnings = lib.optional (server.openFirewall && loopback server.bind) ''
-        services.emberhut.openFirewall is set, but the server listens on ${server.bind} only: set services.emberhut.bind too.
+        services.opensecond.openFirewall is set, but the server listens on ${server.bind} only: set services.opensecond.bind too.
       '';
 
-      users.users = mkIf (server.user == "emberhut") {
-        emberhut = {
+      users.users = mkIf (server.user == "opensecond") {
+        opensecond = {
           isSystemUser = true;
           inherit (server) group;
           home = server.dataDir;
         };
       };
-      users.groups = mkIf (server.group == "emberhut") { emberhut = { }; };
+      users.groups = mkIf (server.group == "opensecond") { opensecond = { }; };
 
-      systemd.tmpfiles.settings."10-emberhut".${server.dataDir}.d = {
+      systemd.tmpfiles.settings."10-opensecond".${server.dataDir}.d = {
         inherit (server) user group;
         mode = "0700";
       };
 
       environment.systemPackages = [
         (ctl {
-          name = "emberhut-server-ctl";
+          name = "opensecond-server-ctl";
           cfg = server;
           environment = serverEnvironment;
         })
       ];
 
-      systemd.services.emberhut = {
-        description = "Emberhut server";
-        documentation = [ "https://emberhut.com/docs/nixos/" ];
+      systemd.services.opensecond = {
+        description = "OpenSecond server";
+        documentation = [ "https://opensecond.ai/docs/nixos/" ];
         wantedBy = [ "multi-user.target" ];
         wants = [ "network-online.target" ];
         after = [ "network-online.target" ];
@@ -370,7 +370,7 @@ in
           ProtectSystem = "strict";
           SystemCallFilter = [ "@system-service" ];
           # A user of your own keeps their home (agent logins, projects) reachable.
-          ProtectHome = server.user == "emberhut";
+          ProtectHome = server.user == "opensecond";
           UMask = "0077";
           Restart = "on-failure";
           RestartSec = 5;
@@ -386,37 +386,37 @@ in
 
     (mkIf runner.enable {
       warnings = lib.optional (runner.openFirewall && lib.all loopback runner.bind) ''
-        services.emberhut-runner.openFirewall is set, but the runner listens on ${lib.concatStringsSep ", " runner.bind} only: set services.emberhut-runner.bind too.
+        services.opensecond-runner.openFirewall is set, but the runner listens on ${lib.concatStringsSep ", " runner.bind} only: set services.opensecond-runner.bind too.
       '';
 
-      users.users = mkIf (runner.user == "emberhut-runner") {
-        emberhut-runner = {
+      users.users = mkIf (runner.user == "opensecond-runner") {
+        opensecond-runner = {
           isSystemUser = true;
           inherit (runner) group;
           home = runner.dataDir;
         };
       };
-      users.groups = mkIf (runner.group == "emberhut-runner") { emberhut-runner = { }; };
+      users.groups = mkIf (runner.group == "opensecond-runner") { opensecond-runner = { }; };
 
-      systemd.tmpfiles.settings."10-emberhut-runner".${runner.dataDir}.d = {
+      systemd.tmpfiles.settings."10-opensecond-runner".${runner.dataDir}.d = {
         inherit (runner) user group;
         mode = "0700";
       };
 
       environment.systemPackages = [
         (ctl {
-          name = "emberhut-runner-ctl";
+          name = "opensecond-runner-ctl";
           cfg = runner;
           environment = runnerEnvironment;
         })
       ];
 
-      systemd.services.emberhut-runner = {
-        description = "Emberhut runner";
-        documentation = [ "https://emberhut.com/docs/nixos/" ];
+      systemd.services.opensecond-runner = {
+        description = "OpenSecond runner";
+        documentation = [ "https://opensecond.ai/docs/nixos/" ];
         wantedBy = [ "multi-user.target" ];
         wants = [ "network-online.target" ];
-        after = [ "network-online.target" ] ++ lib.optional server.enable "emberhut.service";
+        after = [ "network-online.target" ] ++ lib.optional server.enable "opensecond.service";
         path = runner.extraPackages;
         environment = runnerEnvironment;
         # The sessions build, test and commit in the user's folders, so the file system stays

@@ -86,7 +86,7 @@ jobs:
             changed=$(git diff --name-only FETCH_HEAD HEAD)
             printf 'changed:\n%s\n' "$changed"
             # Paths outside the Mac build: the Mac helper reads apps/extension/manifest.json, so that stays in.
-            mac_free='^(apps/desktop/|apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|crates/emberhut-relay/|\.github/dependabot\.yml$|\.gitleaks[^/]*\.toml$|(README|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
+            mac_free='^(apps/desktop/|apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|crates/opensecond-relay/|\.github/dependabot\.yml$|\.gitleaks[^/]*\.toml$|(README|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
             mac_inside='^apps/extension/manifest\.json$'
             if [ -n "$changed" ] && ! grep -vE "$mac_free" <<<"$changed" | grep -q . && ! grep -qE "$mac_inside" <<<"$changed"; then
               echo "Nothing the Mac builds changed: no macOS legs."; out 'os=["linux","windows"]'
@@ -154,7 +154,7 @@ jobs:
       # The Mac helper (apps/hands) is an empty library on Windows, whose crate page would link
       # to modules that aren't built there.
       - if: runner.os == 'Windows'
-        run: cargo doc --workspace --exclude emberhut-hands --all-features --no-deps --locked
+        run: cargo doc --workspace --exclude opensecond-hands --all-features --no-deps --locked
 
   test:
     name: tests (${{ matrix.os }})
@@ -179,18 +179,18 @@ jobs:
         with:
           tool: cargo-nextest@0.9.152
       - run: cargo nextest run --workspace --all-features --locked --profile ci
-      # The memory eval's recall@8 tables (crates/emberhut-server/tests/memory_eval), on the run's page.
+      # The memory eval's recall@8 tables (crates/opensecond-server/tests/memory_eval), on the run's page.
       - if: always()
         run: cat target/tmp/memory-eval/*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
       - run: cargo test --workspace --all-features --doc --locked
-      # The command line end to end (crates/emberhut-cli/tests/end_to_end.rs): the built
-      # `emberhut` against a real emberhut-server on a throwaway database, a scripted agent
+      # The command line end to end (crates/opensecond-cli/tests/end_to_end.rs): the built
+      # `opensecond` against a real opensecond-server on a throwaway database, a scripted agent
       # answering. Linux only: the scripted agent is a shell script.
       - name: the CLI against a real server (Linux)
         if: runner.os == 'Linux'
         run: |
-          cargo build -p emberhut-server --locked
-          EMBERHUT_SERVER_BIN="$PWD/target/debug/emberhut-server" cargo nextest run -p emberhut-cli --all-features --locked --profile ci --run-ignored only
+          cargo build -p opensecond-server --locked
+          OPENSECOND_SERVER_BIN="$PWD/target/debug/opensecond-server" cargo nextest run -p opensecond-cli --all-features --locked --profile ci --run-ignored only
 
   build:
     name: build (${{ matrix.os }}, release)
@@ -213,7 +213,7 @@ jobs:
       - run: cargo build --workspace --release --locked
       - name: the server runs (Windows)
         if: runner.os == 'Windows'
-        run: target/release/emberhut-server.exe --version
+        run: target/release/opensecond-server.exe --version
 
   coverage:
     name: coverage (libraries)
@@ -337,16 +337,16 @@ jobs:
           echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r --if-present run check
-      - run: pnpm --filter @emberhut/desktop run check:size
-      # A build without the emberhut.com account carries none of Clerk (apps/mobile/README.md, "The emberhut.com account"):
+      - run: pnpm --filter @opensecond/desktop run check:size
+      # A build without the opensecond.ai account carries none of Clerk (apps/mobile/README.md, "The opensecond.ai account"):
       # the app picks Clerk's modules on the literal EXPO_PUBLIC_ settings, which Metro inlines, so the Android bundle
       # made with them unset must hold neither Clerk's provider nor any of its packages.
       - name: mobile bundle without the account has no Clerk
         working-directory: apps/mobile
         env:
-          EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY: ""
-          EXPO_PUBLIC_EMBERHUT_DIRECTORY_URL: ""
-          EXPO_PUBLIC_EMBERHUT_PASSKEYS: ""
+          EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY: ""
+          EXPO_PUBLIC_OPENSECOND_DIRECTORY_URL: ""
+          EXPO_PUBLIC_OPENSECOND_PASSKEYS: ""
         run: |
           pnpm exec expo export --platform android --output-dir "$RUNNER_TEMP/mobile-bundle"
           if grep -a -r -l -e ClerkProvider -e '@clerk/' "$RUNNER_TEMP/mobile-bundle"; then
@@ -386,7 +386,7 @@ jobs:
         working-directory: apps/extension/dist
         run: |
           version=$(node -p "require('./manifest.json').version")
-          store="emberhut-extension-$version-store.zip"
+          store="opensecond-extension-$version-store.zip"
           unzip -l "$store"
           unzip -p "$store" manifest.json | node -e 'if (JSON.parse(require("fs").readFileSync(0, "utf8")).key !== undefined) process.exit(1)' \
             || { echo "::error::the store's manifest has a key"; exit 1; }
@@ -394,7 +394,7 @@ jobs:
           sha256sum ./*.zip | tee SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: emberhut-extension
+          name: opensecond-extension
           path: |
             apps/extension/dist/*.zip
             apps/extension/dist/SHA256SUMS

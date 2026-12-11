@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import type { ClaudeActionResult, ClaudeCliStatusSnapshot, ClaudeProbeOptions } from "../src/shared/ipc.ts";
 
-const MARK_START = "__EMBERHUT_PATH_START__";
-const MARK_END = "__EMBERHUT_PATH_END__";
+const MARK_START = "__OPENSECOND_PATH_START__";
+const MARK_END = "__OPENSECOND_PATH_END__";
 const STRIP_ENV = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE"] as const;
 
 export const CLAUDE_INSTALL_COMMAND_UNIX = "curl -fsSL https://claude.ai/install.sh | bash";
@@ -516,7 +516,7 @@ function findLinuxTerminal(searchPath: string): string | null {
 
 const actionOutcome = (launched: boolean, method: string, app: string, command: string): ClaudeActionResult =>
   launched
-    ? { launched: true, command, method, detail: `Opened ${app}. Complete the step there, then return to Emberhut.` }
+    ? { launched: true, command, method, detail: `Opened ${app}. Complete the step there, then return to OpenSecond.` }
     : { launched: false, command, detail: `Could not open ${app}. Copy and run the command below.` };
 
 async function openInteractiveShellCommand(
@@ -528,7 +528,7 @@ async function openInteractiveShellCommand(
 ): Promise<ClaudeActionResult> {
   const unsetUnix = `unset ${STRIP_ENV.join(" ")}`;
   if (platform === "darwin") {
-    const scriptPath = path.join(os.tmpdir(), `emberhut-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now()}.command`);
+    const scriptPath = path.join(os.tmpdir(), `opensecond-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now()}.command`);
     const body = `#!/bin/bash\n${unsetUnix}\necho ${quotePosix(title)}\n${shellCmd}\ns=$?\necho ''\nread -r -p "Press Enter to close..." _\nexit $s\n`;
     fs.writeFileSync(scriptPath, body, { mode: 0o700 });
     return actionOutcome(await spawnDetached("open", ["-a", "Terminal", scriptPath], env), "terminal", "Terminal", displayCmd);
@@ -572,7 +572,7 @@ export async function launchClaudeSignIn(
     shellPath: resolveUserShellPath(platform, env),
     extraDirs: [path.dirname(resolved)],
   });
-  return openInteractiveShellCommand(command, command, "Emberhut: Sign in with Claude", platform, { ...env, PATH });
+  return openInteractiveShellCommand(command, command, "OpenSecond: Sign in with Claude", platform, { ...env, PATH });
 }
 
 export async function launchClaudeInstall(options?: {
@@ -585,5 +585,5 @@ export async function launchClaudeInstall(options?: {
   const env = options?.env ?? process.env;
   const command = getClaudeInstallCommand(platform);
   const PATH = buildClaudeSearchPath({ platform, homeDir, env, shellPath: resolveUserShellPath(platform, env) });
-  return openInteractiveShellCommand(command, command, "Emberhut: Install Claude Code", platform, { ...env, PATH });
+  return openInteractiveShellCommand(command, command, "OpenSecond: Install Claude Code", platform, { ...env, PATH });
 }

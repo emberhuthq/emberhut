@@ -8,16 +8,16 @@ import {
   pairResults,
   quietTools,
   toolLine,
-} from "@emberhut/tool-lines";
+} from "@opensecond/tool-lines";
 import type { ToolCall } from "./transcript";
 
 // A session read the way Claude Code reads: the agent's words first, and the tool work between them folded into one
 // calm line per group in plain words ("Read 5 files, ran the tests · 1 failed"), its edits as one compact diff card.
 // Thinking, a turn's ordinary end, timers and tokens stay out of it unless asked for. Pure, so the session screen and
-// the task page's activity share it; the words for each call and each run of calls are @emberhut/tool-lines', which the
+// the task page's activity share it; the words for each call and each run of calls are @opensecond/tool-lines', which the
 // desktop app uses too.
 
-export { baseName, callKind, diffCounts, groupLabel, quietTools, type CallKind } from "@emberhut/tool-lines";
+export { baseName, callKind, diffCounts, groupLabel, quietTools, type CallKind } from "@opensecond/tool-lines";
 
 /** The call failed: its result says so, or a test run's output does. */
 export const callFailed = (c: ToolCall): boolean => sharedCallFailed(c);

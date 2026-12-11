@@ -7,7 +7,7 @@ import { MoreScreen } from "@/features/more/MoreScreen";
 import { NeedsYouScreen } from "@/features/needsYou/NeedsYouScreen";
 import { useNeedsCount } from "@/features/needsYou/useNeedsCount";
 import { TasksScreen } from "@/features/tasks/TasksScreen";
-import { useEmberhutState } from "@/state/queries";
+import { useOpenSecondState } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { TranslucentBars } from "@/ui";
 import { emberName } from "@/features/ember/name";
@@ -45,7 +45,7 @@ const More = withHeader(MoreScreen, { largeTitle: true });
 export function Tabs() {
   const { colors } = useTheme();
   const needs = useNeedsCount();
-  const state = useEmberhutState().data;
+  const state = useOpenSecondState().data;
   const onDuty = state?.on;
   const ember = emberName(state);
   // ADR 0038: no Sessions tab. Runs on your devices live inside their tasks; one with no task yet shows in Tasks.

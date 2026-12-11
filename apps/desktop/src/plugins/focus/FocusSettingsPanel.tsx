@@ -61,7 +61,7 @@ export function FocusSettingsPanel({ plugin, events }: PluginSlotComponentProps)
         type="button"
         onClick={() => {
           // The Built-in AI & Privacy card reads this mark once, then scrolls into view and glows.
-          sessionStorage.setItem("emberhut:reveal", "builtin-ai");
+          sessionStorage.setItem("opensecond:reveal", "builtin-ai");
           store.getState().navigate({ kind: "settings", pane: "privacy" });
         }}
         className="self-start text-caption text-[var(--eh-text-muted)] underline-offset-2 hover:text-[var(--eh-text)] hover:underline"

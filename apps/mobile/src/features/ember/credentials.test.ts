@@ -148,7 +148,7 @@ describe("the test's words", () => {
   it("shows the server's sentence as it is", () => {
     expect(FAILED_TITLE).toBe("Didn't answer");
     expect(failureReason(new ApiError(422, "The provider refused the key."))).toBe("The provider refused the key.");
-    expect(failureReason(new ApiError(0, "Can't reach Emberhut"))).toBe("Can't reach Emberhut");
+    expect(failureReason(new ApiError(0, "Can't reach OpenSecond"))).toBe("Can't reach OpenSecond");
     expect(failureReason("odd")).toBe("Something went wrong");
   });
 });
@@ -284,9 +284,9 @@ describe("the picker", () => {
     const forgetting = pickerReducer(asked, { type: "forgetStarted" });
     expect(forgetting.forget).toBe("forgetting");
     expect(pickerReducer(initialPicker(undefined), { type: "forgetStarted" }).forget).toBe("idle");
-    expect(pickerReducer(forgetting, { type: "forgetFailed", reason: "Can't reach Emberhut" })).toMatchObject({
+    expect(pickerReducer(forgetting, { type: "forgetFailed", reason: "Can't reach OpenSecond" })).toMatchObject({
       forget: "idle",
-      forgetError: "Can't reach Emberhut",
+      forgetError: "Can't reach OpenSecond",
     });
     expect(pickerReducer(forgetting, { type: "forgotten" }).forget).toBe("idle");
   });

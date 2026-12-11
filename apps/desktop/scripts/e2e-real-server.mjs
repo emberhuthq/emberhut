@@ -29,9 +29,9 @@ const MIME_BY_EXT = {
 
 function findServerBinary() {
   const candidates = [
-    process.env.EMBERHUT_SERVER_BIN,
-    path.join(REPO_ROOT, "target", "release", "emberhut-server"),
-    path.join(REPO_ROOT, "target", "debug", "emberhut-server"),
+    process.env.OPENSECOND_SERVER_BIN,
+    path.join(REPO_ROOT, "target", "release", "opensecond-server"),
+    path.join(REPO_ROOT, "target", "debug", "opensecond-server"),
   ].filter(Boolean);
 
   for (const candidate of candidates) {
@@ -40,11 +40,11 @@ function findServerBinary() {
     }
   }
 
-  const whichRes = spawnSync("which", ["emberhut-server"], { encoding: "utf8" });
+  const whichRes = spawnSync("which", ["opensecond-server"], { encoding: "utf8" });
   if (whichRes.status === 0 && whichRes.stdout.trim()) {
     return whichRes.stdout.trim();
   }
-  throw new Error("Could not locate emberhut-server binary; set EMBERHUT_SERVER_BIN.");
+  throw new Error("Could not locate opensecond-server binary; set OPENSECOND_SERVER_BIN.");
 }
 
 function findChromiumExecutable() {
@@ -89,7 +89,7 @@ function allocateFreePort() {
 function buildCleanServerEnv(tempRoot) {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (k.startsWith("EMBERHUT_")) continue;
+    if (k.startsWith("OPENSECOND_")) continue;
     if (v !== undefined) env[k] = v;
   }
   const homeDir = path.join(tempRoot, "home");
@@ -105,7 +105,7 @@ async function waitForHealth(baseUrl, child) {
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
-      throw new Error(`emberhut-server exited unexpectedly with code ${child.exitCode}`);
+      throw new Error(`opensecond-server exited unexpectedly with code ${child.exitCode}`);
     }
     try {
       const res = await fetch(`${baseUrl}/health`);
@@ -115,7 +115,7 @@ async function waitForHealth(baseUrl, child) {
     }
     await new Promise((r) => setTimeout(r, 150));
   }
-  throw new Error("Timed out waiting for ephemeral emberhut-server /health.");
+  throw new Error("Timed out waiting for ephemeral opensecond-server /health.");
 }
 
 function startStaticAndProxyServer(apiTargetPort) {
@@ -187,12 +187,12 @@ function assert(cond, message) {
 
 async function run() {
   if (!fs.existsSync(path.join(RENDERER_DIR, "index.html"))) {
-    throw new Error("dist/renderer/index.html is missing. Run pnpm --filter @emberhut/desktop run build first.");
+    throw new Error("dist/renderer/index.html is missing. Run pnpm --filter @opensecond/desktop run build first.");
   }
 
   const serverBin = findServerBinary();
-  const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "emberhut-e2e-"));
-  const dbPath = path.join(tempRoot, "emberhut.db");
+  const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "opensecond-e2e-"));
+  const dbPath = path.join(tempRoot, "opensecond.db");
   const secretsDir = path.join(tempRoot, "secrets");
   await fsp.mkdir(secretsDir, { recursive: true, mode: 0o700 });
   const env = buildCleanServerEnv(tempRoot);
@@ -253,7 +253,7 @@ async function run() {
       encoding: "utf8",
       timeout: 10_000,
     });
-    assert(pairCli.status === 0, `emberhut-server pair failed: ${pairCli.stderr || pairCli.stdout}`);
+    assert(pairCli.status === 0, `opensecond-server pair failed: ${pairCli.stderr || pairCli.stdout}`);
     const parsedCode = JSON.parse(pairCli.stdout.trim()).code;
     assert(typeof parsedCode === "string" && parsedCode.length > 0, "Expected pairing code from CLI.");
 
@@ -280,7 +280,7 @@ async function run() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await context.addInitScript(
       (session) => {
-        window.sessionStorage.setItem("emberhut.e2e.session", JSON.stringify(session));
+        window.sessionStorage.setItem("opensecond.e2e.session", JSON.stringify(session));
       },
       {
         serverUrl: appOrigin,

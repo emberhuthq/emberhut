@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   followRoomLive,
-  type EmberhutState,
+  type OpenSecondState,
   type RoomNotificationPage,
   type RoomNotificationPatch,
   type RoomNotificationsEvent,
@@ -148,7 +148,7 @@ describe("roomNotifications API client", () => {
           },
         },
       ],
-    } as unknown as EmberhutState;
+    } as unknown as OpenSecondState;
 
     server.on("GET", "/api/state", () => json(200, statePayload));
 

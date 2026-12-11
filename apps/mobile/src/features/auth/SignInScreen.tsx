@@ -6,7 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 import { useAccountAuth } from "@/account/accountStatus";
 import { checkServerAddress } from "@/api";
-import { EMBERHUT_DOWNLOAD_URL } from "@/config";
+import { OPENSECOND_DOWNLOAD_URL } from "@/config";
 import { accountConfig } from "@/config/account";
 import { linkErrorText, pairingLinkBase, parsePairingLink, type PairingLink } from "@/connect/pairingLink";
 import {
@@ -30,7 +30,7 @@ import { Button, Card, Icon, KeyboardAvoider, Text, TextField } from "@/ui";
 import { codeLength, formatCode, isComplete } from "./code";
 import { Scanner } from "./Scanner";
 
-const unreachable = "Can't reach Emberhut";
+const unreachable = "Can't reach OpenSecond";
 
 /**
  * Pairing this phone with its server: the server's address and a one-time code from it, or its pairing link, scanned
@@ -52,7 +52,7 @@ export function AddServerScreen({ route, navigation }: RootScreenProps<"AddServe
 
 const headings: Record<PairRole, { title: string; detail: string }> = {
   server: {
-    title: "Sign in to Emberhut",
+    title: "Sign in to OpenSecond",
     detail: "Pair this phone with your server: scan its pairing QR code, or type its address and a one-time code from it.",
   },
   switch: {
@@ -131,7 +131,7 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
     }
   };
 
-  const openDownloadUrl = () => inBackground(Linking.openURL(EMBERHUT_DOWNLOAD_URL), "SignInScreen: download");
+  const openDownloadUrl = () => inBackground(Linking.openURL(OPENSECOND_DOWNLOAD_URL), "SignInScreen: download");
 
   if (view === "welcome") {
     return (
@@ -140,7 +140,7 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
           <View style={{ alignItems: "center", gap: spacing.sm }}>
             <Icon name="key" size={44} color={colors.accent} weight="duotone" />
             <Text variant="title" align="center" accessibilityRole="header">
-              Welcome to Emberhut
+              Welcome to OpenSecond
             </Text>
             <Text tone="secondary" align="center">
               Sign in to start with Ember Lite or connect your devices, or skip to pair an existing self-hosted computer.
@@ -155,12 +155,12 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
               onPress={startMobileLite}
               block
             />
-            <Button label="Download Emberhut for computer" icon="download-outline" variant="plain" onPress={openDownloadUrl} />
+            <Button label="Download OpenSecond for computer" icon="download-outline" variant="plain" onPress={openDownloadUrl} />
           </Card>
           <Card>
             <Text variant="headline">Sign in or find your devices</Text>
             <Text variant="callout">
-              Continue with Apple, Google, GitHub, or email to discover linked devices or manage your emberhut.com account.
+              Continue with Apple, Google, GitHub, or email to discover linked devices or manage your opensecond.ai account.
             </Text>
             <Button
               label="Sign in or create account"
@@ -296,13 +296,13 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
               style={{ fontSize: 26, lineHeight: 32, letterSpacing: 4, textAlign: "center", fontWeight: "600", minHeight: 56 }}
             />
             <Text variant="footnote" weight="600" tone="secondary">
-              This phone’s name in Emberhut
+              This phone’s name in OpenSecond
             </Text>
             <TextField
               value={name}
               onChangeText={setName}
               placeholder={deviceName}
-              accessibilityLabel="This phone's name in Emberhut"
+              accessibilityLabel="This phone's name in OpenSecond"
               maxLength={60}
             />
             {error ? (
@@ -365,7 +365,7 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
                   block
                 />
               ) : null}
-              <Button label="Download Emberhut for computer" icon="download-outline" variant="plain" onPress={openDownloadUrl} />
+              <Button label="Download OpenSecond for computer" icon="download-outline" variant="plain" onPress={openDownloadUrl} />
             </Card>
           ) : null}
           {!signIn || required || kept === null ? null : <Button label="Not now" variant="plain" onPress={later} />}

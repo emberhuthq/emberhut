@@ -43,9 +43,9 @@ export interface RunStatus {
 
 const runLabels: Record<RunStatusKind, string> = { done: "Done", working: "Working", blocked: "Blocked", needs: "Needs you" };
 
-/** "STATUS: needs Emberhut: pick the cluster" → needs, "Needs you: pick the cluster". */
+/** "STATUS: needs OpenSecond: pick the cluster" → needs, "Needs you: pick the cluster". */
 export function runStatus(line: string | null | undefined): RunStatus | null {
-  const match = /STATUS:\s*(done|working|blocked|needs emberhut)\b:?\s*(.*)/i.exec(line ?? "");
+  const match = /STATUS:\s*(done|working|blocked|needs opensecond)\b:?\s*(.*)/i.exec(line ?? "");
   if (!match) return null;
   const word = match[1]!.toLowerCase();
   const kind: RunStatusKind = word.startsWith("needs") ? "needs" : (word as RunStatusKind);
@@ -74,7 +74,7 @@ const quietSteps = new Set([
   "Archived by the owner",
   "Unarchived by the owner",
   "Created",
-  "Created by Emberhut",
+  "Created by OpenSecond",
   "A worker started on it",
   "Picked up again with the owner's answer",
   "Picked up again with its new brief",

@@ -13,9 +13,9 @@ const STOPPED_LOCAL = {
   running: false,
   url: null,
   port: 18990,
-  binaryPath: "/opt/bin/emberhut-server",
-  dataDir: "~/.local/share/emberhut/hut",
-  logPath: "~/.local/state/emberhut/hut.log",
+  binaryPath: "/opt/bin/opensecond-server",
+  dataDir: "~/.local/share/opensecond/hut",
+  logPath: "~/.local/state/opensecond/hut.log",
   keep: { whenClosed: false, atLogin: false },
   error: null,
 };

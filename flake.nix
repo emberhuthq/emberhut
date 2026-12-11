@@ -1,5 +1,5 @@
 {
-  description = "Emberhut: the open-source personal assistant you run yourself (server, runner and CLI)";
+  description = "OpenSecond: the open-source personal assistant you run yourself (server, runner and CLI)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -76,39 +76,39 @@
             );
         in
         rec {
-          emberhut = build {
-            cargoPackage = "emberhut-cli";
-            bin = "emberhut";
-            description = "The emberhut command line: sign in to a hut, ask your ember and follow tasks from a terminal";
+          opensecond = build {
+            cargoPackage = "opensecond-cli";
+            bin = "opensecond";
+            description = "The OpenSecond command line: sign in to a hut, ask your ember and follow tasks from a terminal";
           };
-          emberhut-server = build {
-            cargoPackage = "emberhut-server";
-            bin = "emberhut-server";
-            description = "The Emberhut server (your hut): the HTTP/SSE API the Emberhut apps talk to";
+          opensecond-server = build {
+            cargoPackage = "opensecond-server";
+            bin = "opensecond-server";
+            description = "The OpenSecond server (your hut): the HTTP/SSE API the OpenSecond apps talk to";
           };
-          emberhut-runner = build {
-            cargoPackage = "emberhut-runner";
-            bin = "emberhut-runner";
-            description = "The Emberhut runner: runs coding-agent sessions on a machine for an Emberhut server";
+          opensecond-runner = build {
+            cargoPackage = "opensecond-runner";
+            bin = "opensecond-runner";
+            description = "The OpenSecond runner: runs coding-agent sessions on a machine for an OpenSecond server";
           };
-          default = emberhut-server;
+          default = opensecond-server;
         };
     in
     {
       packages = forAllSystems packagesFor;
 
       overlays.default = final: _prev: {
-        inherit (packagesFor final) emberhut emberhut-server emberhut-runner;
+        inherit (packagesFor final) opensecond opensecond-server opensecond-runner;
       };
 
       nixosModules = {
-        emberhut = import ./nix/nixos-module.nix { inherit self; };
-        default = self.nixosModules.emberhut;
+        opensecond = import ./nix/nixos-module.nix { inherit self; };
+        default = self.nixosModules.opensecond;
       };
 
       homeManagerModules = {
-        emberhut = import ./nix/home-manager-module.nix { inherit self; };
-        default = self.homeManagerModules.emberhut;
+        opensecond = import ./nix/home-manager-module.nix { inherit self; };
+        default = self.homeManagerModules.opensecond;
       };
 
       devShells = forAllSystems (pkgs: {
@@ -139,12 +139,12 @@
                   fsType = "tmpfs";
                 };
                 system.stateVersion = "26.05";
-                services.emberhut = {
+                services.opensecond = {
                   enable = true;
                   bind = "0.0.0.0";
                   openFirewall = true;
                 };
-                services.emberhut-runner = {
+                services.opensecond-runner = {
                   enable = true;
                   server = "http://127.0.0.1:18990";
                 };
@@ -154,10 +154,10 @@
         in
         {
           # The units' text, without building the packages they name.
-          nixos-module = pkgs.writeText "emberhut-units" (
+          nixos-module = pkgs.writeText "opensecond-units" (
             builtins.unsafeDiscardStringContext ''
-              ${eval.config.systemd.units."emberhut.service".text}
-              ${eval.config.systemd.units."emberhut-runner.service".text}
+              ${eval.config.systemd.units."opensecond.service".text}
+              ${eval.config.systemd.units."opensecond-runner.service".text}
             ''
           );
         }

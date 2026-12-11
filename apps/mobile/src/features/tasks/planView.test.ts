@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSISTANT, taskKey, type EmberhutState, type Issue, type Plan, type PlanStep, type RunInfo, type RunnerSession } from "@/api";
+import { ASSISTANT, taskKey, type OpenSecondState, type Issue, type Plan, type PlanStep, type RunInfo, type RunnerSession } from "@/api";
 import { planRows } from "./plan";
 import {
   activityFeed,
@@ -79,7 +79,7 @@ describe("the Tasks list's sections", () => {
         issue(5, { section: "waiting_others" }),
         issue(6, { section: "idle" }),
       ],
-    } as EmberhutState;
+    } as OpenSecondState;
     const lists = planLists(state, new Set());
     expect(lists.sections.map((s) => s.key)).toEqual(["needs_you", "blocked", "running", "waiting_others", "idle", "not_started"]);
     expect(ids(lists)).toEqual({ needs_you: [3], blocked: [4], running: [2], waiting_others: [5], idle: [6], not_started: [1] });
@@ -98,7 +98,7 @@ describe("the Tasks list's sections", () => {
         issue(6, { live: { state: "scheduled", alarm: false } }),
         issue(7, { live: { state: "stalled", alarm: false, last: { line: "ran" } } }),
       ],
-    } as EmberhutState;
+    } as OpenSecondState;
     expect(ids(planLists(state, new Set()))).toEqual({
       needs_you: [1],
       blocked: [4],
@@ -121,7 +121,7 @@ describe("the Tasks list's sections", () => {
         issue(5, { parent: 8, status: "working", live: running }),
         issue(6, { parent: 1, pid: 9, status: "working", live: running, section: "running" }),
       ],
-    } as EmberhutState;
+    } as OpenSecondState;
     expect(ids(planLists(state, new Set()))).toEqual({ running: [4, 2, 5], waiting_others: [1] });
     expect(ids(planLists(state, new Set([2])))).toEqual({ running: [4, 5], waiting_others: [1] });
     expect(underLine(state.issues![1]!, state)).toBe(`Under ${state.issues![0]!.key} The relay`);

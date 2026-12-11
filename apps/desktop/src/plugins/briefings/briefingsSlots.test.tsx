@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type {
   BriefingsConfigView,
   BriefingsDigestResponse,
@@ -100,13 +100,13 @@ function makeSummary(overrides?: Partial<BriefingsSummaryResponse>): BriefingsSu
   };
 }
 
-function createConnectedStore(mockClient: Partial<EmberhutApiClient>) {
+function createConnectedStore(mockClient: Partial<OpenSecondApiClient>) {
   const store = createWorkspaceStore({ demoMode: null });
   store.setState({
     connectionMode: "live",
     plugins: [makeBriefingsDescriptor(true)],
     pluginsLoaded: true,
-    getClient: () => mockClient as unknown as EmberhutApiClient,
+    getClient: () => mockClient as unknown as OpenSecondApiClient,
   });
   return store;
 }

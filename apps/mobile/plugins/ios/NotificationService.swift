@@ -26,7 +26,7 @@ final class NotificationService: UNNotificationServiceExtension {
 
         let userInfo = request.content.userInfo
         let roomId = Self.parseRoomId(from: userInfo)
-        let roomName = Self.parseRoomName(from: userInfo) ?? Self.nonEmpty(bestAttempt.title) ?? "Emberhut"
+        let roomName = Self.parseRoomName(from: userInfo) ?? Self.nonEmpty(bestAttempt.title) ?? "OpenSecond"
         let icon = Self.parseRoomIcon(from: userInfo["room_icon"])
 
         if let roomId, bestAttempt.threadIdentifier.isEmpty {
@@ -131,7 +131,7 @@ final class NotificationService: UNNotificationServiceExtension {
         avatarData: Data?
     ) -> UNNotificationContent? {
         let conversationId = roomId.map { "room-\($0)" } ?? "room-\(roomName.lowercased())"
-        let handle = INPersonHandle(value: "emberhut-\(conversationId)", type: .unknown)
+        let handle = INPersonHandle(value: "opensecond-\(conversationId)", type: .unknown)
         let avatar = avatarData.map { INImage(imageData: $0) }
         let sender = INPerson(
             personHandle: handle,
@@ -148,7 +148,7 @@ final class NotificationService: UNNotificationServiceExtension {
             content: base.body,
             speakableGroupName: INSpeakableString(spokenPhrase: roomName),
             conversationIdentifier: conversationId,
-            serviceName: "Emberhut",
+            serviceName: "OpenSecond",
             sender: sender,
             attachments: nil
         )

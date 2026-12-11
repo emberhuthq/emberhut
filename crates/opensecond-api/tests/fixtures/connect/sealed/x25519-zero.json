@@ -1,0 +1,117 @@
+{
+  "cases": [
+    {
+      "asMessage1E": {
+        "result": "the machine ends the stream, with no record",
+        "toMachine": "656d62680100200000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "asMessage2E": {
+        "error": "handshake",
+        "toDevice": "656d62680100ca00000000000000000000000000000000000000000000000000000000000000008920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa16a7ceaea7a67784d07f3691238372679aac0eb15c9bfed23b4507b2e8ae0ab65e8cb4256442d45d42f36b02026265d7f40ed8ccff0e04e382a3e71377a0d5dbb4f15dc3925b4a9841a69f50cfd2a2c418d5b150835d1de27091918761224ed8d20046c24ef5f1f517909645fb2179c84a692eec4bf02c43dd5f34"
+      },
+      "asStatic": {
+        "error": "handshake",
+        "why": "es or se with it gives zeros, so the handshake fails as for e"
+      },
+      "name": "0 (order 4)",
+      "point": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "asMessage1E": {
+        "result": "the machine ends the stream, with no record",
+        "toMachine": "656d62680100200100000000000000000000000000000000000000000000000000000000000000"
+      },
+      "asMessage2E": {
+        "error": "handshake",
+        "toDevice": "656d62680100ca01000000000000000000000000000000000000000000000000000000000000008920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa16a7ceaea7a67784d07f3691238372679aac0eb15c9bfed23b4507b2e8ae0ab65e8cb4256442d45d42f36b02026265d7f40ed8ccff0e04e382a3e71377a0d5dbb4f15dc3925b4a9841a69f50cfd2a2c418d5b150835d1de27091918761224ed8d20046c24ef5f1f517909645fb2179c84a692eec4bf02c43dd5f34"
+      },
+      "asStatic": {
+        "error": "handshake",
+        "why": "es or se with it gives zeros, so the handshake fails as for e"
+      },
+      "name": "1 (order 1)",
+      "point": "0100000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "asMessage1E": {
+        "result": "the machine ends the stream, with no record",
+        "toMachine": "656d6268010020e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800"
+      },
+      "asMessage2E": {
+        "error": "handshake",
+        "toDevice": "656d62680100cae0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b8008920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa16a7ceaea7a67784d07f3691238372679aac0eb15c9bfed23b4507b2e8ae0ab65e8cb4256442d45d42f36b02026265d7f40ed8ccff0e04e382a3e71377a0d5dbb4f15dc3925b4a9841a69f50cfd2a2c418d5b150835d1de27091918761224ed8d20046c24ef5f1f517909645fb2179c84a692eec4bf02c43dd5f34"
+      },
+      "asStatic": {
+        "error": "handshake",
+        "why": "es or se with it gives zeros, so the handshake fails as for e"
+      },
+      "name": "an order-8 point",
+      "point": "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800"
+    },
+    {
+      "asMessage1E": {
+        "result": "the machine ends the stream, with no record",
+        "toMachine": "656d62680100205f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157"
+      },
+      "asMessage2E": {
+        "error": "handshake",
+        "toDevice": "656d62680100ca5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f11578920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa16a7ceaea7a67784d07f3691238372679aac0eb15c9bfed23b4507b2e8ae0ab65e8cb4256442d45d42f36b02026265d7f40ed8ccff0e04e382a3e71377a0d5dbb4f15dc3925b4a9841a69f50cfd2a2c418d5b150835d1de27091918761224ed8d20046c24ef5f1f517909645fb2179c84a692eec4bf02c43dd5f34"
+      },
+      "asStatic": {
+        "error": "handshake",
+        "why": "es or se with it gives zeros, so the handshake fails as for e"
+      },
+      "name": "the other order-8 point",
+      "point": "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157"
+    },
+    {
+      "asMessage1E": {
+        "result": "the machine ends the stream, with no record",
+        "toMachine": "656d6268010020ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+      },
+      "asMessage2E": {
+        "error": "handshake",
+        "toDevice": "656d62680100caecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f8920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa16a7ceaea7a67784d07f3691238372679aac0eb15c9bfed23b4507b2e8ae0ab65e8cb4256442d45d42f36b02026265d7f40ed8ccff0e04e382a3e71377a0d5dbb4f15dc3925b4a9841a69f50cfd2a2c418d5b150835d1de27091918761224ed8d20046c24ef5f1f517909645fb2179c84a692eec4bf02c43dd5f34"
+      },
+      "asStatic": {
+        "error": "handshake",
+        "why": "es or se with it gives zeros, so the handshake fails as for e"
+      },
+      "name": "p - 1 (order 2)",
+      "point": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+    },
+    {
+      "asMessage1E": {
+        "result": "the machine ends the stream, with no record",
+        "toMachine": "656d6268010020edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+      },
+      "asMessage2E": {
+        "error": "handshake",
+        "toDevice": "656d62680100caedffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f8920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa16a7ceaea7a67784d07f3691238372679aac0eb15c9bfed23b4507b2e8ae0ab65e8cb4256442d45d42f36b02026265d7f40ed8ccff0e04e382a3e71377a0d5dbb4f15dc3925b4a9841a69f50cfd2a2c418d5b150835d1de27091918761224ed8d20046c24ef5f1f517909645fb2179c84a692eec4bf02c43dd5f34"
+      },
+      "asStatic": {
+        "error": "handshake",
+        "why": "es or se with it gives zeros, so the handshake fails as for e"
+      },
+      "name": "p, which is 0",
+      "point": "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+    },
+    {
+      "asMessage1E": {
+        "result": "the machine ends the stream, with no record",
+        "toMachine": "656d6268010020eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+      },
+      "asMessage2E": {
+        "error": "handshake",
+        "toDevice": "656d62680100caeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f8920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa16a7ceaea7a67784d07f3691238372679aac0eb15c9bfed23b4507b2e8ae0ab65e8cb4256442d45d42f36b02026265d7f40ed8ccff0e04e382a3e71377a0d5dbb4f15dc3925b4a9841a69f50cfd2a2c418d5b150835d1de27091918761224ed8d20046c24ef5f1f517909645fb2179c84a692eec4bf02c43dd5f34"
+      },
+      "asStatic": {
+        "error": "handshake",
+        "why": "es or se with it gives zeros, so the handshake fails as for e"
+      },
+      "name": "p + 1, which is 1",
+      "point": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+    }
+  ],
+  "description": "Low-order X25519 points as e and s: every key agreement with one gives 32 zero bytes, which fails (docs/sealed.md, Key agreement). asMessage1E is the device's preamble and a message 1 whose e is the point: the machine ends the stream. asMessage2E is the machine's preamble and message 2 (from keys.json's keys) with e replaced by the point, for a device started with keys.json's device keys and ephemeral: it fails with handshake."
+}

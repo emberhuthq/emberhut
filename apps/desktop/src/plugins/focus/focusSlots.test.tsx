@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type {
   FocusConfigView,
   FocusFrameView,
@@ -211,13 +211,13 @@ function sampleConfig(enabled = true): FocusConfigView {
   };
 }
 
-function createConnectedStore(mockClient: Partial<EmberhutApiClient>) {
+function createConnectedStore(mockClient: Partial<OpenSecondApiClient>) {
   const store = createWorkspaceStore({ demoMode: null });
   store.setState({
     connectionMode: "live",
     plugins: [makeFocusDescriptor(true)],
     pluginsLoaded: true,
-    getClient: () => mockClient as unknown as EmberhutApiClient,
+    getClient: () => mockClient as unknown as OpenSecondApiClient,
   });
   return store;
 }
@@ -297,7 +297,7 @@ describe("Focus Desktop plugin UI slots", () => {
     expect(await screen.findByTestId("focus-reading-notice")).toHaveTextContent("Add your model's address to use it");
     fireEvent.click(screen.getByRole("button", { name: "Built-in AI settings" }));
     expect(store.getState().route).toEqual({ kind: "settings", pane: "privacy" });
-    expect(sessionStorage.getItem("emberhut:reveal")).toBe("builtin-ai");
+    expect(sessionStorage.getItem("opensecond:reveal")).toBe("builtin-ai");
     sessionStorage.clear();
     unmount();
 
@@ -598,7 +598,7 @@ describe("Focus Desktop plugin UI slots", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Uses Built-in AI & Privacy settings →" }));
     expect(store.getState().route).toEqual({ kind: "settings", pane: "privacy" });
-    expect(sessionStorage.getItem("emberhut:reveal")).toBe("builtin-ai");
+    expect(sessionStorage.getItem("opensecond:reveal")).toBe("builtin-ai");
     sessionStorage.clear();
   });
 
@@ -649,7 +649,7 @@ describe("Focus Desktop plugin UI slots", () => {
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(localStorage.getItem("emberhut:chat-focus-inspector")).toBe("true");
+    expect(localStorage.getItem("opensecond:chat-focus-inspector")).toBe("true");
 
     const rail = await screen.findByTestId("focus-right-rail");
     expect(rail).toHaveAttribute("data-collapsed", "false");

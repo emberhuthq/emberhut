@@ -1,0 +1,625 @@
+//! Rooms and messages against a real SQLite database.
+
+use crate::common::{at, database};
+use opensecond_core::RoomId;
+use opensecond_core::message::{Author, HistoryQuery, NewMessage, PAGE_SIZE};
+
+fn said(text: &str) -> NewMessage {
+    NewMessage {
+        room: RoomId::MAIN,
+        author: Author::User,
+        text: text.to_owned(),
+        reply_to: None,
+    }
+}
+
+#[tokio::test]
+async fn every_database_starts_with_main() {
+    let (_dir, db) = database().await;
+    let rooms = db.rooms().list().await.unwrap();
+    assert_eq!(rooms.len(), 1);
+    assert_eq!(rooms[0].id, RoomId::MAIN);
+    assert_eq!(rooms[0].name, "Main");
+    assert_eq!(rooms[0].seen_at, None);
+    assert_eq!(rooms[0].seen_through, None);
+}
+
+#[tokio::test]
+async fn marking_a_room_seen() {
+    let (_dir, db) = database().await;
+    let rooms = db.rooms();
+    assert!(rooms.mark_seen(RoomId::MAIN, at(1)).await.unwrap());
+    assert_eq!(
+        rooms.get(RoomId::MAIN).await.unwrap().unwrap().seen_at,
+        Some(at(1))
+    );
+    assert!(!rooms.mark_seen(RoomId::new(99), at(1)).await.unwrap());
+    assert_eq!(rooms.get(RoomId::new(99)).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_message_is_stored_as_said() {
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    let first = messages.append(said("hello"), at(0)).await.unwrap();
+    let reply = messages
+        .append(
+            NewMessage {
+                author: Author::Assistant,
+                reply_to: Some(first.id),
+                ..said("hi")
+            },
+            at(1),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reply.room, RoomId::MAIN);
+    assert_eq!(reply.author, Author::Assistant);
+    assert_eq!(reply.reply_to, Some(first.id));
+    assert_eq!(reply.created_at, at(1));
+    assert!(reply.id > first.id);
+}
+
+#[tokio::test]
+async fn a_message_needs_its_room() {
+    let (_dir, db) = database().await;
+    let nowhere = NewMessage {
+        room: RoomId::new(99),
+        ..said("hello")
+    };
+    assert!(db.messages().append(nowhere, at(0)).await.is_err());
+}
+
+#[tokio::test]
+async fn history_pages_newest_first_and_reads_oldest_first() {
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    let count = PAGE_SIZE + 5;
+    let mut ids = Vec::new();
+    for n in 0..count {
+        let minute = i64::try_from(n).unwrap();
+        ids.push(
+            messages
+                .append(said(&n.to_string()), at(minute))
+                .await
+                .unwrap()
+                .id,
+        );
+    }
+
+    let latest = messages
+        .page(RoomId::MAIN, HistoryQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(latest.len(), 60);
+    assert_eq!(latest.first().unwrap().id, ids[5]);
+    assert_eq!(latest.last().unwrap().id, *ids.last().unwrap());
+    assert!(messages.has_before(RoomId::MAIN, ids[5]).await.unwrap());
+    assert!(!messages.has_before(RoomId::MAIN, ids[0]).await.unwrap());
+
+    let earlier = messages
+        .page(
+            RoomId::MAIN,
+            HistoryQuery {
+                before: Some(ids[5]),
+                after: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        earlier.iter().map(|m| m.id).collect::<Vec<_>>(),
+        ids[..5].to_vec()
+    );
+
+    let since = messages
+        .page(
+            RoomId::MAIN,
+            HistoryQuery {
+                before: None,
+                after: Some(ids[62]),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        since.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+        ["63", "64"]
+    );
+}
+
+#[tokio::test]
+async fn messages_are_read_back_by_id_and_the_last_said_skips_events() {
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    let first = messages.append(said("hello"), at(0)).await.unwrap();
+    let answer = messages
+        .append(
+            NewMessage {
+                author: Author::Assistant,
+                ..said("hi")
+            },
+            at(1),
+        )
+        .await
+        .unwrap();
+    messages
+        .append(
+            NewMessage {
+                author: Author::Event,
+                ..said("a note")
+            },
+            at(2),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(messages.get(first.id).await.unwrap(), Some(first.clone()));
+    assert_eq!(
+        messages
+            .get(opensecond_core::MessageId::new(99))
+            .await
+            .unwrap(),
+        None
+    );
+    let both = messages
+        .get_many(&[answer.id, opensecond_core::MessageId::new(99), first.id])
+        .await
+        .unwrap();
+    assert_eq!(both, [first.clone(), answer.clone()]);
+    assert_eq!(messages.get_many(&[]).await.unwrap(), []);
+    assert_eq!(
+        messages.last_said(RoomId::MAIN).await.unwrap(),
+        Some(answer)
+    );
+}
+
+fn answer(text: &str) -> NewMessage {
+    NewMessage {
+        author: Author::Assistant,
+        ..said(text)
+    }
+}
+
+#[tokio::test]
+async fn unread_counts_the_assistant_s_messages_after_the_newest_one_seen() {
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    messages.append(said("hello"), at(0)).await.unwrap();
+    let first = messages.append(answer("hi"), at(1)).await.unwrap();
+    messages.append(answer("and"), at(3)).await.unwrap();
+    assert_eq!(messages.count_unread(RoomId::MAIN, None).await.unwrap(), 2);
+    assert_eq!(
+        messages
+            .count_unread(RoomId::MAIN, Some(first.id))
+            .await
+            .unwrap(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn seeing_a_room_sees_every_message_in_it_so_far() {
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    let rooms = db.rooms();
+    messages.append(answer("hi"), at(0)).await.unwrap();
+    assert!(rooms.mark_seen(RoomId::MAIN, at(0)).await.unwrap());
+    let main = rooms.get(RoomId::MAIN).await.unwrap().unwrap();
+    assert_eq!(
+        messages
+            .count_unread(RoomId::MAIN, main.seen_through)
+            .await
+            .unwrap(),
+        0
+    );
+
+    // A reply stored in the same millisecond as the `seen` is still unread: ids, not times.
+    let same_moment = messages.append(answer("again"), at(0)).await.unwrap();
+    assert_eq!(
+        messages
+            .count_unread(RoomId::MAIN, main.seen_through)
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(main.seen_through < Some(same_moment.id));
+}
+
+#[tokio::test]
+async fn a_snapshot_reads_every_part_of_the_state() {
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    let first = messages.append(said("hello"), at(0)).await.unwrap();
+    messages
+        .append(
+            NewMessage {
+                reply_to: Some(first.id),
+                ..answer("hi")
+            },
+            at(1),
+        )
+        .await
+        .unwrap();
+    let snapshot = db.snapshots().read(RoomId::MAIN).await.unwrap();
+    assert_eq!(snapshot.rooms.len(), 1);
+    assert_eq!(snapshot.rooms[0].unread, 1);
+    assert_eq!(snapshot.rooms[0].last.as_ref().unwrap().text, "hi");
+    assert_eq!(snapshot.chat.len(), 2);
+    assert!(!snapshot.earlier);
+    assert_eq!(snapshot.quoted, [first]);
+}
+
+#[tokio::test]
+async fn a_room_s_conversation_since_a_time_has_its_events_too() {
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    messages.append(said("before"), at(0)).await.unwrap();
+    let event = NewMessage {
+        author: Author::Event,
+        ..said("[Slack] Example person: hello")
+    };
+    messages.append(event, at(2)).await.unwrap();
+    let answer = NewMessage {
+        author: Author::Assistant,
+        ..said("hi")
+    };
+    messages.append(answer, at(3)).await.unwrap();
+    messages.append(said(""), at(4)).await.unwrap();
+    let texts = |found: Vec<opensecond_core::message::Message>| -> Vec<String> {
+        found.into_iter().map(|message| message.text).collect()
+    };
+    assert_eq!(
+        texts(
+            messages
+                .conversation_since(RoomId::MAIN, at(1), 10)
+                .await
+                .unwrap()
+        ),
+        ["[Slack] Example person: hello", "hi"]
+    );
+    assert_eq!(
+        texts(
+            messages
+                .conversation_since(RoomId::MAIN, at(1), 1)
+                .await
+                .unwrap()
+        ),
+        ["hi"]
+    );
+    assert_eq!(
+        texts(messages.said_since(RoomId::MAIN, at(1), 10).await.unwrap()),
+        ["hi"],
+        "said_since leaves the events out"
+    );
+}
+
+#[tokio::test]
+async fn reply_quotes_round_trip_through_store_and_snapshots() {
+    use opensecond_core::message::HistoryQuery;
+
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    let parent = messages
+        .append(said("First paragraph.\nSecond exact sentence here."), at(0))
+        .await
+        .unwrap();
+
+    // Excerpt without `reply_to` is ignored.
+    let no_parent = messages
+        .append_with_files_and_quote(said("orphan"), &[], Some("Second exact sentence"), at(1))
+        .await
+        .unwrap();
+    assert_eq!(messages.reply_quote(no_parent.id).await.unwrap(), None);
+
+    // Blank excerpt is ignored even when `reply_to` is set.
+    let blank_quote = messages
+        .append_with_files_and_quote(
+            NewMessage {
+                reply_to: Some(parent.id),
+                ..said("plain reply")
+            },
+            &[],
+            Some("   \n "),
+            at(2),
+        )
+        .await
+        .unwrap();
+    assert_eq!(messages.reply_quote(blank_quote.id).await.unwrap(), None);
+
+    // Non-blank excerpt is trimmed and returned by point lookup, batch lookup, Snapshot, and History.
+    let excerpt_reply = messages
+        .append_with_files_and_quote(
+            NewMessage {
+                reply_to: Some(parent.id),
+                ..answer("Addressing that exact sentence.")
+            },
+            &[],
+            Some("  Second exact sentence here. "),
+            at(3),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        messages
+            .reply_quote(excerpt_reply.id)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("Second exact sentence here.")
+    );
+    let batch = messages
+        .reply_quotes(&[no_parent.id, blank_quote.id, excerpt_reply.id])
+        .await
+        .unwrap();
+    assert_eq!(batch.len(), 1);
+    assert_eq!(
+        batch.get(&excerpt_reply.id).map(String::as_str),
+        Some("Second exact sentence here.")
+    );
+
+    let snapshot = db.snapshots().read(RoomId::MAIN).await.unwrap();
+    assert_eq!(
+        snapshot
+            .reply_quotes
+            .get(&excerpt_reply.id)
+            .map(String::as_str),
+        Some("Second exact sentence here.")
+    );
+    assert!(!snapshot.reply_quotes.contains_key(&blank_quote.id));
+
+    let history = db
+        .snapshots()
+        .history(RoomId::MAIN, HistoryQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        history
+            .reply_quotes
+            .get(&excerpt_reply.id)
+            .map(String::as_str),
+        Some("Second exact sentence here.")
+    );
+}
+
+#[tokio::test]
+async fn multi_quotes_preserve_order_same_and_cross_message_and_load_all_targets_and_files() {
+    use opensecond_core::upload::{FileKind, NewFile};
+
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    let files = db.files();
+
+    let first_img = files
+        .add(
+            NewFile {
+                stored_name: "1-first.png".to_owned(),
+                name: "first.png".to_owned(),
+                kind: FileKind::Image,
+                size: 10,
+            },
+            at(0),
+        )
+        .await
+        .unwrap();
+    let second_img = files
+        .add(
+            NewFile {
+                stored_name: "2-second.png".to_owned(),
+                name: "second.png".to_owned(),
+                kind: FileKind::Image,
+                size: 20,
+            },
+            at(0),
+        )
+        .await
+        .unwrap();
+
+    let first = messages
+        .append_with_files(said("First alpha. Second beta."), &[first_img.id], at(1))
+        .await
+        .unwrap();
+    let second = messages
+        .append_with_files(answer("Third gamma response."), &[second_img.id], at(2))
+        .await
+        .unwrap();
+
+    // Multiple excerpts from the same message + whole-message quote across another message.
+    let multi = messages
+        .append_with_files_and_quotes(
+            said("Comparing all three"),
+            &[],
+            &[
+                quote(first.id, Some("  First alpha.  ")),
+                quote(first.id, Some("Second beta.")),
+                quote(second.id, None),
+            ],
+            at(3),
+        )
+        .await
+        .unwrap();
+    assert_eq!(multi.reply_to, Some(first.id));
+    assert_eq!(
+        messages.reply_quote(multi.id).await.unwrap().as_deref(),
+        Some("First alpha.")
+    );
+
+    let expected = vec![
+        quote(first.id, Some("First alpha.")),
+        quote(first.id, Some("Second beta.")),
+        quote(second.id, None),
+    ];
+    let loaded = messages.quotes(&[multi.id]).await.unwrap();
+    assert_eq!(loaded.get(&multi.id), Some(&expected));
+
+    let snapshot = db.snapshots().read(RoomId::MAIN).await.unwrap();
+    assert_eq!(snapshot.quotes.get(&multi.id), Some(&expected));
+    assert!(snapshot.quoted.iter().any(|m| m.id == first.id));
+    assert!(snapshot.quoted.iter().any(|m| m.id == second.id));
+    assert!(snapshot.files.contains_key(&first.id));
+    assert!(snapshot.files.contains_key(&second.id));
+
+    let history = db
+        .snapshots()
+        .history(RoomId::MAIN, HistoryQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(history.quotes.get(&multi.id), Some(&expected));
+    assert!(history.quoted.iter().any(|m| m.id == first.id));
+    assert!(history.quoted.iter().any(|m| m.id == second.id));
+    assert!(history.files.contains_key(&first.id));
+    assert!(history.files.contains_key(&second.id));
+}
+
+/// A bare quote of `target`, or of an excerpt of it.
+fn quote(
+    target: opensecond_core::MessageId,
+    excerpt: Option<&str>,
+) -> opensecond_core::message::ReplyQuote {
+    opensecond_core::message::ReplyQuote {
+        target,
+        excerpt: excerpt.map(str::to_owned),
+        comment: None,
+    }
+}
+
+#[tokio::test]
+async fn quote_comments_are_kept_trimmed_per_quote_and_blank_ones_dropped() {
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    let answer = messages
+        .append(answer("Ship on Friday. Then write the docs."), at(1))
+        .await
+        .unwrap();
+    let commented = |excerpt: &str, comment: &str| opensecond_core::message::ReplyQuote {
+        comment: Some(comment.to_owned()),
+        ..quote(answer.id, Some(excerpt))
+    };
+    let reply = messages
+        .append_with_files_and_quotes(
+            said(""),
+            &[],
+            &[
+                commented("Ship on Friday.", "  why not Thursday?  "),
+                commented("Then write the docs.", "   "),
+                quote(answer.id, None),
+            ],
+            at(2),
+        )
+        .await
+        .unwrap();
+
+    let expected = vec![
+        commented("Ship on Friday.", "why not Thursday?"),
+        quote(answer.id, Some("Then write the docs.")),
+        quote(answer.id, None),
+    ];
+    let loaded = messages.quotes(&[reply.id]).await.unwrap();
+    assert_eq!(loaded.get(&reply.id), Some(&expected));
+    let history = db
+        .snapshots()
+        .history(RoomId::MAIN, HistoryQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(history.quotes.get(&reply.id), Some(&expected));
+}
+
+#[tokio::test]
+async fn owner_room_crud_enforces_unique_names_project_links_and_archiving() {
+    use opensecond_core::task::board::ProjectChange;
+    use opensecond_db::RoomStoreError;
+
+    let (_dir, db) = database().await;
+    let rooms = db.rooms();
+
+    let proj = db
+        .projects()
+        .set(
+            None,
+            ProjectChange {
+                name: Some("WebApp".to_owned()),
+                ..Default::default()
+            },
+            at(0),
+        )
+        .await
+        .unwrap();
+
+    // Create with trimmed name and optional project link.
+    let frontend = rooms
+        .create_owner("  Frontend  ", Some(proj), at(1))
+        .await
+        .unwrap();
+    assert_eq!(frontend.name, "Frontend");
+    assert_eq!(frontend.project, Some(proj));
+    assert_eq!(frontend.archived_at, None);
+    assert!(!frontend.is_archived());
+
+    // Case-insensitive duplicate (including Main) is refused.
+    let dup = rooms.create_owner("frontend", None, at(2)).await;
+    assert!(matches!(
+        dup,
+        Err(RoomStoreError::DuplicateName {
+            existing_id,
+            archived: false,
+            ..
+        }) if existing_id == frontend.id
+    ));
+    let main_dup = rooms.create_owner(" main ", None, at(2)).await;
+    assert!(matches!(
+        main_dup,
+        Err(RoomStoreError::DuplicateName {
+            existing_id,
+            archived: false,
+            ..
+        }) if existing_id == RoomId::MAIN
+    ));
+
+    // Create another room, verify self-rename case change works and collision is refused.
+    let ops = rooms.create_owner("Ops", None, at(3)).await.unwrap();
+    let ops_lower = rooms
+        .update_owner(ops.id, Some("ops"), None, None)
+        .await
+        .unwrap();
+    assert_eq!(ops_lower.name, "ops");
+    let collide = rooms
+        .update_owner(ops.id, Some("FRONTEND"), None, None)
+        .await;
+    assert!(matches!(
+        collide,
+        Err(RoomStoreError::DuplicateName { existing_id, .. }) if existing_id == frontend.id
+    ));
+
+    // Link, unlink, archive, and restore.
+    let linked = rooms
+        .update_owner(ops.id, None, Some(Some(proj)), None)
+        .await
+        .unwrap();
+    assert_eq!(linked.project, Some(proj));
+    let unlinked = rooms
+        .update_owner(ops.id, None, Some(None), None)
+        .await
+        .unwrap();
+    assert_eq!(unlinked.project, None);
+
+    let archived = rooms.set_archived(frontend.id, Some(at(5))).await.unwrap();
+    assert!(archived.is_archived());
+    assert_eq!(archived.archived_at, Some(at(5)));
+
+    let dup_archived = rooms.create_owner("Frontend", None, at(6)).await;
+    assert!(matches!(
+        dup_archived,
+        Err(RoomStoreError::DuplicateName {
+            existing_id,
+            archived: true,
+            ..
+        }) if existing_id == frontend.id
+    ));
+
+    let restored = rooms.set_archived(frontend.id, None).await.unwrap();
+    assert!(!restored.is_archived());
+    assert_eq!(restored.archived_at, None);
+
+    let missing = rooms.set_archived(RoomId::new(999), Some(at(7))).await;
+    assert!(matches!(missing, Err(RoomStoreError::NotFound(id)) if id == RoomId::new(999)));
+}

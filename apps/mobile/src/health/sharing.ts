@@ -56,7 +56,7 @@ export const changeEvery = 5 * 60_000;
 export const why = {
   off: "Share Health is off on the phone",
   unreadable: "Health couldn't be read on the phone",
-  empty: "Health gave no data: allow Emberhut in Settings › Privacy & Security › Health",
+  empty: "Health gave no data: allow OpenSecond in Settings › Privacy & Security › Health",
 } as const;
 
 export interface HealthState {

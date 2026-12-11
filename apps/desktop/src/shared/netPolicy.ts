@@ -5,11 +5,11 @@
 // as Tailscale), and a CSP source list can't name address ranges. So the policy takes `http:` and
 // `ws:`, and the main process cancels any plain http or ws request from the app window to a host
 // that isn't loopback, private or local: the same rule the server applies to a hut's URL
-// (crates/emberhut-core/src/private_network.rs).
+// (crates/opensecond-core/src/private_network.rs).
 
 import { SEALED_HOME_PROTOCOL } from "./sealedHome.ts";
 
-export const HTML_PREVIEW_SCHEME = "emberhut-preview";
+export const HTML_PREVIEW_SCHEME = "opensecond-preview";
 export const HTML_PREVIEW_PROTOCOL = `${HTML_PREVIEW_SCHEME}:`;
 
 export const HTML_PREVIEW_CONTENT_SECURITY_POLICY = [

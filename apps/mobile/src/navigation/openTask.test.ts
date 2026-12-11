@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { taskKey, type EmberhutState } from "@/api";
+import { taskKey, type OpenSecondState } from "@/api";
 import { openRoom, openTask, resolveThreadRoom, type RoomNavigator } from "./openTask";
 
 describe("resolveThreadRoom", () => {
   const baseState = {
     issues: [{ id: 10, threadRoom: 20 }],
     taskThreads: [{ room: 30, task: 11, key: taskKey(11), title: "Indexed", status: "open", replies: 0 }],
-  } as unknown as EmberhutState;
+  } as unknown as OpenSecondState;
 
   it("prefers an explicit thread room id, then issue.threadRoom, then state.taskThreads, else null", () => {
     expect(resolveThreadRoom(baseState, 10, 99)).toBe(99);

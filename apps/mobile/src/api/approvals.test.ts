@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { followRoomLive, type Approval, type ApprovalsEvent, type Live, type EmberhutState } from "@/api";
+import { followRoomLive, type Approval, type ApprovalsEvent, type Live, type OpenSecondState } from "@/api";
 import { fakeApi, json, streamBody } from "@/test/fakes";
 
 const hash = (pair: string) => pair.repeat(32);
 
-/** A request as the server writes it (`emberhut_api::approvals::Approval`, camelCase). */
+/** A request as the server writes it (`opensecond_api::approvals::Approval`, camelCase). */
 const wire = {
   id: 7,
   agent: "client-a",
@@ -94,7 +94,7 @@ describe("agents", () => {
   it("lists every agent, the default one first", async () => {
     const { server, api } = fakeApi();
     const agents = [
-      { id: "main", name: "Emberhut", principal: "the owner", room: 1, enabled: true, pendingApprovals: 0 },
+      { id: "main", name: "OpenSecond", principal: "the owner", room: 1, enabled: true, pendingApprovals: 0 },
       {
         id: "client-a",
         name: "Example helper",
@@ -122,7 +122,7 @@ describe("the state's agents and approvals", () => {
         ? json(200, { on: true, room: 9, chat: [], agents: [agent], approvals: [wire] })
         : json(200, { on: true, room: 1, chat: [] }),
     );
-    const full: EmberhutState = await api.state.get({ room: 9, looking: false });
+    const full: OpenSecondState = await api.state.get({ room: 9, looking: false });
     expect(full.agents).toEqual([agent]);
     expect(full.approvals?.[0]?.payloadHash).toBe(hash("cd"));
     const without = await api.state.get({ room: 1, looking: false });

@@ -20,9 +20,9 @@ export function statement(prefix: string, fields: readonly Uint8Array[]): Uint8A
   return concatBytes(...parts);
 }
 
-/** Input hashed to compute the 160-bit machine id (`emberhut machine id v1`). */
+/** Input hashed to compute the 160-bit machine id (`opensecond machine id v1`). */
 export function machineIdStatement(publicKey: Uint8Array): Uint8Array {
-  return statement("emberhut machine id v1", [publicKey]);
+  return statement("opensecond machine id v1", [publicKey]);
 }
 
 /** Statement signed by the machine for `/api/connect/probe`. */
@@ -34,7 +34,7 @@ export function probeStatement(fields: {
   local: string;
   host: string;
 }): Uint8Array {
-  return statement("emberhut probe v1", [
+  return statement("opensecond probe v1", [
     fields.nonce,
     utf8Encode(fields.machineId),
     utf8Encode(fields.kind),
@@ -46,7 +46,12 @@ export function probeStatement(fields: {
 
 /** Statement signed by the machine when authenticating its relay uplink (`/v1/uplink`). */
 export function relayAuthStatement(fields: { relayDomain: string; nonce: Uint8Array; name: string; timeMs: number }): Uint8Array {
-  return statement("emberhut relay auth v1", [utf8Encode(fields.relayDomain), fields.nonce, utf8Encode(fields.name), u64be(fields.timeMs)]);
+  return statement("opensecond relay auth v1", [
+    utf8Encode(fields.relayDomain),
+    fields.nonce,
+    utf8Encode(fields.name),
+    u64be(fields.timeMs),
+  ]);
 }
 
 /** Statement signed by the machine inside `accept` for a sealed relay reconnect ticket. */
@@ -56,7 +61,7 @@ export function relayTicketStatement(fields: {
   ticket: Uint8Array;
   expiresMs: number;
 }): Uint8Array {
-  return statement("emberhut relay ticket v1", [
+  return statement("opensecond relay ticket v1", [
     utf8Encode(fields.machineId),
     utf8Encode(fields.relayDomain),
     fields.ticket,
@@ -66,7 +71,7 @@ export function relayTicketStatement(fields: {
 
 /** Statement signed by the machine when linking to an account directory entry. */
 export function linkStatement(fields: { userId: string; relayDomain: string; name: string; timeMs: number }): Uint8Array {
-  return statement("emberhut link v1", [
+  return statement("opensecond link v1", [
     utf8Encode(fields.userId),
     utf8Encode(fields.relayDomain),
     utf8Encode(fields.name),
@@ -76,7 +81,7 @@ export function linkStatement(fields: { userId: string; relayDomain: string; nam
 
 /** Statement signed by the machine when unlinking from a relay/directory entry. */
 export function unlinkStatement(fields: { machineId: string; relayDomain: string; timeMs: number }): Uint8Array {
-  return statement("emberhut unlink v1", [utf8Encode(fields.machineId), utf8Encode(fields.relayDomain), u64be(fields.timeMs)]);
+  return statement("opensecond unlink v1", [utf8Encode(fields.machineId), utf8Encode(fields.relayDomain), u64be(fields.timeMs)]);
 }
 
 /** Normalizes a typed pairing code (ASCII alphanumeric uppercase) and returns its 32-byte SHA-256 hash. */
@@ -87,32 +92,32 @@ export function codeHashOfTyped(typed: string): Uint8Array {
 
 /** Statement signed by a device proving ownership of its key during pairing (`PairRequest.keySignature`). */
 export function deviceKeyStatement(machineId: string, codeHash: Uint8Array): Uint8Array {
-  return statement("emberhut device key v1", [utf8Encode(machineId), codeHash]);
+  return statement("opensecond device key v1", [utf8Encode(machineId), codeHash]);
 }
 
 /** Statement signed by the retiring identity key for future key handover. */
 export function keyHandoverStatement(role: SealedRole, oldPublicKey: Uint8Array, newPublicKey: Uint8Array, timeMs: number): Uint8Array {
-  return statement("emberhut key handover v1", [utf8Encode(role), oldPublicKey, newPublicKey, u64be(timeMs)]);
+  return statement("opensecond key handover v1", [utf8Encode(role), oldPublicKey, newPublicKey, u64be(timeMs)]);
 }
 
 /** Statement signed by an identity key authenticating an X25519 static key for sealed sessions. */
 export function sealedStaticStatement(role: SealedRole, publicKey: Uint8Array, expiresMs: number): Uint8Array {
-  return statement("emberhut sealed static v1", [utf8Encode(role), publicKey, u64be(expiresMs)]);
+  return statement("opensecond sealed static v1", [utf8Encode(role), publicKey, u64be(expiresMs)]);
 }
 
 /** Un-signed Noise XX prologue binding machine identity, route kind, and normalized route host. */
 export function sealedPrologue(machineId: string, routeKind: string, routeHost: string): Uint8Array {
-  return statement("emberhut sealed prologue v1", [utf8Encode(machineId), utf8Encode(routeKind), utf8Encode(routeHost)]);
+  return statement("opensecond sealed prologue v1", [utf8Encode(machineId), utf8Encode(routeKind), utf8Encode(routeHost)]);
 }
 
 /** Un-signed CPace channel identifier binding pairing to the target machine id. */
 export function sealedPairChannel(machineId: string): Uint8Array {
-  return statement("emberhut sealed pair v1", [utf8Encode(machineId)]);
+  return statement("opensecond sealed pair v1", [utf8Encode(machineId)]);
 }
 
 /** Input to HMAC-SHA-256 under the CPace ISK for pairing key confirmation. */
 export function sealedConfirmInput(role: SealedRole, slot: number, handshakeHash: Uint8Array): Uint8Array {
-  return statement("emberhut sealed confirm v1", [utf8Encode(role), new Uint8Array([slot & 0xff]), handshakeHash]);
+  return statement("opensecond sealed confirm v1", [utf8Encode(role), new Uint8Array([slot & 0xff]), handshakeHash]);
 }
 
 /** Validates whether a signed static statement's `expiresMs` falls within the allowed leeway/ahead clock window. */

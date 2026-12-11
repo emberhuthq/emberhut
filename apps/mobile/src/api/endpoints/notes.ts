@@ -1,7 +1,7 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { NoteSave, NoteSaved, NotesPage } from "../types";
 
-export function noteEndpoints(http: EmberhutHttp) {
+export function noteEndpoints(http: OpenSecondHttp) {
   return {
     /** GET /api/notes: every note, newest first, the assistant's daily entries among them. A 404 is an older server. */
     list(signal?: AbortSignal): Promise<NotesPage> {

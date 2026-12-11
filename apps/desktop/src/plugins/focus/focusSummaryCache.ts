@@ -1,4 +1,4 @@
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { FocusSummaryResponse, PluginLiveEvent } from "@/api/types.ts";
 import { createPluginSummaryStore, usePluginSummary, type PluginSummarySnapshot } from "@/plugins/createPluginSummaryStore.ts";
 
@@ -17,7 +17,7 @@ export function resetFocusSummaryCache(): void {
 }
 
 /** Fetches the latest Focus summary using `client`, deduplicating concurrent requests. */
-export function refreshFocusSummary(client: EmberhutApiClient): Promise<void> {
+export function refreshFocusSummary(client: OpenSecondApiClient): Promise<void> {
   return focusStore.refresh(client);
 }
 

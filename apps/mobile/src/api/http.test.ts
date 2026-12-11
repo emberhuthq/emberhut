@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError, CONTRACT_TASK_KEY_PREFIX, isServerPath, taskKey, type AuthEvent } from "@/api";
 import { fakeApi, json, memoryStorage, tokens } from "@/test/fakes";
 
-describe("EmberhutHttp", () => {
+describe("OpenSecondHttp", () => {
   it("builds GETs with the query, leaving out empty values", async () => {
     const { server, api } = fakeApi();
     server.on("GET", "/api/tasks", () => json(200, { tasks: [] }));
@@ -19,7 +19,7 @@ describe("EmberhutHttp", () => {
   });
 
   it("sends JSON bodies as POSTs with the session", async () => {
-    const storage = memoryStorage({ "emberhut.refresh": "refresh-0", "emberhut.install": "i" });
+    const storage = memoryStorage({ "opensecond.refresh": "refresh-0", "opensecond.install": "i" });
     const { server, clock, api } = fakeApi({ storage });
     server.on("POST", "/api/auth/refresh", () => json(200, tokens(1, clock.now)));
     server.on("POST", "/api/talk", () => json(200, { ok: true, started: true }));
@@ -34,10 +34,10 @@ describe("EmberhutHttp", () => {
   });
 
   it("uploads a file from disk as the raw body, with the name in the address", async () => {
-    const storage = memoryStorage({ "emberhut.refresh": "refresh-0", "emberhut.install": "i" });
+    const storage = memoryStorage({ "opensecond.refresh": "refresh-0", "opensecond.install": "i" });
     const { server, clock, api } = fakeApi({ storage });
     server.on("POST", "/api/auth/refresh", () => json(200, tokens(1, clock.now)));
-    const stored = { name: "note.pdf", url: "/uploads/ab-note.pdf", kind: "file", path: "/home/ada/.emberhut/uploads/ab-note.pdf" };
+    const stored = { name: "note.pdf", url: "/uploads/ab-note.pdf", kind: "file", path: "/home/ada/.opensecond/uploads/ab-note.pdf" };
     server.on("POST", "/api/uploads", () => json(200, { ok: true, file: stored }));
     const progress: number[] = [];
     expect(await api.files.upload("file:///cache/note.pdf", "note.pdf", (p) => progress.push(p))).toEqual(stored);
@@ -77,8 +77,8 @@ describe("EmberhutHttp", () => {
     await expect(api.settings.facts()).rejects.toMatchObject({ status: 401 });
     expect(events).toEqual([{ kind: "signedOut", reason: "required" }]);
 
-    server.on("GET", "/api/facts", () => json(401, { error: "not Emberhut's device" }));
-    await expect(api.settings.facts()).rejects.toMatchObject({ status: 401, message: "not Emberhut's device" });
+    server.on("GET", "/api/facts", () => json(401, { error: "not OpenSecond's device" }));
+    await expect(api.settings.facts()).rejects.toMatchObject({ status: 401, message: "not OpenSecond's device" });
     await expect(api.settings.facts()).rejects.toMatchObject({ status: 401 });
     server.on("GET", "/api/facts", () => json(200, { facts: [] }));
     await api.settings.facts();
@@ -86,7 +86,7 @@ describe("EmberhutHttp", () => {
   });
 
   it("renews instead of signing out when a held session's access token was stale", async () => {
-    const storage = memoryStorage({ "emberhut.refresh": "refresh-0", "emberhut.install": "i" });
+    const storage = memoryStorage({ "opensecond.refresh": "refresh-0", "opensecond.install": "i" });
     const { server, clock, auth, api } = fakeApi({ storage });
     const events: AuthEvent[] = [];
     auth.subscribe((e) => events.push(e));
@@ -103,19 +103,19 @@ describe("EmberhutHttp", () => {
   });
 
   it("puts the session in file URLs for players and in headers for images", async () => {
-    const storage = memoryStorage({ "emberhut.refresh": "refresh-0", "emberhut.install": "i" });
+    const storage = memoryStorage({ "opensecond.refresh": "refresh-0", "opensecond.install": "i" });
     const { server, clock, auth, api } = fakeApi({ storage });
     server.on("POST", "/api/auth/refresh", () => json(200, tokens(1, clock.now)));
     await auth.accessToken();
-    expect(api.files.url("/api/artifacts/66")).toBe("http://emberhut.test:18990/api/artifacts/66?token=access-1");
+    expect(api.files.url("/api/artifacts/66")).toBe("http://opensecond.test:18990/api/artifacts/66?token=access-1");
     expect(api.files.source("/uploads/x.png")).toEqual({
-      uri: "http://emberhut.test:18990/uploads/x.png",
+      uri: "http://opensecond.test:18990/uploads/x.png",
       headers: { Authorization: "Bearer access-1" },
     });
   });
 });
 
-describe("the session stays on Emberhut's server", () => {
+describe("the session stays on OpenSecond's server", () => {
   const away = [
     "//evil.example/a.png",
     "/\\evil.example/a.png",
@@ -127,20 +127,20 @@ describe("the session stays on Emberhut's server", () => {
   ];
 
   it("never builds a file source, a file address or a request for another server", async () => {
-    const storage = memoryStorage({ "emberhut.refresh": "refresh-0", "emberhut.install": "i" });
+    const storage = memoryStorage({ "opensecond.refresh": "refresh-0", "opensecond.install": "i" });
     const { server, clock, api } = fakeApi({ storage });
     server.on("POST", "/api/auth/refresh", () => json(200, tokens(1, clock.now)));
     await api.http.get("/api/auth/status").catch(() => undefined);
     for (const path of away) {
       // What a screen checks before it builds one agrees, so a picture's path can't throw while it renders.
       expect(isServerPath(path), path).toBe(false);
-      expect(() => api.files.source(path), path).toThrow(/Not a path on Emberhut's server/);
-      expect(() => api.files.url(path), path).toThrow(/Not a path on Emberhut's server/);
-      await expect(api.files.bytes(path), path).rejects.toThrow(/Not a path on Emberhut's server/);
+      expect(() => api.files.source(path), path).toThrow(/Not a path on OpenSecond's server/);
+      expect(() => api.files.url(path), path).toThrow(/Not a path on OpenSecond's server/);
+      await expect(api.files.bytes(path), path).rejects.toThrow(/Not a path on OpenSecond's server/);
     }
-    expect(server.sent.every((r) => r.url.host === "emberhut.test:18990")).toBe(true);
+    expect(server.sent.every((r) => r.url.host === "opensecond.test:18990")).toBe(true);
     expect(api.files.source("/uploads/a.png")).toEqual({
-      uri: "http://emberhut.test:18990/uploads/a.png",
+      uri: "http://opensecond.test:18990/uploads/a.png",
       headers: { Authorization: "Bearer access-1" },
     });
   });

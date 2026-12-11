@@ -5,7 +5,7 @@ import { isLocalHost } from "./localNetwork";
  * The prefix of the secure-storage keys a server's pairing is kept under: the server's own, and the fallback server's
  * (the one the app goes back to when its server stops answering).
  */
-export const slotPrefix = { server: "emberhut.", fallback: "emberhut.fallback." } as const;
+export const slotPrefix = { server: "opensecond.", fallback: "opensecond.fallback." } as const;
 
 /** Which of the two servers: this phone's server, or its fallback server. */
 export type Slot = keyof typeof slotPrefix;
@@ -71,7 +71,7 @@ export type AddressCheck = { ok: true; url: string; plain: boolean } | { ok: fal
 const notAnAddress = "That isn't a server address. It looks like https://my-server.example.com or my-server:18990.";
 
 /**
- * A server address as typed ("emberhut.example.com", "https://Emberhut.Example.com/", an IP and port), made whole: no trailing
+ * A server address as typed ("opensecond.example.com", "https://OpenSecond.Example.com/", an IP and port), made whole: no trailing
  * slash, and https:// when no scheme is typed. Plain http only reaches localhost or a private or CGNAT IP literal
  * (localNetwork.ts), where it is also the default; to a host name it is refused, since the pairing code and the tokens
  * would cross whatever network lies between in clear text.

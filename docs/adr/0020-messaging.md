@@ -32,11 +32,11 @@ guard rails' area. The asks, notes and answers live on tasks, which are the task
 
 ## Decision
 
-- **One area, its own modules.** The rules without I/O are `emberhut_core::messaging` (chat ids,
+- **One area, its own modules.** The rules without I/O are `opensecond_core::messaging` (chat ids,
   what Slack or WhatsApp would show as formatting, the mail parsing, how a voice note reads and
   when it is retried, the WhatsApp pace rules). The tables are one migration
   (`m20261126_000012_messaging`: `slack`, `mail`, `voice_notes`, `wa_chats`, `wa_msgs`, `wa_sent`)
-  with a store each in `emberhut_db::messaging`; the same migration adds `issues.last_ask` and
+  with a store each in `opensecond_db::messaging`; the same migration adds `issues.last_ask` and
   `issue_events.answers` for the send guard (below), null on rows an imported archive brings in. The
   services are `services::messaging`, reached as
   `AppState::messaging()`, and one `Dependencies::messaging` field holds what they reach.
@@ -52,13 +52,13 @@ guard rails' area. The asks, notes and answers live on tasks, which are the task
   (the app-level token for live events), `gmail-client-id`,
   `gmail-client-secret`, `gmail-<account>-refresh` (written by the Gmail callback, never shown),
   `openai-api-key`, and `whatsapp-token` (the bearer the WhatsApp daemon and the server send each
-  other). The configuration holds addresses only: `EMBERHUT_SLACK_API`, `EMBERHUT_GMAIL_API` (one
-  stand-in base for Google's three endpoints), `EMBERHUT_GMAIL_CALLBACK` (left out:
-  `<public url>/gmail/callback`), `EMBERHUT_OPENAI_URL` and `EMBERHUT_TRANSCRIBE_MODEL` (shared
-  with dictation, ADR 0019), `EMBERHUT_VOICE_MAX_SECONDS` (600), `EMBERHUT_WHATSAPP_URL` (the daemon; left
-  out, none), `EMBERHUT_WHATSAPP_NAME` (the name a group message starts with to address the
-  assistant, default `emberhut`), `EMBERHUT_WHATSAPP_OWNER` (the owner's number, so the owner is named in
-  the chats), `EMBERHUT_WHATSAPP_PHONE` (the number to link) and `EMBERHUT_OWNER_NAME` (the owner's
+  other). The configuration holds addresses only: `OPENSECOND_SLACK_API`, `OPENSECOND_GMAIL_API` (one
+  stand-in base for Google's three endpoints), `OPENSECOND_GMAIL_CALLBACK` (left out:
+  `<public url>/gmail/callback`), `OPENSECOND_OPENAI_URL` and `OPENSECOND_TRANSCRIBE_MODEL` (shared
+  with dictation, ADR 0019), `OPENSECOND_VOICE_MAX_SECONDS` (600), `OPENSECOND_WHATSAPP_URL` (the daemon; left
+  out, none), `OPENSECOND_WHATSAPP_NAME` (the name a group message starts with to address the
+  assistant, default `opensecond`), `OPENSECOND_WHATSAPP_OWNER` (the owner's number, so the owner is named in
+  the chats), `OPENSECOND_WHATSAPP_PHONE` (the number to link) and `OPENSECOND_OWNER_NAME` (the owner's
   name, so a group that mentions them wakes the assistant at once; left out, no mention does).
 - **Collecting** runs in the background from `serve`: every 2 minutes Slack's workspaces are
   connected (each `slack-<workspace>-user` secret; a failure is tried again in 10 minutes) and the
@@ -66,7 +66,7 @@ guard rails' area. The asks, notes and answers live on tasks, which are the task
   from the Mac, and each Gmail account's history is read; every minute the voice notes due a try
   are started (three at a time).
 - **News wakes the assistant** (`services::messaging::news`, rules in
-  `emberhut_core::messaging::news`): after each round of collecting, the chats with messages since
+  `opensecond_core::messaging::news`): after each round of collecting, the chats with messages since
   the last look (the Mac helper's `GET /changes?since=` for iMessage, SMS and WhatsApp, then
   Slack, then email by when the server got it; 20 chats at most) go to Main as one event, each chat
   with its new messages, the assistant's card on that person and the open loops it may answer
@@ -129,7 +129,7 @@ guard rails' area. The asks, notes and answers live on tasks, which are the task
   daemon is expected to run on its own: how it is started is specific to one installation. Times in
   its context lines are UTC.
 - **Words.** The owner's own messages are labelled `Owner` and the assistant's `Assistant`
-  (`emberhut_core::messaging::OWNER`, `ASSISTANT`), never a person's name. The tools'
+  (`opensecond_core::messaging::OWNER`, `ASSISTANT`), never a person's name. The tools'
   descriptions say "the user".
 - **Slack's live events over Socket Mode** (`services::messaging::slack`'s `live` module, added
   after this decision): a connected workspace whose app-level token is saved

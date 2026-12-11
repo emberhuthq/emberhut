@@ -79,7 +79,7 @@ describe("lines", () => {
     });
   });
 
-  it("cuts Emberhut's STATUS instruction from a brief", () => {
+  it("cuts OpenSecond's STATUS instruction from a brief", () => {
     expect(brief("Fix it.\n\nEnd every reply with one last line: STATUS")).toBe("Fix it.");
   });
 

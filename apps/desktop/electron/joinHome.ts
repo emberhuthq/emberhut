@@ -4,14 +4,14 @@ import path from "node:path";
 
 import type { AccountJoinHomeResult, AccountLinkedMachine } from "../src/shared/ipc.ts";
 
-export const RUNNER_BINARY_BASE = "emberhut-runner";
-export const RUNNER_BIN_ENV = "EMBERHUT_RUNNER_BIN";
+export const RUNNER_BINARY_BASE = "opensecond-runner";
+export const RUNNER_BIN_ENV = "OPENSECOND_RUNNER_BIN";
 
 /** How long the worker's join may take (the relay, the Home and the account directory). */
 const JOIN_TIMEOUT_MS = 90_000;
 
 /**
- * Where this computer's worker program is: inside the app, beside it, `EMBERHUT_RUNNER_BIN`, then
+ * Where this computer's worker program is: inside the app, beside it, `OPENSECOND_RUNNER_BIN`, then
  * where the worker's installer puts it. Failing those, the app fetches its release's copy.
  */
 export function findRunnerBinary(options: {
@@ -37,7 +37,7 @@ export function findRunnerBinary(options: {
   if (envBin) candidates.push(envBin);
   if (options.platform === "win32") {
     const localAppData = options.env.LOCALAPPDATA?.trim() || path.join(options.homeDir, "AppData", "Local");
-    candidates.push(path.join(localAppData, "Programs", "Emberhut Runner", "current", binName));
+    candidates.push(path.join(localAppData, "Programs", "OpenSecond Runner", "current", binName));
   } else {
     candidates.push(path.join(options.homeDir, ".local", "bin", binName));
   }
@@ -95,7 +95,7 @@ export function joinFailure(run: RunnerJoinRun): string {
     .map((line) => line.trim())
     .filter(Boolean);
   const last = lines.at(-1) ?? "";
-  const cleaned = last.replace(/^(error|emberhut-runner):\s*/i, "");
+  const cleaned = last.replace(/^(error|opensecond-runner):\s*/i, "");
   return cleaned || "This computer couldn't join your Home. Try again.";
 }
 

@@ -117,7 +117,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
           ok: true,
           code: localCode,
           expires: new Date(Date.now() + 10 * 60_000).toISOString(),
-          link: `emberhut://connect?code=${encodeURIComponent(localCode)}&server=${encodeURIComponent(activeUrl ?? "http://127.0.0.1:18990")}`,
+          link: `opensecond://connect?code=${encodeURIComponent(localCode)}&server=${encodeURIComponent(activeUrl ?? "http://127.0.0.1:18990")}`,
         });
       }
     } finally {
@@ -397,7 +397,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                   </Badge>
                 </div>
                 <div className="font-mono text-caption text-[var(--eh-text-muted)]">
-                  {hutStatus?.logPath ?? "~/.local/state/emberhut/hut.log"}
+                  {hutStatus?.logPath ?? "~/.local/state/opensecond/hut.log"}
                 </div>
               </div>
             </div>

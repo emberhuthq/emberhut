@@ -1,9 +1,9 @@
-import type { EmberhutState } from "@/api";
+import type { OpenSecondState } from "@/api";
 import type { PopsTo } from "./openChat";
 import type { RootStackParamList, TabParamList } from "./types";
 
 /** Resolves the task thread room id for `taskId` from explicit param or cached state. */
-export function resolveThreadRoom(state: EmberhutState | undefined, taskId: number, explicit?: number | null): number | null {
+export function resolveThreadRoom(state: OpenSecondState | undefined, taskId: number, explicit?: number | null): number | null {
   if (explicit != null) return explicit;
   const fromIssue = state?.issues?.find((t) => t.id === taskId)?.threadRoom;
   if (fromIssue != null) return fromIssue;

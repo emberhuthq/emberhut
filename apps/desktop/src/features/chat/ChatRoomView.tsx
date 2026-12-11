@@ -21,7 +21,7 @@ const EMPTY_PINNED: readonly PinnedMessage[] = [];
 const EMPTY_QUEUED: readonly QueuedMessage[] = [];
 const EMPTY_FAILED: readonly FailedOutgoing[] = [];
 const EMPTY_PLUGINS: readonly PluginDescriptor[] = [];
-const FOCUS_INSPECTOR_OPEN_KEY = "emberhut:chat-focus-inspector";
+const FOCUS_INSPECTOR_OPEN_KEY = "opensecond:chat-focus-inspector";
 
 function readFocusInspectorOpen(): boolean {
   try {
@@ -92,12 +92,12 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
         }
       }
     };
-    window.addEventListener("emberhut:focus-rail-open", handler);
-    return () => window.removeEventListener("emberhut:focus-rail-open", handler);
+    window.addEventListener("opensecond:focus-rail-open", handler);
+    return () => window.removeEventListener("opensecond:focus-rail-open", handler);
   }, [roomId, toggleFocusInspector]);
 
   const room = state?.rooms?.find((r) => r.id === roomId) ?? state?.rooms?.[0];
-  const roomName = room?.name ?? (roomId === 1 ? "Emberhut" : `Room #${roomId}`);
+  const roomName = room?.name ?? (roomId === 1 ? "OpenSecond" : `Room #${roomId}`);
   const roomAgent = state?.agents?.find((a) => a.id !== "main" && a.room === roomId);
   const authorLabel = roomAgent?.name ?? state?.emberName?.name ?? "Ember";
   const isWorking = Boolean(liveTurn || (state?.room === roomId && state.busy));

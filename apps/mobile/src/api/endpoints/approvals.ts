@@ -1,7 +1,7 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { Approval, ApprovalDecision, ApprovalReply, ApprovalsPage, ApprovalsQuery } from "../types";
 
-export function approvalEndpoints(http: EmberhutHttp) {
+export function approvalEndpoints(http: OpenSecondHttp) {
   return {
     /** GET /api/approvals?state=&agent=: the requests, newest first; without a filter, every one. */
     async list(query: ApprovalsQuery = {}, signal?: AbortSignal): Promise<Approval[]> {

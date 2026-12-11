@@ -1,0 +1,759 @@
+//! Messages.
+
+use opensecond_core::message::{Author, HistoryQuery, Message, NewMessage, PAGE_SIZE, ReplyQuote};
+use opensecond_core::{FileId, MessageId, RoomId};
+use std::collections::BTreeMap;
+
+use jiff::Timestamp;
+use sea_orm::sea_query::Expr;
+use sea_orm::{
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection,
+    EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
+};
+
+use crate::entity::{message, message_quote, message_reply_quote};
+use crate::time::{instant, millis};
+use crate::{DbError, begin_write, files};
+
+/// Where the turn answering one of the person's messages stands, while it is not settled
+/// (kept with the message, so it outlives a restart). A settled turn has no mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TurnMark {
+    /// The message is stored and its turn has not ended (it waits, or runs). Left so by a
+    /// crash, it is answered at the next start.
+    Waiting,
+    /// A shutdown cut its turn off, or it came while the server was stopping: it is answered
+    /// at the next start.
+    Interrupted,
+    /// It is being answered again, once, after a restart.
+    Replaying,
+    /// Its one replay ended: it is never sent again by itself.
+    Replayed,
+}
+
+impl From<TurnMark> for message::Turn {
+    fn from(mark: TurnMark) -> Self {
+        match mark {
+            TurnMark::Waiting => Self::Waiting,
+            TurnMark::Interrupted => Self::Interrupted,
+            TurnMark::Replaying => Self::Replaying,
+            TurnMark::Replayed => Self::Replayed,
+        }
+    }
+}
+
+impl From<message::Turn> for TurnMark {
+    fn from(turn: message::Turn) -> Self {
+        match turn {
+            message::Turn::Waiting => Self::Waiting,
+            message::Turn::Interrupted => Self::Interrupted,
+            message::Turn::Replaying => Self::Replaying,
+            message::Turn::Replayed => Self::Replayed,
+        }
+    }
+}
+
+/// A slice of a room's messages around an anchor (or at the newest end), oldest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AroundPage {
+    /// Messages in chronological order (oldest first).
+    pub messages: Vec<Message>,
+    /// Whether messages older than `messages.first()` exist in the room.
+    pub has_earlier: bool,
+    /// Whether messages newer than `messages.last()` exist in the room.
+    pub has_later: bool,
+}
+
+/// Reads and writes messages.
+#[derive(Clone, Debug)]
+pub struct MessageStore {
+    conn: DatabaseConnection,
+}
+
+impl MessageStore {
+    pub(crate) fn new(conn: DatabaseConnection) -> Self {
+        Self { conn }
+    }
+
+    /// Stores `new`, said at `now`.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], also when its room or the message it replies to does not exist.
+    pub async fn append(&self, new: NewMessage, now: Timestamp) -> Result<Message, DbError> {
+        self.append_with_files_and_quotes(new, &[], &[], now).await
+    }
+
+    /// Stores `new`, said at `now`, with `files` (stored already) attached in this order, in one
+    /// transaction.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], also when its room, the message it replies to or one of the files
+    /// does not exist; then nothing is stored.
+    pub async fn append_with_files(
+        &self,
+        new: NewMessage,
+        files: &[FileId],
+        now: Timestamp,
+    ) -> Result<Message, DbError> {
+        self.append_with_files_and_quote(new, files, None, now)
+            .await
+    }
+
+    /// Stores `new`, said at `now`, with `files` attached in this order and an optional
+    /// selected `reply_quote` excerpt (stored when `new.reply_to` is set and `reply_quote` is
+    /// non-blank), in one transaction.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], also when its room, the message it replies to or one of the files
+    /// does not exist; then nothing is stored.
+    pub async fn append_with_files_and_quote(
+        &self,
+        new: NewMessage,
+        files: &[FileId],
+        reply_quote: Option<&str>,
+        now: Timestamp,
+    ) -> Result<Message, DbError> {
+        let quotes = match new.reply_to {
+            Some(target) => vec![ReplyQuote {
+                target,
+                excerpt: reply_quote
+                    .map(str::trim)
+                    .filter(|q| !q.is_empty())
+                    .map(str::to_owned),
+                comment: None,
+            }],
+            None => Vec::new(),
+        };
+        self.append_with_files_and_quotes(new, files, &quotes, now)
+            .await
+    }
+
+    /// Stores `new`, said at `now`, with `files` attached in order and ordered `quotes` (falling
+    /// back to a 1-item quote from `new.reply_to` when `quotes` is empty), in one transaction.
+    ///
+    /// Populates `messages.reply_to_id` from the first quote and mirrors its trimmed non-blank
+    /// excerpt into `message_reply_quotes` for backwards compatibility.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], also when its room, any quoted message, or one of the files does not
+    /// exist; then nothing is stored.
+    pub async fn append_with_files_and_quotes(
+        &self,
+        new: NewMessage,
+        files: &[FileId],
+        quotes: &[ReplyQuote],
+        now: Timestamp,
+    ) -> Result<Message, DbError> {
+        let fallback;
+        let effective_quotes = if quotes.is_empty() {
+            if let Some(target) = new.reply_to {
+                fallback = [ReplyQuote {
+                    target,
+                    excerpt: None,
+                    comment: None,
+                }];
+                &fallback[..]
+            } else {
+                &[]
+            }
+        } else {
+            quotes
+        };
+        let txn = begin_write(&self.conn).await?;
+        let row = insert(&txn, new, files, effective_quotes, now).await?;
+        txn.commit().await?;
+        from_row(row)
+    }
+
+    /// Ordered quotes attached to each reply message in `ids`, keyed by reply message id.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn quotes(
+        &self,
+        ids: &[MessageId],
+    ) -> Result<BTreeMap<MessageId, Vec<ReplyQuote>>, DbError> {
+        quotes_of(&self.conn, ids).await
+    }
+
+    /// The selected excerpt quoted by `id`, if one was stored.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn reply_quote(&self, id: MessageId) -> Result<Option<String>, DbError> {
+        Ok(message_reply_quote::Entity::find_by_id(id.get())
+            .one(&self.conn)
+            .await?
+            .map(|row| row.quote_text))
+    }
+
+    /// The selected excerpts quoted by the reply messages `ids`, keyed by reply message id.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn reply_quotes(
+        &self,
+        ids: &[MessageId],
+    ) -> Result<BTreeMap<MessageId, String>, DbError> {
+        reply_quotes_of(&self.conn, ids).await
+    }
+
+    /// Marks the turns answering the messages `ids` as `mark`; `None` settles them.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn mark_turns(
+        &self,
+        ids: &[MessageId],
+        mark: Option<TurnMark>,
+    ) -> Result<(), DbError> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        message::Entity::update_many()
+            .col_expr(
+                message::Column::Turn,
+                Expr::value(
+                    mark.map(|mark| sea_orm::ActiveEnum::to_value(&message::Turn::from(mark))),
+                ),
+            )
+            .filter(message::Column::Id.is_in(ids.iter().map(|id| id.get())))
+            .exec(&self.conn)
+            .await?;
+        Ok(())
+    }
+
+    /// The messages whose turn is marked one of `marks`, in every room, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn marked_turns(
+        &self,
+        marks: &[TurnMark],
+    ) -> Result<Vec<(Message, TurnMark)>, DbError> {
+        if marks.is_empty() {
+            return Ok(Vec::new());
+        }
+        message::Entity::find()
+            .filter(
+                message::Column::Turn.is_in(marks.iter().map(|mark| message::Turn::from(*mark))),
+            )
+            .order_by_asc(message::Column::Id)
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(|row| {
+                let mark = row.turn.map_or(TurnMark::Waiting, TurnMark::from);
+                Ok((from_row(row)?, mark))
+            })
+            .collect()
+    }
+
+    /// The marks of the turns answering the messages `ids`, for those that have one.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn turn_marks(
+        &self,
+        ids: &[MessageId],
+    ) -> Result<BTreeMap<MessageId, TurnMark>, DbError> {
+        if ids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let rows: Vec<(i64, Option<message::Turn>)> = message::Entity::find()
+            .select_only()
+            .column(message::Column::Id)
+            .column(message::Column::Turn)
+            .filter(message::Column::Id.is_in(ids.iter().map(|id| id.get())))
+            .filter(message::Column::Turn.is_not_null())
+            .into_tuple()
+            .all(&self.conn)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, turn)| Some((MessageId::new(id), turn?.into())))
+            .collect())
+    }
+
+    /// `room`'s messages whose turn is marked `mark`, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn marked_in_room(
+        &self,
+        room: RoomId,
+        mark: TurnMark,
+    ) -> Result<Vec<Message>, DbError> {
+        message::Entity::find()
+            .filter(message::Column::RoomId.eq(room.get()))
+            .filter(message::Column::Turn.eq(message::Turn::from(mark)))
+            .order_by_asc(message::Column::Id)
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(from_row)
+            .collect()
+    }
+
+    /// Whether `room` has any message whose turn is marked `mark`.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn has_marked_in_room(&self, room: RoomId, mark: TurnMark) -> Result<bool, DbError> {
+        let found = message::Entity::find()
+            .select_only()
+            .column(message::Column::Id)
+            .filter(message::Column::RoomId.eq(room.get()))
+            .filter(message::Column::Turn.eq(message::Turn::from(mark)))
+            .into_tuple::<i64>()
+            .one(&self.conn)
+            .await?;
+        Ok(found.is_some())
+    }
+
+    /// A page of `room`'s history, oldest first (see [`HistoryQuery`]).
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn page(&self, room: RoomId, query: HistoryQuery) -> Result<Vec<Message>, DbError> {
+        page(&self.conn, room, query).await
+    }
+
+    /// The message with this id, if there is one.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn get(&self, id: MessageId) -> Result<Option<Message>, DbError> {
+        message::Entity::find_by_id(id.get())
+            .one(&self.conn)
+            .await?
+            .map(from_row)
+            .transpose()
+    }
+
+    /// The messages with these ids that exist, in id order.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn get_many(&self, ids: &[MessageId]) -> Result<Vec<Message>, DbError> {
+        get_many(&self.conn, ids).await
+    }
+
+    /// The last thing said in `room`, by the person or the assistant (the server's own event
+    /// lines are left out).
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn last_said(&self, room: RoomId) -> Result<Option<Message>, DbError> {
+        last_said(&self.conn, room).await
+    }
+
+    /// How many of the assistant's messages in `room` came after `seen_through` (all of them
+    /// when the room was never seen).
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn count_unread(
+        &self,
+        room: RoomId,
+        seen_through: Option<MessageId>,
+    ) -> Result<u64, DbError> {
+        count_unread(&self.conn, room, seen_through).await
+    }
+
+    /// Whether `room` has messages older than `message`, for a "show earlier" control.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn has_before(&self, room: RoomId, message: MessageId) -> Result<bool, DbError> {
+        has_before(&self.conn, room, message).await
+    }
+
+    /// What the person and the assistant said in `room` after `since` (text only: event lines
+    /// and messages that are files alone are left out), the newest `limit`, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn said_since(
+        &self,
+        room: RoomId,
+        since: Timestamp,
+        limit: u64,
+    ) -> Result<Vec<Message>, DbError> {
+        let mut said = message::Entity::find()
+            .filter(message::Column::RoomId.eq(room.get()))
+            .filter(message::Column::Author.ne(message::Author::Event))
+            .filter(message::Column::Text.ne(""))
+            .filter(message::Column::CreatedAt.gt(millis(since)))
+            .order_by_desc(message::Column::Id)
+            .limit(limit)
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(from_row)
+            .collect::<Result<Vec<_>, _>>()?;
+        said.reverse();
+        Ok(said)
+    }
+
+    /// Everything said in `room` after `since`, the server's events included: the newest
+    /// `limit` messages with text, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn conversation_since(
+        &self,
+        room: RoomId,
+        since: Timestamp,
+        limit: u64,
+    ) -> Result<Vec<Message>, DbError> {
+        let mut said = message::Entity::find()
+            .filter(message::Column::RoomId.eq(room.get()))
+            .filter(message::Column::Text.ne(""))
+            .filter(message::Column::CreatedAt.gt(millis(since)))
+            .order_by_desc(message::Column::Id)
+            .limit(limit)
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(from_row)
+            .collect::<Result<Vec<_>, _>>()?;
+        said.reverse();
+        Ok(said)
+    }
+
+    /// Returns up to `limit` messages of `room` centered around `anchor`, oldest first, together
+    /// with whether older or newer messages exist outside the returned window.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn around(
+        &self,
+        room: RoomId,
+        anchor: MessageId,
+        limit: u64,
+    ) -> Result<AroundPage, DbError> {
+        let cap = usize::try_from(limit).unwrap_or(usize::MAX);
+        let mut before_rows = message::Entity::find()
+            .filter(message::Column::RoomId.eq(room.get()))
+            .filter(message::Column::Id.lte(anchor.get()))
+            .order_by_desc(message::Column::Id)
+            .limit(limit.saturating_add(1))
+            .all(&self.conn)
+            .await?;
+        let mut after_rows = message::Entity::find()
+            .filter(message::Column::RoomId.eq(room.get()))
+            .filter(message::Column::Id.gt(anchor.get()))
+            .order_by_asc(message::Column::Id)
+            .limit(limit.saturating_add(1))
+            .all(&self.conn)
+            .await?;
+
+        let target_before = cap.saturating_add(1) / 2;
+        let target_after = cap / 2;
+        let mut take_before = before_rows.len().min(target_before);
+        let mut take_after = after_rows.len().min(target_after);
+
+        let mut slack = cap.saturating_sub(take_before + take_after);
+        let extra_after = slack.min(after_rows.len().saturating_sub(take_after));
+        take_after += extra_after;
+        slack -= extra_after;
+        let extra_before = slack.min(before_rows.len().saturating_sub(take_before));
+        take_before += extra_before;
+
+        let has_earlier = before_rows.len() > take_before;
+        let has_later = after_rows.len() > take_after;
+        before_rows.truncate(take_before);
+        before_rows.reverse();
+        after_rows.truncate(take_after);
+
+        let messages = before_rows
+            .into_iter()
+            .chain(after_rows)
+            .map(from_row)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(AroundPage {
+            messages,
+            has_earlier,
+            has_later,
+        })
+    }
+
+    /// Returns up to `limit` newest messages of `room`, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn latest_page(&self, room: RoomId, limit: u64) -> Result<AroundPage, DbError> {
+        let mut rows = message::Entity::find()
+            .filter(message::Column::RoomId.eq(room.get()))
+            .order_by_desc(message::Column::Id)
+            .limit(limit.saturating_add(1))
+            .all(&self.conn)
+            .await?;
+        let cap = usize::try_from(limit).unwrap_or(usize::MAX);
+        let has_earlier = rows.len() > cap;
+        rows.truncate(cap);
+        rows.reverse();
+        let messages = rows
+            .into_iter()
+            .map(from_row)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(AroundPage {
+            messages,
+            has_earlier,
+            has_later: false,
+        })
+    }
+}
+
+/// [`MessageStore::page`] on `conn`.
+pub(crate) async fn page(
+    conn: &impl ConnectionTrait,
+    room: RoomId,
+    query: HistoryQuery,
+) -> Result<Vec<Message>, DbError> {
+    let mut select = message::Entity::find().filter(message::Column::RoomId.eq(room.get()));
+    if let Some(before) = query.before {
+        select = select.filter(message::Column::Id.lt(before.get()));
+    }
+    if let Some(after) = query.after {
+        select = select.filter(message::Column::Id.gt(after.get()));
+    }
+    let mut page = select
+        .order_by_desc(message::Column::Id)
+        .limit(PAGE_SIZE)
+        .all(conn)
+        .await?
+        .into_iter()
+        .map(from_row)
+        .collect::<Result<Vec<_>, _>>()?;
+    page.reverse();
+    Ok(page)
+}
+
+/// [`MessageStore::get_many`] on `conn`.
+pub(crate) async fn get_many(
+    conn: &impl ConnectionTrait,
+    ids: &[MessageId],
+) -> Result<Vec<Message>, DbError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    message::Entity::find()
+        .filter(message::Column::Id.is_in(ids.iter().map(|id| id.get())))
+        .order_by_asc(message::Column::Id)
+        .all(conn)
+        .await?
+        .into_iter()
+        .map(from_row)
+        .collect()
+}
+
+/// [`MessageStore::last_said`] on `conn`.
+pub(crate) async fn last_said(
+    conn: &impl ConnectionTrait,
+    room: RoomId,
+) -> Result<Option<Message>, DbError> {
+    message::Entity::find()
+        .filter(message::Column::RoomId.eq(room.get()))
+        .filter(message::Column::Author.ne(message::Author::Event))
+        .order_by_desc(message::Column::Id)
+        .one(conn)
+        .await?
+        .map(from_row)
+        .transpose()
+}
+
+/// [`MessageStore::count_unread`] on `conn`.
+pub(crate) async fn count_unread(
+    conn: &impl ConnectionTrait,
+    room: RoomId,
+    seen_through: Option<MessageId>,
+) -> Result<u64, DbError> {
+    let mut unread = message::Entity::find()
+        .filter(message::Column::RoomId.eq(room.get()))
+        .filter(message::Column::Author.eq(message::Author::Assistant));
+    if let Some(seen) = seen_through {
+        unread = unread.filter(message::Column::Id.gt(seen.get()));
+    }
+    Ok(unread.count(conn).await?)
+}
+
+/// [`MessageStore::has_before`] on `conn`.
+pub(crate) async fn has_before(
+    conn: &impl ConnectionTrait,
+    room: RoomId,
+    message: MessageId,
+) -> Result<bool, DbError> {
+    let older = message::Entity::find()
+        .select_only()
+        .column(message::Column::Id)
+        .filter(message::Column::RoomId.eq(room.get()))
+        .filter(message::Column::Id.lt(message.get()))
+        .into_tuple::<i64>()
+        .one(conn)
+        .await?;
+    Ok(older.is_some())
+}
+
+/// [`MessageStore::reply_quotes`] on `conn`.
+pub(crate) async fn reply_quotes_of(
+    conn: &impl ConnectionTrait,
+    ids: &[MessageId],
+) -> Result<BTreeMap<MessageId, String>, DbError> {
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows: Vec<(i64, String)> = message_reply_quote::Entity::find()
+        .select_only()
+        .column(message_reply_quote::Column::MessageId)
+        .column(message_reply_quote::Column::QuoteText)
+        .filter(message_reply_quote::Column::MessageId.is_in(ids.iter().map(|id| id.get())))
+        .into_tuple()
+        .all(conn)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, quote)| (MessageId::new(id), quote))
+        .collect())
+}
+
+/// [`MessageStore::quotes`] on `conn`.
+pub(crate) async fn quotes_of(
+    conn: &impl ConnectionTrait,
+    ids: &[MessageId],
+) -> Result<BTreeMap<MessageId, Vec<ReplyQuote>>, DbError> {
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows = message_quote::Entity::find()
+        .filter(message_quote::Column::MessageId.is_in(ids.iter().map(|id| id.get())))
+        .order_by_asc(message_quote::Column::MessageId)
+        .order_by_asc(message_quote::Column::Seq)
+        .all(conn)
+        .await?;
+    let mut grouped: BTreeMap<MessageId, Vec<ReplyQuote>> = BTreeMap::new();
+    for row in rows {
+        grouped
+            .entry(MessageId::new(row.message_id))
+            .or_default()
+            .push(ReplyQuote {
+                target: MessageId::new(row.target_message_id),
+                excerpt: row.excerpt,
+                comment: row.comment,
+            });
+    }
+    Ok(grouped)
+}
+
+/// Writes `new`, said at `now`, with `files` attached in order and `quotes` (in order; the first
+/// mirrored into `messages.reply_to_id` and its excerpt into `message_reply_quotes`) on `conn`.
+pub(crate) async fn insert(
+    conn: &impl ConnectionTrait,
+    new: NewMessage,
+    files: &[FileId],
+    effective_quotes: &[ReplyQuote],
+    now: Timestamp,
+) -> Result<message::Model, DbError> {
+    let reply_to_id = effective_quotes.first().map(|q| q.target.get());
+    let row = message::ActiveModel {
+        room_id: Set(new.room.get()),
+        author: Set(new.author.into()),
+        text: Set(new.text),
+        created_at: Set(millis(now)),
+        reply_to_id: Set(reply_to_id),
+        ..Default::default()
+    }
+    .insert(conn)
+    .await?;
+    files::attach(conn, MessageId::new(row.id), files).await?;
+    for (seq, quote) in effective_quotes.iter().enumerate() {
+        let excerpt = quote
+            .excerpt
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let comment = quote
+            .comment
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let seq_i32 = i32::try_from(seq).unwrap_or(i32::MAX);
+        message_quote::ActiveModel {
+            message_id: Set(row.id),
+            seq: Set(seq_i32),
+            target_message_id: Set(quote.target.get()),
+            excerpt: Set(excerpt.clone()),
+            comment: Set(comment),
+        }
+        .insert(conn)
+        .await?;
+        if seq == 0
+            && let Some(quote_text) = excerpt
+        {
+            message_reply_quote::ActiveModel {
+                message_id: Set(row.id),
+                quote_text: Set(quote_text),
+            }
+            .insert(conn)
+            .await?;
+        }
+    }
+    Ok(row)
+}
+
+pub(crate) fn from_row(row: message::Model) -> Result<Message, DbError> {
+    Ok(Message {
+        id: MessageId::new(row.id),
+        room: RoomId::new(row.room_id),
+        author: row.author.into(),
+        text: row.text,
+        created_at: instant(row.created_at)?,
+        reply_to: row.reply_to_id.map(MessageId::new),
+    })
+}
+
+impl From<Author> for message::Author {
+    fn from(author: Author) -> Self {
+        match author {
+            Author::User => Self::User,
+            Author::Assistant => Self::Assistant,
+            Author::Event => Self::Event,
+        }
+    }
+}
+
+impl From<message::Author> for Author {
+    fn from(author: message::Author) -> Self {
+        match author {
+            message::Author::User => Self::User,
+            message::Author::Assistant => Self::Assistant,
+            message::Author::Event => Self::Event,
+        }
+    }
+}

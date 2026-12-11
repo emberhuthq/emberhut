@@ -1,7 +1,7 @@
 name: CLI release
 
-# The command line's downloads (crates/emberhut-cli): one archive per platform, each holding the
-# `emberhut` binary, plus the two installers with the release's version written in. The release
+# The command line's downloads (crates/opensecond-cli): one archive per platform, each holding the
+# `opensecond` binary, plus the two installers with the release's version written in. The release
 # workflow calls this with the release's version and puts every artifact it uploads on the draft
 # release; this workflow never touches a release itself. Run by hand (workflow_dispatch), it is a
 # dry run: the crate's version with -dev.<run number>, its outputs kept as the run's artifacts
@@ -9,7 +9,7 @@ name: CLI release
 # pull request beyond CI's own.
 #
 # Artifacts: cli-linux-x64, cli-linux-arm64, cli-macos-arm64, cli-macos-x64 and cli-windows-x64,
-# each holding only emberhut-<version>-<os-arch>.tar.gz (.zip on Windows); and cli-installers,
+# each holding only opensecond-<version>-<os-arch>.tar.gz (.zip on Windows); and cli-installers,
 # holding install-cli.sh and install-cli.ps1. No checksum files: the release's publish stage
 # hashes every asset into SHA256SUMS. The macOS archives are unsigned here; the Mac signs and
 # notarizes them as it does the runner's.
@@ -69,7 +69,7 @@ jobs:
         run: |
           # A hand run has no version; a release's call always does, whatever started the release.
           if [ -z "$INPUT_VERSION" ]; then
-            crate=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "emberhut-cli") | .version')
+            crate=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "opensecond-cli") | .version')
             version="${crate}-dev.${GITHUB_RUN_NUMBER}"
             dry_run=true
           else
@@ -123,8 +123,8 @@ jobs:
       VERSION: ${{ needs.plan.outputs.version }}
       TARGET: ${{ matrix.target }}
       NAME: ${{ matrix.name }}
-      # The binary's version (`emberhut --version`) is the release's.
-      EMBERHUT_CLI_VERSION: ${{ needs.plan.outputs.version }}
+      # The binary's version (`opensecond --version`) is the release's.
+      OPENSECOND_CLI_VERSION: ${{ needs.plan.outputs.version }}
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -168,21 +168,21 @@ jobs:
           # what stays, so the release's scan of the binaries finds nothing of the machine.
           CARGO_PROFILE_RELEASE_STRIP: symbols
         run: |
-          flags="--remap-path-prefix=$GITHUB_WORKSPACE=/emberhut --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+          flags="--remap-path-prefix=$GITHUB_WORKSPACE=/opensecond --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
           # Windows: the C runtime linked in, so the binary needs no redistributable.
           if [ "$RUNNER_OS" = Windows ]; then flags="$flags -C target-feature=+crt-static"; fi
           export RUSTFLAGS="$flags"
           if [ "$RUNNER_OS" = Linux ]; then
             zig version
-            cargo zigbuild --release -p emberhut-cli --locked --target "$TARGET"
+            cargo zigbuild --release -p opensecond-cli --locked --target "$TARGET"
           else
-            cargo build --release -p emberhut-cli --locked --target "$TARGET"
+            cargo build --release -p opensecond-cli --locked --target "$TARGET"
           fi
       - name: The binary runs and is static
         run: |
           exe=""
           if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
-          bin="target/$TARGET/release/emberhut$exe"
+          bin="target/$TARGET/release/opensecond$exe"
           case "$TARGET" in
             *-linux-musl)
               file "$bin"
@@ -200,9 +200,9 @@ jobs:
         run: |
           exe=""
           if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
-          dir="emberhut-${VERSION}-${NAME}"
+          dir="opensecond-${VERSION}-${NAME}"
           mkdir -p "dist/$dir"
-          cp "target/$TARGET/release/emberhut$exe" "dist/$dir/"
+          cp "target/$TARGET/release/opensecond$exe" "dist/$dir/"
           cp LICENSE-MIT LICENSE-APACHE "dist/$dir/"
           cd dist
           if [ "$RUNNER_OS" = Windows ]; then
@@ -232,7 +232,7 @@ jobs:
           persist-credentials: false
       - name: Write the version in
         run: |
-          src=crates/emberhut-cli/install
+          src=crates/opensecond-cli/install
           out="$RUNNER_TEMP/installers"
           mkdir -p "$out"
           sed "s/^SCRIPT_VERSION=\"\"\$/SCRIPT_VERSION=\"$VERSION\"/" "$src/install-cli.sh" > "$out/install-cli.sh"

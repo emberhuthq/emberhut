@@ -53,15 +53,15 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
  * The account's screen, in builds with the account on; null in the others. Chosen on the literal env var, as
  * AccountProvider is, so that in builds without the account Clerk (which the screen uses) isn't bundled at all.
  */
-const AccountScreen = process.env.EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY
+const AccountScreen = process.env.EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY
   ? // eslint-disable-next-line @typescript-eslint/no-require-imports -- a require the bundler can drop, unlike an import
     (require("../features/account/AccountScreen") as typeof import("../features/account/AccountScreen")).AccountScreen
   : null;
 
 /**
- * emberhut://chat?room=4 is what a push opens; tasks, sessions, and approvals
- * (emberhut://approvals, emberhut://approval/7) have links of their own, as do the diary (emberhut://diary) and a quick
- * note (emberhut://note).
+ * opensecond://chat?room=4 is what a push opens; tasks, sessions, and approvals
+ * (opensecond://approvals, opensecond://approval/7) have links of their own, as do the diary (opensecond://diary) and a quick
+ * note (opensecond://note).
  */
 export const linking: LinkingOptions<RootStackParamList> = {
   prefixes: [...linkSchemes],
@@ -142,7 +142,7 @@ export function RootStack() {
           <Stack.Screen
             name="Browser"
             component={BrowserScreen}
-            options={{ title: "Emberhut's browser", presentation: "fullScreenModal", headerShown: false }}
+            options={{ title: "OpenSecond's browser", presentation: "fullScreenModal", headerShown: false }}
           />
           <Stack.Screen
             name="File"

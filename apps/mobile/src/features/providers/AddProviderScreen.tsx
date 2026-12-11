@@ -55,7 +55,7 @@ export function AddProviderScreen({ navigation }: RootScreenProps<"AddProvider">
       <EmptyState
         icon="hardware-chip-outline"
         title="No device to add it on"
-        message="Providers are added on a device that runs Emberhut's runner. Pair one, then come back."
+        message="Providers are added on a device that runs OpenSecond's runner. Pair one, then come back."
       />
     );
   return (

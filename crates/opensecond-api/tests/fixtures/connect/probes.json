@@ -1,0 +1,836 @@
+{
+  "description": "GET /api/connect/probe: the query the client sent, the machine it expected, and the answer it got. An answer that reads has a key with its id and a via that agrees with local; a valid one is from the expected machine and has a signature over opensecond probe v1 with the query's nonce and kind. Errors: decode, otherMachine, signature. `bindings` match a valid answer (by its name in `answers`) against the route the client probed, and `sshBindings` an ssh answer against the local forward (ssh -L 127.0.0.1:<localPort>:127.0.0.1:<machinePort>). A decode case's `refusedBy` names what refused it: wrongKey, reached, host, local, publicKey, via. `kinds` are what a probe's kind may be; a server answers 400 to any other.",
+  "probes": [
+    {
+      "description": "a valid answer: lan",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "lan"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "192.0.2.10:18990",
+        "host": "192.0.2.10:18990",
+        "signature": "3Ghlv3qwoIe3-FFfs1KOD8SsqBGCK3dA9ktd1OmNjVomRUTJ_nIuYgcob2PWoBqfMcd3mUXyvUL8CKMX0ojiDA"
+      },
+      "valid": true
+    },
+    {
+      "description": "a valid answer: relay",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "relay"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "relayed",
+        "local": "",
+        "host": "relay.example",
+        "signature": "DK9j7Vh1IgQOJD7nwoPr2LUAXuzZm-W_rb6p8nyCGbmwVg2JQAeeK7G27N-oylVyknN7DVjVyD7_JWe86Wd6AA"
+      },
+      "valid": true
+    },
+    {
+      "description": "a valid answer: public",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "public"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "127.0.0.1:18990",
+        "host": "opensecond.example",
+        "signature": "bBLO1EqQ-okmlJ1r1So4E78AqmGjx_JOrzpgjRE1vQTyKixum29d4B2vzt30GwsyBTMqDcvX3L2WcS2efcWuCQ"
+      },
+      "valid": true
+    },
+    {
+      "description": "a valid answer: proxyDefaultHost",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "public"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "127.0.0.1:18990",
+        "host": "127.0.0.1:18990",
+        "signature": "AovbaAvv_dBz1xvLq8CUiPLhUO-FjMcTAh84WnfeJL6_QDGJfhGF5X1PGh44iqgp_jFEEJDS-h4iPzWW290iAA"
+      },
+      "valid": true
+    },
+    {
+      "description": "a valid answer: loopback",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "loopback"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "127.0.0.1:18990",
+        "host": "127.0.0.1:18990",
+        "signature": "3WyQGjomjVlAfq0rNVa1o49MkADe2vpgMiMzPjKjPlmrCOhydcPq2M4YIxToclPApMZCZQrSmd_rnG56pa5-Cg"
+      },
+      "valid": true
+    },
+    {
+      "description": "a valid answer: vpn",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "vpn"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "[2001:db8::10]:18990",
+        "host": "[2001:db8::10]:18990",
+        "signature": "-KeeaBlTx3i7f5MpiJ4YTY_NMdeeOE-xTHLtlkSvqAp2D32aznNuXlIrZixOsNfTDhxMy22wD3bEV8N5ATlJBw"
+      },
+      "valid": true
+    },
+    {
+      "description": "a valid answer: vpnName",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "vpn"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "127.0.0.1:18990",
+        "host": "box.vpn.example",
+        "signature": "TUwCuk2fNpj23dfTD0UCsSg6e4Ue7quxE3ZhnzodOCCqz_4I6npQnp7_V7jv3rGKLPVm55VQdjPX4hsgJ11iDA"
+      },
+      "valid": true
+    },
+    {
+      "description": "a valid answer: ssh",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "ssh"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "127.0.0.1:18990",
+        "host": "127.0.0.1:49152",
+        "signature": "bYn9_XBpWiYLANr_3eSvqUYhDkbnrU0EcEK6Vv0I4QT68Y2hsysFqRdA1nQ9ZhqmeiPWBX_F5tYnbE_F45HYDA"
+      },
+      "valid": true
+    },
+    {
+      "description": "a valid answer: sshOverIpv6",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "ssh"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "[::1]:18990",
+        "host": "127.0.0.1:49152",
+        "signature": "VI5JHlfTaUcSdr47qLyqljYUIjXFFF_q_dTy_3KEk3nKiXFYTcD5c_RKwqU6Sz7t0VrN8DP4jjoU6Dx8mMzdCA"
+      },
+      "valid": true
+    },
+    {
+      "description": "a valid answer: sshNotLoopback",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "ssh"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "192.0.2.10:18990",
+        "host": "127.0.0.1:49152",
+        "signature": "h_y63kH15ic6Eg_GxlDixjzI7u4r9oCmnYAxhhG4hHEacxbxzcfEmeA8p39OjBAxS17o_JPprmvoAFS8AeGgDQ"
+      },
+      "valid": true
+    },
+    {
+      "description": "a valid answer: sshRelayed",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "ssh"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "relayed",
+        "local": "",
+        "host": "127.0.0.1:49152",
+        "signature": "0eToGdpdywHETWNwSSZX7lUQqazK8q_lvZuHNUkcLjsd3n4GuiVzvqa8xSBJdAKl5C2CAsrnWb3p6tjzJpw3AQ"
+      },
+      "valid": true
+    },
+    {
+      "description": "a valid answer with a kind this version doesn't know",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "carrier-pigeon"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "127.0.0.1:18990",
+        "host": "127.0.0.1:18990",
+        "signature": "Ynoqpn7DDVqOovlMXgab7CgPMU5ZGPwSb0m9kkhuc2IcHqga-jC1MBlYp46sQ4bFey43hM_02ctXkjDkglftAQ"
+      },
+      "valid": true
+    },
+    {
+      "description": "another machine answered",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "lan"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "yvifkuknmp2dl3qhzv3etu7dcwbkjyma",
+        "publicKey": "WCq8dIjHQ8F8CZGd-ZuRwL_bpST2lrHU0a02FUO8Bp4",
+        "via": "direct",
+        "local": "192.0.2.10:18990",
+        "host": "192.0.2.10:18990",
+        "signature": "U2VCEOfttAPD6fX35383A8OFMsilZ7NP9laJ-1rQ_TdnR0OTshOemoBZBcmxw6tT96hFDedJ-2lQw3cqd-FRAA"
+      },
+      "error": "otherMachine"
+    },
+    {
+      "description": "signed by another key than the one it shows",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "lan"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "192.0.2.10:18990",
+        "host": "192.0.2.10:18990",
+        "signature": "WiunAXUO7Lx4RddGhbG2BG-ZdAeTPnonD6CWi5_LvinaKC-p9CYTNEvgQiTLLsf7zYWDdKoMcBI3MOc_BWxUAw"
+      },
+      "error": "signature"
+    },
+    {
+      "description": "signed for an earlier probe's nonce",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "lan"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "192.0.2.10:18990",
+        "host": "192.0.2.10:18990",
+        "signature": "-j5TpkuDN1brmrCpHGjhB2M5yieHDf9LhyzxxyhPJ_GNNsGI4ANCrhgxb1YMFuMnh1mduzumn-rXdmVra_C8BQ"
+      },
+      "error": "signature"
+    },
+    {
+      "description": "signed for another route kind",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "relay"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "192.0.2.10:18990",
+        "host": "192.0.2.10:18990",
+        "signature": "3Ghlv3qwoIe3-FFfs1KOD8SsqBGCK3dA9ktd1OmNjVomRUTJ_nIuYgcob2PWoBqfMcd3mUXyvUL8CKMX0ojiDA"
+      },
+      "error": "signature"
+    },
+    {
+      "description": "the key of another machine id",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "lan"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "yvifkuknmp2dl3qhzv3etu7dcwbkjyma",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "192.0.2.10:18990",
+        "host": "192.0.2.10:18990",
+        "signature": "zCGSFSCFfd83AqPJYBaXwUuAtZyB_Ex4rWTYqEA0pDN5951rTJEe8va0uMMp3pk9mhmgXGmo7V84HJJoXfUwAQ"
+      },
+      "error": "decode",
+      "refusedBy": "wrongKey"
+    },
+    {
+      "description": "direct, without its local address",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "lan"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "",
+        "host": "192.0.2.10:18990",
+        "signature": "-o7gusLplLr-Ra2t2jIu71MhOCTPLbEGFbxKYAUXFRvaKERVuOzU21vdUTY_RPkp3JI5M6fPmuCECLl4LPY9CA"
+      },
+      "error": "decode",
+      "refusedBy": "reached"
+    },
+    {
+      "description": "relayed, with a local address",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "relay"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "relayed",
+        "local": "192.0.2.10:18990",
+        "host": "relay.example",
+        "signature": "vSG9qAwJiMiIiID6DXynM_YE2UypzFCVcsY7YyEvamI8p4o3nfYKpkSMkhqpsjYpdsUIceSvw04a8Ea5EL6hDQ"
+      },
+      "error": "decode",
+      "refusedBy": "reached"
+    },
+    {
+      "description": "a host not in normal form",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "public"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "127.0.0.1:18990",
+        "host": "OpenSecond.example",
+        "signature": "MjM8VrwTetJ3GflJTAmwOj52E-NRhSp6sh8NdDfE73V_aaXxtb5AEHISl6u1YsHMyAxcu4q4LTE3soDq81FqBQ"
+      },
+      "error": "decode",
+      "refusedBy": "host"
+    },
+    {
+      "description": "a local address not in normal form",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "lan"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "[::ffff:192.0.2.10]:18990",
+        "host": "192.0.2.10:18990",
+        "signature": "ir6fNJgTTps3Eb3-qfOgaYgm39v95eSZCK9mLfGBmwBItkshW681Eo4xp_yyUbSz8YV_ekLNNbm8tFNHX-YACQ"
+      },
+      "error": "decode",
+      "refusedBy": "local"
+    },
+    {
+      "description": "a weak public key",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "lan"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "via": "direct",
+        "local": "192.0.2.10:18990",
+        "host": "192.0.2.10:18990",
+        "signature": "3Ghlv3qwoIe3-FFfs1KOD8SsqBGCK3dA9ktd1OmNjVomRUTJ_nIuYgcob2PWoBqfMcd3mUXyvUL8CKMX0ojiDA"
+      },
+      "error": "decode",
+      "refusedBy": "publicKey"
+    },
+    {
+      "description": "an unknown via",
+      "query": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "kind": "lan"
+      },
+      "expected": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "teleported",
+        "local": "192.0.2.10:18990",
+        "host": "192.0.2.10:18990",
+        "signature": "3Ghlv3qwoIe3-FFfs1KOD8SsqBGCK3dA9ktd1OmNjVomRUTJ_nIuYgcob2PWoBqfMcd3mUXyvUL8CKMX0ojiDA"
+      },
+      "error": "decode",
+      "refusedBy": "via"
+    }
+  ],
+  "answers": {
+    "lan": {
+      "kind": "lan",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "192.0.2.10:18990",
+        "host": "192.0.2.10:18990",
+        "signature": "3Ghlv3qwoIe3-FFfs1KOD8SsqBGCK3dA9ktd1OmNjVomRUTJ_nIuYgcob2PWoBqfMcd3mUXyvUL8CKMX0ojiDA"
+      }
+    },
+    "relay": {
+      "kind": "relay",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "relayed",
+        "local": "",
+        "host": "relay.example",
+        "signature": "DK9j7Vh1IgQOJD7nwoPr2LUAXuzZm-W_rb6p8nyCGbmwVg2JQAeeK7G27N-oylVyknN7DVjVyD7_JWe86Wd6AA"
+      }
+    },
+    "public": {
+      "kind": "public",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "127.0.0.1:18990",
+        "host": "opensecond.example",
+        "signature": "bBLO1EqQ-okmlJ1r1So4E78AqmGjx_JOrzpgjRE1vQTyKixum29d4B2vzt30GwsyBTMqDcvX3L2WcS2efcWuCQ"
+      }
+    },
+    "proxyDefaultHost": {
+      "kind": "public",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "127.0.0.1:18990",
+        "host": "127.0.0.1:18990",
+        "signature": "AovbaAvv_dBz1xvLq8CUiPLhUO-FjMcTAh84WnfeJL6_QDGJfhGF5X1PGh44iqgp_jFEEJDS-h4iPzWW290iAA"
+      }
+    },
+    "loopback": {
+      "kind": "loopback",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "127.0.0.1:18990",
+        "host": "127.0.0.1:18990",
+        "signature": "3WyQGjomjVlAfq0rNVa1o49MkADe2vpgMiMzPjKjPlmrCOhydcPq2M4YIxToclPApMZCZQrSmd_rnG56pa5-Cg"
+      }
+    },
+    "vpn": {
+      "kind": "vpn",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "[2001:db8::10]:18990",
+        "host": "[2001:db8::10]:18990",
+        "signature": "-KeeaBlTx3i7f5MpiJ4YTY_NMdeeOE-xTHLtlkSvqAp2D32aznNuXlIrZixOsNfTDhxMy22wD3bEV8N5ATlJBw"
+      }
+    },
+    "vpnName": {
+      "kind": "vpn",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "127.0.0.1:18990",
+        "host": "box.vpn.example",
+        "signature": "TUwCuk2fNpj23dfTD0UCsSg6e4Ue7quxE3ZhnzodOCCqz_4I6npQnp7_V7jv3rGKLPVm55VQdjPX4hsgJ11iDA"
+      }
+    },
+    "ssh": {
+      "kind": "ssh",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "127.0.0.1:18990",
+        "host": "127.0.0.1:49152",
+        "signature": "bYn9_XBpWiYLANr_3eSvqUYhDkbnrU0EcEK6Vv0I4QT68Y2hsysFqRdA1nQ9ZhqmeiPWBX_F5tYnbE_F45HYDA"
+      }
+    },
+    "sshOverIpv6": {
+      "kind": "ssh",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "[::1]:18990",
+        "host": "127.0.0.1:49152",
+        "signature": "VI5JHlfTaUcSdr47qLyqljYUIjXFFF_q_dTy_3KEk3nKiXFYTcD5c_RKwqU6Sz7t0VrN8DP4jjoU6Dx8mMzdCA"
+      }
+    },
+    "sshNotLoopback": {
+      "kind": "ssh",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "direct",
+        "local": "192.0.2.10:18990",
+        "host": "127.0.0.1:49152",
+        "signature": "h_y63kH15ic6Eg_GxlDixjzI7u4r9oCmnYAxhhG4hHEacxbxzcfEmeA8p39OjBAxS17o_JPprmvoAFS8AeGgDQ"
+      }
+    },
+    "sshRelayed": {
+      "kind": "ssh",
+      "answer": {
+        "id": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+        "via": "relayed",
+        "local": "",
+        "host": "127.0.0.1:49152",
+        "signature": "0eToGdpdywHETWNwSSZX7lUQqazK8q_lvZuHNUkcLjsd3n4GuiVzvqa8xSBJdAKl5C2CAsrnWb3p6tjzJpw3AQ"
+      }
+    }
+  },
+  "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+  "bindings": [
+    {
+      "answer": "lan",
+      "route": {
+        "kind": "lan",
+        "url": "http://192.0.2.10:18990",
+        "label": null,
+        "up": true
+      },
+      "matches": true,
+      "why": "the address and port it was reached on"
+    },
+    {
+      "answer": "lan",
+      "route": {
+        "kind": "lan",
+        "url": "http://192.0.2.10:18990/",
+        "label": null,
+        "up": true
+      },
+      "matches": true,
+      "why": "a path doesn't matter"
+    },
+    {
+      "answer": "lan",
+      "route": {
+        "kind": "lan",
+        "url": "http://192.0.2.11:18990",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "another address: a forward from a remembered one"
+    },
+    {
+      "answer": "lan",
+      "route": {
+        "kind": "lan",
+        "url": "http://192.0.2.10:18991",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "another port"
+    },
+    {
+      "answer": "lan",
+      "route": {
+        "kind": "lan",
+        "url": "http://192.0.2.10",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "the default port 80 is another port"
+    },
+    {
+      "answer": "lan",
+      "route": {
+        "kind": "lan",
+        "url": "http://mybox.example:18990",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "an address route needs an address"
+    },
+    {
+      "answer": "relay",
+      "route": {
+        "kind": "relay",
+        "url": "relay.example",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "not a URL: no scheme"
+    },
+    {
+      "answer": "lan",
+      "route": {
+        "kind": "public",
+        "url": "https://192.0.2.10:18990",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "the answer was for a lan probe"
+    },
+    {
+      "answer": "loopback",
+      "route": {
+        "kind": "loopback",
+        "url": "http://127.0.0.1:18990",
+        "label": null,
+        "up": true
+      },
+      "matches": true,
+      "why": "loopback"
+    },
+    {
+      "answer": "relay",
+      "route": {
+        "kind": "relay",
+        "url": "wss://relay.example/v1/sealed/7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "a relay route is checked by its sealed handshake, never by a probe"
+    },
+    {
+      "answer": "relay",
+      "route": {
+        "kind": "relay",
+        "url": "https://relay.example",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "nor under an https URL of the relay's name"
+    },
+    {
+      "answer": "public",
+      "route": {
+        "kind": "public",
+        "url": "https://opensecond.example",
+        "label": null,
+        "up": true
+      },
+      "matches": true,
+      "why": "the public name, reached directly"
+    },
+    {
+      "answer": "public",
+      "route": {
+        "kind": "public",
+        "url": "https://OpenSecond.Example:443/path",
+        "label": null,
+        "up": true
+      },
+      "matches": true,
+      "why": "compared in normal form"
+    },
+    {
+      "answer": "public",
+      "route": {
+        "kind": "public",
+        "url": "https://other.example",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "another name"
+    },
+    {
+      "answer": "public",
+      "route": {
+        "kind": "public",
+        "url": "https://opensecond.example:8443",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "another port"
+    },
+    {
+      "answer": "proxyDefaultHost",
+      "route": {
+        "kind": "public",
+        "url": "https://opensecond.example",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "a proxy that sends its own Host"
+    },
+    {
+      "answer": "vpn",
+      "route": {
+        "kind": "vpn",
+        "url": "http://[2001:db8::10]:18990",
+        "label": null,
+        "up": true
+      },
+      "matches": true,
+      "why": "a VPN address"
+    },
+    {
+      "answer": "vpn",
+      "route": {
+        "kind": "vpn",
+        "url": "http://[2001:db8::11]:18990",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "another VPN address"
+    },
+    {
+      "answer": "vpnName",
+      "route": {
+        "kind": "vpn",
+        "url": "https://box.vpn.example",
+        "label": null,
+        "up": true
+      },
+      "matches": true,
+      "why": "a VPN's HTTPS name"
+    },
+    {
+      "answer": "vpnName",
+      "route": {
+        "kind": "vpn",
+        "url": "http://box.vpn.example",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "a VPN name must be https"
+    },
+    {
+      "answer": "ssh",
+      "route": {
+        "kind": "ssh",
+        "url": "ssh://mybox.example",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "an ssh route is checked against its forward, not its URL"
+    },
+    {
+      "answer": "lan",
+      "route": {
+        "kind": "carrier-pigeon",
+        "url": "http://192.0.2.10:18990",
+        "label": null,
+        "up": true
+      },
+      "matches": false,
+      "why": "a kind this version doesn't know"
+    }
+  ],
+  "sshBindings": [
+    {
+      "answer": "ssh",
+      "forward": {
+        "localPort": 49152,
+        "machinePort": 18990
+      },
+      "matches": true,
+      "why": "loopback on the forward's target port, for the forward's own port"
+    },
+    {
+      "answer": "sshOverIpv6",
+      "forward": {
+        "localPort": 49152,
+        "machinePort": 18990
+      },
+      "matches": true,
+      "why": "IPv6 loopback on the machine is loopback too"
+    },
+    {
+      "answer": "ssh",
+      "forward": {
+        "localPort": 49152,
+        "machinePort": 18991
+      },
+      "matches": false,
+      "why": "another target port"
+    },
+    {
+      "answer": "ssh",
+      "forward": {
+        "localPort": 49153,
+        "machinePort": 18990
+      },
+      "matches": false,
+      "why": "another forward: the host is another local port"
+    },
+    {
+      "answer": "sshNotLoopback",
+      "forward": {
+        "localPort": 49152,
+        "machinePort": 18990
+      },
+      "matches": false,
+      "why": "not on the machine's loopback"
+    },
+    {
+      "answer": "sshRelayed",
+      "forward": {
+        "localPort": 49152,
+        "machinePort": 18990
+      },
+      "matches": false,
+      "why": "relayed"
+    },
+    {
+      "answer": "loopback",
+      "forward": {
+        "localPort": 18990,
+        "machinePort": 18990
+      },
+      "matches": false,
+      "why": "a loopback probe, not an ssh one"
+    }
+  ]
+}

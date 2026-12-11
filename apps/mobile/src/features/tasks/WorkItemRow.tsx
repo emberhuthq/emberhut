@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { taskKey } from "@/api";
 import { openTask, resolveThreadRoom } from "@/navigation/openTask";
 import { prefsStore } from "@/services";
-import { useEmberhutState } from "@/state/queries";
+import { useOpenSecondState } from "@/state/queries";
 import { minTap, useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
 import { DeadlineChip } from "./DeadlineChip";
@@ -15,7 +15,7 @@ import { AreaStateMark } from "./StateMark";
 export function WorkItemRow({ item, depth = 0 }: { item: WorkItem; depth?: number }) {
   const { colors, spacing } = useTheme();
   const navigation = useNavigation();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const [open, setOpen] = useState(false);
   const count = item.kids.length > 0 ? leaves(item) : null;
   return (

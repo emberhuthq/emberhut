@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSISTANT, OWNER, taskKey, type AnchorThread, type EmberhutState, type Issue, type RoomRow } from "@/api";
+import { ASSISTANT, OWNER, taskKey, type AnchorThread, type OpenSecondState, type Issue, type RoomRow } from "@/api";
 import { liveKeys, roomIslandTone, roomThreadStep, roomThreads, roomThreadsLine } from "./roomThreads";
 
 const now = new Date("2026-12-09T12:00:00Z");
@@ -38,7 +38,7 @@ function thread(task: number, roomId: number, fields: Partial<AnchorThread> = {}
 describe("a room's agent threads", () => {
   it("is empty for a room with none, so the island hides", () => {
     expect(roomThreads(undefined, 1, now)).toEqual([]);
-    expect(roomThreads({ rooms: [room(1)], issues: [], taskThreads: [] } as unknown as EmberhutState, 1, now)).toEqual([]);
+    expect(roomThreads({ rooms: [room(1)], issues: [], taskThreads: [] } as unknown as OpenSecondState, 1, now)).toEqual([]);
   });
 
   it("lists only live work: running, then waiting on you, then just finished — never the backlog", () => {
@@ -72,7 +72,7 @@ describe("a room's agent threads", () => {
         }),
       ],
       taskThreads: [thread(20, 31), thread(21, 32, { status: "done" }), thread(22, 40), thread(23, 5)],
-    } as unknown as EmberhutState;
+    } as unknown as OpenSecondState;
     const threads = roomThreads(state, 5, now);
     expect(threads.map((t) => t.task)).toEqual([20, 25, 26, 27, 29]);
     expect(threads[0]).toMatchObject({ running: true, finished: false, planDone: 2, planTotal: 5, threadRoom: 31 });

@@ -3,10 +3,10 @@ import * as Crypto from "expo-crypto";
 import { useEffect, useState } from "react";
 import { inBackground } from "@/log";
 
-const key = "emberhut.browserDevice";
+const key = "opensecond.browserDevice";
 let known: Promise<string> | null = null;
 
-/** This device's name for Emberhut's browser: who took it over, so another of your devices can't drive at the same time. */
+/** This device's name for OpenSecond's browser: who took it over, so another of your devices can't drive at the same time. */
 function browserDevice(): Promise<string> {
   known ??= AsyncStorage.getItem(key).then(async (held) => {
     if (held) return held;

@@ -269,7 +269,7 @@ describe("Composer", () => {
   it("turns the send circle into a Stop square while a turn streams", () => {
     const store = createWorkspaceStore({ demoMode: null });
     const interrupt = vi.spyOn(store.getState(), "interruptTurn").mockResolvedValue(undefined);
-    withProviders(<Composer roomId={1} roomName="Emberhut" isWorking voiceSupported />, store);
+    withProviders(<Composer roomId={1} roomName="OpenSecond" isWorking voiceSupported />, store);
     expect(screen.queryByTestId("send-message-button")).toBeNull();
     fireEvent.click(screen.getByTestId("stop-turn-button"));
     expect(interrupt).toHaveBeenCalledWith(1);

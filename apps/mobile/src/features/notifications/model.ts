@@ -20,7 +20,7 @@ export const MAX_BADGE_GLYPH_BYTES = 64;
 export const MAX_ICON_PATH_BYTES = 256;
 export const MAX_ICON_PATH_SEGMENTS = 4;
 
-export const HIDDEN_TITLE = "Emberhut";
+export const HIDDEN_TITLE = "OpenSecond";
 export const REDACTED_BODY = "New message";
 
 export interface NormalizedRoomNotificationPrefs {
@@ -99,7 +99,7 @@ export const PREVIEW_OPTIONS: readonly {
 }[] = [
   { value: "full", label: "Full message", shortLabel: "Full", description: "Show title and message body" },
   { value: "room_only", label: "Room name only", shortLabel: "Room only", description: "Show title with “New message”" },
-  { value: "hidden", label: "Hidden", shortLabel: "Hidden", description: "Show “Emberhut” and “New message”" },
+  { value: "hidden", label: "Hidden", shortLabel: "Hidden", description: "Show “OpenSecond” and “New message”" },
 ];
 
 export const BADGE_GLYPH_PRESETS: readonly string[] = ["🔥", "⚡", "🚀", "🛡️", "💬", "🧠", "📌", "🔧", "🧪", "🌙"];

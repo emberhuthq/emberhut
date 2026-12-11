@@ -39,7 +39,7 @@ async function runHttpPair(
   return executeHttp1OverStream(stream, {
     method: opts.method ?? "GET",
     target: opts.target ?? "/api/test",
-    host: opts.host ?? "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
+    host: opts.host ?? "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
     headers: opts.headers,
     body: opts.body,
   });
@@ -51,12 +51,12 @@ describe("HTTP/1.1 codec over YamuxStream", () => {
       encodeHttp1Request({
         method: "post",
         target: "/api/items",
-        host: "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
+        host: "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
         headers: { Authorization: "Bearer tok", Host: "ignored.example", Connection: "keep-alive" },
         body: '{"hello":true}',
       }),
     );
-    expect(encoded).toContain("POST /api/items HTTP/1.1\r\nHost: 3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c\r\n");
+    expect(encoded).toContain("POST /api/items HTTP/1.1\r\nHost: 7ap25vy2kzsc4mt4wbb7tq6kdenky67o\r\n");
     expect(encoded).toContain("Authorization: Bearer tok\r\n");
     expect(encoded).toContain('Content-Length: 14\r\nConnection: close\r\n\r\n{"hello":true}');
 
@@ -135,7 +135,7 @@ describe("HTTP/1.1 codec over YamuxStream", () => {
       encodeHttp1Request({
         method: "GET",
         target: "/ok",
-        host: "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
+        host: "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
         headers: { "X-Bad": "a\r\nb" },
       }),
     ).toThrow(Http1Error);

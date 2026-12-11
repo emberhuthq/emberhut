@@ -1,4 +1,4 @@
-import type { EmberhutState } from "@/api/types.ts";
+import type { OpenSecondState } from "@/api/types.ts";
 import { COMPOSER_TEXT_MAX, LINK_SCHEME } from "@/api/wire.ts";
 
 export type SettingsPane =
@@ -194,11 +194,11 @@ export function sameRoute(a: DesktopRoute, b: DesktopRoute): boolean {
   return routeKey(a) === routeKey(b);
 }
 
-export function routeTitle(route: DesktopRoute, state?: EmberhutState | null): string {
+export function routeTitle(route: DesktopRoute, state?: OpenSecondState | null): string {
   if (route.kind === "room") {
     const found = state?.rooms?.find((r) => r.id === route.roomId);
     if (found) return found.name;
-    return route.roomId === 1 ? (state?.emberName?.name ?? "Emberhut") : `Room #${route.roomId}`;
+    return route.roomId === 1 ? (state?.emberName?.name ?? "OpenSecond") : `Room #${route.roomId}`;
   }
   if (route.kind === "task") {
     const found = state?.issues?.find((t) => t.id === route.taskId);
@@ -265,7 +265,7 @@ function normalizeDeepLinkPluginId(raw: string | undefined): string | undefined 
   return cleaned || undefined;
 }
 
-/** Parses `emberhut://...` deep links matching `docs/desktop-parity-matrix.md` across all 20+ desktop routes. */
+/** Parses `opensecond://...` deep links matching `docs/desktop-parity-matrix.md` across all 20+ desktop routes. */
 export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
   if (!rawUrl || !rawUrl.toLowerCase().startsWith(LINK_SCHEME)) return null;
   const withoutHash = rawUrl.split("#")[0] ?? rawUrl;

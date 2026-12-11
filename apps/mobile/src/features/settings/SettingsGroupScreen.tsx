@@ -10,7 +10,7 @@ import { sessionStore } from "@/services";
 import { offlineReason } from "@/state/connection";
 import { useConnection, useSession } from "@/state/hooks";
 import { focusOn, focusStatusLine, toggleUpdate, turnOnFocus } from "@/features/focus/focus";
-import { useEmberhutState, useFocusConfig, useSetFocusConfig } from "@/state/queries";
+import { useOpenSecondState, useFocusConfig, useSetFocusConfig } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, Chip, ListRow, Screen, Section, Text, usePullRefresh } from "@/ui";
 import { StageTag } from "@/ui/StageTag";
@@ -39,7 +39,7 @@ export function SettingsGroupScreen({ route }: RootScreenProps<"SettingsGroup">)
   const { spacing } = useTheme();
   const { group, focus } = route.params;
   const now = useSettingsNow();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const pull = usePullRefresh(state.refetch);
   // Your ember's card says how it stands, in the same words: its screen doesn't say it again above.
   const status = group === "ember" ? "" : groupStatus(group, now);
@@ -89,7 +89,7 @@ function GroupRows({ group, now, focus }: { group: GroupId; now: Now; focus?: Se
     case "advanced":
       return <AdvancedRows />;
     case "account":
-      return <Text tone="secondary">Your emberhut.com account opens from More.</Text>;
+      return <Text tone="secondary">Your opensecond.ai account opens from More.</Text>;
   }
 }
 
@@ -214,10 +214,10 @@ function FocusRow() {
 
 /** Devices: this phone's alerts, the signed-in devices, pairing another, and Home/connected devices. */
 function DevicesRows() {
-  const called = emberCalled(useEmberhutState().data);
+  const called = emberCalled(useOpenSecondState().data);
   const signedIn = useSession((s) => s.status === "signedIn");
   const serverUrl = useSession((s) => s.serverUrl);
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const navigation = useNavigation();
   const navigate = useNavigate();
   return (
@@ -261,7 +261,7 @@ function DevicesRows() {
 
 /** Sharing: only you, today, and how it is set up for now. */
 function SharingRows() {
-  const called = emberCalled(useEmberhutState().data);
+  const called = emberCalled(useOpenSecondState().data);
   return (
     <Section footer="Today sharing is set up through your server's API, for developers. Inviting someone from here comes next.">
       <ListRow
@@ -300,7 +300,7 @@ function AdvancedRows() {
   const signedIn = useSession((s) => s.status === "signedIn");
   const serverUrl = useSession((s) => s.serverUrl);
   const machineId = useSession((s) => s.machineId);
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const offline = useConnection(offlineReason);
   const config = Constants.expoConfig;
   const build = Platform.OS === "ios" ? config?.ios?.buildNumber : config?.android?.versionCode;

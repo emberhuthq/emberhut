@@ -15,7 +15,7 @@ export interface Settings {
   label: string | null;
   blocked: string[];
   paused: Pause | null;
-  /** The version the folder holds, as the server said (emberhut.update). */
+  /** The version the folder holds, as the server said (opensecond.update). */
   update: string | null;
   /** The last reload tried for an update. */
   tried: Tried | null;

@@ -4,7 +4,7 @@ import type { ChatMsg, PinnedMessage } from "@/api";
 export function pinnedAuthorLabel(entry: Pick<PinnedMessage, "mine">, assistantName?: string): string {
   if (entry.mine) return "You";
   const trimmed = assistantName?.trim();
-  return trimmed && trimmed.length > 0 ? trimmed : "Emberhut";
+  return trimmed && trimmed.length > 0 ? trimmed : "OpenSecond";
 }
 
 /** Single-line preview for a pinned message, falling back to its attachment name when empty. */

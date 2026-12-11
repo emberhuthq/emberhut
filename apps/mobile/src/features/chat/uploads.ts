@@ -40,7 +40,7 @@ export function uploadName(p: Picked, now: number): string {
   return `${kind === "image" ? "photo" : kind === "video" ? "video" : "file"}-${Math.floor(now / 1000)}.${ext}`;
 }
 
-/** Emberhut takes files up to this size; a bigger one is refused on the phone, before it starts going up. */
+/** OpenSecond takes files up to this size; a bigger one is refused on the phone, before it starts going up. */
 export const maxUploadBytes = 500 * 1024 * 1024;
 
 /** Why a file can't go up, or null when it can. */
@@ -177,7 +177,7 @@ export interface Access {
 /** What a camera or scanner gave: files to attach, nothing (cancelled), or why not, with Settings when that's the fix. */
 export type Captured = { picked: Picked[] } | { canceled: true } | { failure: string; settings?: boolean };
 
-const notAllowed: Captured = { failure: "Emberhut isn't allowed to use the camera. You can allow it in Settings.", settings: true };
+const notAllowed: Captured = { failure: "OpenSecond isn't allowed to use the camera. You can allow it in Settings.", settings: true };
 
 /**
  * A photo or video from the system camera: asked for only on a device that has one (the iOS camera picker on a device

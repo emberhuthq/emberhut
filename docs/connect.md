@@ -1,6 +1,6 @@
 # How a client picks a route, version 1
 
-These are the rules every emberhut client follows to reach a machine: emberhut-client in Rust (the
+These are the rules every opensecond client follows to reach a machine: opensecond-client in Rust (the
 desktop, the CLI) and `packages/connect` in TypeScript (the phone, the web app). The decisions
 and their reasons are in [ADR 0007](adr/0007-connectivity.md), section 2, and, for relay routes,
 [ADR 0008](adr/0008-end-to-end-encryption.md).
@@ -12,7 +12,7 @@ Related references:
 - the relay's protocol and its own answers: [relay.md](relay.md);
 - the sealed sessions that relay routes carry: [sealed.md](sealed.md).
 
-The shared test vectors in `crates/emberhut-api/tests/fixtures/connect/` are the executable form of
+The shared test vectors in `crates/opensecond-api/tests/fixtures/connect/` are the executable form of
 this page, and both implementations run them in CI. A change to a number here is a change to
 the vectors, in the same pull request.
 
@@ -39,7 +39,7 @@ with the rules they change.
 | 0 | `loopback` | `http://127.0.0.1:<port>` | the desktop probing its own computer's port; kept when the key matches |
 | 1 | `lan` | `http://<local address>:<port>` | the machine's advertisement |
 | 2 | `vpn` | an address on a VPN interface, or a VPN's HTTPS name | the advertisement, or added by hand |
-| 3 | `public` | `https://<a name the person runs>` | `EMBERHUT_PUBLIC_URL`, or added by hand |
+| 3 | `public` | `https://<a name the person runs>` | `OPENSECOND_PUBLIC_URL`, or added by hand |
 | 4 | `ssh` | `ssh://<host>`, a local forward (desktop only) | added by hand |
 | 5 | `relay` | `wss://<relay domain>/v1/sealed/<machine id>`, carrying a sealed session (sealed.md) | the advertisement, the pairing link, or the account's list |
 
@@ -48,7 +48,7 @@ with the rules they change.
 `GET /api/connect` lists every route the configuration gives, with `up`. The machine builds
 the list like this:
 
-- When `EMBERHUT_LISTEN` is a loopback address (the default), it lists no `lan` or `vpn` address.
+- When `OPENSECOND_LISTEN` is a loopback address (the default), it lists no `lan` or `vpn` address.
 - When it listens on an unspecified address (`0.0.0.0` or `[::]`), it lists the addresses of
   its interfaces, leaving out:
   - loopback and link-local addresses;
@@ -58,13 +58,13 @@ the list like this:
 - An address on a VPN interface (WireGuard, Tailscale, or any tunnel the OS reports as one) is
   `vpn`, labelled with the VPN's name when known. Every other address is `lan`. The address
   range alone never decides.
-- It adds `EMBERHUT_ROUTES` (URLs, each with its kind), `EMBERHUT_PUBLIC_URL`, and, when `EMBERHUT_RELAY`
-  is set, the relay route, `up` or not. With `EMBERHUT_ADVERTISE=off` it lists only these.
+- It adds `OPENSECOND_ROUTES` (URLs, each with its kind), `OPENSECOND_PUBLIC_URL`, and, when `OPENSECOND_RELAY`
+  is set, the relay route, `up` or not. With `OPENSECOND_ADVERTISE=off` it lists only these.
 - A client skips a `relay` route from the list unless it speaks one of the sealed versions in
   the list's `sealed` (api.md). A client that speaks none has no relay route.
 
-`emberhut-server pair` prints the routes its configuration gives, in its pairing link: for now
-its listen address, when other devices can reach it, and `EMBERHUT_PUBLIC_URL` (the interfaces'
+`opensecond-server pair` prints the routes its configuration gives, in its pairing link: for now
+its listen address, when other devices can reach it, and `OPENSECOND_PUBLIC_URL` (the interfaces'
 addresses come with the full advertisement).
 
 ## Learning and keeping routes
@@ -186,10 +186,10 @@ fingerprint, not to an address:
 - on Android, `ConnectivityManager`'s link properties and `TRANSPORT_VPN`.
 
 On the phone, the fingerprint and the VPN check come from the Expo module
-`apps/mobile/modules/emberhut-network`, behind an interface `packages/connect` defines.
+`apps/mobile/modules/opensecond-network`, behind an interface `packages/connect` defines.
 
 **A phone without location permission** has a fingerprint of only "Wi-Fi". It makes no grant
-then, and its `lan` routes are skipped. Connections offers "Allow Emberhut to recognise this Wi-Fi
+then, and its `lan` routes are skipped. Connections offers "Allow OpenSecond to recognise this Wi-Fi
 network", and the app asks for location permission only when the person taps it.
 
 **The web app** uses only `https` direct routes, since a page on an HTTPS origin can't fetch
@@ -198,7 +198,7 @@ plain `http`, and relay routes through its sealed fetch (ADR 0008, section 6).
 ## What the person sees
 
 - **The label** by the machine's name says the route in use: "This Mac", "Local network",
-  "Tailscale" (or the VPN's name, or "VPN"), "Public address", "SSH" or "Emberhut relay".
+  "Tailscale" (or the VPN's name, or "VPN"), "Public address", "SSH" or "OpenSecond relay".
 - **Connections** shows, for each route:
   - its state (in use, answers, no answer, held down, skipped because unencrypted);
   - when it was last checked;
@@ -213,17 +213,17 @@ plain `http`, and relay routes through its sealed fetch (ADR 0008, section 6).
 
 ## Pairing by QR
 
-- `emberhut-server pair` prints a one-time code, its pairing link
-  (`https://emberhut.com/pair#id=…&code=…&route=…`, api.md's "The pairing link") and the link as a
+- `opensecond-server pair` prints a one-time code, its pairing link
+  (`https://opensecond.ai/pair#id=…&code=…&route=…`, api.md's "The pairing link") and the link as a
   QR code drawn in the terminal. "Pair a device" on a signed-in device gets the same link from
   `POST /api/auth/pair/new` (`link`) and draws its QR code.
-- `emberhut-server pair --json` prints the same code as one line of JSON for a program on the
+- `opensecond-server pair --json` prints the same code as one line of JSON for a program on the
   machine (the desktop app pairing with the hut it runs, ADR 0030): `{"code", "expiresAt",
   "machine", "database", "link"}`, with `link` `null` when there is none. Logs go to stderr, so
   stdout holds only that line.
-- `emberhut-server id` prints the machine's id, for comparing with what Connections shows after a
+- `opensecond-server id` prints the machine's id, for comparing with what Connections shows after a
   typed pairing.
-- The machine's key is `machine.key` beside the database (`EMBERHUT_MACHINE_KEY` sets the path).
+- The machine's key is `machine.key` beside the database (`OPENSECOND_MACHINE_KEY` sets the path).
   The server makes it the first time it serves the database (mode `0600` on Unix), and the
   database remembers its id. A new key makes a new machine, which every device pairs with
   again, so the server refuses to start, saying why, when the key is missing or is another
@@ -234,20 +234,20 @@ plain `http`, and relay routes through its sealed fetch (ADR 0008, section 6).
 
 ## Linking a machine
 
-A machine is linked to an emberhut.com account so it appears in the account's list and can use the
-emberhut.com relay (directory.md). No account is needed for anything else.
+A machine is linked to an opensecond.ai account so it appears in the account's list and can use the
+opensecond.ai relay (directory.md). No account is needed for anything else.
 
-- **From the machine's command line**: `emberhut-server link` prints a verification address and a
+- **From the machine's command line**: `opensecond-server link` prints a verification address and a
   code, which the person enters in a browser on any device (the OAuth device grant). It then
   signs a link statement with the machine's key and posts it to the directory, and keeps no
-  account token. `emberhut-server unlink` signs an unlink statement and posts it with no token, so a
+  account token. `opensecond-server unlink` signs an unlink statement and posts it with no token, so a
   machine can always leave an account.
 - **From a desktop on the same computer**: the desktop asks the server to sign the statement
   (`POST /api/connect/link-statement`, served to loopback only) and posts it with its own account
   token.
 - **Settings.** The account's issuer, the native OAuth client id, the relay's domain and the
-  directory's address are `EMBERHUT_ACCOUNT_ISSUER`, `EMBERHUT_ACCOUNT_CLIENT_ID`, `EMBERHUT_RELAY_DOMAIN` and
-  `EMBERHUT_DIRECTORY_URL` (by default `https://<relay domain>`). Official builds set them when they
+  directory's address are `OPENSECOND_ACCOUNT_ISSUER`, `OPENSECOND_ACCOUNT_CLIENT_ID`, `OPENSECOND_RELAY_DOMAIN` and
+  `OPENSECOND_DIRECTORY_URL` (by default `https://<relay domain>`). Official builds set them when they
   are built; flags and the same variables at run time override them. A build from source has
-  none, and `link` says the account is off and how to turn it on. `EMBERHUT_MACHINE_NAME` names the
+  none, and `link` says the account is off and how to turn it on. `OPENSECOND_MACHINE_NAME` names the
   machine in the account's list (by default its host name).

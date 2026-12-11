@@ -1,1 +1,1 @@
-export { createDeviceKeyStore, type DeviceKeyProof, type DeviceKeyStore } from "@emberhut/connect";
+export { createDeviceKeyStore, type DeviceKeyProof, type DeviceKeyStore } from "@opensecond/connect";

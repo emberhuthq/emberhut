@@ -1578,7 +1578,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-acp"
+name = "opensecond-acp"
 version = "0.1.0"
 dependencies = [
  "serde_json",
@@ -1588,10 +1588,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-api"
+name = "opensecond-api"
 version = "0.1.0"
 dependencies = [
- "emberhut-identity",
+ "opensecond-identity",
  "garde",
  "serde",
  "serde_json",
@@ -1602,15 +1602,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-cli"
+name = "opensecond-cli"
 version = "0.1.0"
 dependencies = [
  "apple-native-keyring-store",
  "clap",
  "clap_complete",
- "emberhut-api",
- "emberhut-client",
- "emberhut-identity",
+ "opensecond-api",
+ "opensecond-client",
+ "opensecond-identity",
  "keyring-core",
  "qrcode",
  "rustix",
@@ -1624,12 +1624,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-client"
+name = "opensecond-client"
 version = "0.1.0"
 dependencies = [
- "emberhut-api",
- "emberhut-identity",
- "emberhut-sealed",
+ "opensecond-api",
+ "opensecond-identity",
+ "opensecond-sealed",
  "futures",
  "getrandom 0.2.17",
  "http",
@@ -1650,7 +1650,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-core"
+name = "opensecond-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
@@ -1670,11 +1670,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-db"
+name = "opensecond-db"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
- "emberhut-core",
+ "opensecond-core",
  "form_urlencoded",
  "jiff",
  "log",
@@ -1689,7 +1689,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-hands"
+name = "opensecond-hands"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -1698,8 +1698,8 @@ dependencies = [
  "block2",
  "clap",
  "dispatch2",
- "emberhut-api",
- "emberhut-core",
+ "opensecond-api",
+ "opensecond-core",
  "flate2",
  "getrandom 0.2.17",
  "http-body-util",
@@ -1728,7 +1728,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-identity"
+name = "opensecond-identity"
 version = "0.1.0"
 dependencies = [
  "bayt-identity",
@@ -1737,15 +1737,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-plugin-beliefs"
+name = "opensecond-plugin-beliefs"
 version = "0.1.0"
 dependencies = [
  "axum",
  "bunyan-ground",
  "bunyan-revision",
- "emberhut-api",
- "emberhut-core",
- "emberhut-plugin-sdk",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
  "futures-util",
  "jiff",
  "regex",
@@ -1760,13 +1760,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-plugin-briefings"
+name = "opensecond-plugin-briefings"
 version = "0.1.0"
 dependencies = [
  "axum",
- "emberhut-api",
- "emberhut-core",
- "emberhut-plugin-sdk",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
  "futures-util",
  "garde",
  "jiff",
@@ -1779,14 +1779,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-plugin-compact"
+name = "opensecond-plugin-compact"
 version = "0.1.0"
 dependencies = [
  "axum",
  "bunyan-compact",
- "emberhut-api",
- "emberhut-core",
- "emberhut-plugin-sdk",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
  "futures-util",
  "jiff",
  "serde",
@@ -1798,13 +1798,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-plugin-dark"
+name = "opensecond-plugin-dark"
 version = "0.1.0"
 dependencies = [
  "axum",
- "emberhut-api",
- "emberhut-core",
- "emberhut-plugin-sdk",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
  "futures-util",
  "garde",
  "jiff",
@@ -1817,14 +1817,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-plugin-focus"
+name = "opensecond-plugin-focus"
 version = "0.1.0"
 dependencies = [
  "axum",
  "bunyan-focus",
- "emberhut-api",
- "emberhut-core",
- "emberhut-plugin-sdk",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
  "futures-util",
  "garde",
  "jiff",
@@ -1837,13 +1837,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-plugin-health"
+name = "opensecond-plugin-health"
 version = "0.1.0"
 dependencies = [
  "axum",
- "emberhut-api",
- "emberhut-core",
- "emberhut-plugin-sdk",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
  "futures-util",
  "garde",
  "jiff",
@@ -1856,13 +1856,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-plugin-jisr"
+name = "opensecond-plugin-jisr"
 version = "0.1.0"
 dependencies = [
  "axum",
- "emberhut-api",
- "emberhut-core",
- "emberhut-plugin-sdk",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
  "futures-util",
  "garde",
  "jisr-core",
@@ -1882,13 +1882,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-plugin-memory"
+name = "opensecond-plugin-memory"
 version = "0.1.0"
 dependencies = [
  "axum",
- "emberhut-api",
- "emberhut-core",
- "emberhut-plugin-sdk",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
  "futures-util",
  "garde",
  "jiff",
@@ -1901,14 +1901,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-plugin-perceive"
+name = "opensecond-plugin-perceive"
 version = "0.1.0"
 dependencies = [
  "axum",
  "bunyan-perceive",
- "emberhut-api",
- "emberhut-core",
- "emberhut-plugin-sdk",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
  "futures-util",
  "garde",
  "jiff",
@@ -1928,11 +1928,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-plugin-sdk"
+name = "opensecond-plugin-sdk"
 version = "0.1.0"
 dependencies = [
- "emberhut-api",
- "emberhut-core",
+ "opensecond-api",
+ "opensecond-core",
  "futures-util",
  "garde",
  "jiff",
@@ -1945,14 +1945,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-plugin-wake"
+name = "opensecond-plugin-wake"
 version = "0.1.0"
 dependencies = [
  "axum",
  "bunyan-wake",
- "emberhut-api",
- "emberhut-core",
- "emberhut-plugin-sdk",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
  "futures-util",
  "jiff",
  "serde",
@@ -1964,7 +1964,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-relay"
+name = "opensecond-relay"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -1972,8 +1972,8 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "clap",
- "emberhut-api",
- "emberhut-identity",
+ "opensecond-api",
+ "opensecond-identity",
  "futures-util",
  "http",
  "hyper",
@@ -2004,18 +2004,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-runner"
+name = "opensecond-runner"
 version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
- "emberhut-acp",
- "emberhut-api",
- "emberhut-client",
- "emberhut-core",
- "emberhut-db",
- "emberhut-identity",
- "emberhut-server",
+ "opensecond-acp",
+ "opensecond-api",
+ "opensecond-client",
+ "opensecond-core",
+ "opensecond-db",
+ "opensecond-identity",
+ "opensecond-server",
  "flate2",
  "form_urlencoded",
  "futures-util",
@@ -2050,11 +2050,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-sealed"
+name = "opensecond-sealed"
 version = "0.1.0"
 dependencies = [
  "curve25519-dalek",
- "emberhut-identity",
+ "opensecond-identity",
  "getrandom 0.2.17",
  "hmac 0.13.0",
  "serde_json",
@@ -2066,32 +2066,32 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-server"
+name = "opensecond-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
  "base64 0.23.1",
  "clap",
- "emberhut-acp",
- "emberhut-api",
- "emberhut-client",
- "emberhut-core",
- "emberhut-db",
- "emberhut-identity",
- "emberhut-plugin-beliefs",
- "emberhut-plugin-briefings",
- "emberhut-plugin-compact",
- "emberhut-plugin-dark",
- "emberhut-plugin-focus",
- "emberhut-plugin-health",
- "emberhut-plugin-jisr",
- "emberhut-plugin-memory",
- "emberhut-plugin-perceive",
- "emberhut-plugin-sdk",
- "emberhut-plugin-wake",
- "emberhut-runner",
- "emberhut-sealed",
+ "opensecond-acp",
+ "opensecond-api",
+ "opensecond-client",
+ "opensecond-core",
+ "opensecond-db",
+ "opensecond-identity",
+ "opensecond-plugin-beliefs",
+ "opensecond-plugin-briefings",
+ "opensecond-plugin-compact",
+ "opensecond-plugin-dark",
+ "opensecond-plugin-focus",
+ "opensecond-plugin-health",
+ "opensecond-plugin-jisr",
+ "opensecond-plugin-memory",
+ "opensecond-plugin-perceive",
+ "opensecond-plugin-sdk",
+ "opensecond-plugin-wake",
+ "opensecond-runner",
+ "opensecond-sealed",
  "flate2",
  "form_urlencoded",
  "futures-util",
@@ -6531,8 +6531,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "emberhut-api",
- "emberhut-core",
+ "opensecond-api",
+ "opensecond-core",
  "flate2",
  "jiff",
  "minisign",

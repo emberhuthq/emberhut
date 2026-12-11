@@ -1,7 +1,7 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { ThemeChange, ThemeReply, ThemePage } from "../types";
 
-export function themeEndpoints(http: EmberhutHttp) {
+export function themeEndpoints(http: OpenSecondHttp) {
   return {
     /** GET /api/theme: your choice, its tokens and contrast, every preset. */
     get(signal?: AbortSignal): Promise<ThemePage> {

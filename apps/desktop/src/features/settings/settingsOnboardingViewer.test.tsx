@@ -23,8 +23,8 @@ const NOOP_HUT = {
   url: "http://127.0.0.1:18990",
   port: 18990,
   binaryPath: null,
-  dataDir: "~/.local/share/emberhut/hut",
-  logPath: "~/.local/state/emberhut/hut.log",
+  dataDir: "~/.local/share/opensecond/hut",
+  logPath: "~/.local/state/opensecond/hut.log",
   keep: { whenClosed: false, atLogin: false },
   error: null,
 };
@@ -175,32 +175,32 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     expect(screen.getByTestId("file-viewer-panel")).toBeInTheDocument();
   });
 
-  it("parses all Phase 4 emberhut:// deep links cleanly", () => {
-    expect(parseDeepLink("emberhut://projects")?.route).toEqual({ kind: "projects" });
-    expect(parseDeepLink("emberhut://project/10")?.route).toEqual({ kind: "project", projectId: 10 });
-    expect(parseDeepLink("emberhut://goals")?.route).toEqual({ kind: "goals" });
-    expect(parseDeepLink("emberhut://goal/2")?.route).toEqual({ kind: "goal", goalId: 2 });
-    expect(parseDeepLink("emberhut://people")?.route).toEqual({ kind: "people" });
-    expect(parseDeepLink("emberhut://person/alex")?.route).toEqual({ kind: "person", personId: "alex" });
-    expect(parseDeepLink("emberhut://report")?.route).toEqual({ kind: "report" });
-    expect(parseDeepLink("emberhut://weekly")?.route).toEqual({ kind: "report" });
-    expect(parseDeepLink("emberhut://machines")?.route).toEqual({ kind: "machines" });
-    expect(parseDeepLink("emberhut://huts")?.route).toEqual({ kind: "machines" });
-    expect(parseDeepLink("emberhut://environment/env-local")?.route).toEqual({ kind: "environment", environmentId: "env-local" });
-    expect(parseDeepLink("emberhut://jobs")?.route).toEqual({ kind: "jobs" });
-    expect(parseDeepLink("emberhut://working")?.route).toEqual({ kind: "jobs" });
-    expect(parseDeepLink("emberhut://job/job-1")?.route).toEqual({ kind: "job", jobId: "job-1" });
-    expect(parseDeepLink("emberhut://scheduled")?.route).toEqual({ kind: "scheduled" });
-    expect(parseDeepLink("emberhut://node/4")?.route).toEqual({ kind: "nodeDetails", roomId: 4 });
-    expect(parseDeepLink("emberhut://settings/devices")?.route).toEqual({ kind: "settings", pane: "devices" });
-    expect(parseDeepLink("emberhut://calendar")?.route).toEqual({ kind: "calendar" });
-    expect(parseDeepLink("emberhut://diary")?.route).toEqual({ kind: "diary" });
-    expect(parseDeepLink("emberhut://note")?.route).toEqual({ kind: "note" });
-    expect(parseDeepLink("emberhut://dark")?.route).toEqual({ kind: "room", roomId: 1 });
-    expect(parseDeepLink("emberhut://browser")?.route).toEqual({ kind: "browser" });
-    expect(parseDeepLink("emberhut://onboarding")?.route).toEqual({ kind: "onboarding" });
-    expect(parseDeepLink("emberhut://connect")?.route).toEqual({ kind: "connect" });
-    expect(parseDeepLink("emberhut://gallery")?.route).toEqual({ kind: "gallery" });
+  it("parses all Phase 4 opensecond:// deep links cleanly", () => {
+    expect(parseDeepLink("opensecond://projects")?.route).toEqual({ kind: "projects" });
+    expect(parseDeepLink("opensecond://project/10")?.route).toEqual({ kind: "project", projectId: 10 });
+    expect(parseDeepLink("opensecond://goals")?.route).toEqual({ kind: "goals" });
+    expect(parseDeepLink("opensecond://goal/2")?.route).toEqual({ kind: "goal", goalId: 2 });
+    expect(parseDeepLink("opensecond://people")?.route).toEqual({ kind: "people" });
+    expect(parseDeepLink("opensecond://person/alex")?.route).toEqual({ kind: "person", personId: "alex" });
+    expect(parseDeepLink("opensecond://report")?.route).toEqual({ kind: "report" });
+    expect(parseDeepLink("opensecond://weekly")?.route).toEqual({ kind: "report" });
+    expect(parseDeepLink("opensecond://machines")?.route).toEqual({ kind: "machines" });
+    expect(parseDeepLink("opensecond://huts")?.route).toEqual({ kind: "machines" });
+    expect(parseDeepLink("opensecond://environment/env-local")?.route).toEqual({ kind: "environment", environmentId: "env-local" });
+    expect(parseDeepLink("opensecond://jobs")?.route).toEqual({ kind: "jobs" });
+    expect(parseDeepLink("opensecond://working")?.route).toEqual({ kind: "jobs" });
+    expect(parseDeepLink("opensecond://job/job-1")?.route).toEqual({ kind: "job", jobId: "job-1" });
+    expect(parseDeepLink("opensecond://scheduled")?.route).toEqual({ kind: "scheduled" });
+    expect(parseDeepLink("opensecond://node/4")?.route).toEqual({ kind: "nodeDetails", roomId: 4 });
+    expect(parseDeepLink("opensecond://settings/devices")?.route).toEqual({ kind: "settings", pane: "devices" });
+    expect(parseDeepLink("opensecond://calendar")?.route).toEqual({ kind: "calendar" });
+    expect(parseDeepLink("opensecond://diary")?.route).toEqual({ kind: "diary" });
+    expect(parseDeepLink("opensecond://note")?.route).toEqual({ kind: "note" });
+    expect(parseDeepLink("opensecond://dark")?.route).toEqual({ kind: "room", roomId: 1 });
+    expect(parseDeepLink("opensecond://browser")?.route).toEqual({ kind: "browser" });
+    expect(parseDeepLink("opensecond://onboarding")?.route).toEqual({ kind: "onboarding" });
+    expect(parseDeepLink("opensecond://connect")?.route).toEqual({ kind: "connect" });
+    expect(parseDeepLink("opensecond://gallery")?.route).toEqual({ kind: "gallery" });
   });
 
   it("renders Appearance Studio preset cards, updates DOM tokens live, and posts partial ThemeChange payloads", async () => {
@@ -213,7 +213,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
           new Response(
             JSON.stringify({
               room: 1,
-              rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+              rooms: [{ id: 1, name: "OpenSecond", active: true, unread: 0, needs: 0, busy: false }],
               on: true,
               busy: false,
               chat: [],
@@ -330,7 +330,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
           new Response(
             JSON.stringify({
               room: 1,
-              rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+              rooms: [{ id: 1, name: "OpenSecond", active: true, unread: 0, needs: 0, busy: false }],
               on: true,
               busy: false,
               chat: [],
@@ -424,7 +424,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
           new Response(
             JSON.stringify({
               room: 1,
-              rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+              rooms: [{ id: 1, name: "OpenSecond", active: true, unread: 0, needs: 0, busy: false }],
               on: true,
               busy: false,
               chat: [],
@@ -466,9 +466,9 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
               server: "http://127.0.0.1:18990",
               reachable: true,
               install: {
-                command: "emberhut-runner pair --server http://127.0.0.1:18990 --code PAIR-7788",
-                shell: "curl -fsSL https://emberhut.com/install.sh | sh && emberhut-runner pair --code PAIR-7788",
-                powershell: "irm https://emberhut.com/install.ps1 | iex; emberhut-runner pair --code PAIR-7788",
+                command: "opensecond-runner pair --server http://127.0.0.1:18990 --code PAIR-7788",
+                shell: "curl -fsSL https://opensecond.ai/install.sh | sh && opensecond-runner pair --code PAIR-7788",
+                powershell: "irm https://opensecond.ai/install.ps1 | iex; opensecond-runner pair --code PAIR-7788",
               },
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
@@ -516,7 +516,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     expect(toggle).toHaveAttribute("aria-checked", "false");
     fireEvent.click(toggle);
     expect(store.getState().showAllSidebarSections).toBe(true);
-    expect(localStorage.getItem("emberhut:sidebar-show-all")).toBe("true");
+    expect(localStorage.getItem("opensecond:sidebar-show-all")).toBe("true");
     localStorage.clear();
   });
 
@@ -534,7 +534,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
           new Response(
             JSON.stringify({
               room: 1,
-              rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+              rooms: [{ id: 1, name: "OpenSecond", active: true, unread: 0, needs: 0, busy: false }],
               on: true,
               busy: false,
               chat: [],
@@ -564,7 +564,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
                 { id: "slack", state: "missing", detail: "No Slack token is saved." },
                 { id: "whatsapp", state: "missing", detail: "The assistant's number isn't linked (unlinked)." },
                 { id: "chrome", state: "ready", detail: "1 profile paired, 1 online." },
-                { id: "mac", state: "off", detail: "No Mac helper is set up (EMBERHUT_MAC_HELPER_URL)." },
+                { id: "mac", state: "off", detail: "No Mac helper is set up (OPENSECOND_MAC_HELPER_URL)." },
               ],
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
@@ -588,7 +588,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
               live: true,
               mcp: [
                 {
-                  name: "emberhut",
+                  name: "opensecond",
                   state: "connected",
                   error: null,
                   source: "builtin",
@@ -619,9 +619,9 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
               server: "http://127.0.0.1:18990",
               reachable: true,
               install: {
-                command: "emberhut-runner pair --server http://127.0.0.1:18990 --code PAIR-5511",
-                shell: "curl -fsSL https://emberhut.com/install.sh | sh && emberhut-runner pair --code PAIR-5511",
-                powershell: "irm https://emberhut.com/install.ps1 | iex; emberhut-runner pair --code PAIR-5511",
+                command: "opensecond-runner pair --server http://127.0.0.1:18990 --code PAIR-5511",
+                shell: "curl -fsSL https://opensecond.ai/install.sh | sh && opensecond-runner pair --code PAIR-5511",
+                powershell: "irm https://opensecond.ai/install.ps1 | iex; opensecond-runner pair --code PAIR-5511",
               },
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },

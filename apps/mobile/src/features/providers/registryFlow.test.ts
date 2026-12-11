@@ -35,9 +35,9 @@ vi.mock("./hooks", () => ({}));
 
 vi.mock("@/state/hooks", () => ({
   usePrefs: (sel: (s: { room: number }) => unknown) => sel({ room: 1 }),
-  useServerInUse: () => "http://emberhut.test",
+  useServerInUse: () => "http://opensecond.test",
   useSession: (sel: (s: { status: string; serverUrl: string | null }) => unknown) =>
-    sel({ status: mocks.hasServer ? "ready" : "starting", serverUrl: mocks.hasServer ? "http://emberhut.test" : null }),
+    sel({ status: mocks.hasServer ? "ready" : "starting", serverUrl: mocks.hasServer ? "http://opensecond.test" : null }),
 }));
 
 vi.mock("@/services", () => ({

@@ -1,0 +1,55 @@
+[package]
+name = "opensecond-cli"
+description = "The OpenSecond command line: sign in to a hut, check it, ask your ember and follow tasks from a terminal."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "opensecond"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true, features = ["derive", "env", "wrap_help"] }
+# `opensecond completions`: the scripts for bash, zsh, fish and PowerShell, made from the parser.
+clap_complete = "4.6.12"
+opensecond-api.workspace = true
+opensecond-client.workspace = true
+# The pairing link a code may come in, and the machine id it names.
+opensecond-identity.workspace = true
+# `huts add`'s install line as a QR code in the terminal.
+qrcode.workspace = true
+# The keychain item's errors and the platform stores below share this crate's API.
+keyring-core = "1.1.0"
+# `opensecond chat`: line editing and a history kept between runs.
+rustyline = { version = "19.0.0", default-features = false, features = ["with-file-history"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+# Relative times ("5m ago") from the server's RFC 3339 timestamps.
+time = { workspace = true, features = ["std", "parsing", "formatting"] }
+
+# The OS keychain each platform has: the session is kept there, and in a 0600 file only where
+# there is none (or it can't be reached, as over SSH without a desktop session).
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = "1.1.0"
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
+
+[target.'cfg(unix)'.dependencies]
+# The computer's name, for the device's row on the server.
+rustix = { workspace = true, features = ["system"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 import { createStore } from "zustand/vanilla";
 
-/** A blip (the server busy a second or two) shows nothing; only this long of failing says Emberhut can't be reached. */
+/** A blip (the server busy a second or two) shows nothing; only this long of failing says OpenSecond can't be reached. */
 export const quietMs = 5_000;
 
 export interface ConnectionState {

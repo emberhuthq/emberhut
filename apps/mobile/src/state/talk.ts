@@ -1,5 +1,5 @@
 import { createStore } from "zustand/vanilla";
-import type { ChatFile, ChatMsg, ChatQuote, EmberhutApi } from "@/api";
+import type { ChatFile, ChatMsg, ChatQuote, OpenSecondApi } from "@/api";
 import { ApiError } from "@/api";
 import { MAX_REPLY_QUOTES, quotesToWire } from "@/features/chat/quoteSelection";
 
@@ -11,7 +11,7 @@ export interface Pending {
   quotes: ChatQuote[];
   /** The newest message held when you sent it: only a newer one of yours can be its copy. */
   after: number;
-  /** Under the bubble: null while Emberhut takes it, else what happened. */
+  /** Under the bubble: null while OpenSecond takes it, else what happened. */
   note: string | null;
   /** Not sent: a tap sends it again. */
   failed: boolean;
@@ -37,7 +37,7 @@ export interface TalkState {
 }
 
 export interface TalkDeps {
-  api: EmberhutApi;
+  api: OpenSecondApi;
   /** The room's chat as held now. */
   chat: (room: number) => readonly ChatMsg[];
   /** The send is done: the state is fetched again, so the answer and the end of the pending line come together. */
@@ -46,7 +46,7 @@ export interface TalkDeps {
   lostMs?: number;
 }
 
-export const lostNote = "Not sent: Emberhut never got it · tap to send again";
+export const lostNote = "Not sent: OpenSecond never got it · tap to send again";
 
 /** The room's chat has your message: from then on its own copy shows. */
 export function delivered(pending: Pending, chat: readonly ChatMsg[]): boolean {
@@ -81,7 +81,7 @@ export function createTalkStore({ api, chat, onSent, lostMs = 45_000 }: TalkDeps
           isThread: draft.isThread,
         };
         set((s) => ({ pending: { ...s.pending, [room]: sent } }));
-        // Never resent by itself: a copy that did arrive late would reach Emberhut twice.
+        // Never resent by itself: a copy that did arrive late would reach OpenSecond twice.
         setTimeout(() => {
           const now = get().pending[room];
           if (now === sent && !delivered(sent, chat(room))) update(room, sent, { note: lostNote, failed: true });
@@ -98,7 +98,7 @@ export function createTalkStore({ api, chat, onSent, lostMs = 45_000 }: TalkDeps
           }
           if (!started) update(room, sent, null);
         } catch (cause) {
-          const reason = cause instanceof ApiError && !cause.unreachable ? cause.message : "can't reach Emberhut";
+          const reason = cause instanceof ApiError && !cause.unreachable ? cause.message : "can't reach OpenSecond";
           update(room, sent, { note: `Not sent: ${reason}`, failed: true });
         }
         onSent(room);

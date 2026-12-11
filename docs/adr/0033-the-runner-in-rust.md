@@ -9,7 +9,7 @@
 
 ADR 0017 describes a runner, the program on each machine that runs coding-agent sessions for the
 server, but the repository held only the server's side of that protocol. Without the runner nobody
-can run Emberhut end to end from these sources.
+can run OpenSecond end to end from these sources.
 
 A runner hosts Claude Code sessions: it starts one in a folder, sends it each turn, streams what it
 does, interrupts it, resumes it after a restart, reads its account's use and moves it to another
@@ -22,8 +22,8 @@ control answer and permission question on standard output.
 
 ## Decision
 
-- **The runner is a Rust crate in the workspace**, `crates/emberhut-runner`, with one binary,
-  `emberhut-runner`, on the workspace's stack and bar: tokio, axum for its API, reqwest with rustls
+- **The runner is a Rust crate in the workspace**, `crates/opensecond-runner`, with one binary,
+  `opensecond-runner`, on the workspace's stack and bar: tokio, axum for its API, reqwest with rustls
   to reach the server, SeaORM over SQLite for its own data, constructor injection with no
   container, clippy pedantic with `-D warnings`, no `unsafe`, cargo-deny. A thin `main.rs` over a
   library lets the tests run a whole runner in-process.
@@ -37,9 +37,9 @@ control answer and permission question on standard output.
   command line (Codex, Gemini) can be added behind it, translating its messages into the same
   shapes.
 - **The protocol stays ADR 0017's**, unchanged: the runner's routes, its events, samples and their
-  shapes. Its tests read what it answers and reports with `emberhut-api`'s types.
+  shapes. Its tests read what it answers and reports with `opensecond-api`'s types.
 - **One static binary per platform**, built by `runner-release.yml` for each release (Linux musl
-  x64 and arm64, macOS arm64 and x64, Windows x64), with one-line installers. `emberhut-runner
+  x64 and arm64, macOS arm64 and x64, Windows x64), with one-line installers. `opensecond-runner
   install --server URL --pair CODE` pairs it and installs it as a service of the platform: a
   systemd user unit, a launchd agent, a Windows service.
 

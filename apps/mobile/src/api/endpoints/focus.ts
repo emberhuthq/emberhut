@@ -1,7 +1,7 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { FocusConfigUpdate, FocusConfigView, LiteTokenReply } from "../types";
 
-export function focusEndpoints(http: EmberhutHttp) {
+export function focusEndpoints(http: OpenSecondHttp) {
   return {
     /** GET /api/plugins/focus/config: whether Focus is on, and how it stands now. */
     config(signal?: AbortSignal): Promise<FocusConfigView> {

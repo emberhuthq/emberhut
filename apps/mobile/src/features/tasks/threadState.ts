@@ -84,7 +84,7 @@ const systemWords = new Set([
   "Archived by the owner",
   "Unarchived by the owner",
   "Created",
-  "Created by Emberhut",
+  "Created by OpenSecond",
   "Created by the assistant",
   "A worker started on it",
 ]);

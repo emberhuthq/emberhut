@@ -3,7 +3,7 @@ import {
   IPC_CHANNELS,
   type AccountAuthState,
   type ClaudeProbeOptions,
-  type EmberhutBridge,
+  type OpenSecondBridge,
   type LockSnapshot,
   type MenuAction,
   type UpdaterStatus,
@@ -15,7 +15,7 @@ const on = <T>(channel: string, listener: (value: T) => void): (() => void) => {
   return () => ipcRenderer.removeListener(channel, handler);
 };
 
-const bridge: EmberhutBridge = {
+const bridge: OpenSecondBridge = {
   platform: {
     getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.PLATFORM_INFO),
   },
@@ -116,4 +116,4 @@ const bridge: EmberhutBridge = {
   },
 };
 
-contextBridge.exposeInMainWorld("emberhut", bridge);
+contextBridge.exposeInMainWorld("opensecond", bridge);

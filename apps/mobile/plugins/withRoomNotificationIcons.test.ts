@@ -47,7 +47,7 @@ const MINIMAL_PBXPROJ = `// !$*UTF8*$!
 /* Begin PBXCopyFilesBuildPhase section */
 /* End PBXCopyFilesBuildPhase section */
 /* Begin PBXFileReference section */
-		13B07F961A680F5B00A75B9A /* Emberhut.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Emberhut.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		13B07F961A680F5B00A75B9A /* OpenSecond.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenSecond.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 /* Begin PBXFrameworksBuildPhase section */
 		13B07F8C1A680F5B00A75B9A /* Frameworks */ = {
@@ -79,16 +79,16 @@ const MINIMAL_PBXPROJ = `// !$*UTF8*$!
 		83CBBA001A601CBA00E9B192 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				13B07F961A680F5B00A75B9A /* Emberhut.app */,
+				13B07F961A680F5B00A75B9A /* OpenSecond.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 /* Begin PBXNativeTarget section */
-		13B07F861A680F5B00A75B9A /* Emberhut */ = {
+		13B07F861A680F5B00A75B9A /* OpenSecond */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "Emberhut" */;
+			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "OpenSecond" */;
 			buildPhases = (
 				13B07F8C1A680F5B00A75B9A /* Frameworks */,
 			);
@@ -96,9 +96,9 @@ const MINIMAL_PBXPROJ = `// !$*UTF8*$!
 			);
 			dependencies = (
 			);
-			name = Emberhut;
-			productName = Emberhut;
-			productReference = 13B07F961A680F5B00A75B9A /* Emberhut.app */;
+			name = OpenSecond;
+			productName = OpenSecond;
+			productReference = 13B07F961A680F5B00A75B9A /* OpenSecond.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -113,7 +113,7 @@ const MINIMAL_PBXPROJ = `// !$*UTF8*$!
 					};
 				};
 			};
-			buildConfigurationList = 83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "Emberhut" */;
+			buildConfigurationList = 83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "OpenSecond" */;
 			compatibilityVersion = "Xcode 12.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -126,7 +126,7 @@ const MINIMAL_PBXPROJ = `// !$*UTF8*$!
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				13B07F861A680F5B00A75B9A /* Emberhut */,
+				13B07F861A680F5B00A75B9A /* OpenSecond */,
 			);
 		};
 /* End PBXProject section */
@@ -140,14 +140,14 @@ const MINIMAL_PBXPROJ = `// !$*UTF8*$!
 		13B07F941A680F5B00A75B9A /* Debug */ = {
 			isa = PBXBuildConfiguration;
 			buildSettings = {
-				PRODUCT_BUNDLE_IDENTIFIER = com.emberhut.mobile;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.opensecond.mobile;
 			};
 			name = Debug;
 		};
 		13B07F951A680F5B00A75B9A /* Release */ = {
 			isa = PBXBuildConfiguration;
 			buildSettings = {
-				PRODUCT_BUNDLE_IDENTIFIER = com.emberhut.mobile;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.opensecond.mobile;
 			};
 			name = Release;
 		};
@@ -165,7 +165,7 @@ const MINIMAL_PBXPROJ = `// !$*UTF8*$!
 		};
 /* End XCBuildConfiguration section */
 /* Begin XCConfigurationList section */
-		13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "Emberhut" */ = {
+		13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "OpenSecond" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				13B07F941A680F5B00A75B9A /* Debug */,
@@ -174,7 +174,7 @@ const MINIMAL_PBXPROJ = `// !$*UTF8*$!
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "Emberhut" */ = {
+		83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "OpenSecond" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				83CBB9FB1A601CBA00E9B192 /* Debug */,
@@ -192,15 +192,15 @@ const MINIMAL_PBXPROJ = `// !$*UTF8*$!
 describe("withRoomNotificationIcons config plugin", () => {
   it("keeps communication entitlement and Xcode extension disabled by default for single-profile signing safety", () => {
     expect(plugin.isExtensionEnabled(undefined, {})).toBe(false);
-    expect(plugin.isExtensionEnabled(undefined, { EMBERHUT_IOS_NOTIFICATION_EXTENSION: "0" })).toBe(false);
-    expect(plugin.isExtensionEnabled({ enableExtension: false }, { EMBERHUT_IOS_NOTIFICATION_EXTENSION: "1" })).toBe(false);
-    expect(plugin.isExtensionEnabled(undefined, { EMBERHUT_IOS_NOTIFICATION_EXTENSION: "1" })).toBe(true);
+    expect(plugin.isExtensionEnabled(undefined, { OPENSECOND_IOS_NOTIFICATION_EXTENSION: "0" })).toBe(false);
+    expect(plugin.isExtensionEnabled({ enableExtension: false }, { OPENSECOND_IOS_NOTIFICATION_EXTENSION: "1" })).toBe(false);
+    expect(plugin.isExtensionEnabled(undefined, { OPENSECOND_IOS_NOTIFICATION_EXTENSION: "1" })).toBe(true);
     expect(plugin.isExtensionEnabled({ enableExtension: true }, {})).toBe(true);
 
     const baseConfig: ExpoConfig = {
-      name: "Emberhut",
-      slug: "emberhut",
-      ios: { bundleIdentifier: "com.emberhut.mobile", entitlements: { "com.apple.developer.healthkit": true } },
+      name: "OpenSecond",
+      slug: "opensecond",
+      ios: { bundleIdentifier: "ai.opensecond.mobile", entitlements: { "com.apple.developer.healthkit": true } },
     };
     const out = plugin(baseConfig, { enableExtension: false }) as ExpoConfig & {
       mods?: { ios?: Record<string, unknown> };
@@ -214,9 +214,9 @@ describe("withRoomNotificationIcons config plugin", () => {
 
   it("attaches Info.plist, communication entitlement, dangerous file mod, and xcodeproj mod when enabled", () => {
     const baseConfig: ExpoConfig = {
-      name: "Emberhut",
-      slug: "emberhut",
-      ios: { bundleIdentifier: "com.emberhut.mobile" },
+      name: "OpenSecond",
+      slug: "opensecond",
+      ios: { bundleIdentifier: "ai.opensecond.mobile" },
     };
     const out = plugin(baseConfig, { enableExtension: true }) as ExpoConfig & {
       mods?: { ios?: Record<string, unknown> };
@@ -240,7 +240,7 @@ describe("withRoomNotificationIcons config plugin", () => {
   });
 
   it("writes NotificationService Swift source, Info.plist, and entitlements and wires the Xcode target idempotently", () => {
-    const dir = mkdtempSync(join(tmpdir(), "emberhut-nse-"));
+    const dir = mkdtempSync(join(tmpdir(), "opensecond-nse-"));
     try {
       plugin.writeExtensionFiles(dir);
       const swiftDst = join(dir, "NotificationService", "NotificationService.swift");
@@ -272,7 +272,7 @@ describe("withRoomNotificationIcons config plugin", () => {
       proj.parseSync();
 
       plugin.applyXcodeProject(proj, {
-        appBundleId: "com.emberhut.mobile",
+        appBundleId: "ai.opensecond.mobile",
         marketingVersion: "0.1.0",
         buildNumber: "10010",
         appleTeamId: "ABCDE12345",
@@ -280,7 +280,7 @@ describe("withRoomNotificationIcons config plugin", () => {
       const firstWrite = proj.writeSync();
 
       expect(plugin.findTargetUuid(proj, "NotificationService")).not.toBeNull();
-      expect(firstWrite).toContain("com.emberhut.mobile.NotificationService");
+      expect(firstWrite).toContain("ai.opensecond.mobile.NotificationService");
       expect(firstWrite).toContain("NotificationService/Info.plist");
       expect(firstWrite).toContain("NotificationService/NotificationService.entitlements");
       expect(firstWrite).toContain("NotificationService.swift");
@@ -289,7 +289,7 @@ describe("withRoomNotificationIcons config plugin", () => {
       expect(firstWrite).toContain("ABCDE12345");
 
       plugin.applyXcodeProject(proj, {
-        appBundleId: "com.emberhut.mobile",
+        appBundleId: "ai.opensecond.mobile",
         marketingVersion: "0.1.0",
         buildNumber: "10010",
         appleTeamId: "ABCDE12345",

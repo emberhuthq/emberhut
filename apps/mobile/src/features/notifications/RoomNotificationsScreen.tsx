@@ -5,7 +5,7 @@ import type { KnownNotificationMode, KnownNotificationPreview, KnownNotification
 import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
 import { useRoomNotificationsStore } from "@/state/hooks";
-import { useEmberhutState, usePatchRoomNotifications, useRoomNotifications } from "@/state/queries";
+import { useOpenSecondState, usePatchRoomNotifications, useRoomNotifications } from "@/state/queries";
 import { selectRoomNotificationPrefs } from "@/state/roomNotifications";
 import { minTap, useTheme } from "@/theme";
 import { Button, Icon, Loading, PickChip, Screen, Section, Segmented, Text, TextField, usePullRefresh } from "@/ui";
@@ -150,7 +150,7 @@ export function RoomNotificationsScreen({ route, navigation }: RootScreenProps<"
   const { room, roomName: paramRoomName } = route.params;
   const { colors, radius, spacing, scheme } = useTheme();
 
-  const stateQuery = useEmberhutState(room);
+  const stateQuery = useOpenSecondState(room);
   const prefsQuery = useRoomNotifications(room);
   const patchMutation = usePatchRoomNotifications(room);
   const storePrefs = useRoomNotificationsStore((s) => selectRoomNotificationPrefs(s, room));

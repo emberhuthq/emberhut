@@ -15,7 +15,7 @@ import { prefsStore, themeStore } from "@/services";
 import { offlineReason } from "@/state/connection";
 import { useConnection, usePrefs, useThemeStore } from "@/state/hooks";
 import type { AgentsPlace } from "@/state/prefs";
-import { useEmberhutState } from "@/state/queries";
+import { useOpenSecondState } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { currentTheme } from "@/state/theme";
 import { fontFamilyFor, minTap, resolveThemeOptions, useTheme } from "@/theme";
@@ -38,7 +38,7 @@ const agentsPlaces: readonly { value: AgentsPlace; label: string }[] = [
 ];
 
 /**
- * Appearance Studio, kept on the server so every Emberhut app signed in to it shares one look:
+ * Appearance Studio, kept on the server so every OpenSecond app signed in to it shares one look:
  * appearance mode, miniature theme preset cards (Modern & Classic), density, corner style,
  * typography, contrast, chat layout, custom accent, and ember tint.
  */
@@ -65,10 +65,10 @@ export function Appearance() {
   const syncFooter = error
     ? `Not changed: ${error}`
     : held
-      ? "Changed on this phone; syncs to Emberhut when reachable."
+      ? "Changed on this phone; syncs to OpenSecond when reachable."
       : saving
         ? "Syncing appearance across devices…"
-        : "Synced across every Emberhut device signed in to this server.";
+        : "Synced across every OpenSecond device signed in to this server.";
 
   return (
     <View style={{ gap: spacing.lg }}>
@@ -398,7 +398,7 @@ export function RoomsList() {
   const { spacing } = useTheme();
   const showAgents = usePrefs((s) => s.showAgents);
   const agentsPlace = usePrefs((s) => s.agentsPlace);
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const agents = useMemo(
     () => splitAgentRooms(state.data?.rooms ?? [], state.data?.agents).agents,
@@ -508,7 +508,7 @@ function CustomAccent({ page }: { page: ThemePage }) {
   };
 
   const note = offline
-    ? "A custom colour needs Emberhut's server, which can't be reached now."
+    ? "A custom colour needs OpenSecond's server, which can't be reached now."
     : typed !== "" && hex === null
       ? "A hex colour like #3366FF or #36F."
       : preview.error

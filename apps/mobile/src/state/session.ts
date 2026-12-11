@@ -1,4 +1,4 @@
-import { parseRelayUrl } from "@emberhut/connect";
+import { parseRelayUrl } from "@opensecond/connect";
 import { createStore } from "zustand/vanilla";
 import {
   checkServerAddress,
@@ -8,7 +8,7 @@ import {
   type Reach,
   type ServerAddress,
   type Slot,
-  type EmberhutApi,
+  type OpenSecondApi,
 } from "@/api";
 import type { PairingLink } from "@/connect/pairingLink";
 
@@ -101,7 +101,7 @@ export interface SealedPairDepsOptions {
 
 export interface SessionDeps {
   auth: AuthSession;
-  api: EmberhutApi;
+  api: OpenSecondApi;
   /** Where the server is: auth and api send to it. */
   address: ServerAddress;
   device: { name: string; model: string };
@@ -323,7 +323,7 @@ export function createSessionStore({
     },
 
     async signOut() {
-      // Signed out of Emberhut: of the fallback server too, so no session is left on this phone.
+      // Signed out of OpenSecond: of the fallback server too, so no session is left on this phone.
       await get().removeFallback();
       const id = auth.device;
       if (id !== null) await revokeOn("server", id).catch(() => undefined);

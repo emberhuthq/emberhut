@@ -1,12 +1,12 @@
 # Research
 
-Dated write-ups from the Emberhut project, published at [emberhut.com/research](https://emberhut.com/research/).
+Dated write-ups from the OpenSecond project, published at [opensecond.ai/research](https://opensecond.ai/research/).
 Each piece is a folder here:
 
 ```
 research/
   about.md                  the "About this research" page
-  how-to-write.md           how to write a piece: emberhut.com/research/how-to-write/
+  how-to-write.md           how to write a piece: opensecond.ai/research/how-to-write/
   2026-11-template/         a template that shows every part of a piece
     index.md                the text, with its front matter (title, date, authors, abstract, method)
     references.bib          the references it cites

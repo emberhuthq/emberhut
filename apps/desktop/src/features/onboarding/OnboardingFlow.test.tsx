@@ -17,7 +17,7 @@ function selectProviderOption(label: string) {
 
 afterEach(() => {
   cleanup();
-  delete window.emberhut;
+  delete window.opensecond;
   vi.unstubAllGlobals();
 });
 
@@ -26,9 +26,9 @@ const NOOP_HUT = {
   running: true,
   url: "http://127.0.0.1:18990",
   port: 18990,
-  binaryPath: "/opt/bin/emberhut-server",
-  dataDir: "~/.local/share/emberhut/hut",
-  logPath: "~/.local/state/emberhut/hut.log",
+  binaryPath: "/opt/bin/opensecond-server",
+  dataDir: "~/.local/share/opensecond/hut",
+  logPath: "~/.local/state/opensecond/hut.log",
   keep: { whenClosed: false, atLogin: false },
   error: null,
 };
@@ -56,7 +56,7 @@ function makeFetchForStatus(options: {
       return new Response(
         JSON.stringify({
           room: 1,
-          rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+          rooms: [{ id: 1, name: "OpenSecond", active: true, unread: 0, needs: 0, busy: false }],
           on: true,
           busy: false,
           chat: [],
@@ -248,7 +248,7 @@ describe("OnboardingFlow zero-ceremony auto-setup, Ember Lite, Claude CLI & Sett
     };
 
     const bridge = getDesktopBridge();
-    window.emberhut = {
+    window.opensecond = {
       ...bridge,
       platform: {
         getInfo: async () => ({
@@ -347,7 +347,7 @@ describe("OnboardingFlow zero-ceremony auto-setup, Ember Lite, Claude CLI & Sett
       method: "terminal",
       detail: "Opened Terminal.",
     });
-    window.emberhut = {
+    window.opensecond = {
       ...getDesktopBridge(),
       claude: {
         getStatus: vi.fn(),
@@ -398,7 +398,7 @@ describe("OnboardingFlow zero-ceremony auto-setup, Ember Lite, Claude CLI & Sett
     });
     const openExternalMock = vi.fn().mockResolvedValue(true);
     const bridge = getDesktopBridge();
-    window.emberhut = {
+    window.opensecond = {
       ...bridge,
       shell: {
         ...bridge.shell,

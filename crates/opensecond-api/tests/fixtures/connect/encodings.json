@@ -1,0 +1,152 @@
+{
+  "description": "Binary values in JSON (nonces, keys, signatures) are base64url without padding (RFC 4648, section 5); a decoder refuses padding, other alphabets and non-zero trailing bits. Machine ids are 32 characters of lowercase base32. Times are whole milliseconds from 0 to 2^53 - 1. Errors: length, symbol, trailingBits; for public keys also notAPoint, weak, notTorsionFree; for times outOfRange.",
+  "nonces": {
+    "valid": [
+      {
+        "hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "text": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      {
+        "hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "text": "__________________________________________8"
+      },
+      {
+        "hex": "8d523b7c024a2493466121582d05dd2c3a618ff3843e1647d38b043e2660efcf",
+        "text": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788"
+      }
+    ],
+    "invalid": [
+      {
+        "text": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788=",
+        "error": "length",
+        "why": "padding"
+      },
+      {
+        "text": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg78",
+        "error": "length",
+        "why": "42 characters"
+      },
+      {
+        "text": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg78B",
+        "error": "trailingBits",
+        "why": "a set bit past the 256th"
+      },
+      {
+        "text": "+VI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "error": "symbol",
+        "why": "the standard alphabet's +"
+      },
+      {
+        "text": "/VI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "error": "symbol",
+        "why": "the standard alphabet's /"
+      },
+      {
+        "text": " VI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "error": "symbol",
+        "why": "whitespace"
+      }
+    ]
+  },
+  "machineIds": {
+    "valid": [
+      "j7pbgkh77mg2q2rmbzr3ngx4ciebywx5",
+      "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "yvifkuknmp2dl3qhzv3etu7dcwbkjyma",
+      "mkpdwwdmks5xyenwvwlhouv4xfryxopv"
+    ],
+    "invalid": [
+      {
+        "text": "7AP25VY2KZSC4MT4WBB7TQ6KDENKY67O",
+        "error": "symbol",
+        "why": "upper case"
+      },
+      {
+        "text": "7ap25vy2kzsc4mt4wbb7tq6kdenky67",
+        "error": "length",
+        "why": "31 characters"
+      },
+      {
+        "text": "7ap25vy2kzsc4mt4wbb7tq6kdenky67oa",
+        "error": "length",
+        "why": "33 characters"
+      },
+      {
+        "text": "7ap25vy2kzsc4mt4wbb7tq6kdenky671",
+        "error": "symbol",
+        "why": "1 is not in the alphabet"
+      },
+      {
+        "text": "7ap25vy2kzsc4mt4wbb7tq6kdenky67=",
+        "error": "symbol",
+        "why": "padding"
+      }
+    ]
+  },
+  "publicKeys": {
+    "invalid": [
+      {
+        "text": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "error": "weak",
+        "why": "the identity point has small order"
+      },
+      {
+        "text": "xxdqcD1N2E-6PAt2DRBnDyogU_osOczGTsf9d5KsA3o",
+        "error": "weak",
+        "why": "a point of order 8"
+      },
+      {
+        "text": "2pdFmkHXpMo6rNEoQiN1eAhk2nWJFDcn9VC8L3EYzAk",
+        "error": "notTorsionFree",
+        "why": "the machine's key plus a point of order 8"
+      },
+      {
+        "text": "7v_______________________________________38",
+        "error": "notAPoint",
+        "why": "y = p + 1, a non-canonical encoding"
+      },
+      {
+        "text": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA=",
+        "error": "length",
+        "why": "padding"
+      }
+    ]
+  },
+  "signatures": {
+    "valid": [
+      {
+        "hex": "fbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfb",
+        "text": "-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-w"
+      }
+    ],
+    "invalid": [
+      {
+        "text": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "error": "length",
+        "why": "85 characters"
+      },
+      {
+        "text": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB",
+        "error": "trailingBits",
+        "why": "a set bit past the 512th"
+      }
+    ]
+  },
+  "times": {
+    "valid": [
+      0,
+      1795561073000,
+      9007199254740991
+    ],
+    "invalid": [
+      {
+        "millis": 9007199254740992,
+        "error": "outOfRange"
+      },
+      {
+        "millis": 18446744073709551615,
+        "error": "outOfRange"
+      }
+    ]
+  }
+}

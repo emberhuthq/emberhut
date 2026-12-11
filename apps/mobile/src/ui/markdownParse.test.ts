@@ -106,9 +106,9 @@ describe("parseInline", () => {
       { text: "https://github.com/x/pull/391", link: "https://github.com/x/pull/391" },
       { text: "." },
     ]);
-    expect(parseInline("(https://en.wikipedia.org/wiki/Emberhut_(name))")).toEqual([
+    expect(parseInline("(https://en.wikipedia.org/wiki/OpenSecond_(name))")).toEqual([
       { text: "(" },
-      { text: "https://en.wikipedia.org/wiki/Emberhut_(name)", link: "https://en.wikipedia.org/wiki/Emberhut_(name)" },
+      { text: "https://en.wikipedia.org/wiki/OpenSecond_(name)", link: "https://en.wikipedia.org/wiki/OpenSecond_(name)" },
       { text: ")" },
     ]);
   });
@@ -116,12 +116,12 @@ describe("parseInline", () => {
   it("links task numbers only when asked, and never inside code, links or paths", () => {
     expect(parseInline(`Done on ${taskKey(3744)}.`, { taskRefs: true })).toEqual([
       { text: "Done on " },
-      { text: taskKey(3744), link: "emberhut://task/3744" },
+      { text: taskKey(3744), link: "opensecond://task/3744" },
       { text: "." },
     ]);
     expect(parseInline(taskKey(12), {})).toEqual([{ text: taskKey(12) }]);
     const kept = parseInline(`\`${taskKey(1)}\` feat/${taskKey(2)} [${taskKey(3)}](https://x.y) ${taskKey(4)}x`, { taskRefs: true });
-    expect(kept.filter((s) => s.link?.startsWith("emberhut://"))).toEqual([]);
+    expect(kept.filter((s) => s.link?.startsWith("opensecond://"))).toEqual([]);
   });
 
   it("links the server's keys and older keys whatever this build's own prefix", () => {
@@ -129,11 +129,11 @@ describe("parseInline", () => {
     const older = `${"OT-"}12`;
     expect(parseInline(`Started a check (${contract}). Then ${older}, and **${contract}**.`, { taskRefs: true })).toEqual([
       { text: "Started a check (" },
-      { text: contract, link: "emberhut://task/42" },
+      { text: contract, link: "opensecond://task/42" },
       { text: "). Then " },
-      { text: older, link: "emberhut://task/12" },
+      { text: older, link: "opensecond://task/12" },
       { text: ", and " },
-      { text: contract, bold: true, link: "emberhut://task/42" },
+      { text: contract, bold: true, link: "opensecond://task/42" },
       { text: "." },
     ]);
   });

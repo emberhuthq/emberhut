@@ -77,7 +77,7 @@ describe("checkMobileEnvironmentSetup", () => {
     expect(decision.allowed).toBe(false);
     if (!decision.allowed) {
       expect(decision.reason).toBe("accountDisabled");
-      expect(decision.message).toContain("no emberhut.com account enabled");
+      expect(decision.message).toContain("no opensecond.ai account enabled");
     }
   });
 });
@@ -147,7 +147,7 @@ describe("checkMobileLiteStart", () => {
     expect(decision.allowed).toBe(false);
     if (!decision.allowed) {
       expect(decision.reason).toBe("accountDisabled");
-      expect(decision.message).toContain("emberhut.com account");
+      expect(decision.message).toContain("opensecond.ai account");
     }
   });
 });

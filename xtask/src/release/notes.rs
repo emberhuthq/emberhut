@@ -117,16 +117,16 @@ mod tests {
         \n\
         ## What's Changed\n\
         ### Features\n\
-        * desktop: rooms open faster by @someone in https://github.com/emberhuthq/emberhut/pull/12\n\
-        * server: a title that names by @mention by @other in https://github.com/emberhuthq/emberhut/pull/15\n\
+        * desktop: rooms open faster by @someone in https://github.com/opensecond/opensecond/pull/12\n\
+        * server: a title that names by @mention by @other in https://github.com/opensecond/opensecond/pull/15\n\
         ### Fixes\n\
-        * ci: the cache key includes the lock file by @someone in https://github.com/emberhuthq/emberhut/pull/9\n\
+        * ci: the cache key includes the lock file by @someone in https://github.com/opensecond/opensecond/pull/9\n\
         * not a pull request line\n\
         \n\
         ## New Contributors\n\
-        * @other made their first contribution in https://github.com/emberhuthq/emberhut/pull/15\n\
+        * @other made their first contribution in https://github.com/opensecond/opensecond/pull/15\n\
         \n\
-        **Full Changelog**: https://github.com/emberhuthq/emberhut/compare/v0.1.0-alpha.1...v0.1.0-alpha.2\n";
+        **Full Changelog**: https://github.com/opensecond/opensecond/compare/v0.1.0-alpha.1...v0.1.0-alpha.2\n";
 
     #[test]
     fn each_pull_request_becomes_a_plain_line() {
@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn hand_written_notes_become_plain_lines() {
         let markdown = "<!-- shown above the generated list -->\n\
-            # Emberhut 0.1.0 alpha 1\n\
+            # OpenSecond 0.1.0 alpha 1\n\
             \n\
             \n\
             ## What's in it\n\
@@ -150,7 +150,7 @@ mod tests {
             \n";
         assert_eq!(
             plain_notes(markdown),
-            "Emberhut 0.1.0 alpha 1\n\
+            "OpenSecond 0.1.0 alpha 1\n\
              \n\
              What's in it\n\
              - The desktop app for macOS and Windows, see the guide.\n\

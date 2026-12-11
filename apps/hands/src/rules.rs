@@ -2,21 +2,21 @@
 //! never uses, the one it only looks at, Chrome and the browsers built on Chromium, and never a
 //! password.
 
-use emberhut_core::browser::{is_secret_label, mac_app_is_chromium};
+use opensecond_core::browser::{is_secret_label, mac_app_is_chromium};
 
 use crate::fail::Fail;
 
 /// The helper's own bundle id.
-pub const OWN_BUNDLE: &str = "com.emberhut.hands";
+pub const OWN_BUNDLE: &str = "ai.opensecond.hands";
 
 /// The role (or subrole) of a password field.
 pub const SECURE_ROLE: &str = "AXSecureTextField";
 
-/// Emberhut's own desktop app: where the owner answers the assistant's Go ahead cards.
-pub const DESKTOP_BUNDLE: &str = "com.emberhut.desktop";
+/// OpenSecond's own desktop app: where the owner answers the assistant's Go ahead cards.
+pub const DESKTOP_BUNDLE: &str = "ai.opensecond.desktop";
 
 /// Apps never used: other terminals, settings, passwords and keys, scripting, system tools that
-/// can undo the rules, screen sharing, the login window, Emberhut's own app (the assistant would
+/// can undo the rules, screen sharing, the login window, OpenSecond's own app (the assistant would
 /// answer its own Go ahead cards there) and this helper itself.
 const NEVER: &[&str] = &[
     "com.googlecode.iterm2",
@@ -103,7 +103,7 @@ pub fn refusal(name: &str, bundle: &str, wanted: Use) -> Option<Fail> {
     }
     if never_used(bundle) {
         return Some(Fail::never(format!(
-            "Emberhut Hands never uses {name} on this Mac."
+            "OpenSecond Hands never uses {name} on this Mac."
         )));
     }
     if wanted == Use::Act && LOOK_ONLY.iter().any(|id| id.eq_ignore_ascii_case(bundle)) {
@@ -150,10 +150,10 @@ mod tests {
         let refused = refusal("Keychain Access", "com.apple.keychainaccess", Use::Look).unwrap();
         assert_eq!(
             refused.text,
-            "Emberhut Hands never uses Keychain Access on this Mac."
+            "OpenSecond Hands never uses Keychain Access on this Mac."
         );
-        assert!(refusal("Emberhut Hands", "com.emberhut.hands", Use::Look).is_some());
-        assert!(refusal("Emberhut", "com.emberhut.desktop", Use::Look).is_some());
+        assert!(refusal("OpenSecond Hands", "ai.opensecond.hands", Use::Look).is_some());
+        assert!(refusal("OpenSecond", "ai.opensecond.desktop", Use::Look).is_some());
         assert!(never_used("org.keepassxc.keepassxc"));
         assert!(never_used("com.github.wez.wezterm"));
         assert!(never_used("com.apple.UserNotificationCenter"));

@@ -9,15 +9,15 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use clap::Parser as _;
-use emberhut_hands::config::{Config, Places};
-use emberhut_hands::extension::ExtensionFolder;
-use emberhut_hands::extension::id::EXTENSION_ID;
-use emberhut_hands::hands::{Clock, Hands, SystemClock};
-use emberhut_hands::http::{AppState, router};
-use emberhut_hands::mac::{self, MacDesktop, ScreenAudio, SessionUploader};
-use emberhut_hands::network::Callers;
-use emberhut_hands::record::{AudioSource, Recorder, Server, Uploader};
-use emberhut_hands::token::Token;
+use opensecond_hands::config::{Config, Places};
+use opensecond_hands::extension::ExtensionFolder;
+use opensecond_hands::extension::id::EXTENSION_ID;
+use opensecond_hands::hands::{Clock, Hands, SystemClock};
+use opensecond_hands::http::{AppState, router};
+use opensecond_hands::mac::{self, MacDesktop, ScreenAudio, SessionUploader};
+use opensecond_hands::network::Callers;
+use opensecond_hands::record::{AudioSource, Recorder, Server, Uploader};
+use opensecond_hands::token::Token;
 use tracing_subscriber::EnvFilter;
 
 /// How often the screen session is checked for its time and the owner's touch.
@@ -102,7 +102,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     );
     let addresses = config.addresses();
     std::thread::Builder::new()
-        .name("emberhut-hands-server".to_owned())
+        .name("opensecond-hands-server".to_owned())
         .spawn(move || {
             if let Err(error) = serve(state, &hands, &addresses) {
                 tracing::error!(error = format!("{error:#}"), "the helper stopped serving");

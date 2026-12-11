@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { taskKey, type EmberhutState } from "@/api";
+import { taskKey, type OpenSecondState } from "@/api";
 import { CARD_MAX_CHARS, cardCharCount, linkKindLabel, linkTargets, validateCardSummary } from "./nodeDetails";
 
 describe("nodeDetails helpers", () => {
@@ -34,7 +34,7 @@ describe("nodeDetails helpers", () => {
         { room: 42, task: 12, key: key12, title: "Refactor storage", status: "working", replies: 1 },
         { room: 2, task: 9, key: taskKey(9), title: "Self thread", status: "todo", replies: 0 },
       ],
-    } as unknown as EmberhutState;
+    } as unknown as OpenSecondState;
 
     expect(linkTargets(state, 2)).toEqual([
       { id: 1, name: "Main" },

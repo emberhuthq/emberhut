@@ -1,6 +1,6 @@
 import type { ThemePage, ThemePreset, ThemeTokens } from "./types.ts";
 
-/** Monochrome light tokens (the shared Light theme) matching `emberhut-core` theme resolution. */
+/** Monochrome light tokens (the shared Light theme) matching `opensecond-core` theme resolution. */
 export const monochromeLight: ThemeTokens = {
   accent: "#0A0A0A",
   accentSoft: "#E2E2E2",
@@ -18,7 +18,7 @@ export const monochromeLight: ThemeTokens = {
   info: "#1655A2",
 };
 
-/** Monochrome dark tokens (the default Dark theme) matching `emberhut-core` theme resolution. */
+/** Monochrome dark tokens (the default Dark theme) matching `opensecond-core` theme resolution. */
 export const monochromeDark: ThemeTokens = {
   accent: "#D6D2C7",
   accentSoft: "#4E4D49",
@@ -36,7 +36,7 @@ export const monochromeDark: ThemeTokens = {
   info: "#69A6E8",
 };
 
-/** Pure Black dark tokens matching `emberhut-core` theme resolution. */
+/** Pure Black dark tokens matching `opensecond-core` theme resolution. */
 export const pureBlackDark: ThemeTokens = {
   accent: "#F5F5F5",
   accentSoft: "#484848",
@@ -72,7 +72,7 @@ export const liquidGlassDark: ThemeTokens = {
   info: "#69A6E8",
 };
 
-/** Linear light tokens matching `emberhut-core` theme resolution. */
+/** Linear light tokens matching `opensecond-core` theme resolution. */
 export const linearLight: ThemeTokens = {
   accent: "#4F46E5",
   accentSoft: "#EAE9FC",
@@ -90,7 +90,7 @@ export const linearLight: ThemeTokens = {
   info: "#1D4ED8",
 };
 
-/** Linear dark tokens matching `emberhut-core` theme resolution. */
+/** Linear dark tokens matching `opensecond-core` theme resolution. */
 export const linearDark: ThemeTokens = {
   accent: "#818CF8",
   accentSoft: "#2A2D47",
@@ -108,7 +108,7 @@ export const linearDark: ThemeTokens = {
   info: "#60A5FA",
 };
 
-/** Paper light tokens matching `emberhut-core` theme resolution. */
+/** Paper light tokens matching `opensecond-core` theme resolution. */
 export const paperLight: ThemeTokens = {
   accent: "#B83D0C",
   accentSoft: "#F6E6DD",
@@ -126,7 +126,7 @@ export const paperLight: ThemeTokens = {
   info: "#2B5F8E",
 };
 
-/** Paper dark tokens matching `emberhut-core` theme resolution. */
+/** Paper dark tokens matching `opensecond-core` theme resolution. */
 export const paperDark: ThemeTokens = {
   accent: "#FF9A5A",
   accentSoft: "#523725",
@@ -187,7 +187,7 @@ function classicPreset(
   };
 }
 
-/** Graphite & blue preset matching `emberhut-core` theme resolution. */
+/** Graphite & blue preset matching `opensecond-core` theme resolution. */
 export const bluePreset: ThemePreset = classicPreset(
   "blue",
   "Blue",

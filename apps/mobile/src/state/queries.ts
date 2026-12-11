@@ -33,7 +33,7 @@ import {
   type RoomNotificationPage,
   type RoomNotificationPatch,
   type RoomTargetChange,
-  type EmberhutState,
+  type OpenSecondState,
   type NewTaskView,
   type SettingsChange,
   type TaskQueryRequest,
@@ -74,17 +74,17 @@ const retryMs = 1_000;
  * A room's state, polled every 3 s while the app is in front; its chat joins the room's held chat. Without a room, the
  * room on screen, followed as it changes: every page and the tab badge then read the one same state.
  */
-export function useEmberhutState(asked?: number) {
+export function useOpenSecondState(asked?: number) {
   const onScreen = usePrefs((s) => s.room);
   const room = asked ?? onScreen;
   // Nothing to ask before secure storage is read, or before there is a server at all.
   const ready = useSession((s) => s.status !== "starting" && s.serverUrl !== null);
-  return useQuery<EmberhutState>({
+  return useQuery<OpenSecondState>({
     queryKey: queryKeys.state(room),
     enabled: ready,
     retry: false,
     refetchInterval: (query) => (query.state.status === "error" ? retryMs : pollMs),
-    queryFn: async ({ signal }): Promise<EmberhutState> => {
+    queryFn: async ({ signal }): Promise<OpenSecondState> => {
       try {
         const raw = await api.state.get({ room, looking: AppState.currentState === "active", signal });
         const state = reconcilePolledState(liveStore.getState(), room, raw);
@@ -97,7 +97,9 @@ export function useEmberhutState(asked?: number) {
         return state;
       } catch (cause) {
         if (!signal.aborted)
-          connectionStore.getState().noteFailure(cause instanceof ApiError && !cause.unreachable ? cause.message : "Can't reach Emberhut");
+          connectionStore
+            .getState()
+            .noteFailure(cause instanceof ApiError && !cause.unreachable ? cause.message : "Can't reach OpenSecond");
         throw cause;
       }
     },
@@ -739,9 +741,9 @@ export function usePatchRoomNotifications(room: number) {
     onSuccess: (page) => {
       roomNotificationsStore.getState().applyUpdate(page);
       client.setQueryData(queryKeys.roomNotifications(room), page);
-      client.setQueriesData<EmberhutState>({ queryKey: queryKeys.allStates }, (prev) => applyRoomNotificationsToState(prev, page));
+      client.setQueriesData<OpenSecondState>({ queryKey: queryKeys.allStates }, (prev) => applyRoomNotificationsToState(prev, page));
       const roomRow = client
-        .getQueriesData<EmberhutState>({ queryKey: queryKeys.allStates })
+        .getQueriesData<OpenSecondState>({ queryKey: queryKeys.allStates })
         .flatMap(([, s]) => s?.rooms ?? [])
         .find((r) => r.id === page.room);
       inBackground(
@@ -805,20 +807,20 @@ export function useMessagePin(room: number) {
   const applyAuthoritative = (reply: PinMessageReply) => {
     const ids = new Set(reply.pinned.map((entry) => entry.id));
     chatStore.getState().syncPinned(reply.room, ids);
-    client.setQueryData<EmberhutState>(queryKeys.state(reply.room), (old) => (old ? { ...old, pinned: reply.pinned } : old));
+    client.setQueryData<OpenSecondState>(queryKeys.state(reply.room), (old) => (old ? { ...old, pinned: reply.pinned } : old));
   };
 
   const pin = useMutation({
     mutationFn: (message: ChatMsg) => api.chat.pinMessage(message.id),
     onMutate: async (message) => {
       if (message.event) {
-        return { prevState: undefined as EmberhutState | undefined, prevPinned: Boolean(message.pinned) };
+        return { prevState: undefined as OpenSecondState | undefined, prevPinned: Boolean(message.pinned) };
       }
       await client.cancelQueries({ queryKey: queryKeys.state(room) });
-      const prevState = client.getQueryData<EmberhutState>(queryKeys.state(room));
+      const prevState = client.getQueryData<OpenSecondState>(queryKeys.state(room));
       const prevPinned = Boolean(message.pinned);
       chatStore.getState().setPinned(room, message.id, true);
-      client.setQueryData<EmberhutState>(queryKeys.state(room), (old) => {
+      client.setQueryData<OpenSecondState>(queryKeys.state(room), (old) => {
         if (!old) return old;
         const existing = old.pinned ?? [];
         if (existing.some((entry) => entry.id === message.id)) return old;
@@ -841,11 +843,11 @@ export function useMessagePin(room: number) {
     mutationFn: (messageId: number) => api.chat.unpinMessage(messageId),
     onMutate: async (messageId) => {
       await client.cancelQueries({ queryKey: queryKeys.state(room) });
-      const prevState = client.getQueryData<EmberhutState>(queryKeys.state(room));
+      const prevState = client.getQueryData<OpenSecondState>(queryKeys.state(room));
       const prevHeld = chatStore.getState().chats[room]?.find((m) => m.id === messageId);
       const prevPinned = Boolean(prevHeld?.pinned ?? prevState?.pinned?.some((entry) => entry.id === messageId));
       chatStore.getState().setPinned(room, messageId, false);
-      client.setQueryData<EmberhutState>(queryKeys.state(room), (old) => {
+      client.setQueryData<OpenSecondState>(queryKeys.state(room), (old) => {
         if (!old) return old;
         const existing = old.pinned ?? [];
         return { ...old, pinned: existing.filter((entry) => entry.id !== messageId) };
@@ -1072,8 +1074,8 @@ export function useApplySettings() {
     onMutate: async (change) => {
       if (change.showContextIndicator === undefined) return undefined;
       await client.cancelQueries({ queryKey: queryKeys.allStates });
-      const previousStates = client.getQueriesData<EmberhutState>({ queryKey: queryKeys.allStates });
-      client.setQueriesData<EmberhutState>({ queryKey: queryKeys.allStates }, (prev) =>
+      const previousStates = client.getQueriesData<OpenSecondState>({ queryKey: queryKeys.allStates });
+      client.setQueriesData<OpenSecondState>({ queryKey: queryKeys.allStates }, (prev) =>
         prev ? { ...prev, showContextIndicator: change.showContextIndicator } : prev,
       );
       return { previousStates };
@@ -1134,11 +1136,11 @@ export function useRenameEmber() {
       return renameEmber(typed, {
         current: () =>
           client
-            .getQueriesData<EmberhutState>({ queryKey: queryKeys.allStates })
+            .getQueriesData<OpenSecondState>({ queryKey: queryKeys.allStates })
             .map(([, state]) => state?.emberName)
             .find((name) => name !== undefined && name !== null) ?? undefined,
         show: (name) =>
-          client.setQueriesData<EmberhutState>({ queryKey: queryKeys.allStates }, (state) => state && { ...state, emberName: name }),
+          client.setQueriesData<OpenSecondState>({ queryKey: queryKeys.allStates }, (state) => state && { ...state, emberName: name }),
         send: (name) => api.ember.rename(name),
       });
     },
@@ -1159,11 +1161,11 @@ export function useRoomLive(room: number) {
     if (!ready) return;
     const controller = new AbortController();
     const clearCachedLive = () => {
-      client.setQueryData<EmberhutState>(queryKeys.state(room), (prev) => clearPolledRoomLive(room, prev));
+      client.setQueryData<OpenSecondState>(queryKeys.state(room), (prev) => clearPolledRoomLive(room, prev));
     };
     const updateCachedContext = (targetRoom: number, nextContext: RoomContextUsage | null) => {
-      client.setQueryData<EmberhutState>(queryKeys.state(targetRoom), (prev) => (prev ? { ...prev, roomContext: nextContext } : prev));
-      client.setQueriesData<EmberhutState>({ queryKey: queryKeys.allStates }, (prev) =>
+      client.setQueryData<OpenSecondState>(queryKeys.state(targetRoom), (prev) => (prev ? { ...prev, roomContext: nextContext } : prev));
+      client.setQueriesData<OpenSecondState>({ queryKey: queryKeys.allStates }, (prev) =>
         prev && (prev.room === targetRoom || (prev.room == null && targetRoom === room)) ? { ...prev, roomContext: nextContext } : prev,
       );
     };
@@ -1237,7 +1239,7 @@ export function useRoomLive(room: number) {
               case "queue": {
                 // The tray follows the server's queue as it changes: queued, edited, cancelled, started.
                 const queued = event.payload.queued;
-                client.setQueryData<EmberhutState>(queryKeys.state(room), (prev) => (prev ? { ...prev, queued } : prev));
+                client.setQueryData<OpenSecondState>(queryKeys.state(room), (prev) => (prev ? { ...prev, queued } : prev));
                 break;
               }
               case "turn_end":
@@ -1260,9 +1262,9 @@ export function useRoomLive(room: number) {
               effectiveMode: event.effectiveMode,
               updatedAt: event.updatedAt,
             });
-            client.setQueriesData<EmberhutState>({ queryKey: queryKeys.allStates }, (prev) => applyRoomNotificationsToState(prev, event));
+            client.setQueriesData<OpenSecondState>({ queryKey: queryKeys.allStates }, (prev) => applyRoomNotificationsToState(prev, event));
             const roomRow = client
-              .getQueriesData<EmberhutState>({ queryKey: queryKeys.allStates })
+              .getQueriesData<OpenSecondState>({ queryKey: queryKeys.allStates })
               .flatMap(([, s]) => s?.rooms ?? [])
               .find((r) => r.id === event.room);
             inBackground(

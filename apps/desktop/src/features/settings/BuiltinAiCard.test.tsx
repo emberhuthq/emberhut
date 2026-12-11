@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { BuiltinAiMode, BuiltinAiView } from "@/api/types.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
@@ -10,7 +10,7 @@ function view(mode: BuiltinAiMode = "ember_lite", extra: Partial<BuiltinAiView> 
   return {
     mode,
     inEffect: mode,
-    liteUrl: "https://lite.emberhut.com/v1/chat/completions",
+    liteUrl: "https://lite.opensecond.ai/v1/chat/completions",
     signedIn: true,
     localReady: true,
     customUrl: null,
@@ -21,9 +21,9 @@ function view(mode: BuiltinAiMode = "ember_lite", extra: Partial<BuiltinAiView> 
   };
 }
 
-function renderWith(client: Partial<EmberhutApiClient> | null, connectionMode: "live" | "preview" = "live") {
+function renderWith(client: Partial<OpenSecondApiClient> | null, connectionMode: "live" | "preview" = "live") {
   const store = createWorkspaceStore({ demoMode: null });
-  store.setState({ connectionMode, getClient: () => client as unknown as EmberhutApiClient });
+  store.setState({ connectionMode, getClient: () => client as unknown as OpenSecondApiClient });
   render(
     <WorkspaceStoreProvider value={store}>
       <BuiltinAiCard />
@@ -42,7 +42,7 @@ describe("BuiltinAiCard", () => {
     const off = await screen.findByRole("radio", { name: /Manual only \(Off\)/ });
     const card = screen.getByTestId("settings-builtin-ai-card");
     expect(card).toHaveTextContent("Built-in AI & Privacy");
-    expect(card).toHaveTextContent("Choose how Emberhut's built-in services (Focus, Memory, Guided Setup) run.");
+    expect(card).toHaveTextContent("Choose how OpenSecond's built-in services (Focus, Memory, Guided Setup) run.");
     expect(screen.getByRole("radio", { name: /Ember Lite.*Default/ })).toHaveAttribute("aria-checked", "true");
     expect(card).toHaveTextContent("Any OpenAI-compatible address, with a model and an optional key.");
     expect(card.textContent?.toLowerCase()).not.toContain("hut ");
@@ -124,7 +124,7 @@ describe("BuiltinAiCard", () => {
   });
 
   it("answers from preview data without a server and glows when revealed", async () => {
-    sessionStorage.setItem("emberhut:reveal", "builtin-ai");
+    sessionStorage.setItem("opensecond:reveal", "builtin-ai");
     renderWith(null, "preview");
     await screen.findByRole("radiogroup");
     expect(screen.getByTestId("settings-builtin-ai-card").className).toContain("ring-2");

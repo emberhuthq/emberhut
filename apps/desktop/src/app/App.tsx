@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
-import { EmberhutApiClient } from "@/api/client.ts";
+import { OpenSecondApiClient } from "@/api/client.ts";
 import { ThemeProvider, ToastProvider, useTheme, type Appearance, type ColorScheme } from "@/design-system/index.ts";
 import { AppLockOverlay } from "@/features/lock/LockScreen.tsx";
 import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
@@ -58,7 +58,7 @@ function readStartupParams(): StartupParams {
   if (rawRoute && rawRoute !== "fileviewer") {
     const host = rawRoute === "room" ? "chat" : rawRoute;
     const suffix = idParam ? `/${encodeURIComponent(idParam)}` : paneParam ? `/${encodeURIComponent(paneParam)}` : "";
-    routeOverride = parseDeepLink(`emberhut://${encodeURIComponent(host)}${suffix}`)?.route;
+    routeOverride = parseDeepLink(`opensecond://${encodeURIComponent(host)}${suffix}`)?.route;
   }
 
   return { view, roomId, appearance, preset, reducedMotion, demoMode, routeOverride, openFileViewer };
@@ -123,7 +123,7 @@ function AppInner({ startup }: { startup: StartupParams }) {
       // Allow Playwright / browser live verification harness to provide session credentials via sessionStorage.
       if (!info.isElectron && typeof window !== "undefined") {
         try {
-          const seeded = window.sessionStorage.getItem("emberhut.e2e.session");
+          const seeded = window.sessionStorage.getItem("opensecond.e2e.session");
           if (seeded) {
             const parsed = JSON.parse(seeded) as SessionTokens;
             if (parsed.serverUrl && parsed.accessToken) {
@@ -165,8 +165,8 @@ function AppInner({ startup }: { startup: StartupParams }) {
       if (hut?.running && hut.url) {
         try {
           const pair = await bridge.hut.pairCode();
-          const tempClient = new EmberhutApiClient({ baseUrl: hut.url });
-          const paired = await tempClient.pair({ code: pair.code, name: "Emberhut Desktop" });
+          const tempClient = new OpenSecondApiClient({ baseUrl: hut.url });
+          const paired = await tempClient.pair({ code: pair.code, name: "OpenSecond Desktop" });
           if (!paired.access) throw new Error("Pairing did not return an access token.");
           const session: SessionTokens = {
             serverUrl: hut.url,
@@ -269,7 +269,7 @@ function AppInner({ startup }: { startup: StartupParams }) {
         case "taskMainAction":
         case "taskNotNow":
         case "taskArchive":
-          window.dispatchEvent(new CustomEvent("emberhut:task-shortcut", { detail: { kind: action.kind } }));
+          window.dispatchEvent(new CustomEvent("opensecond:task-shortcut", { detail: { kind: action.kind } }));
           break;
         default:
           break;
@@ -398,7 +398,7 @@ function AppInner({ startup }: { startup: StartupParams }) {
         return;
       }
 
-      // Room quick-switch: Cmd/Ctrl+0 (Emberhut Main) or Cmd/Ctrl+1..9 (regular rooms, excluding external agents)
+      // Room quick-switch: Cmd/Ctrl+0 (OpenSecond Main) or Cmd/Ctrl+1..9 (regular rooms, excluding external agents)
       if (mod && !e.shiftKey && !e.altKey && /^[0-9]$/.test(e.key)) {
         e.preventDefault();
         const digit = Number.parseInt(e.key, 10);

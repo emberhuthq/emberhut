@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { ProviderInstance, ProviderPatch } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
@@ -14,10 +14,10 @@ afterEach(() => {
   resetProvidersStore();
 });
 
-function renderPane(client?: Partial<EmberhutApiClient>) {
+function renderPane(client?: Partial<OpenSecondApiClient>) {
   const store = createWorkspaceStore({ demoMode: null });
   if (client) {
-    store.setState({ connectionMode: "live", getClient: () => client as unknown as EmberhutApiClient });
+    store.setState({ connectionMode: "live", getClient: () => client as unknown as OpenSecondApiClient });
   } else {
     store.getState().enablePreviewDemo();
   }

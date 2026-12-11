@@ -3,7 +3,7 @@ import { ActivityIndicator, View } from "react-native";
 import { taskKey } from "@/api";
 import type { RootScreenProps } from "@/navigation/types";
 import { useActions } from "@/state/hooks";
-import { useEmberhutState, useMoveSession, useTasks } from "@/state/queries";
+import { useOpenSecondState, useMoveSession, useTasks } from "@/state/queries";
 import { useDebounced } from "@/features/tasks/useDebounced";
 import { useTheme } from "@/theme";
 import { ListRow, Screen, Section, Text, TextField } from "@/ui";
@@ -18,7 +18,7 @@ import { allSessions, shortTitle } from "./sessionList";
 export function MoveToTaskScreen({ route, navigation }: RootScreenProps<"MoveToTask">) {
   const { session: id, title } = route.params;
   const { colors, spacing } = useTheme();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const gone = useActions((s) => s.gone);
   const move = useMoveSession();
   const [query, setQuery] = useState("");

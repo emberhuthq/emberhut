@@ -6,7 +6,7 @@ use crate::bundle_hands::HandsArgs;
 use crate::release::ReleaseArgs;
 use crate::research::ResearchArgs;
 
-/// Repository tasks for emberhut, run with `cargo xtask <task>`.
+/// Repository tasks for OpenSecond, run with `cargo xtask <task>`.
 #[derive(Debug, Parser)]
 #[command(name = "cargo xtask", bin_name = "cargo xtask", version, about, long_about = None)]
 pub(crate) struct Cli {
@@ -18,18 +18,18 @@ pub(crate) struct Cli {
 /// One repository task.
 #[derive(Debug, Subcommand)]
 pub(crate) enum Task {
-    /// Build Emberhut Hands, the Mac helper, and package it as a signed `Emberhut Hands.app`.
+    /// Build OpenSecond Hands, the Mac helper, and package it as a signed `OpenSecond Hands.app`.
     ///
-    /// Builds `emberhut-hands`, assembles `target/bundle/Emberhut Hands.app` (Info.plist, binary),
+    /// Builds `opensecond-hands`, assembles `target/bundle/OpenSecond Hands.app` (Info.plist, binary),
     /// signs it with its entitlements, zips it, and optionally installs it to
-    /// ~/Applications with its launch agent, com.emberhut.hands. Runs on macOS only.
+    /// ~/Applications with its launch agent, ai.opensecond.hands. Runs on macOS only.
     BundleHands(HandsArgs),
 
     /// The steps of a GitHub release: tag numbers, notes, the updater's signed feed, a new
     /// update key, the Mac's part, and synced mobile builds (docs/releasing.md).
     Release(ReleaseArgs),
 
-    /// Research pieces for emberhut.com/research: `research new "<title>"` starts one from the
+    /// Research pieces for opensecond.ai/research: `research new "<title>"` starts one from the
     /// template, filled in and marked as a draft (docs/writing.md).
     Research(ResearchArgs),
 }

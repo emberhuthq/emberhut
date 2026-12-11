@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_EMBERHUT_LITE_URL, EMBER_LITE_MODEL } from "@/config/lite";
+import { DEFAULT_OPENSECOND_LITE_URL, EMBER_LITE_MODEL } from "@/config/lite";
 import { createLiteClient, extractCompletionText, LiteError } from "./client";
 
 describe("Ember Lite client", () => {
   it("sends Bearer JWT, model ember-lite, and recent stateless history", async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const client = createLiteClient({
-      url: DEFAULT_EMBERHUT_LITE_URL,
+      url: DEFAULT_OPENSECOND_LITE_URL,
       getToken: async () => "jwt-token-123",
       fetch: async (url, init) => {
         calls.push({ url, init });
@@ -25,7 +25,7 @@ describe("Ember Lite client", () => {
 
     expect(reply).toBe("Hi from Ember Lite!");
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.url).toBe("https://lite.emberhut.com/v1/chat/completions");
+    expect(calls[0]!.url).toBe("https://lite.opensecond.ai/v1/chat/completions");
     const headers = calls[0]!.init.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer jwt-token-123");
     const sent = JSON.parse(String(calls[0]!.init.body)) as {
@@ -45,7 +45,7 @@ describe("Ember Lite client", () => {
 
   it("rejects with auth error when no Clerk JWT is available", async () => {
     const client = createLiteClient({
-      url: DEFAULT_EMBERHUT_LITE_URL,
+      url: DEFAULT_OPENSECOND_LITE_URL,
       getToken: async () => null,
       fetch: async () => {
         throw new Error("should not call fetch");
@@ -61,7 +61,7 @@ describe("Ember Lite client", () => {
   it("maps 401, 429, 500, empty response, and network failures cleanly", async () => {
     const forResponse = (status: number, body: unknown) =>
       createLiteClient({
-        url: DEFAULT_EMBERHUT_LITE_URL,
+        url: DEFAULT_OPENSECOND_LITE_URL,
         getToken: async () => "jwt",
         fetch: async () =>
           new Response(JSON.stringify(body), {
@@ -89,7 +89,7 @@ describe("Ember Lite client", () => {
     ).rejects.toBeInstanceOf(LiteError);
 
     const offline = createLiteClient({
-      url: DEFAULT_EMBERHUT_LITE_URL,
+      url: DEFAULT_OPENSECOND_LITE_URL,
       getToken: async () => "jwt",
       fetch: async () => {
         throw new TypeError("Network request failed");

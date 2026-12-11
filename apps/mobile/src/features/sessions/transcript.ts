@@ -1,4 +1,4 @@
-import { pairResults } from "@emberhut/tool-lines";
+import { pairResults } from "@opensecond/tool-lines";
 import { ASSISTANT, OWNER, type SessionStep, type TodoItem } from "@/api";
 
 // A session's transcript as the page lays it out: turn by turn; in each, what was said, runs of tool calls (each with its
@@ -73,7 +73,7 @@ export function stepItems(steps: readonly SessionStep[]): StepItem[] {
 export const insideItems = (call: ToolCall): StepItem[] => stepItems(call.inside.map(({ parent: _parent, ...s }) => s));
 
 /** A call as one line, a verb and its target ("Ran npm test", "Read a.ts"); the rule both apps share. */
-export { toolLine } from "@emberhut/tool-lines";
+export { toolLine } from "@opensecond/tool-lines";
 
 /** A finished run folded: "12 steps", "Thought" for thinking alone. */
 export function foldedLabel(calls: readonly ToolCall[]): { label: string; last: string | null; failed: number } {
@@ -86,7 +86,7 @@ export function foldedLabel(calls: readonly ToolCall[]): { label: string; last: 
   };
 }
 
-/** A message as it reads: without the STATUS-line instruction Emberhut adds to every brief. */
+/** A message as it reads: without the STATUS-line instruction OpenSecond adds to every brief. */
 export function brief(text: string): string {
   let t = text;
   for (const cut of ["\n\nEnd every reply with one last line", "\n\nEnd your reply with its STATUS line"]) {
@@ -101,13 +101,13 @@ export function whoSaid(by: string | undefined): string {
     case OWNER:
       return "You";
     case ASSISTANT:
-      return "From Emberhut";
+      return "From OpenSecond";
     case "runner":
-      return "Emberhut's runner";
+      return "OpenSecond's runner";
     case "self":
       return "Carried on by itself";
     default:
-      return "Emberhut";
+      return "OpenSecond";
   }
 }
 

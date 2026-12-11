@@ -1,13 +1,13 @@
 import type { StoreApi } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { ApiError, type EmberhutApi, type ThemeChange, type ThemeChoice, type ThemePage, type ThemeReply } from "@/api";
+import { ApiError, type OpenSecondApi, type ThemeChange, type ThemeChoice, type ThemePage, type ThemeReply } from "@/api";
 import { inBackground } from "@/log";
 import { builtInTheme, isCurrentThemePage, normalizeThemePage, resolveThemeOptions } from "@/theme/builtIn";
 import { applyHighContrastTokens } from "@/theme/colors";
 import type { PrefsState } from "./prefs";
 
 export interface ThemeState {
-  /** A change on its way to Emberhut. */
+  /** A change on its way to OpenSecond. */
   saving: boolean;
   /** Why the last change didn't take. */
   error: string | null;
@@ -25,7 +25,7 @@ export interface ThemeState {
   preview: (accent: string, signal?: AbortSignal) => Promise<ThemePage>;
 }
 
-/** The theme on screen: Emberhut's current v2 answer, or the built-in Linear v2 theme in this phone's old appearance. */
+/** The theme on screen: OpenSecond's current v2 answer, or the built-in Linear v2 theme in this phone's old appearance. */
 export function currentTheme(prefs: Pick<PrefsState, "themeCache" | "theme">): ThemePage {
   if (prefs.themeCache && isCurrentThemePage(prefs.themeCache)) return normalizeThemePage(prefs.themeCache);
   return { ...builtInTheme, choice: { ...builtInTheme.choice, appearance: prefs.theme } };
@@ -134,10 +134,10 @@ const reason = (cause: unknown) => (cause instanceof Error ? cause.message : "no
 const unreachable = (cause: unknown) => cause instanceof ApiError && cause.unreachable;
 
 /**
- * Emberhut's theme, kept in the prefs (so it's there offline and at the next launch) and applied live. The state poll says
+ * OpenSecond's theme, kept in the prefs (so it's there offline and at the next launch) and applied live. The state poll says
  * when it changed elsewhere (`theme.at`); a change made here shows at once and goes back if the server refuses it.
  */
-export function createThemeStore(api: EmberhutApi, prefs: StoreApi<PrefsState>) {
+export function createThemeStore(api: OpenSecondApi, prefs: StoreApi<PrefsState>) {
   let inflight: Promise<void> | null = null;
   // Bumped by every change made here: a fetch that started before one answers with the old choice, and is dropped.
   let changes = 0;
@@ -222,7 +222,7 @@ export function createThemeStore(api: EmberhutApi, prefs: StoreApi<PrefsState>) 
           set({ saving: false });
         } catch (cause) {
           if (unreachable(cause) && local && typeof change.accent !== "string") {
-            // Kept here and sent when Emberhut answers again.
+            // Kept here and sent when OpenSecond answers again.
             prefs.getState().setThemePending(held);
             set({ saving: false });
             return;
@@ -230,7 +230,7 @@ export function createThemeStore(api: EmberhutApi, prefs: StoreApi<PrefsState>) 
           if (local && prefs.getState().themeCache === local) prefs.getState().setThemeCache(before.themeCache);
           set({
             saving: false,
-            error: unreachable(cause) ? "A custom colour needs Emberhut's server: it can't be reached" : reason(cause),
+            error: unreachable(cause) ? "A custom colour needs OpenSecond's server: it can't be reached" : reason(cause),
           });
           if (!unreachable(cause)) inBackground(get().refresh(), "theme: refresh");
         }

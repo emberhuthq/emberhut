@@ -4,8 +4,8 @@ import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
 import { Linking, Platform } from "react-native";
-import type { EmberhutState, RoomRow } from "@/api";
-import { isSsoCallbackUrl } from "@/navigation/emberhutLink";
+import type { OpenSecondState, RoomRow } from "@/api";
+import { isSsoCallbackUrl } from "@/navigation/opensecondLink";
 import { syncBaseAndroidChannels, syncRoomAndroidChannels, type AndroidChannelImportanceLevel, type AndroidChannelSpec } from "./channels";
 import { tappedLink } from "./link";
 import { parsePushMetadata, roomLinkFromMetadata } from "./metadata";
@@ -60,7 +60,7 @@ export async function syncRoomNotificationChannels(rooms: readonly Pick<RoomRow,
 }
 
 /** Syncs per-room Android notification channels from a hydrated `/api/state` snapshot (no-op on iOS). */
-export async function syncRoomNotificationChannelsFromState(state: Pick<EmberhutState, "rooms">): Promise<void> {
+export async function syncRoomNotificationChannelsFromState(state: Pick<OpenSecondState, "rooms">): Promise<void> {
   if (ios || !Array.isArray(state.rooms)) return;
   await syncRoomNotificationChannels(state.rooms);
 }

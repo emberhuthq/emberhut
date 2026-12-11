@@ -1,7 +1,7 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { EmberName, EmberNameReply, RoomTargetChange, RoomTargetPage } from "../types";
 
-export function emberEndpoints(http: EmberhutHttp) {
+export function emberEndpoints(http: OpenSecondHttp) {
   return {
     /** GET /api/ember/name: what you call your ember, or "Your ember" (`custom: false`). */
     name(signal?: AbortSignal): Promise<EmberName> {

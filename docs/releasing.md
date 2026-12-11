@@ -1,4 +1,4 @@
-# Releasing Emberhut
+# Releasing OpenSecond
 
 Releases are GitHub releases of this repository, made by `.github/workflows/release.yml` and
 `cargo xtask release` ([ADR 0032](adr/0032-github-releases.md)). A release goes through five
@@ -13,8 +13,8 @@ steps, each of which checks the one before it:
    server, uploads them to the draft and starts the publish stage.
 4. **CI publishes**: the publish stage scans every asset, writes the updater's signed feeds and
    `SHA256SUMS`, writes the notes, publishes the draft, and dispatches `website.yml` on `main` to
-   refresh the static channel feeds on `emberhut.com/releases/v1/`.
-5. **Live**: the release page lists everything, `emberhut.com/releases/v1/` serves the new channel
+   refresh the static channel feeds on `opensecond.ai/releases/v1/`.
+5. **Live**: the release page lists everything, `opensecond.ai/releases/v1/` serves the new channel
    feeds within a few minutes (`max-age=300`), and the apps on its channel find it.
 
 Synced phone builds for Google Play and TestFlight cut from the exact same tag with
@@ -23,14 +23,14 @@ so every server, desktop, Android, and iOS build shares one version and build nu
 
 ## Versions
 
-Emberhut is in **alpha**. A version goes through these stages, each a tag:
+OpenSecond is in **alpha**. A version goes through these stages, each a tag:
 
 | Stage | Tag | GitHub | Title | Channel |
 | --- | --- | --- | --- | --- |
-| Alpha | `vX.Y.Z-alpha.N` | pre-release | Emberhut 0.1.0 alpha 1 | `alpha` |
-| Beta | `vX.Y.Z-beta.N` | pre-release | Emberhut 0.1.0 beta 2 | `beta` |
-| Release candidate (optional) | `vX.Y.Z-rc.N` | pre-release | Emberhut 0.1.0 RC 1 | `rc` |
-| Final | `vX.Y.Z` | release | Emberhut 0.1.0 | `stable` |
+| Alpha | `vX.Y.Z-alpha.N` | pre-release | OpenSecond 0.1.0 alpha 1 | `alpha` |
+| Beta | `vX.Y.Z-beta.N` | pre-release | OpenSecond 0.1.0 beta 2 | `beta` |
+| Release candidate (optional) | `vX.Y.Z-rc.N` | pre-release | OpenSecond 0.1.0 RC 1 | `rc` |
+| Final | `vX.Y.Z` | release | OpenSecond 0.1.0 | `stable` |
 
 - N runs from 1 to 32 in each stage, without leading zeros.
 - `X.Y.Z` must equal `version` in the root `Cargo.toml`. Start a new version with a pull request
@@ -51,7 +51,7 @@ The first release is `v0.1.0-alpha.1`:
 ```sh
 git switch main && git pull --ff-only
 cargo xtask release version v0.1.0-alpha.1   # checks the tag against the workspace version
-git tag -a v0.1.0-alpha.1 -m "Emberhut 0.1.0 alpha 1"
+git tag -a v0.1.0-alpha.1 -m "OpenSecond 0.1.0 alpha 1"
 git push origin v0.1.0-alpha.1
 ```
 
@@ -91,7 +91,7 @@ Before publishing (the **publish** job):
 - the feeds and sums it signed verify against the public update key the app trusts.
 
 A pull request that changes the release machinery (the workflow, `xtask/`, the installer's
-sources, `crates/emberhut-api/src/releases.rs`) runs a **dry run**: the same builds plus an
+sources, `crates/opensecond-api/src/releases.rs`) runs a **dry run**: the same builds plus an
 unsigned universal macOS build, the same scan, and a feed signed with a key made for the run. It
 has no secrets and no environment, publishes nothing, and keeps its outputs as the run's
 artifacts.
@@ -103,7 +103,7 @@ Once, on the Mac:
 - the Developer ID Application identity in the login Keychain
   (`security find-identity -v -p codesigning` lists it);
 - notary credentials: either a keychain profile made from the App Store Connect API key,
-  `xcrun notarytool store-credentials emberhut-notary --key <AuthKey_ID.p8> --key-id <ID> --issuer <issuer UUID>`,
+  `xcrun notarytool store-credentials opensecond-notary --key <AuthKey_ID.p8> --key-id <ID> --issuer <issuer UUID>`,
   or the key file in place, given to each run with `--notary-key`, `--notary-key-id` and
   `--notary-issuer` (it is read where it is, never copied);
 - both Rust targets: `rustup target add aarch64-apple-darwin x86_64-apple-darwin`;
@@ -114,35 +114,35 @@ Each release, from a clean checkout of the tag:
 ```sh
 git fetch --tags origin
 git switch --detach v0.1.0-alpha.1
-export EMBERHUT_SIGN_IDENTITY="Developer ID Application: <name> (<team id>)"
-cargo xtask release mac --tag v0.1.0-alpha.1 --keychain-profile emberhut-notary
+export OPENSECOND_SIGN_IDENTITY="Developer ID Application: <name> (<team id>)"
+cargo xtask release mac --tag v0.1.0-alpha.1 --keychain-profile opensecond-notary
 ```
 
 It checks the checkout (clean, exactly at the tag, the same commit as the tag on `origin`), that
 the tag's build-stage run ("Release v0.1.0-alpha.1 (build)") succeeded and that the draft exists; then builds under `nice` (`-j 4`
 unless given), signs, notarizes, runs Gatekeeper's checks on each disk image, uploads
-`Emberhut-V-macos-arm64.dmg`, `Emberhut-V-macos-x64.dmg`, and `emberhut-server-V-macos-universal.tar.gz` to the draft, and
+`OpenSecond-V-macos-arm64.dmg`, `OpenSecond-V-macos-x64.dmg`, and `opensecond-server-V-macos-universal.tar.gz` to the draft, and
 starts the publish stage. Before starting it, it signs the runner: CI puts
-`emberhut-runner-V-macos-arm64.tar.gz` and `…-macos-x64.tar.gz` on the draft unsigned (an
+`opensecond-runner-V-macos-arm64.tar.gz` and `…-macos-x64.tar.gz` on the draft unsigned (an
 unsigned binary hangs behind the macOS firewall), and `release mac` downloads each into a
-private folder, signs `emberhut-runner` (hardened runtime, timestamp, identifier
-`com.emberhut.runner`), notarizes it as a zip, repacks it with the same folder, names and modes
+private folder, signs `opensecond-runner` (hardened runtime, timestamp, identifier
+`ai.opensecond.runner`), notarizes it as a zip, repacks it with the same folder, names and modes
 (checking that `tar -tzf` lists the same entries) and uploads it again with `--clobber`. It does
-the same for the command line's `emberhut-V-macos-arm64.tar.gz` and `…-macos-x64.tar.gz`
-(binary `emberhut`, identifier `com.emberhut.cli`). For a tool with no archives on the draft it
+the same for the command line's `opensecond-V-macos-arm64.tar.gz` and `…-macos-x64.tar.gz`
+(binary `opensecond`, identifier `ai.opensecond.cli`). For a tool with no archives on the draft it
 says so and skips it. `--no-publish` stops before starting the publish stage.
 
 ## Mobile builds (Android and iOS)
 
-`apps/mobile/app.config.ts` (`apps/mobile/src/config/release.ts`) reads `EMBERHUT_BUILD` and
-`EMBERHUT_VERSION` directly from the environment:
+`apps/mobile/app.config.ts` (`apps/mobile/src/config/release.ts`) reads `OPENSECOND_BUILD` and
+`OPENSECOND_VERSION` directly from the environment:
 
-- `EMBERHUT_BUILD` sets both Android `versionCode` and iOS `CFBundleVersion` to the exact ADR 0032
+- `OPENSECOND_BUILD` sets both Android `versionCode` and iOS `CFBundleVersion` to the exact ADR 0032
   build number (`1000N`, e.g. `10006` for `v0.1.0-alpha.6`), with no per-release edit to `app.config.ts`.
-- `EMBERHUT_VERSION` provides the plain `X.Y.Z` store marketing version (`CFBundleShortVersionString`,
+- `OPENSECOND_VERSION` provides the plain `X.Y.Z` store marketing version (`CFBundleShortVersionString`,
   Android `versionName`, since App Store Connect rejects pre-release suffixes there) and sets
-  `EmberhutVersion` in iOS `Info.plist`.
-- Leaving `EMBERHUT_BUILD` unset keeps safe local development fallbacks; invalid values fail config
+  `OpenSecondVersion` in iOS `Info.plist`.
+- Leaving `OPENSECOND_BUILD` unset keeps safe local development fallbacks; invalid values fail config
   evaluation immediately.
 
 Mobile store artifacts are built locally from a clean checkout of the release tag (never uploaded to
@@ -151,28 +151,28 @@ GitHub Releases):
 ### Android (Google Play AAB)
 
 Prerequisites: Node 22, pnpm, JDK 17+ (`jarsigner`), Android SDK (`ANDROID_HOME`), the upload
-keystore properties file (`EMBERHUT_ANDROID_KEYSTORE_PROPERTIES`), and optionally
+keystore properties file (`OPENSECOND_ANDROID_KEYSTORE_PROPERTIES`), and optionally
 `GOOGLE_SERVICES_FILE` for FCM push.
 
 ```sh
 git fetch --tags origin
 git switch --detach v0.1.0-alpha.6
-export EMBERHUT_ANDROID_KEYSTORE_PROPERTIES=/path/to/emberhut-android-keystore.properties
+export OPENSECOND_ANDROID_KEYSTORE_PROPERTIES=/path/to/opensecond-android-keystore.properties
 cargo xtask release android --tag v0.1.0-alpha.6 --notes
 ```
 
 `release android` checks the clean tag checkout against `origin`, runs `expo prebuild --platform android --clean`
 and Gradle `bundleRelease` (`--abis` defaults to `armeabi-v7a,arm64-v8a,x86_64`), verifies
-`jarsigner` (refusing debug-signed bundles), inspects the `.aab` proto manifest (`com.emberhut.mobile`,
-`versionCode`, `versionName`) and packaged ABIs, writes `target/bundle/Emberhut-<version>-android.aab`
+`jarsigner` (refusing debug-signed bundles), inspects the `.aab` proto manifest (`ai.opensecond.mobile`,
+`versionCode`, `versionName`) and packaged ABIs, writes `target/bundle/OpenSecond-<version>-android.aab`
 plus `.sha256`, and with `--notes` writes/prints 500-character Play release notes from
 `docs/releases/<tag>.md`.
 
 ### iOS (TestFlight IPA, macOS only)
 
 Prerequisites: macOS with Xcode, CocoaPods, your Apple Team ID (`APPLE_TEAM_ID`), and—when passing
-`--upload`—either an App Store Connect API key (`EMBERHUT_ASC_KEY`, `EMBERHUT_ASC_KEY_ID`,
-`EMBERHUT_ASC_ISSUER`) or a login keychain item (`EMBERHUT_APPLE_ID`, `EMBERHUT_ASC_KEYCHAIN_ITEM`).
+`--upload`—either an App Store Connect API key (`OPENSECOND_ASC_KEY`, `OPENSECOND_ASC_KEY_ID`,
+`OPENSECOND_ASC_ISSUER`) or a login keychain item (`OPENSECOND_APPLE_ID`, `OPENSECOND_ASC_KEYCHAIN_ITEM`).
 
 ```sh
 git fetch --tags origin
@@ -184,8 +184,8 @@ cargo xtask release ios --tag v0.1.0-alpha.6 --notes --upload
 `release ios` checks the clean tag checkout against `origin`, runs `expo prebuild --platform ios --clean --no-install`
 and `pod install`, archives (`xcodebuild archive`) and exports (default `--export-method app-store-connect`,
 automatic signing or `--provisioning-profile` for manual), verifies `Info.plist` inside the exported
-`.ipa` (`CFBundleIdentifier`, `CFBundleShortVersionString`, `CFBundleVersion == EMBERHUT_BUILD`,
-`EmberhutVersion`), writes `target/bundle/Emberhut-<version>-ios.ipa` plus `.sha256`, writes/prints
+`.ipa` (`CFBundleIdentifier`, `CFBundleShortVersionString`, `CFBundleVersion == OPENSECOND_BUILD`,
+`OpenSecondVersion`), writes `target/bundle/OpenSecond-<version>-ios.ipa` plus `.sha256`, writes/prints
 TestFlight notes (up to 4,000 characters) with `--notes`, and optionally uploads via `xcrun altool`
 without logging credentials.
 
@@ -204,22 +204,22 @@ V is the full version (`0.1.0-alpha.1`).
 
 | Asset | What it is | Made by |
 | --- | --- | --- |
-| `Emberhut-V-macos-arm64.dmg`, `…-macos-x64.dmg` | The desktop app for macOS 13+, Apple silicon and Intel, with the server inside (ADR 0030); signed, notarized and stapled | the Mac |
-| `Emberhut-V-windows-x64.exe` | The desktop installer for Windows 10 2004+ x64, per-user install, with the server (Authenticode-signed when Azure Trusted Signing is configured in `release`, else unsigned preview) | CI |
-| `emberhut-server-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz` | The server alone, for Linux | CI |
-| `emberhut-server-V-macos-universal.tar.gz` | The server alone, for macOS; signed and notarized | the Mac |
-| `emberhut-server-V-windows-x64.zip` | The server alone, for Windows | CI |
-| `emberhut-runner-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `emberhut-runner-V-windows-x64.zip` | The runner for Linux and Windows | CI (runner-release.yml) |
-| `emberhut-runner-V-macos-arm64.tar.gz`, `…-macos-x64.tar.gz` | The runner for macOS; signed and notarized | CI builds, the Mac signs |
+| `OpenSecond-V-macos-arm64.dmg`, `…-macos-x64.dmg` | The desktop app for macOS 13+, Apple silicon and Intel, with the server inside (ADR 0030); signed, notarized and stapled | the Mac |
+| `OpenSecond-V-windows-x64.exe` | The desktop installer for Windows 10 2004+ x64, per-user install, with the server (Authenticode-signed when Azure Trusted Signing is configured in `release`, else unsigned preview) | CI |
+| `opensecond-server-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz` | The server alone, for Linux | CI |
+| `opensecond-server-V-macos-universal.tar.gz` | The server alone, for macOS; signed and notarized | the Mac |
+| `opensecond-server-V-windows-x64.zip` | The server alone, for Windows | CI |
+| `opensecond-runner-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `opensecond-runner-V-windows-x64.zip` | The runner for Linux and Windows | CI (runner-release.yml) |
+| `opensecond-runner-V-macos-arm64.tar.gz`, `…-macos-x64.tar.gz` | The runner for macOS; signed and notarized | CI builds, the Mac signs |
 | `install-runner.sh`, `install-runner.ps1` | The runner's installers, with V written in | CI (runner-release.yml) |
-| `emberhut-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `emberhut-V-windows-x64.zip` | The `emberhut` command line ([cli.md](cli.md)) for Linux and Windows | CI (cli-release.yml) |
-| `emberhut-V-macos-arm64.tar.gz`, `…-macos-x64.tar.gz` | The command line for macOS; signed and notarized | CI builds, the Mac signs |
+| `opensecond-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `opensecond-V-windows-x64.zip` | The `opensecond` command line ([cli.md](cli.md)) for Linux and Windows | CI (cli-release.yml) |
+| `opensecond-V-macos-arm64.tar.gz`, `…-macos-x64.tar.gz` | The command line for macOS; signed and notarized | CI builds, the Mac signs |
 | `install-cli.sh`, `install-cli.ps1` | The command line's installers, with V written in: they fetch this release's archive and check it against `SHA256SUMS` | CI (cli-release.yml) |
-| `emberhut-desktop-macos.json`, `emberhut-desktop-windows.json` | The updater's feeds: the release, its notes, and each installer's URL, size, SHA-256 and minisign signature | the publish stage |
+| `opensecond-desktop-macos.json`, `opensecond-desktop-windows.json` | The updater's feeds: the release, its notes, and each installer's URL, size, SHA-256 and minisign signature | the publish stage |
 | `SHA256SUMS`, `SHA256SUMS.minisig` | The SHA-256 of every other asset, and its signature by the update key | the publish stage |
 
 Each server archive holds the binary, `LICENSE-MIT`, `LICENSE-APACHE` and `README.md`. Each command line
-archive holds `emberhut` (`emberhut.exe` on Windows), `LICENSE-MIT` and `LICENSE-APACHE` in one
+archive holds `opensecond` (`opensecond.exe` on Windows), `LICENSE-MIT` and `LICENSE-APACHE` in one
 folder named like the archive.
 
 ## When a step fails
@@ -243,7 +243,7 @@ or throw away.
   listed). Fix the asset (rerun the build or `release mac`) and start the stage again with the
   command above; it replaces the feeds and sums it wrote before. A scan finding in a binary
   means a source change: delete the draft and the tag, fix, and tag again.
-- **The static feeds on `emberhut.com` are stale**: `publish` triggers `.github/workflows/website.yml`
+- **The static feeds on `opensecond.ai` are stale**: `publish` triggers `.github/workflows/website.yml`
   on `main`, and manual edits or deletions of releases in GitHub also trigger it via `on: release`.
   To refresh them by hand: `gh workflow run website.yml --ref main`.
 
@@ -256,12 +256,12 @@ it (`pull_request` dry runs bind to no environment and run unsigned). No Apple c
 - **`UPDATE_SIGNING_KEY`**: the update key's secret half, an unencrypted minisign secret key
   file. Its public half is in `apps/desktop/electron/updater.ts` (`TRUSTED_UPDATE_KEYS`) and in
   `release.yml` (`UPDATE_PUBLIC_KEY`). To rotate it:
-  1. `cargo xtask release keygen --out-dir <a private folder>` writes `emberhut-update.key`
-     (mode 0600) and `emberhut-update.pub`, and prints the key id and public key;
+  1. `cargo xtask release keygen --out-dir <a private folder>` writes `opensecond-update.key`
+     (mode 0600) and `opensecond-update.pub`, and prints the key id and public key;
   2. ship a release whose app trusts both the old and the new key (add the new one to `TRUSTED_UPDATE_KEYS`);
      it is still signed with the old key;
   3. once installed apps have that release, put the new key in the secret
-     (`gh secret set UPDATE_SIGNING_KEY --env release < emberhut-update.key`), change
+     (`gh secret set UPDATE_SIGNING_KEY --env release < opensecond-update.key`), change
      `UPDATE_PUBLIC_KEY` in `release.yml`, and drop the old key from `TRUSTED_UPDATE_KEYS` in a later
      release;
   4. keep an offline backup of the secret file, then delete the working copy.
@@ -270,17 +270,17 @@ it (`pull_request` dry runs bind to no environment and run unsigned). No Apple c
   next release.
 - **`PRIVATE_WORDS_TOML`**: the gitleaks rules for words that must not appear in a release. To
   change them: `gh secret set PRIVATE_WORDS_TOML --env release < private-words.toml`.
-- **`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`** (optional, in the `release` environment): Microsoft Artifact Signing (formerly Azure Trusted Signing) credentials and account metadata for Windows Authenticode signing. Store the tenant/client/secret values as environment secrets (`gh secret set <NAME> --env release`) and the endpoint/account/profile as environment variables or secrets. When all six are set on a tagged build, `release.yml` signs `emberhut-server.exe` and the Electron NSIS installer; when absent, builds fail open to unsigned preview binaries.
+- **`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`** (optional, in the `release` environment): Microsoft Artifact Signing (formerly Azure Trusted Signing) credentials and account metadata for Windows Authenticode signing. Store the tenant/client/secret values as environment secrets (`gh secret set <NAME> --env release`) and the endpoint/account/profile as environment variables or secrets. When all six are set on a tagged build, `release.yml` signs `opensecond-server.exe` and the Electron NSIS installer; when absent, builds fail open to unsigned preview binaries.
 - **On the Mac, not in GitHub**: the Developer ID Application certificate (renewed in Apple's
-  developer account and imported into the Keychain; set the new name in `EMBERHUT_SIGN_IDENTITY`)
+  developer account and imported into the Keychain; set the new name in `OPENSECOND_SIGN_IDENTITY`)
   and the App Store Connect API key used for notarization (revoked and made anew in App Store
-  Connect, then stored again with `xcrun notarytool store-credentials emberhut-notary …`).
+  Connect, then stored again with `xcrun notarytool store-credentials opensecond-notary …`).
 - **Mobile signing credentials (local only, never in GitHub)**:
-  - Android: the upload keystore and `.properties` file (`EMBERHUT_ANDROID_KEYSTORE_PROPERTIES`)
+  - Android: the upload keystore and `.properties` file (`OPENSECOND_ANDROID_KEYSTORE_PROPERTIES`)
     and optional Firebase `google-services.json` (`GOOGLE_SERVICES_FILE`).
   - iOS: `APPLE_TEAM_ID`, distribution certificates/profiles in Xcode, and TestFlight upload
-    credentials (`EMBERHUT_ASC_KEY` / `EMBERHUT_ASC_KEY_ID` / `EMBERHUT_ASC_ISSUER` or
-    `EMBERHUT_APPLE_ID` / `EMBERHUT_ASC_KEYCHAIN_ITEM`).
+    credentials (`OPENSECOND_ASC_KEY` / `OPENSECOND_ASC_KEY_ID` / `OPENSECOND_ASC_ISSUER` or
+    `OPENSECOND_APPLE_ID` / `OPENSECOND_ASC_KEYCHAIN_ITEM`).
 
 ## Signing the Windows installer
 
@@ -289,8 +289,8 @@ Authenticode signing using Microsoft Artifact Signing (formerly Azure Trusted Si
 `signtool.exe` and `Azure.CodeSigning.Dlib.dll` (`.github/actions/setup-azure-signing`):
 
 1. When all six `AZURE_*` settings are configured in the `release` environment on a tagged build,
-   the `server` (`windows-x64`) and `windows` jobs sign `emberhut-server.exe`, `Emberhut.exe`, the
-   NSIS uninstaller, and `Emberhut-<version>-windows-x64.exe` with SHA-256 and Microsoft's RFC 3161
+   the `server` (`windows-x64`) and `windows` jobs sign `opensecond-server.exe`, `OpenSecond.exe`, the
+   NSIS uninstaller, and `OpenSecond-<version>-windows-x64.exe` with SHA-256 and Microsoft's RFC 3161
    timestamp server (`http://timestamp.acs.microsoft.com`), then verify with `signtool verify /pa /v`.
 2. When those settings are absent (dry runs, forks, or before Azure Identity Validation completes),
    signing is skipped cleanly and `publish` keeps the SmartScreen preview note on the release page;

@@ -5,11 +5,11 @@
 
 /** The variables, as `resolveAccountConfigFromEnv` reads them. */
 export const ACCOUNT_ENV_NAMES = [
-  "EMBERHUT_ACCOUNT_ISSUER",
-  "EMBERHUT_ACCOUNT_CLIENT_ID",
-  "EMBERHUT_DIRECTORY_URL",
-  "EMBERHUT_RELAY_DOMAIN",
-  "EMBERHUT_ASSOCIATED_DOMAIN",
+  "OPENSECOND_ACCOUNT_ISSUER",
+  "OPENSECOND_ACCOUNT_CLIENT_ID",
+  "OPENSECOND_DIRECTORY_URL",
+  "OPENSECOND_RELAY_DOMAIN",
+  "OPENSECOND_ASSOCIATED_DOMAIN",
 ] as const;
 
 /** The ones an account provider can't do without. */

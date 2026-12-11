@@ -1,16 +1,16 @@
 ---
 title: About this research
-description: What Emberhut's research studies, how a piece is written and checked, and how data from real use is handled.
+description: What OpenSecond's research studies, how a piece is written and checked, and how data from real use is handled.
 ---
 
-Emberhut is a research project of [Symploc](https://symploc.com), built in the open. Besides making a personal
+OpenSecond is a research project of [Symploc](https://symploc.com), built in the open. Besides making a personal
 assistant people can run themselves, it exists to learn how agent harnesses behave in daily use: the programs that
 wrap a language model with tools, memory, approvals and the machines it runs on. This page explains what we study,
 how a piece is written, and what we will and won't publish.
 
 ## What we study
 
-The questions come from building Emberhut, so they are about the harness more than the model:
+The questions come from building OpenSecond, so they are about the harness more than the model:
 
 - **Tools and time.** Which tool calls an assistant makes, how long they take, and where an answer's time goes.
 - **Memory and recall.** What is worth remembering, how recall finds it, and when it brings back the wrong thing.
@@ -35,7 +35,7 @@ is in the docs: [Writing docs and research](../docs/writing.md).
 
 ## Data from real use
 
-Some questions can only be answered from how people really use Emberhut. For those:
+Some questions can only be answered from how people really use OpenSecond. For those:
 
 - **Only aggregates are published:** counts, rates, medians and distributions over many people and many days. Never
   one person's data, and never a number small enough to point at one person.
@@ -44,11 +44,11 @@ Some questions can only be answered from how people really use Emberhut. For tho
 - **The method is public** even when the raw data isn't: the script that computed each number is in the repository,
   and the method box says what was counted and what was left out.
 
-Your hut keeps your data on your own computer; see the [privacy page](https://emberhut.com/privacy/). Nothing on
+Your hut keeps your data on your own computer; see the [privacy page](https://opensecond.ai/privacy/). Nothing on
 this page changes that.
 
 ## Following along
 
-New pieces are listed on the [research page](https://emberhut.com/research/), newest first, and in the
-[RSS feed](https://emberhut.com/research/rss.xml). Questions and corrections are welcome as
-[GitHub issues](https://github.com/emberhuthq/emberhut/issues) or at hello@emberhut.com.
+New pieces are listed on the [research page](https://opensecond.ai/research/), newest first, and in the
+[RSS feed](https://opensecond.ai/research/rss.xml). Questions and corrections are welcome as
+[GitHub issues](https://github.com/opensecond/opensecond/issues).

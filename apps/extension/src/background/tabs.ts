@@ -1,4 +1,4 @@
-// Emberhut's own tabs: the "Emberhut" tab group in any window (whoever put a tab there), a tab Emberhut opened, or a popup
+// OpenSecond's own tabs: the "OpenSecond" tab group in any window (whoever put a tab there), a tab OpenSecond opened, or a popup
 // one of them opened. Dragged out of the group, or the group renamed, a tab is the owner's again.
 
 import { Msg } from "../protocol";
@@ -30,15 +30,15 @@ export function within<T>(ms: number, work: Promise<T>): Promise<T> {
   return Promise.race([work, new Promise<T>((_, no) => setTimeout(() => no(new Error(`no answer within ${ms / 1000} s`)), ms))]);
 }
 
-/** The ids of every "Emberhut" group. */
-export async function emberhutGroups(): Promise<number[]> {
+/** The ids of every "OpenSecond" group. */
+export async function opensecondGroups(): Promise<number[]> {
   return (await chrome.tabGroups.query({ title: GROUP_TITLE })).map((g) => g.id);
 }
 
-/** Whether `tab` is Emberhut's. A tab seen in the group stops counting as merely opened by Emberhut. */
-export async function isEmberhut(tab: chrome.tabs.Tab): Promise<boolean> {
+/** Whether `tab` is OpenSecond's. A tab seen in the group stops counting as merely opened by OpenSecond. */
+export async function isOpenSecond(tab: chrome.tabs.Tab): Promise<boolean> {
   if (tab.id === undefined) return false;
-  const grouped = tab.groupId !== -1 && (await emberhutGroups()).includes(tab.groupId);
+  const grouped = tab.groupId !== -1 && (await opensecondGroups()).includes(tab.groupId);
   if (grouped) made.delete(tab.id);
   return adopted.has(tab.id) || grouped || made.has(tab.id);
 }
@@ -53,7 +53,7 @@ export async function blockedTab(tab: chrome.tabs.Tab): Promise<boolean> {
   return isTabBlocked(tab, (await settings()).blocked);
 }
 
-/** Lets go of one of Emberhut's tabs that is going to (or reached) a blocked site, and says so. */
+/** Lets go of one of OpenSecond's tabs that is going to (or reached) a blocked site, and says so. */
 export async function leaveBlocked(tab: { id?: number | undefined }, url?: string): Promise<void> {
   if (tab.id === undefined || (!attached.has(tab.id) && !reported.has(tab.id))) return;
   const where =
@@ -62,12 +62,12 @@ export async function leaveBlocked(tab: { id?: number | undefined }, url?: strin
       (t) => t.pendingUrl || t.url || "",
       () => "",
     ));
-  await letGo(tab.id, "emberhut_scope");
+  await letGo(tab.id, "opensecond_scope");
   emit(Msg.blocked, { tabId: tab.id, host: hostOf(where) });
   await step(`Left a blocked site (${hostOf(where)})`);
 }
 
-/** Puts a tab in its window's "Emberhut" group, making the group when there is none. */
+/** Puts a tab in its window's "OpenSecond" group, making the group when there is none. */
 export async function joinGroup(tabId: number): Promise<void> {
   joining.add(tabId);
   try {
@@ -84,19 +84,19 @@ export async function joinGroup(tabId: number): Promise<void> {
   }
 }
 
-/** Tells the server about a tab, or takes it away, as it is now: Emberhut's, on an allowed site, and not paused. */
+/** Tells the server about a tab, or takes it away, as it is now: OpenSecond's, on an allowed site, and not paused. */
 export async function sync(tab: chrome.tabs.Tab): Promise<void> {
   if (tab.id === undefined || joining.has(tab.id)) return;
   const url = tab.url || tab.pendingUrl || "";
-  const ok = ready() && !pausedNow((await settings()).paused, Date.now()) && (await isEmberhut(tab)) && !(await blockedUrl(url));
+  const ok = ready() && !pausedNow((await settings()).paused, Date.now()) && (await isOpenSecond(tab)) && !(await blockedUrl(url));
   if (ok && !reported.has(tab.id)) {
     reported.add(tab.id);
     emit("chrome.tabs.onCreated", [slim(tab)]);
   }
   if (ok && url) urls.set(tab.id, url);
   if (!ok && reported.has(tab.id)) {
-    await letGo(tab.id, "emberhut_scope");
-    if (url && (await blockedUrl(url)) && (await isEmberhut(tab))) {
+    await letGo(tab.id, "opensecond_scope");
+    if (url && (await blockedUrl(url)) && (await isOpenSecond(tab))) {
       emit(Msg.blocked, { tabId: tab.id, host: hostOf(url) });
       await step(`Left a blocked site (${hostOf(url)})`);
     }
@@ -126,7 +126,7 @@ export async function letGo(tabId: number, reason: string): Promise<void> {
   await badge();
 }
 
-/** Lets go of all of Emberhut's tabs at once; then an update waiting for that may reload. */
+/** Lets go of all of OpenSecond's tabs at once; then an update waiting for that may reload. */
 export async function letGoAll(reason: string): Promise<void> {
   counters.letGoes++;
   await Promise.all([...new Set([...attached, ...reported])].map((id) => letGo(id, reason)));

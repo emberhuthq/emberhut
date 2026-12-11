@@ -329,13 +329,13 @@ impl Recorder {
     fn start_capture(&self, body: &Reply) -> Result<(Recording, Reply), Fail> {
         let Some(server) = &self.server else {
             return Err(Fail::bad(
-                "Emberhut Hands has no server to send recordings to (it starts with --server-url \
+                "OpenSecond Hands has no server to send recordings to (it starts with --server-url \
                  and --server-token-file).",
             ));
         };
         if !self.source.permitted() {
             return Err(Fail::never(
-                "Emberhut Hands needs Screen Recording to hear the Mac's sound.",
+                "OpenSecond Hands needs Screen Recording to hear the Mac's sound.",
             ));
         }
         let id = field(body, "id");
@@ -379,12 +379,12 @@ impl Recorder {
         let what = match mic {
             Mic::Allowed => "the owner's mic and the Mac's sound".to_owned(),
             Mic::Asking => {
-                "the Mac's sound only: the Mac is asking the owner to let Emberhut Hands \
+                "the Mac's sound only: the Mac is asking the owner to let OpenSecond Hands \
                             use the microphone (the next recording has it too)"
                     .to_owned()
             }
             Mic::Refused => {
-                "the Mac's sound only: Emberhut Hands has no microphone access (System \
+                "the Mac's sound only: OpenSecond Hands has no microphone access (System \
                              Settings → Privacy & Security → Microphone)"
                     .to_owned()
             }
@@ -491,7 +491,7 @@ impl Recorder {
                 &mut text,
                 format_args!(
                     " Set aside, as the server refused them or they failed too often (kept in \
-                     Emberhut Hands' calls-unsent folder): {}.",
+                     OpenSecond Hands' calls-unsent folder): {}.",
                     aside.join(", ")
                 ),
             );

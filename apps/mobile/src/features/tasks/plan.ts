@@ -1,7 +1,7 @@
 import {
   isServerPath,
   STEP_STATE,
-  type EmberhutState,
+  type OpenSecondState,
   type Issue,
   type Plan,
   type PlanStep,
@@ -19,7 +19,7 @@ import { runStatus, type RunStatus } from "./taskPage";
 // are the work running. Everything here is used only while the server says it keeps plans.
 
 /** Whether the server keeps plans. An older server sends no such switch: off, and the app is as it was. */
-export const plansOn = (state: EmberhutState | undefined): boolean => state?.ui?.taskPlans === true;
+export const plansOn = (state: OpenSecondState | undefined): boolean => state?.ui?.taskPlans === true;
 
 const known = new Set<string>(Object.values(STEP_STATE));
 
@@ -170,10 +170,10 @@ export function isTaskLiveRunning(task: Pick<Issue, "status" | "live"> | null | 
 const sessionShownMs = 24 * 3_600_000;
 
 /**
- * Sessions with no task (yours and Emberhut's, once each), so nothing that runs leaves the Tasks list: running ones,
+ * Sessions with no task (yours and OpenSecond's, once each), so nothing that runs leaves the Tasks list: running ones,
  * ones waiting on you, and the rest for a day after they last moved. Running first, then waiting, then the newest.
  */
-export function tasklessSessions(state: EmberhutState | undefined, now: Date = new Date()): RunnerSession[] {
+export function tasklessSessions(state: OpenSecondState | undefined, now: Date = new Date()): RunnerSession[] {
   const recent = (s: RunnerSession) => now.getTime() - (parseInstant(s.updatedAt)?.getTime() ?? 0) < sessionShownMs;
   const rank = (s: RunnerSession) => (isRunning(s.status) ? 0 : s.status === "waiting" ? 1 : 2);
   return allSessions(state)

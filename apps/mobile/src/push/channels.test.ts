@@ -16,30 +16,30 @@ import { parsePushMetadata, parseRoomIconMetadata, roomLinkFromMetadata } from "
 describe("Android notification channels", () => {
   it("registers all 9 canonical channels matching the server FCM channel IDs", () => {
     expect(ANDROID_BASE_CHANNELS.map((c) => c.id)).toEqual([
-      "emberhut",
-      "emberhut_passive",
-      "emberhut_urgent",
-      "emberhut_silent",
-      "emberhut_chime",
-      "emberhut_ember",
-      "emberhut_pulse",
-      "emberhut_glass",
-      "emberhut_knock",
+      "opensecond",
+      "opensecond_passive",
+      "opensecond_urgent",
+      "opensecond_silent",
+      "opensecond_chime",
+      "opensecond_ember",
+      "opensecond_pulse",
+      "opensecond_glass",
+      "opensecond_knock",
     ]);
 
-    expect(channelIdForPrefs({ sound: "default", priority: "normal" })).toBe("emberhut");
-    expect(channelIdForPrefs({ sound: "default", priority: "passive" })).toBe("emberhut_passive");
-    expect(channelIdForPrefs({ sound: "default", priority: "time_sensitive" })).toBe("emberhut_urgent");
-    expect(channelIdForPrefs({ sound: "silent", priority: "time_sensitive" })).toBe("emberhut_silent");
-    expect(channelIdForPrefs({ sound: "chime", priority: "normal" })).toBe("emberhut_chime");
-    expect(channelIdForPrefs({ sound: "ember", priority: "normal" })).toBe("emberhut_ember");
-    expect(channelIdForPrefs({ sound: "pulse", priority: "normal" })).toBe("emberhut_pulse");
-    expect(channelIdForPrefs({ sound: "glass", priority: "normal" })).toBe("emberhut_glass");
-    expect(channelIdForPrefs({ sound: "knock", priority: "normal" })).toBe("emberhut_knock");
+    expect(channelIdForPrefs({ sound: "default", priority: "normal" })).toBe("opensecond");
+    expect(channelIdForPrefs({ sound: "default", priority: "passive" })).toBe("opensecond_passive");
+    expect(channelIdForPrefs({ sound: "default", priority: "time_sensitive" })).toBe("opensecond_urgent");
+    expect(channelIdForPrefs({ sound: "silent", priority: "time_sensitive" })).toBe("opensecond_silent");
+    expect(channelIdForPrefs({ sound: "chime", priority: "normal" })).toBe("opensecond_chime");
+    expect(channelIdForPrefs({ sound: "ember", priority: "normal" })).toBe("opensecond_ember");
+    expect(channelIdForPrefs({ sound: "pulse", priority: "normal" })).toBe("opensecond_pulse");
+    expect(channelIdForPrefs({ sound: "glass", priority: "normal" })).toBe("opensecond_glass");
+    expect(channelIdForPrefs({ sound: "knock", priority: "normal" })).toBe("opensecond_knock");
 
     // Preset channels keep native expo-notifications sound as "default" (or null for silent) without triggering missing raw-resource errors.
-    const silent = ANDROID_BASE_CHANNELS.find((c) => c.id === "emberhut_silent");
-    const chime = ANDROID_BASE_CHANNELS.find((c) => c.id === "emberhut_chime");
+    const silent = ANDROID_BASE_CHANNELS.find((c) => c.id === "opensecond_silent");
+    const chime = ANDROID_BASE_CHANNELS.find((c) => c.id === "opensecond_chime");
     expect(silent?.sound).toBeNull();
     expect(silent?.soundPreset).toBeNull();
     expect(chime?.sound).toBe("default");
@@ -48,7 +48,7 @@ describe("Android notification channels", () => {
 
   it("rewrites channel IDs when a wire dialect is active", () => {
     // Dialect pairs are [server, app].
-    const words = createDialect(parseDialect(JSON.stringify({ words: [["acme", "emberhut"]], prefixes: [["acme_", "emberhut_"]] })));
+    const words = createDialect(parseDialect(JSON.stringify({ words: [["acme", "opensecond"]], prefixes: [["acme_", "opensecond_"]] })));
     const channels = buildBaseAndroidChannels(words);
     expect(channels[0]?.id).toBe("acme");
     expect(channels[1]?.id).toBe("acme_passive");
@@ -95,7 +95,7 @@ describe("Android notification channels", () => {
 
     const opsSpec = buildRoomChannelSpec(rooms[1]!, rooms[1]!.notifications!);
     expect(opsSpec).toEqual({
-      id: "emberhut_room_2",
+      id: "opensecond_room_2",
       name: "Prod Ops",
       description: "Notifications for Ops",
       importance: "max",
@@ -108,7 +108,7 @@ describe("Android notification channels", () => {
 
     const quietSpec = buildRoomChannelSpec(rooms[2]!, rooms[2]!.notifications!);
     expect(quietSpec).toMatchObject({
-      id: "emberhut_room_5",
+      id: "opensecond_room_5",
       importance: "low",
       soundPreset: null,
       sound: null,
@@ -127,7 +127,7 @@ describe("Android notification channels", () => {
 
     // Reverting room 5 back to defaults deletes its room-specific channel.
     await syncRoomAndroidChannels([rooms[0]!, rooms[1]!, { id: 5, name: "Quiet", notifications: null }], setChannel, deleteChannel, cache);
-    expect(deleteChannel).toHaveBeenCalledWith("emberhut_room_5");
+    expect(deleteChannel).toHaveBeenCalledWith("opensecond_room_5");
   });
 });
 
@@ -168,7 +168,7 @@ describe("push notification metadata parsing", () => {
             room_id: "2",
             room_name: "Production Ops",
             room_icon: '{"kind":"badge","glyph":"🔥","color":"#E0501E"}',
-            channel_id: "emberhut_chime",
+            channel_id: "opensecond_chime",
             thread: "room-2",
             priority: "time_sensitive",
             sound: "chime",
@@ -181,29 +181,29 @@ describe("push notification metadata parsing", () => {
       roomId: 2,
       roomName: "Production Ops",
       roomIcon: { kind: "badge", glyph: "🔥", color: "#E0501E" },
-      channelId: "emberhut_chime",
+      channelId: "opensecond_chime",
       thread: "room-2",
       priority: "time_sensitive",
       sound: "chime",
     });
-    expect(roomLinkFromMetadata(fcmMeta)).toBe("emberhut://chat?room=2");
+    expect(roomLinkFromMetadata(fcmMeta)).toBe("opensecond://chat?room=2");
 
     const apnsMeta = parsePushMetadata(null, {
       type: "push",
       payload: {
         aps: { alert: { title: "Ops", body: "Done" }, "interruption-level": "passive" },
-        link: "emberhut://chat?room=5",
+        link: "opensecond://chat?room=5",
         room_id: 5,
         room_name: "Alerts",
         room_icon: { kind: "image", path: "avatars/ops.png" },
       },
     });
     expect(apnsMeta).toMatchObject({
-      link: "emberhut://chat?room=5",
+      link: "opensecond://chat?room=5",
       roomId: 5,
       roomName: "Alerts",
       roomIcon: { kind: "image", path: "avatars/ops.png" },
     });
-    expect(roomLinkFromMetadata(apnsMeta)).toBe("emberhut://chat?room=5");
+    expect(roomLinkFromMetadata(apnsMeta)).toBe("opensecond://chat?room=5");
   });
 });

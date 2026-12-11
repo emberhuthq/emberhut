@@ -1,4 +1,4 @@
-/** Pure email-code sign-in / sign-up orchestration for the emberhut.com account (kept Clerk-free for Node tests and bundle stripping). */
+/** Pure email-code sign-in / sign-up orchestration for the opensecond.ai account (kept Clerk-free for Node tests and bundle stripping). */
 
 export type AuthMode = "signIn" | "signUp";
 

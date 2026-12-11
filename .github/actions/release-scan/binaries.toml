@@ -2,7 +2,7 @@
 # allow lists for what third-party code compiled into the binaries carries. Each entry is one
 # value or one narrow pattern, so anything else still fails the scan. Run gitleaks from the
 # repository root: it reads the `[extend]` path relative to the working directory.
-title = "emberhut (release assets)"
+title = "opensecond (release assets)"
 
 [extend]
 path = ".gitleaks.toml"
@@ -25,12 +25,12 @@ regexes = ['''\.[A-Z]{2,}$''']
 description = "The browser extension's manifest key in the unpacked zip's manifest.json: the RSA public key (base64 DER) that fixes the extension's id (ADR 0023), as .gitleaks.toml allows it in apps/extension/manifest.json; that value only"
 targetRules = ["generic-api-key"]
 condition = "AND"
-paths = ['''(^|/)emberhut-extension-[0-9A-Za-z.-]+\.zip/manifest\.json$''']
+paths = ['''(^|/)opensecond-extension-[0-9A-Za-z.-]+\.zip/manifest\.json$''']
 regexTarget = "line"
 regexes = ['''"key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlnkkmIg4Ea6LywckTIQsEnAOA5QPPZ3s8k/CTmzi55BSS7lP9C\+gwH3OKqK0PW4L3f11ehIXHOVxtxIAmmWY/53E1FPwTVLy6OFnWWOk94cfkDJ2p3drOjJMWOwxDeqnDBVEgjyDM7rd6dw/Xo9sud3Bz3QY\+XCa01n3Zz6nui\+rjs2HxVm7OEeonSp/hHqXYh2CwsQeZrqoZY1tESLIEMEwrMFwywTpwzuOzFkxkOAMAY6IoCOPHKpkMNM/WUwLCMt5/d3mUPH1rU6BcvJH1Fd2gSrgH7O\+06/gZsC\+b6gg41meXniZp\+WN4UnuipT6Edtr/IrfGDtyQ5JqJ6JewwIDAQAB"''']
 
 [[allowlists]]
-description = "Concatenated Windows Claude CLI path candidates compiled into emberhut-server.exe (claude_cli.rs), which gitleaks email-address misreads at the @anthropic-ai npm scope"
+description = "Concatenated Windows Claude CLI path candidates compiled into opensecond-server.exe (claude_cli.rs), which gitleaks email-address misreads at the @anthropic-ai npm scope"
 targetRules = ["email-address"]
 condition = "AND"
 paths = ['''\.strings\.txt$''']
@@ -38,7 +38,7 @@ regexTarget = "match"
 regexes = ['''@anthropic-aiclaude-codebinPackagesAnthropic\.ClaudeCode$''']
 
 [[allowlists]]
-description = "utoipa-axum crate author address compiled into emberhut-server via OpenApiRouter::new(), occasionally concatenated with adjacent string literals in .rodata"
+description = "utoipa-axum crate author address compiled into opensecond-server via OpenApiRouter::new(), occasionally concatenated with adjacent string literals in .rodata"
 targetRules = ["email-address"]
 condition = "AND"
 paths = ['''\.strings\.txt$''']

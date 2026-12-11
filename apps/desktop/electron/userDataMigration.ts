@@ -2,9 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 /** Legacy Electron userData directory name prior to renaming the desktop package. */
-export const LEGACY_USER_DATA_DIR = "@emberhut/desktop-electron";
-/** Current Electron userData directory name for `@emberhut/desktop`. */
-export const CURRENT_USER_DATA_DIR = "@emberhut/desktop";
+export const LEGACY_USER_DATA_DIR = "@opensecond/desktop-electron";
+/** Current Electron userData directory name for `@opensecond/desktop`. */
+export const CURRENT_USER_DATA_DIR = "@opensecond/desktop";
 
 export interface UserDataMigrationFs {
   lstatSync: (targetPath: string) => fs.Stats;
@@ -46,7 +46,7 @@ function safeLstat(fsOps: UserDataMigrationFs, targetPath: string): fs.Stats | n
 }
 
 /**
- * Migrates saved Electron userData from the pre-rename package directory to `@emberhut/desktop`
+ * Migrates saved Electron userData from the pre-rename package directory to `@opensecond/desktop`
  * when the target does not already hold data. Never throws on startup.
  */
 export function migrateLegacyUserData(options: UserDataMigrationOptions): UserDataMigrationResult {

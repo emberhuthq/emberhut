@@ -1,4 +1,4 @@
-// The popup: pair, pause Emberhut (it comes back by itself), share a tab, hand back, and see what Emberhut did. Everything
+// The popup: pair, pause OpenSecond (it comes back by itself), share a tab, hand back, and see what OpenSecond did. Everything
 // goes through the service worker.
 
 import { SHORT } from "../disclosure";
@@ -26,14 +26,14 @@ function ask(message: PopupAsk): Promise<Answer> {
 
 /** The worker isn't answering: say so, and reload the extension once a minute at most (its pairing stays). */
 function dead(cause: unknown): void {
-  $("status").textContent = `Emberhut isn't running in this Chrome (${messageOf(cause)})`;
+  $("status").textContent = `OpenSecond isn't running in this Chrome (${messageOf(cause)})`;
   const last = Number(localStorage.getItem("reloaded") || 0);
   if (Date.now() - last < 60_000) {
-    $("err").textContent = "Reload Emberhut at chrome://extensions in this profile.";
+    $("err").textContent = "Reload OpenSecond at chrome://extensions in this profile.";
     return;
   }
   localStorage.setItem("reloaded", String(Date.now()));
-  $("status").textContent = "Emberhut isn't running in this Chrome: starting it again…";
+  $("status").textContent = "OpenSecond isn't running in this Chrome: starting it again…";
   setTimeout(() => chrome.runtime.reload(), 300);
 }
 
@@ -103,7 +103,7 @@ on("pause", () => ({ kind: "pause" }));
 on("share", () => ({ kind: "share" }));
 on("handback", () => ({ kind: "handback" }));
 on("save", () => ({ kind: "settings", blocked: blockedList($<HTMLTextAreaElement>("blocked").value) }));
-on("unpair", () => (confirm("Unpair this Chrome profile from Emberhut?") ? { kind: "unpair" } : null));
+on("unpair", () => (confirm("Unpair this Chrome profile from OpenSecond?") ? { kind: "unpair" } : null));
 
 // Notifications are optional: Chrome asks for them here, on the owner's click, and they can be turned off again.
 $<HTMLInputElement>("notify").addEventListener("change", (event) => {

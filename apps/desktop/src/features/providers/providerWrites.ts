@@ -1,4 +1,4 @@
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type {
   AcpRegistryPage,
   ProviderCreate,
@@ -18,7 +18,7 @@ const preview = () => import("@/state/previewProviders.ts");
 async function registryWrite<R extends { approvalId?: number }>(
   src: ProvidersSource,
   req: R,
-  send: (client: EmberhutApiClient, body: R) => Promise<RegistryInstallReply>,
+  send: (client: OpenSecondApiClient, body: R) => Promise<RegistryInstallReply>,
   mock: (m: typeof import("@/state/previewProviders.ts")) => ProviderInstance,
 ): Promise<ProviderInstance> {
   const c = live(src);

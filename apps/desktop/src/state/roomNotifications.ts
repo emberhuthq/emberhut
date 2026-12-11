@@ -18,7 +18,7 @@ export const MAX_BADGE_GLYPH_BYTES = 64;
 export const MAX_ICON_PATH_BYTES = 256;
 export const MAX_ICON_PATH_SEGMENTS = 4;
 
-export const HIDDEN_NOTIFICATION_TITLE = "Emberhut";
+export const HIDDEN_NOTIFICATION_TITLE = "OpenSecond";
 export const REDACTED_NOTIFICATION_BODY = "New message";
 
 export const DEFAULT_ROOM_NOTIFICATION_PREFS: Readonly<RoomNotificationPrefs> = {

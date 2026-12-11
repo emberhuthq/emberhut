@@ -2,7 +2,7 @@ import { Image } from "react-native";
 import { emberFace } from "./emberFaces";
 
 /**
- * Emberhut's face: the ember, a glowing coal with a charcoal base, with a cream rim for dark themes, drawn in `tint`
+ * OpenSecond's face: the ember, a glowing coal with a charcoal base, with a cream rim for dark themes, drawn in `tint`
  * (the theme's tint for the ember; the brand's own colours without one).
  */
 export function Face({ size = 30, tint }: { size?: number; tint?: string }) {

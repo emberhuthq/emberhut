@@ -1,0 +1,66 @@
+[package]
+name = "opensecond-relay"
+description = "The OpenSecond relay and its account directory: one binary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "opensecond-relay"
+path = "src/main.rs"
+
+# Simulated machines and devices against a running relay, run by hand (not in CI): checks the
+# memory and latency targets of ADR 0007, section 3.
+[[bin]]
+name = "opensecond-relay-loadtest"
+path = "src/bin/loadtest.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true, features = ["http1", "json", "tokio"] }
+bytes = { workspace = true }
+clap = { workspace = true, features = ["derive", "env"] }
+futures-util = { workspace = true, features = ["io", "sink", "std"] }
+http = { workspace = true }
+hyper = { workspace = true, features = ["http1", "server"] }
+hyper-util = { workspace = true, features = ["http1", "server", "server-graceful", "tokio"] }
+jsonwebtoken = { workspace = true, features = ["rust_crypto"] }
+log = { workspace = true }
+reqwest = { workspace = true, features = ["json", "rustls-no-provider"] }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+sea-orm = { workspace = true, features = ["macros", "runtime-tokio", "sqlx-sqlite"] }
+sea-orm-migration = { workspace = true, features = ["runtime-tokio", "sqlx-sqlite"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-rustls = { workspace = true, features = ["ring", "tls12"] }
+tokio-tungstenite = { workspace = true, features = ["handshake"] }
+tower = { workspace = true }
+tower-http = { workspace = true, features = ["cors"] }
+tracing = { workspace = true, features = ["std"] }
+tracing-subscriber = { workspace = true, features = ["ansi", "env-filter", "fmt", "tracing-log"] }
+url = { workspace = true }
+webpki-roots = { workspace = true }
+yamux = { workspace = true }
+opensecond-api = { workspace = true }
+opensecond-identity = { workspace = true, features = ["serde"] }
+
+# The listening socket handed over on a planned restart (SCM_RIGHTS), on Unix only.
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["net"] }
+
+[dev-dependencies]
+base64 = { workspace = true }
+rcgen = { workspace = true, features = ["crypto", "pem", "ring"] }
+rsa = { workspace = true, features = ["encoding", "getrandom", "std"] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

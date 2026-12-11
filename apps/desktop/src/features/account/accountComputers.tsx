@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatMachineLastSeen, isHomeMachine, isLoopbackServerUrl, linkLocalHutToAccount, otherHomes } from "@/api/account.ts";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import { Badge, Button, Icon } from "@/design-system/index.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { AccountAuthState, AccountLinkedMachine } from "@/shared/ipc.ts";
@@ -109,7 +109,7 @@ export interface HomeSetupStepProps {
   auth: AccountAuthState;
   /** The server on this computer, which signs this computer's link. */
   serverUrl: string | null;
-  getClient: () => EmberhutApiClient | null;
+  getClient: () => OpenSecondApiClient | null;
 }
 
 /**

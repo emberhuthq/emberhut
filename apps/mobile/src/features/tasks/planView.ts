@@ -1,7 +1,7 @@
 import {
   PLAN_HISTORY_OPENINGS,
   STEP_STATE,
-  type EmberhutState,
+  type OpenSecondState,
   type Issue,
   type Plan,
   type PlanStep,
@@ -94,7 +94,7 @@ export function sectionLists(tasks: readonly Issue[], closed = false): PlanLists
  * The open tasks of the board (what needs you first, then Today's, then the rest in their projects' order), in sections;
  * a subtask at work shows under Running too, after them, so Running holds everything at work.
  */
-export function planLists(state: EmberhutState | undefined, gone: ReadonlySet<number>): PlanLists {
+export function planLists(state: OpenSecondState | undefined, gone: ReadonlySet<number>): PlanLists {
   const { needs, today, rest } = flatTasks(state, gone);
   const active = (state?.projects ?? []).filter((p) => p.status === "active").map((p) => p.id);
   const working = (state?.issues ?? []).filter(
@@ -110,7 +110,7 @@ export function planLists(state: EmberhutState | undefined, gone: ReadonlySet<nu
 }
 
 /** What a subtask's row says of its parent when it shows out from under it: "Under T-12 Its title". */
-export function underLine(task: Issue, state: EmberhutState | undefined): string | null {
+export function underLine(task: Issue, state: OpenSecondState | undefined): string | null {
   if (task.parent == null) return null;
   const parent = state?.issues?.find((t) => t.id === task.parent);
   return `Under ${parent ? `${parent.key} ${parent.title}` : `${task.key.replace(/\d+$/, "")}${task.parent}`}`;

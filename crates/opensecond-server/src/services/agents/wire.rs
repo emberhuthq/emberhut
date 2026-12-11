@@ -1,0 +1,418 @@
+//! Agents and what is configured around them, between the contract's types (`opensecond_api::agents`)
+//! and the domain's (`opensecond_core::agents`, `opensecond_core::approvals`). Reading the contract's is
+//! where a body that can't be one is refused, with the field it names.
+
+use opensecond_api::agents as api;
+use opensecond_api::ids::{ApproverId as ApiApproverId, ConfiguredAgentId};
+use opensecond_core::agents::{
+    Agent, AgentAccount, AgentId, AgentTool, Channel, ChannelKind, Currency, SpendCap,
+    TrustedRequester, VerifiedIdentity,
+};
+use opensecond_core::approvals::{
+    ActionKind, Approver, ApproverId, ApproverRecord, Exemption, Policy, SlackIdentity,
+    WebhookTarget,
+};
+use opensecond_core::secret_link::SecretName;
+use opensecond_core::task::ProjectId;
+use url::Url;
+
+use crate::convert::{room_from_api, room_to_api};
+
+/// A body the domain can't take, and why (the field first).
+pub(crate) type Refusal = String;
+
+/// The agent `id`, read from the contract.
+pub(crate) fn agent_id(id: &str) -> Result<AgentId, Refusal> {
+    AgentId::parse(id).map_err(|error| error.to_string())
+}
+
+/// The approver `id`, read from the contract.
+pub(crate) fn approver_id(id: &str) -> Result<ApproverId, Refusal> {
+    ApproverId::parse(id).map_err(|error| error.to_string())
+}
+
+/// `agent` as the contract shows it, with how many of its requests wait.
+pub(crate) fn agent(agent: &Agent, pending: u32) -> api::Agent {
+    api::Agent {
+        id: ConfiguredAgentId::new(agent.id.as_str()),
+        name: agent.name.clone(),
+        persona: agent.persona.clone(),
+        principal: agent.principal.clone(),
+        room: room_to_api(agent.room),
+        project: agent
+            .project
+            .map(|project| opensecond_api::ids::ProjectId::new(project.get())),
+        spend_cap_cents: agent.spend_cap.as_ref().map(|cap| cap.cents),
+        spend_currency: agent
+            .spend_cap
+            .as_ref()
+            .map(|cap| cap.currency.as_str().to_owned()),
+        enabled: agent.enabled,
+        worker_shell: agent.worker_shell,
+        pending_approvals: pending,
+    }
+}
+
+/// `agent` as the state's row of it.
+pub(crate) fn agent_row(agent: &Agent, pending: u32) -> api::AgentRow {
+    api::AgentRow {
+        id: ConfiguredAgentId::new(agent.id.as_str()),
+        name: agent.name.clone(),
+        principal: agent.principal.clone(),
+        room: room_to_api(agent.room),
+        enabled: agent.enabled,
+        pending_approvals: pending,
+    }
+}
+
+/// A new agent from the contract; its room is Main's placeholder when none is named (the store
+/// makes one).
+pub(crate) fn new_agent(new: &api::NewAgent) -> Result<Agent, Refusal> {
+    Ok(Agent {
+        id: agent_id(new.id.as_str())?,
+        name: new.name.clone(),
+        persona: new.persona.clone(),
+        principal: new.principal.clone(),
+        room: new
+            .room
+            .map_or(opensecond_core::RoomId::MAIN, room_from_api),
+        project: new.project.map(|project| ProjectId::new(project.get())),
+        spend_cap: new.spend_cap.as_ref().map(spend_cap).transpose()?,
+        enabled: new.enabled,
+        worker_shell: new.worker_shell,
+    })
+}
+
+/// A spending cap from the contract.
+pub(crate) fn spend_cap(cap: &api::SpendCap) -> Result<SpendCap, Refusal> {
+    Ok(SpendCap {
+        cents: cap.cents,
+        currency: Currency::parse(&cap.currency)
+            .map_err(|error| format!("spendCap.currency: {error}"))?,
+    })
+}
+
+/// A secret's name from the contract, for `field`.
+fn secret(name: &str, field: &str) -> Result<SecretName, Refusal> {
+    SecretName::parse(name).map_err(|error| format!("{field}: {error}"))
+}
+
+/// A channel as the contract shows it.
+pub(crate) fn channel_to_api(channel: &Channel) -> api::Channel {
+    api::Channel {
+        kind: api::ChannelKind::from(channel.kind.as_str()),
+        workspace: channel.workspace.clone(),
+        address: channel.address.clone(),
+        token_secret: channel
+            .token_secret
+            .as_ref()
+            .map(|name| name.as_str().to_owned()),
+    }
+}
+
+/// The channels of a `PUT`.
+pub(crate) fn channels(channels: &[api::Channel]) -> Result<Vec<Channel>, Refusal> {
+    channels
+        .iter()
+        .enumerate()
+        .map(|(index, channel)| {
+            Ok(Channel {
+                kind: ChannelKind::parse(channel.kind.as_str())
+                    .ok_or_else(|| format!("channels[{index}].kind: slack, whatsapp or app"))?,
+                workspace: channel.workspace.clone(),
+                address: channel.address.clone(),
+                token_secret: channel
+                    .token_secret
+                    .as_deref()
+                    .map(|name| secret(name, &format!("channels[{index}].tokenSecret")))
+                    .transpose()?,
+            })
+        })
+        .collect()
+}
+
+/// A tool as the contract shows it.
+pub(crate) fn tool_to_api(tool: &AgentTool) -> api::Tool {
+    match tool {
+        AgentTool::Server { name } => api::Tool {
+            kind: api::ToolKind::Server,
+            name: name.clone(),
+            config: None,
+        },
+        AgentTool::Mcp { name, config } => api::Tool {
+            kind: api::ToolKind::Mcp,
+            name: name.clone(),
+            config: Some(config.clone()),
+        },
+    }
+}
+
+/// The tools of a `PUT`.
+pub(crate) fn tools(tools: &[api::Tool]) -> Result<Vec<AgentTool>, Refusal> {
+    tools
+        .iter()
+        .enumerate()
+        .map(|(index, tool)| match (&tool.kind, &tool.config) {
+            (api::ToolKind::Server, None) => Ok(AgentTool::Server {
+                name: tool.name.clone(),
+            }),
+            (api::ToolKind::Mcp, Some(config)) => Ok(AgentTool::Mcp {
+                name: tool.name.clone(),
+                config: config.clone(),
+            }),
+            (api::ToolKind::Server, Some(_)) => {
+                Err(format!("tools[{index}].config: a server tool has none"))
+            }
+            (api::ToolKind::Mcp, None) => Err(format!(
+                "tools[{index}].config: an MCP server's config file is required"
+            )),
+            _ => Err(format!("tools[{index}].kind: server or mcp")),
+        })
+        .collect()
+}
+
+/// An account as the contract shows it.
+pub(crate) fn account_to_api(account: &AgentAccount) -> api::Account {
+    api::Account {
+        label: account.label.clone(),
+        secret: account.secret.as_str().to_owned(),
+    }
+}
+
+/// The accounts of a `PUT`.
+pub(crate) fn accounts(accounts: &[api::Account]) -> Result<Vec<AgentAccount>, Refusal> {
+    accounts
+        .iter()
+        .enumerate()
+        .map(|(index, account)| {
+            Ok(AgentAccount {
+                label: account.label.clone(),
+                secret: secret(&account.secret, &format!("accounts[{index}].secret"))?,
+            })
+        })
+        .collect()
+}
+
+/// A policy as the contract shows it.
+pub(crate) fn policy_to_api(policy: &Policy) -> api::Policy {
+    let approvers = match &policy.approver {
+        Approver::AnyOf(ids) => ids.iter().map(ToString::to_string).collect(),
+        Approver::Owner | Approver::Nobody | Approver::External(_) => Vec::new(),
+    };
+    api::Policy {
+        kind: opensecond_api::approvals::ActionKind::from(policy.kind.as_str()),
+        approver: policy.approver.as_str().into_owned(),
+        approvers,
+    }
+}
+
+/// The policies of a `PUT`.
+pub(crate) fn policies(policies: &[api::Policy]) -> Result<Vec<Policy>, Refusal> {
+    policies
+        .iter()
+        .enumerate()
+        .map(|(index, policy)| {
+            let kind = ActionKind::parse(policy.kind.as_str())
+                .ok_or_else(|| format!("policies[{index}].kind: not a kind of action"))?;
+            let approver =
+                if !policy.approvers.is_empty() {
+                    let mut ids = Vec::with_capacity(policy.approvers.len());
+                    for (sub, id) in policy.approvers.iter().enumerate() {
+                        ids.push(ApproverId::parse(id).map_err(|error| {
+                            format!("policies[{index}].approvers[{sub}]: {error}")
+                        })?);
+                    }
+                    let built = Approver::from_externals(ids)
+                        .map_err(|error| format!("policies[{index}].approvers: {error}"))?;
+                    if !policy.approver.is_empty() && policy.approver != built.as_str().as_ref() {
+                        return Err(format!(
+                            "policies[{index}]: approver and approvers conflict"
+                        ));
+                    }
+                    built
+                } else if policy.approver.trim().is_empty() {
+                    return Err(format!(
+                        "policies[{index}].approver: an approver or approvers list is required"
+                    ));
+                } else {
+                    Approver::parse(&policy.approver)
+                        .map_err(|error| format!("policies[{index}].approver: {error}"))?
+                };
+            Ok(Policy { kind, approver })
+        })
+        .collect()
+}
+
+/// An exemption as the contract shows it.
+pub(crate) fn exemption_to_api(exemption: &Exemption) -> api::Exemption {
+    api::Exemption {
+        kind: opensecond_api::approvals::ActionKind::from(exemption.kind.as_str()),
+        target: exemption.target.clone(),
+    }
+}
+
+/// The exemptions of a `PUT`.
+pub(crate) fn exemptions(exemptions: &[api::Exemption]) -> Result<Vec<Exemption>, Refusal> {
+    exemptions
+        .iter()
+        .enumerate()
+        .map(|(index, exemption)| {
+            let kind = ActionKind::parse(exemption.kind.as_str())
+                .ok_or_else(|| format!("exemptions[{index}].kind: not a kind of action"))?;
+            Ok(Exemption {
+                kind,
+                target: exemption.target.trim().to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// An approver as the contract shows it.
+pub(crate) fn approver_to_api(record: &ApproverRecord) -> api::Approver {
+    api::Approver {
+        id: ApiApproverId::new(record.id.as_str()),
+        name: record.name.clone(),
+        slack_workspace: record.slack.as_ref().map(|s| s.workspace.clone()),
+        slack_user: record.slack.as_ref().map(|s| s.user.clone()),
+        webhook_url: record.webhook.as_ref().map(|w| w.url.to_string()),
+        webhook_secret: record
+            .webhook
+            .as_ref()
+            .map(|w| w.secret.as_str().to_owned()),
+        link: record.link,
+    }
+}
+
+/// An approver from the contract.
+pub(crate) fn approver(approver: &api::Approver) -> Result<ApproverRecord, Refusal> {
+    let slack = match (&approver.slack_workspace, &approver.slack_user) {
+        (Some(workspace), Some(user)) => Some(SlackIdentity {
+            workspace: workspace.clone(),
+            user: user.clone(),
+        }),
+        (None, None) => None,
+        _ => return Err("slackWorkspace and slackUser go together".to_owned()),
+    };
+    let webhook = match (&approver.webhook_url, &approver.webhook_secret) {
+        (Some(url), Some(name)) => Some(WebhookTarget {
+            url: Url::parse(url).map_err(|error| format!("webhookUrl: {error}"))?,
+            secret: secret(name, "webhookSecret")?,
+        }),
+        (None, None) => None,
+        _ => return Err("webhookUrl and webhookSecret go together".to_owned()),
+    };
+    Ok(ApproverRecord {
+        id: approver_id(approver.id.as_str())?,
+        name: approver.name.clone(),
+        slack,
+        webhook,
+        link: approver.link,
+    })
+}
+
+/// A trusted requester as the contract shows it.
+pub(crate) fn requester_to_api(requester: &TrustedRequester) -> api::TrustedRequester {
+    let (channel_kind, workspace, user) = match &requester.identity {
+        Some(id) => (
+            Some(api::ChannelKind::from(id.kind.as_str())),
+            id.workspace.clone(),
+            Some(id.user.clone()),
+        ),
+        None => (None, None, None),
+    };
+    api::TrustedRequester {
+        requester: requester.requester.clone(),
+        agent: requester
+            .agent
+            .as_ref()
+            .map(|agent| ConfiguredAgentId::new(agent.as_str())),
+        channel_kind,
+        workspace,
+        user,
+    }
+}
+
+/// The trusted requesters of a `PUT`.
+pub(crate) fn requesters(
+    requesters: &[api::TrustedRequester],
+) -> Result<Vec<TrustedRequester>, Refusal> {
+    requesters
+        .iter()
+        .enumerate()
+        .map(|(index, requester)| {
+            let has_identity = requester.channel_kind.is_some()
+                || requester.workspace.is_some()
+                || requester.user.is_some();
+            let identity = if has_identity {
+                let Some(kind) = &requester.channel_kind else {
+                    return Err(format!(
+                        "requesters[{index}].channel_kind: channel_kind is required with an \
+                         external identity"
+                    ));
+                };
+                let kind = ChannelKind::parse(kind.as_str()).ok_or_else(|| {
+                    format!("requesters[{index}].channel_kind: slack, whatsapp or app is required")
+                })?;
+                let Some(user) = requester.user.clone() else {
+                    return Err(format!(
+                        "requesters[{index}].user: user is required with an external identity"
+                    ));
+                };
+                let verified = VerifiedIdentity {
+                    kind,
+                    workspace: requester.workspace.clone(),
+                    user,
+                };
+                verified
+                    .validate()
+                    .map_err(|why| format!("requesters[{index}]: {why}"))?;
+                Some(verified)
+            } else {
+                None
+            };
+            Ok(TrustedRequester {
+                requester: requester.requester.clone(),
+                agent: requester
+                    .agent
+                    .as_ref()
+                    .map(|agent| {
+                        agent_id(agent.as_str())
+                            .map_err(|error| format!("requesters[{index}].agent: {error}"))
+                    })
+                    .transpose()?,
+                identity,
+            })
+        })
+        .collect()
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct VerifiedRequesterJson {
+    kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workspace: Option<String>,
+    user: String,
+}
+
+/// Serializes `identity` into the server-managed `issues.verified_requester` JSON shape.
+pub(crate) fn verified_requester_to_json(identity: &VerifiedIdentity) -> String {
+    let wire = VerifiedRequesterJson {
+        kind: identity.kind.as_str().to_owned(),
+        workspace: identity.workspace.clone(),
+        user: identity.user.clone(),
+    };
+    serde_json::to_string(&wire).unwrap_or_default()
+}
+
+/// Parses and validates `raw` from `issues.verified_requester`, failing closed if malformed.
+pub(crate) fn verified_requester_from_json(raw: &str) -> Option<VerifiedIdentity> {
+    let parsed: VerifiedRequesterJson = serde_json::from_str(raw).ok()?;
+    let kind = ChannelKind::parse(&parsed.kind)?;
+    let identity = VerifiedIdentity {
+        kind,
+        workspace: parsed.workspace,
+        user: parsed.user,
+    };
+    identity.validate().ok()?;
+    Some(identity)
+}

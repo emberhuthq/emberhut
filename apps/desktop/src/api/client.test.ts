@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, EmberhutApiClient, fileForSend } from "./client.ts";
+import { ApiError, OpenSecondApiClient, fileForSend } from "./client.ts";
 import { FailoverController } from "./failover.ts";
 
 function urlString(input: RequestInfo | URL): string {
@@ -20,10 +20,10 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
   });
 }
 
-describe("EmberhutApiClient Phase 2 endpoints", () => {
+describe("OpenSecondApiClient Phase 2 endpoints", () => {
   it("sends replyQuote, mode, and normalized files in POST /api/talk", async () => {
     const calls: Array<{ url: string; method: string; body: unknown; headers: Headers }> = [];
-    const client = new EmberhutApiClient({
+    const client = new OpenSecondApiClient({
       baseUrl: "http://127.0.0.1:18990/",
       accessToken: "tok-123",
       fetchImpl: (input, init) => {
@@ -75,7 +75,7 @@ describe("EmberhutApiClient Phase 2 endpoints", () => {
 
   it("reads and writes the built-in AI setting and Focus on/off", async () => {
     const calls: Array<{ url: string; method: string; body: unknown }> = [];
-    const client = new EmberhutApiClient({
+    const client = new OpenSecondApiClient({
       baseUrl: "http://127.0.0.1:18990/",
       accessToken: "tok-123",
       fetchImpl: (input, init) => {
@@ -103,7 +103,7 @@ describe("EmberhutApiClient Phase 2 endpoints", () => {
 
   it("lists providers and patches one by device and id", async () => {
     const calls: Array<{ url: string; method: string; body: unknown }> = [];
-    const client = new EmberhutApiClient({
+    const client = new OpenSecondApiClient({
       baseUrl: "http://127.0.0.1:18990/",
       accessToken: "tok-123",
       fetchImpl: (input, init) => {
@@ -123,7 +123,7 @@ describe("EmberhutApiClient Phase 2 endpoints", () => {
 
   it("serializes multi-quote arrays alongside legacy reply fields in postTalk and steerThread", async () => {
     const calls: Array<{ url: string; body: unknown }> = [];
-    const client = new EmberhutApiClient({
+    const client = new OpenSecondApiClient({
       baseUrl: "http://127.0.0.1:18990/",
       accessToken: "tok-123",
       fetchImpl: (input, init) => {
@@ -179,7 +179,7 @@ describe("EmberhutApiClient Phase 2 endpoints", () => {
       file: null,
     };
     const seen: string[] = [];
-    const client = new EmberhutApiClient({
+    const client = new OpenSecondApiClient({
       baseUrl: "http://127.0.0.1:18990",
       fetchImpl: (input, init) => {
         const key = `${init?.method ?? "GET"} ${new URL(urlString(input)).pathname}`;
@@ -214,7 +214,7 @@ describe("EmberhutApiClient Phase 2 endpoints", () => {
       queued: [{ id: 55, text: "Next check", at: "2026-12-03T06:05:00Z" }],
     };
 
-    const client = new EmberhutApiClient({
+    const client = new OpenSecondApiClient({
       baseUrl: "http://127.0.0.1:18990",
       fetchImpl: (input, init) => {
         const u = new URL(urlString(input));
@@ -228,7 +228,7 @@ describe("EmberhutApiClient Phase 2 endpoints", () => {
             return Promise.resolve(jsonResponse(200, sampleState, { ETag: '"etag-v1"' }));
           }
           expect(headers.get("If-None-Match")).toBe('"etag-v1"');
-          expect(headers.get("X-Emberhut-Looking")).toBe("1");
+          expect(headers.get("X-OpenSecond-Looking")).toBe("1");
           return Promise.resolve(new Response(null, { status: 304, headers: { ETag: '"etag-v1"' } }));
         }
         if (u.pathname === "/api/settings") {
@@ -262,7 +262,7 @@ describe("EmberhutApiClient Phase 2 endpoints", () => {
   });
 
   it("throws typed ApiError with server message", async () => {
-    const client = new EmberhutApiClient({
+    const client = new OpenSecondApiClient({
       baseUrl: "http://127.0.0.1:18990",
       fetchImpl: () => Promise.resolve(jsonResponse(400, { error: "Message too long" })),
     });
@@ -317,7 +317,7 @@ describe("FailoverController", () => {
   });
 });
 
-describe("EmberhutApiClient per-room notifications & SSE live sync", () => {
+describe("OpenSecondApiClient per-room notifications & SSE live sync", () => {
   it("fetches and patches /api/rooms/{id}/notifications preserving null clears and omitting undefined keys", async () => {
     const calls: Array<{ url: string; method: string; body: unknown; auth: string | null }> = [];
     const samplePage = {
@@ -334,7 +334,7 @@ describe("EmberhutApiClient per-room notifications & SSE live sync", () => {
       updatedAt: "2026-12-03T11:30:00.000Z",
     };
 
-    const client = new EmberhutApiClient({
+    const client = new OpenSecondApiClient({
       baseUrl: "http://127.0.0.1:18990",
       accessToken: "tok-room",
       fetchImpl: (input, init) => {
@@ -422,7 +422,7 @@ describe("EmberhutApiClient per-room notifications & SSE live sync", () => {
       },
     });
 
-    const client = new EmberhutApiClient({
+    const client = new OpenSecondApiClient({
       baseUrl: "http://127.0.0.1:18990",
       fetchImpl: () => Promise.resolve(new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream" } })),
     });
@@ -477,7 +477,7 @@ describe("EmberhutApiClient per-room notifications & SSE live sync", () => {
       },
     });
 
-    const client = new EmberhutApiClient({
+    const client = new OpenSecondApiClient({
       baseUrl: "http://127.0.0.1:18990",
       fetchImpl: () => Promise.resolve(new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream" } })),
     });
@@ -509,10 +509,10 @@ describe("EmberhutApiClient per-room notifications & SSE live sync", () => {
   });
 });
 
-describe("EmberhutApiClient P4 pools & provider preferences", () => {
+describe("OpenSecondApiClient P4 pools & provider preferences", () => {
   it("calls pools CRUD, failover history with query params, and preferences routes", async () => {
     const calls: Array<{ url: string; method: string; body?: string }> = [];
-    const client = new EmberhutApiClient({
+    const client = new OpenSecondApiClient({
       baseUrl: "http://127.0.0.1:18990/",
       accessToken: "tok-123",
       fetchImpl: (input, init) => {

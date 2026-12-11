@@ -64,7 +64,7 @@ function list(props: { roomId?: number; messages?: ChatMsg[]; liveTurn?: Live | 
         <WorkspaceStoreProvider value={store}>
           <MessageList
             roomId={props.roomId ?? 1}
-            roomName="Emberhut"
+            roomName="OpenSecond"
             authorLabel="Ember"
             messages={props.messages ?? baseMessages}
             pinnedIds={new Set()}

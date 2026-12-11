@@ -5,7 +5,7 @@
 
 ## Context
 
-emberhut (the project; emberhut.com is its website) ships a desktop app, Emberhut, and a server, and
+opensecond (the project; opensecond.ai is its website) ships a desktop app, OpenSecond, and a server, and
 later more clients. They speak one HTTP/SSE contract. The project is open source and
 Rust-first, so the code has to read like idiomatic Rust to people who know the language
 well.
@@ -14,18 +14,18 @@ well.
 
 **One Cargo workspace** with:
 
-- `apps/desktop`: the GPUI desktop app, package and binary `emberhut-desktop`, shown as "Emberhut"
-  (`Emberhut.app` on macOS, bundle id `com.emberhut.desktop`).
-- `crates/emberhut-api`: the contract types only (serde, no I/O). Both sides depend on it.
-- `crates/emberhut-client`: a blocking client for the contract. Blocking because GPUI runs
+- `apps/desktop`: the GPUI desktop app, package and binary `opensecond-desktop`, shown as "OpenSecond"
+  (`OpenSecond.app` on macOS, bundle id `ai.opensecond.desktop`).
+- `crates/opensecond-api`: the contract types only (serde, no I/O). Both sides depend on it.
+- `crates/opensecond-client`: a blocking client for the contract. Blocking because GPUI runs
   its own executor and the app moves network calls to background threads; it keeps the
   app free of a second async runtime.
-- `crates/emberhut-server`: the server.
+- `crates/opensecond-server`: the server.
 - `xtask`: repository automation in Rust, run with `cargo xtask`.
 
-**Naming.** The project, repository and Cargo workspace are `emberhut`; every crate is
-`emberhut-<part>` (`emberhut-api`, `emberhut-client`, `emberhut-server`, `emberhut-desktop`). The domain
-`emberhut.com` names the website, docs links and the reverse-DNS ids (`com.emberhut.*`).
+**Naming.** The project, repository and Cargo workspace are `opensecond`; every crate is
+`opensecond-<part>` (`opensecond-api`, `opensecond-client`, `opensecond-server`, `opensecond-desktop`). The domain
+`opensecond.ai` names the website, docs links and the reverse-DNS ids (`ai.opensecond.*`).
 
 **Pinned toolchain.** `rust-toolchain.toml` pins the compiler and the workspace sets
 `edition = "2024"` and `rust-version` to the same release. Both move together, in one

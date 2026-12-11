@@ -55,10 +55,10 @@ Your ember reads your Slack and can post as you, but only a message you approved
 
 ## Chrome: its own tab group
 
-The Emberhut extension lets your ember use your real Chrome profiles, with your sign-ins, while
+The OpenSecond extension lets your ember use your real Chrome profiles, with your sign-ins, while
 keeping to its own tabs.
 
-- **Its own tabs only.** It works in its blue **Emberhut** tab group, and in popups or tabs those
+- **Its own tabs only.** It works in its blue **OpenSecond** tab group, and in popups or tabs those
   open. Never in password managers, account security pages, the Chrome Web Store, or sites you
   block.
 - **No passwords.** It refuses to type into password and one-time-code fields, and refuses paste.
@@ -69,12 +69,12 @@ keeping to its own tabs.
 
 To connect a profile, open **Settings › Connections › Chrome profiles**, choose **Add**, and open
 the link in that profile. The extension isn't in the Chrome Web Store yet: you load it unpacked
-from `chrome://extensions`. On a Mac with Emberhut Hands, Hands keeps its folder up to date. See
+from `chrome://extensions`. On a Mac with OpenSecond Hands, Hands keeps its folder up to date. See
 the [extension's README](../apps/extension/README.md).
 
-## Emberhut Hands: your Mac
+## OpenSecond Hands: your Mac
 
-Emberhut Hands is a small helper app on your Mac, and the only program that holds Accessibility
+OpenSecond Hands is a small helper app on your Mac, and the only program that holds Accessibility
 and Screen Recording for your ember.
 
 - **One app at a time, in the background.** Your ember can open an app, read its window, press
@@ -118,5 +118,5 @@ These aren't built yet:
 - [ADR 0020: messaging](adr/0020-messaging.md)
 - [ADR 0021: the browser and the Mac tools](adr/0021-browser-chrome-and-mac-tools.md)
 - [ADR 0023: the browser extension](adr/0023-browser-extension.md)
-- [ADR 0024: Emberhut Hands](adr/0024-mac-helper.md)
+- [ADR 0024: OpenSecond Hands](adr/0024-mac-helper.md)
 - [SECURITY.md](../SECURITY.md)

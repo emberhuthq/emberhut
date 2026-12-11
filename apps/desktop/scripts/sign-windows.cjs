@@ -328,7 +328,7 @@ async function signFileWithAzure(filePath, options = {}) {
   const digestAlgorithm = normalizeDigestAlgorithm(hash);
   const signToolPath = findSignTool({ env, existsSync, readdirSync });
   const dlibPath = findDlib({ env, existsSync });
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "emberhut-azsign-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "opensecond-azsign-"));
   const metadataPath = path.join(tmpDir, "metadata.json");
 
   try {

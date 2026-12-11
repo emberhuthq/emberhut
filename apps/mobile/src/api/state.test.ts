@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { LOOKING_HEADER, type EmberhutState } from "@/api";
+import { LOOKING_HEADER, type OpenSecondState } from "@/api";
 import { fakeApi, json } from "@/test/fakes";
 
 const state = (room: number, text: string) =>
-  ({ on: true, busy: false, room, chat: [{ id: 1, mine: false, text, time: "10:00" }] }) as unknown as EmberhutState;
+  ({ on: true, busy: false, room, chat: [{ id: 1, mine: false, text, time: "10:00" }] }) as unknown as OpenSecondState;
 
 describe("GET /api/state", () => {
   it("sends the room's ETag back and returns the same object on 304", async () => {

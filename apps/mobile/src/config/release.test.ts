@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_ANDROID_BUILD_NUMBER, DEFAULT_IOS_BUILD_NUMBER, DEFAULT_VERSION, MAX_BUILD_NUMBER, readReleaseBuild } from "./release";
 
 describe("readReleaseBuild", () => {
-  it("falls back to local development constants when EMBERHUT_BUILD and EMBERHUT_VERSION are unset or empty", () => {
-    for (const env of [{}, { EMBERHUT_BUILD: undefined, EMBERHUT_VERSION: undefined }, { EMBERHUT_BUILD: "", EMBERHUT_VERSION: "" }]) {
+  it("falls back to local development constants when OPENSECOND_BUILD and OPENSECOND_VERSION are unset or empty", () => {
+    for (const env of [
+      {},
+      { OPENSECOND_BUILD: undefined, OPENSECOND_VERSION: undefined },
+      { OPENSECOND_BUILD: "", OPENSECOND_VERSION: "" },
+    ]) {
       expect(readReleaseBuild(env)).toEqual({
         version: DEFAULT_VERSION,
         fullVersion: null,
@@ -14,7 +18,7 @@ describe("readReleaseBuild", () => {
     }
   });
 
-  it("sets androidVersionCode and iosBuildNumber from valid EMBERHUT_BUILD values", () => {
+  it("sets androidVersionCode and iosBuildNumber from valid OPENSECOND_BUILD values", () => {
     for (const [raw, expected] of [
       ["1", 1],
       ["10001", 10_001],
@@ -23,7 +27,7 @@ describe("readReleaseBuild", () => {
       ["255999999", 255_999_999],
       [String(MAX_BUILD_NUMBER), MAX_BUILD_NUMBER],
     ] as const) {
-      expect(readReleaseBuild({ EMBERHUT_BUILD: raw })).toEqual({
+      expect(readReleaseBuild({ OPENSECOND_BUILD: raw })).toEqual({
         version: DEFAULT_VERSION,
         fullVersion: null,
         androidVersionCode: expected,
@@ -33,7 +37,7 @@ describe("readReleaseBuild", () => {
     }
   });
 
-  it("throws loudly when EMBERHUT_BUILD is invalid", () => {
+  it("throws loudly when OPENSECOND_BUILD is invalid", () => {
     for (const bad of [
       "0",
       "-1",
@@ -48,11 +52,11 @@ describe("readReleaseBuild", () => {
       String(MAX_BUILD_NUMBER + 1),
       "99999999999999999999",
     ]) {
-      expect(() => readReleaseBuild({ EMBERHUT_BUILD: bad }), `EMBERHUT_BUILD=${JSON.stringify(bad)}`).toThrow(/EMBERHUT_BUILD/);
+      expect(() => readReleaseBuild({ OPENSECOND_BUILD: bad }), `OPENSECOND_BUILD=${JSON.stringify(bad)}`).toThrow(/OPENSECOND_BUILD/);
     }
   });
 
-  it("extracts plain X.Y.Z marketing version and preserves full EMBERHUT_VERSION", () => {
+  it("extracts plain X.Y.Z marketing version and preserves full OPENSECOND_VERSION", () => {
     for (const [raw, short] of [
       ["0.1.0", "0.1.0"],
       ["0.1.0-alpha.6", "0.1.0"],
@@ -61,7 +65,7 @@ describe("readReleaseBuild", () => {
       ["1.2.3", "1.2.3"],
       ["255.99.99", "255.99.99"],
     ] as const) {
-      expect(readReleaseBuild({ EMBERHUT_VERSION: raw })).toEqual({
+      expect(readReleaseBuild({ OPENSECOND_VERSION: raw })).toEqual({
         version: short,
         fullVersion: raw,
         androidVersionCode: DEFAULT_ANDROID_BUILD_NUMBER,
@@ -71,7 +75,7 @@ describe("readReleaseBuild", () => {
     }
   });
 
-  it("throws loudly when EMBERHUT_VERSION is malformed or out of range", () => {
+  it("throws loudly when OPENSECOND_VERSION is malformed or out of range", () => {
     for (const bad of [
       "v0.1.0",
       "v0.1.0-alpha.6",
@@ -88,13 +92,15 @@ describe("readReleaseBuild", () => {
       "   ",
       "0.1.0 ",
     ]) {
-      expect(() => readReleaseBuild({ EMBERHUT_VERSION: bad }), `EMBERHUT_VERSION=${JSON.stringify(bad)}`).toThrow(/EMBERHUT_VERSION/);
+      expect(() => readReleaseBuild({ OPENSECOND_VERSION: bad }), `OPENSECOND_VERSION=${JSON.stringify(bad)}`).toThrow(
+        /OPENSECOND_VERSION/,
+      );
     }
-    expect(() => readReleaseBuild({ EMBERHUT_VERSION: "v0.1.0-alpha.6" })).toThrow(/omit the leading 'v'/);
+    expect(() => readReleaseBuild({ OPENSECOND_VERSION: "v0.1.0-alpha.6" })).toThrow(/omit the leading 'v'/);
   });
 
-  it("combines EMBERHUT_BUILD and EMBERHUT_VERSION for tag-driven release builds", () => {
-    expect(readReleaseBuild({ EMBERHUT_BUILD: "10006", EMBERHUT_VERSION: "0.1.0-alpha.6" })).toEqual({
+  it("combines OPENSECOND_BUILD and OPENSECOND_VERSION for tag-driven release builds", () => {
+    expect(readReleaseBuild({ OPENSECOND_BUILD: "10006", OPENSECOND_VERSION: "0.1.0-alpha.6" })).toEqual({
       version: "0.1.0",
       fullVersion: "0.1.0-alpha.6",
       androidVersionCode: 10_006,

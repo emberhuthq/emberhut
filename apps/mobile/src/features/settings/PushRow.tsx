@@ -4,7 +4,7 @@ import { pushStore } from "@/services";
 import { usePush } from "@/state/hooks";
 import { Button, ListRow } from "@/ui";
 
-/** Whether Emberhut can reach this phone with the app closed, and what to do when it can't. */
+/** Whether OpenSecond can reach this phone with the app closed, and what to do when it can't. */
 export function PushRow() {
   const permission = usePush((s) => s.permission);
   const registered = usePush((s) => s.registered);
@@ -14,7 +14,7 @@ export function PushRow() {
       <ListRow
         icon="notifications-off-outline"
         title="Notifications are off"
-        subtitle="Emberhut can't reach this phone with the app closed. Turn them on in the phone's settings for this app."
+        subtitle="OpenSecond can't reach this phone with the app closed. Turn them on in the phone's settings for this app."
         trailing={
           <Button
             label="Open"
@@ -27,7 +27,7 @@ export function PushRow() {
     );
   }
   if (registered)
-    return <ListRow icon="notifications-outline" title="Notifications" subtitle="On: Emberhut reaches this phone with the app closed" />;
+    return <ListRow icon="notifications-outline" title="Notifications" subtitle="On: OpenSecond reaches this phone with the app closed" />;
   return (
     <ListRow
       icon="notifications-outline"

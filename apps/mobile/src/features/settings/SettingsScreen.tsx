@@ -102,7 +102,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<"Settings">) {
               key: "account",
               icon: "person-circle-outline" as const,
               title: groupName.account,
-              subtitle: "Your emberhut.com account · optional",
+              subtitle: "Your opensecond.ai account · optional",
               to: { screen: "Account" as const },
             },
           ]

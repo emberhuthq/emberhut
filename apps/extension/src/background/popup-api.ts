@@ -48,7 +48,7 @@ export async function onPopup(ask: PopupAsk): Promise<Status> {
       await setSession({ handoff: null, notice: null });
       await unnotify("handoff");
       emit(Msg.handback, {});
-      await step("Handed back to Emberhut");
+      await step("Handed back to OpenSecond");
       await unpause("you handed back");
       await badge();
       break;
@@ -86,7 +86,7 @@ async function status(): Promise<Status> {
     paused: pausedNow(s.paused, Date.now()),
     driving: attached.size > 0,
     handoff: x.handoff,
-    notice: x.notice && Date.now() - x.notice.at < 10 * 60_000 ? x.notice.text : null, // Emberhut took it back: for a while
+    notice: x.notice && Date.now() - x.notice.at < 10 * 60_000 ? x.notice.text : null, // OpenSecond took it back: for a while
     steps: x.steps,
     blocked: s.blocked,
     defaults: BUILT_IN_BLOCKED,

@@ -13,7 +13,7 @@ export function Welcome({ onStarter }: { onStarter: (text: string) => void }) {
     <View style={[styles.center, { gap: spacing.lg, paddingVertical: spacing.xxl }]}>
       <Face size={88} tint={tint} />
       <Text tone="secondary" align="center" style={styles.line}>
-        Emberhut watches your work and speaks up when something matters.
+        OpenSecond watches your work and speaks up when something matters.
       </Text>
       <View style={{ gap: spacing.sm }}>
         {starters.map((s) => (

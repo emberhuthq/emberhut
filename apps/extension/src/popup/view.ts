@@ -10,9 +10,9 @@ export function headline(s: Status): string {
   return `Paired as “${name}” · ${s.connected ? "connected" : "not connected"} · v${s.version}`;
 }
 
-/** What Emberhut is doing here, while not paused. */
+/** What OpenSecond is doing here, while not paused. */
 export function driving(s: Status): string {
-  return s.driving ? "Emberhut is driving in this Chrome now." : "Emberhut may work in this Chrome whenever it needs to.";
+  return s.driving ? "OpenSecond is driving in this Chrome now." : "OpenSecond may work in this Chrome whenever it needs to.";
 }
 
 /** When the pause ends, as a time of day. */

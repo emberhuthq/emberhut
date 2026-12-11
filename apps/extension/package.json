@@ -1,8 +1,8 @@
 {
-  "name": "@emberhut/extension",
+  "name": "@opensecond/extension",
   "version": "0.1.0",
   "private": true,
-  "description": "The Emberhut browser extension: Emberhut's hands in the owner's own Chrome profiles (Manifest V3)",
+  "description": "The OpenSecond browser extension: OpenSecond's hands in the owner's own Chrome profiles (Manifest V3)",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "engines": {

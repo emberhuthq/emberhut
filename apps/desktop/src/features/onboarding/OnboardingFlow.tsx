@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cloudAccountApi } from "@/api/account.ts";
-import { EmberhutApiClient } from "@/api/client.ts";
+import { OpenSecondApiClient } from "@/api/client.ts";
 import type { ClaudeCliStatus } from "@/api/types.ts";
 import {
   Badge,
@@ -114,8 +114,8 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
         throw new Error(status.error ?? "Local server did not start cleanly.");
       }
       const code = await onMintLocalPairCode();
-      const tempClient = new EmberhutApiClient({ baseUrl: status.url });
-      const reply = await tempClient.pair({ code, name: "Emberhut Desktop" });
+      const tempClient = new OpenSecondApiClient({ baseUrl: status.url });
+      const reply = await tempClient.pair({ code, name: "OpenSecond Desktop" });
       if (!reply.ok || !reply.access) {
         throw new Error("Local server refused the pairing code.");
       }
@@ -389,8 +389,8 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
     if (!cleanUrl || !cleanCode) return;
     setConnectingRemote(true);
     try {
-      const tempClient = new EmberhutApiClient({ baseUrl: cleanUrl });
-      const reply = await tempClient.pair({ code: cleanCode, name: "Emberhut Desktop" });
+      const tempClient = new OpenSecondApiClient({ baseUrl: cleanUrl });
+      const reply = await tempClient.pair({ code: cleanCode, name: "OpenSecond Desktop" });
       if (!reply.ok || !reply.access) {
         throw new Error("Server rejected the pairing code.");
       }
@@ -457,7 +457,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
             <EmberMark variant="compact" size={36} state={localSetup === "starting" ? "working" : "idle"} />
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Welcome to Emberhut</h1>
+                <h1 className="text-section-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Welcome to OpenSecond</h1>
                 <Badge
                   data-testid="onboarding-local-status"
                   tone={localSetup === "ready" ? "success" : localSetup === "error" ? "warn" : "info"}
@@ -704,7 +704,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                     <div data-testid="ember-lite-signin-box" className="flex flex-col gap-3">
                       <p className="text-caption text-[var(--eh-text-muted)]">
                         {accountAuth?.configured
-                          ? "Sign in once with your Emberhut account to unlock your free Ember Lite allowance — no API key needed."
+                          ? "Sign in once with your OpenSecond account to unlock your free Ember Lite allowance — no API key needed."
                           : "Start with Ember Lite right away, or sign in to sync your free allowance across devices."}
                       </p>
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -861,7 +861,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
           </Card>
         )}
 
-        {/* Step 2 (Optional): Emberhut Cloud Account */}
+        {/* Step 2 (Optional): OpenSecond Cloud Account */}
         {step === "account" && (
           <div data-testid="onboarding-step-account" className="flex flex-col gap-3">
             <AccountSignInPanel variant="onboarding" onAuthChange={setAccountAuth} onSkip={() => setStep("ai")} />
@@ -938,7 +938,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
 
               <div className="flex flex-wrap items-center gap-4 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4">
                 <QrMatrixSvg
-                  value={mobilePairCode ? `emberhut://connect?code=${mobilePairCode}` : activeEndpointUrl}
+                  value={mobilePairCode ? `opensecond://connect?code=${mobilePairCode}` : activeEndpointUrl}
                   sizePx={108}
                   label="Phone pairing QR"
                 />
@@ -948,7 +948,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                     <span>Pair your phone with your Home device</span>
                   </div>
                   <p className="text-caption text-[var(--eh-text-muted)]">
-                    Scan from the Emberhut mobile app or enter this one-time code later in Settings › Devices.
+                    Scan from the OpenSecond mobile app or enter this one-time code later in Settings › Devices.
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-0.5">
                     <span className="font-mono text-body font-semibold tracking-widest text-[var(--eh-text)]">{mobilePairCode || "—"}</span>
@@ -1026,7 +1026,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
             <Card data-testid="onboarding-remote-disclosure-panel">
               <CardBody className="flex flex-col gap-3 py-4">
                 <p className="text-caption text-[var(--eh-text-muted)]">
-                  Already run Emberhut on your Home device? Pair this app directly with that server instead of running locally.
+                  Already run OpenSecond on your Home device? Pair this app directly with that server instead of running locally.
                 </p>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Input

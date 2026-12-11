@@ -1,11 +1,11 @@
 import { isLoopbackServerUrl, relayConnectHint } from "@/api/account.ts";
-import type { AccountLinkedMachine, EmberhutBridge, SessionTokens } from "@/shared/ipc.ts";
+import type { AccountLinkedMachine, OpenSecondBridge, SessionTokens } from "@/shared/ipc.ts";
 import { relayUrlMachineId, sealedHomeMachineId, sealedHomeUrl } from "@/shared/sealedHome.ts";
 
 /** What opening a Home takes: a session this computer already holds (open it now), or the Home's pairing code. */
 export type HomeOpenPlan = { kind: "session"; session: SessionTokens } | { kind: "pair"; relayUrl: string };
 
-export type HomeOpenBridge = Pick<EmberhutBridge, "credentials" | "homes">;
+export type HomeOpenBridge = Pick<OpenSecondBridge, "credentials" | "homes">;
 
 /** Whether a server answers at `baseUrl` now (a direct address only answers on its own network). */
 export type ReachProbe = (baseUrl: string) => Promise<boolean>;
@@ -63,6 +63,6 @@ export function pairCodeOf(input: string): string {
 export async function pairHomeByCode(relayUrl: string, code: string, bridge: HomeOpenBridge): Promise<SessionTokens> {
   const typed = pairCodeOf(code);
   if (!typed) throw new Error("Enter the pairing code shown on your Home.");
-  if (!bridge.homes) throw new Error("Pairing over the relay works in the Emberhut desktop app.");
+  if (!bridge.homes) throw new Error("Pairing over the relay works in the OpenSecond desktop app.");
   return bridge.homes.pair({ relayUrl, code: typed });
 }

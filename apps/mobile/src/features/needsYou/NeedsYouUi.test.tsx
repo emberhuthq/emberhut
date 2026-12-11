@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { createContext, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { ASSISTANT, taskKey, type Approval, type EmberhutState, type Issue, type Project, type WorkRow } from "@/api";
+import { ASSISTANT, taskKey, type Approval, type OpenSecondState, type Issue, type Project, type WorkRow } from "@/api";
 import { buildNeedsItems, type DecisionWeight } from "./model";
 import { NeedsCard } from "./NeedsCard";
 import { NeedsYouScreen } from "./NeedsYouScreen";
@@ -253,7 +253,7 @@ const mockState = vi.hoisted(() => ({
     durationMs: number;
   } | null,
   gone: new Set<number>(),
-  emberState: undefined as EmberhutState | undefined,
+  emberState: undefined as OpenSecondState | undefined,
   focusedProject: null as string | null,
   viewMode: "deck" as NeedsViewMode,
   weightFilter: "all" as DecisionWeight,
@@ -277,7 +277,7 @@ vi.mock("@/state/connection", () => ({
 }));
 
 vi.mock("@/state/queries", () => ({
-  useEmberhutState: () => ({ data: mockState.emberState, isError: false, refetch: vi.fn(async () => undefined) }),
+  useOpenSecondState: () => ({ data: mockState.emberState, isError: false, refetch: vi.fn(async () => undefined) }),
   useHasServer: () => true,
 }));
 
@@ -298,7 +298,7 @@ vi.mock("@/state/hooks", () => ({
 
 describe("NeedsCard 4 typed gates, 3 risk tiers, horizontal Choose carousel & Pinned Thumb Dock", () => {
   const projects: Project[] = [
-    { id: 1, name: "Emberhut", priority: 1, kind: "deliverable", hard: false, status: "active", open: 3, doneWeek: 0, hoursLeft: 0 },
+    { id: 1, name: "OpenSecond", priority: 1, kind: "deliverable", hard: false, status: "active", open: 3, doneWeek: 0, hoursLeft: 0 },
     { id: 2, name: "Launch", priority: 2, kind: "deliverable", hard: false, status: "active", open: 1, doneWeek: 0, hoursLeft: 0 },
   ];
 
@@ -317,7 +317,7 @@ describe("NeedsCard 4 typed gates, 3 risk tiers, horizontal Choose carousel & Pi
       state: "pending",
       createdAt: "2026-12-04T05:50:00Z",
     };
-    const state = { projects, issues: [], working: [], approvals: [approval] } as unknown as EmberhutState;
+    const state = { projects, issues: [], working: [], approvals: [approval] } as unknown as OpenSecondState;
     const item = buildNeedsItems(state, new Set(), now).active[0]!;
 
     const deckHtml = renderToStaticMarkup(<NeedsCard layout="deck" item={item} agentName="Nova" onSkip={() => undefined} />);
@@ -368,7 +368,7 @@ describe("NeedsCard 4 typed gates, 3 risk tiers, horizontal Choose carousel & Pi
       draft: true,
       checked: "2026-12-04T05:55:00Z",
     };
-    const state = { projects, issues: [issue], working: [row] } as unknown as EmberhutState;
+    const state = { projects, issues: [issue], working: [row] } as unknown as OpenSecondState;
     const item = buildNeedsItems(state, new Set(), now).active[0]!;
     const html = renderToStaticMarkup(<NeedsCard layout="deck" cardWidth={369} item={item} agentName="Nova" onSkip={() => undefined} />);
 
@@ -479,7 +479,7 @@ describe("NeedsCard 4 typed gates, 3 risk tiers, horizontal Choose carousel & Pi
           checked: "2026-12-04T05:55:00Z",
         },
       ],
-    } as unknown as EmberhutState;
+    } as unknown as OpenSecondState;
     const built = buildNeedsItems(state, new Set(), now);
 
     const chooseHtml = renderToStaticMarkup(
@@ -827,7 +827,7 @@ describe("NeedsYouScreen Deck snap pager, List toggle, UndoToast, and Zeigarnik 
   const sampleState = {
     emberName: { name: "Nova", custom: true, at: null },
     projects: [
-      { id: 1, name: "Emberhut", priority: 1, kind: "deliverable", hard: false, status: "active", open: 2, doneWeek: 0, hoursLeft: 0 },
+      { id: 1, name: "OpenSecond", priority: 1, kind: "deliverable", hard: false, status: "active", open: 2, doneWeek: 0, hoursLeft: 0 },
       { id: 2, name: "Launch", priority: 2, kind: "deliverable", hard: false, status: "active", open: 1, doneWeek: 0, hoursLeft: 0 },
     ],
     issues: [
@@ -882,7 +882,7 @@ describe("NeedsYouScreen Deck snap pager, List toggle, UndoToast, and Zeigarnik 
         checked: "2026-12-04T05:45:00Z",
       },
     ],
-  } as unknown as EmberhutState;
+  } as unknown as OpenSecondState;
 
   it("renders WeightFilterBar, UndoToast drain bar, and Deck vertical snap pager by default without stacked header rows", () => {
     const weightHtml = renderToStaticMarkup(<WeightFilterBar value="quick" onChange={() => undefined} />);

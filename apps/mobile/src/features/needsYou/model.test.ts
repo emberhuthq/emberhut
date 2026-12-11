@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSISTANT, taskKey, type Approval, type Decision, type Issue, type EmberhutState, type Project, type WorkRow } from "@/api";
+import { ASSISTANT, taskKey, type Approval, type Decision, type Issue, type OpenSecondState, type Project, type WorkRow } from "@/api";
 import {
   activeProjectPills,
   answerLabel,
@@ -56,10 +56,10 @@ function issue(id: number, fields: Partial<Issue> = {}): Issue {
 }
 
 function row(task: number, fields: Partial<WorkRow> = {}): WorkRow {
-  return { id: `t${task}`, kind: "task", task, title: `Task ${task}`, who: "Emberhut", state: "waiting", action: "Say yes", ...fields };
+  return { id: `t${task}`, kind: "task", task, title: `Task ${task}`, who: "OpenSecond", state: "waiting", action: "Say yes", ...fields };
 }
 
-const state = (working: WorkRow[], issues: Issue[]): EmberhutState => ({ working, issues }) as EmberhutState;
+const state = (working: WorkRow[], issues: Issue[]): OpenSecondState => ({ working, issues }) as OpenSecondState;
 
 describe("when you have to decide", () => {
   it("puts overdue and today in Today, then the week, the month and later; no date is this week", () => {
@@ -104,7 +104,7 @@ describe("Needs you cards", () => {
         state: "pending",
         createdAt: "",
       }) as const;
-    const withApprovals = { ...state([row(1)], []), approvals: [pending(1, true), pending(2, false), pending(3, true)] } as EmberhutState;
+    const withApprovals = { ...state([row(1)], []), approvals: [pending(1, true), pending(2, false), pending(3, true)] } as OpenSecondState;
     expect(needsCount(withApprovals, new Set(), now)).toBe(3);
   });
 
@@ -249,7 +249,7 @@ describe("the one needs-you number", () => {
   const issues = [issue(1), issue(2), issue(3)];
 
   it("is the server's count when it sends one, with its later and its parts", () => {
-    const s = { ...state(asks, issues), needs: { total: 51, tasks: 43, sessions: 2, approvals: 6, later: 8 } } as EmberhutState;
+    const s = { ...state(asks, issues), needs: { total: 51, tasks: 43, sessions: 2, approvals: 6, later: 8 } } as OpenSecondState;
     const needs = needsSummary(s, new Set(), now);
     expect(needs).toEqual({ total: 51, later: 8, parts: { tasks: 43, subtasks: 0, sessions: 2, approvals: 6 } });
     expect(subtasksNote(needs)).toBeNull();
@@ -261,13 +261,13 @@ describe("the one needs-you number", () => {
     const s = {
       ...state(asks, issues),
       needs: { total: 50, tasks: 43, subtasks: 7, sessions: 1, approvals: 6, later: 0 },
-    } as EmberhutState;
+    } as OpenSecondState;
     expect(subtasksNote(needsSummary(s, new Set(), now))).toBe("+7 in subtasks");
     expect(subtasksNote({ total: 2, later: 0, parts: null })).toBeNull();
   });
 
   it("less the asks just answered here, until the server's next state", () => {
-    const s = { ...state(asks, issues), needs: { total: 51, tasks: 43, sessions: 2, approvals: 6, later: 8 } } as EmberhutState;
+    const s = { ...state(asks, issues), needs: { total: 51, tasks: 43, sessions: 2, approvals: 6, later: 8 } } as OpenSecondState;
     expect(needsSummary(s, new Set([1]), now).total).toBe(50);
     // An ask for later answered: the total didn't count it.
     expect(needsSummary(s, new Set([3]), now).total).toBe(51);
@@ -359,7 +359,7 @@ describe("4 typed decision gates, 3 risk tiers, and decision weights", () => {
 
 describe("active-only project pills, project-blocked ordering, and Focus Mode helpers", () => {
   const projects = [
-    { id: 1, name: "Emberhut", priority: 1, kind: "deliverable", hard: false, status: "active", open: 3, doneWeek: 0, hoursLeft: 0 },
+    { id: 1, name: "OpenSecond", priority: 1, kind: "deliverable", hard: false, status: "active", open: 3, doneWeek: 0, hoursLeft: 0 },
     { id: 2, name: "Launch", priority: 2, kind: "deliverable", hard: false, status: "active", open: 2, doneWeek: 0, hoursLeft: 0 },
     { id: 3, name: "Empty Project", priority: 3, kind: "deliverable", hard: false, status: "active", open: 0, doneWeek: 0, hoursLeft: 0 },
     { id: 4, name: "Client Ops", priority: 4, kind: "deliverable", hard: false, status: "active", open: 1, doneWeek: 0, hoursLeft: 0 },
@@ -405,7 +405,7 @@ describe("active-only project pills, project-blocked ordering, and Focus Mode he
     issues,
     working: rows,
     approvals: [approval(1, { kind: "payment", amountCents: 459, task: 12 })],
-  } as EmberhutState;
+  } as OpenSecondState;
 
   it("matches needsCount exactly with buildNeedsItems active length", () => {
     const built = buildNeedsItems(fullState, new Set(), now);
@@ -417,7 +417,7 @@ describe("active-only project pills, project-blocked ordering, and Focus Mode he
     const built = buildNeedsItems(fullState, new Set(), now);
     const pills = activeProjectPills(built.active, "all");
     expect(pills.map((p) => [p.name, p.count, p.blockingCount, p.todayCount])).toEqual([
-      ["Emberhut", 3, 2, 3],
+      ["OpenSecond", 3, 2, 3],
       ["Launch", 2, 0, 0],
       ["Client Ops", 1, 0, 0],
     ]);
@@ -425,7 +425,7 @@ describe("active-only project pills, project-blocked ordering, and Focus Mode he
 
     // Resolving Client Ops task 40 removes Client Ops pill immediately.
     const afterClient = buildNeedsItems(fullState, new Set([40]), now);
-    expect(activeProjectPills(afterClient.active, "all").map((p) => p.name)).toEqual(["Emberhut", "Launch"]);
+    expect(activeProjectPills(afterClient.active, "all").map((p) => p.name)).toEqual(["OpenSecond", "Launch"]);
   });
 
   it("orders deck items by project or by time, respects skippedKeys in All scope, and counts active filters", () => {
@@ -460,7 +460,7 @@ describe("active-only project pills, project-blocked ordering, and Focus Mode he
     });
     expect(view.blockingNow).toHaveLength(2);
     expect(view.projectBlocks.map((b) => [b.name, b.rows.length, b.blockingCount])).toEqual([
-      ["Emberhut", 1, 2],
+      ["OpenSecond", 1, 2],
       ["Launch", 2, 0],
       ["Client Ops", 1, 0],
     ]);
@@ -525,7 +525,7 @@ describe("active-only project pills, project-blocked ordering, and Focus Mode he
       new Set(),
       now,
     );
-    const withProj = buildNeedsItems({ ...state(timedRows, []), projects: timedProjects } as EmberhutState, new Set(), now);
+    const withProj = buildNeedsItems({ ...state(timedRows, []), projects: timedProjects } as OpenSecondState, new Set(), now);
     expect(built.active).toHaveLength(4);
     const pills = activeProjectPills(withProj.active, "all");
     expect(pills.find((p) => p.name === "Garden")).toMatchObject({

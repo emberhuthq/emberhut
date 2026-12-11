@@ -1,6 +1,6 @@
 import type { ProviderRequest } from "@/api/types.ts";
 
-export const DEFAULT_EMBER_LITE_URL = "https://lite.emberhut.com/v1/chat/completions";
+export const DEFAULT_EMBER_LITE_URL = "https://lite.opensecond.ai/v1/chat/completions";
 export const EMBER_LITE_MODEL = "ember-lite";
 export const EMBER_LITE_NEAR_LIMIT_RATIO = 0.8;
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -97,16 +97,16 @@ function isLoopbackHost(hostname: string): boolean {
 }
 
 function readEnvLiteUrl(): string | undefined {
-  if (typeof process !== "undefined" && process.env?.EMBERHUT_LITE_URL?.trim()) {
-    return process.env.EMBERHUT_LITE_URL.trim();
+  if (typeof process !== "undefined" && process.env?.OPENSECOND_LITE_URL?.trim()) {
+    return process.env.OPENSECOND_LITE_URL.trim();
   }
   const metaEnv = (import.meta as { env?: Record<string, string | undefined> }).env;
-  const viteVal = metaEnv?.VITE_EMBERHUT_LITE_URL?.trim();
+  const viteVal = metaEnv?.VITE_OPENSECOND_LITE_URL?.trim();
   return viteVal || undefined;
 }
 
 /**
- * Resolves `EMBERHUT_LITE_URL` (default `https://lite.emberhut.com/v1/chat/completions`) into
+ * Resolves `OPENSECOND_LITE_URL` (default `https://lite.opensecond.ai/v1/chat/completions`) into
  * canonical OpenAI-compatible `baseUrl`, `chatCompletionsUrl`, and `/v1/quota` URLs.
  */
 export function resolveEmberLiteUrls(configuredUrl?: string | null): EmberLiteUrls {
@@ -278,7 +278,7 @@ function combineSignals(signal: AbortSignal | undefined, timeoutMs: number): { s
 }
 
 /**
- * Model-agnostic OpenAI-compatible client for Ember Lite (`EMBERHUT_LITE_URL`, `model: "ember-lite"`),
+ * Model-agnostic OpenAI-compatible client for Ember Lite (`OPENSECOND_LITE_URL`, `model: "ember-lite"`),
  * authenticated via Clerk Bearer JWT with `/v1/quota` checks.
  */
 export class EmberLiteClient {
@@ -297,7 +297,7 @@ export class EmberLiteClient {
   private async requireBearerToken(): Promise<string> {
     const token = (await this.getToken())?.trim();
     if (!token) {
-      throw new EmberLiteError("Sign in to your Emberhut account to use Ember Lite.", {
+      throw new EmberLiteError("Sign in to your OpenSecond account to use Ember Lite.", {
         status: 401,
         code: "missing_token",
         isAuthError: true,
@@ -320,7 +320,7 @@ export class EmberLiteClient {
     return new EmberLiteError(
       message ??
         (isAuthError
-          ? "Your Emberhut session expired. Sign in again to continue."
+          ? "Your OpenSecond session expired. Sign in again to continue."
           : isQuotaExhausted
             ? "Free Ember Lite quota reached. Connect Claude, OpenAI, Gemini, or Ollama to continue."
             : `Ember Lite request failed (${res.status}).`),

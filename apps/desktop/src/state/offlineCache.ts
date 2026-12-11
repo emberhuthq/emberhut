@@ -1,4 +1,4 @@
-import type { ChatMsg, EmberhutState, PinnedMessage } from "@/api/types.ts";
+import type { ChatMsg, OpenSecondState, PinnedMessage } from "@/api/types.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { SnapshotRoomData, SnapshotWorkspaceData } from "@/shared/ipc.ts";
 
@@ -25,7 +25,7 @@ export function sanitizeMessagesForCache(messages: readonly ChatMsg[]): ChatMsg[
 }
 
 /** Strips ephemeral/sensitive fields (`live`, `busy`, `auth`, `queued`) before caching workspace state on disk. */
-export function sanitizeStateForCache(state: EmberhutState): EmberhutState {
+export function sanitizeStateForCache(state: OpenSecondState): OpenSecondState {
   return {
     ...state,
     busy: false,
@@ -44,9 +44,9 @@ export function reconcileHydratedRoomMessages(cached: readonly ChatMsg[], live: 
   return [...byId.values()].sort((a, b) => a.id - b.id);
 }
 
-function isSnapshotState(raw: unknown): raw is EmberhutState {
+function isSnapshotState(raw: unknown): raw is OpenSecondState {
   if (!raw || typeof raw !== "object") return false;
-  const obj = raw as Partial<EmberhutState>;
+  const obj = raw as Partial<OpenSecondState>;
   return typeof obj.room === "number" && Array.isArray(obj.chat);
 }
 
@@ -59,7 +59,7 @@ function isPinnedArray(raw: unknown): raw is PinnedMessage[] {
 }
 
 export interface HydratedWorkspaceResult {
-  workspace: { activeRoom: number; state: EmberhutState } | null;
+  workspace: { activeRoom: number; state: OpenSecondState } | null;
   room: { roomId: number; messages: ChatMsg[]; pinned?: PinnedMessage[] } | null;
 }
 
@@ -92,7 +92,7 @@ export async function hydrateWorkspaceFromCache(serverUrl: string, activeRoom: n
 }
 
 /** Schedules an owner-only sanitized workspace snapshot write, cancellable on sign-out or hut switch. */
-export function persistWorkspaceSnapshot(serverUrl: string, activeRoom: number, state: EmberhutState): void {
+export function persistWorkspaceSnapshot(serverUrl: string, activeRoom: number, state: OpenSecondState): void {
   const key = normalizeCacheServerUrl(serverUrl);
   if (!key) return;
 

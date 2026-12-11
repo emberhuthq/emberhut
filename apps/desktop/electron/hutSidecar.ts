@@ -7,8 +7,8 @@ import { buildClaudeSearchPath, detectLocalClaudeBinary, resolveUserShellPath } 
 
 export const DEFAULT_HUT_PORT = 18990;
 export const EXTRA_HUT_PORTS = 20;
-export const SERVER_BINARY_BASE = "emberhut-server";
-export const SERVER_BIN_ENV = "EMBERHUT_SERVER_BIN";
+export const SERVER_BINARY_BASE = "opensecond-server";
+export const SERVER_BIN_ENV = "OPENSECOND_SERVER_BIN";
 
 export interface HutPaths {
   dataDir: string;
@@ -80,23 +80,23 @@ export function resolveHutPaths(platform: NodeJS.Platform, homeDir: string, env:
   let systemdUnitPath: string | undefined;
 
   if (platform === "darwin") {
-    dataDir = path.join(homeDir, "Library", "Application Support", "Emberhut", "Hut");
-    logPath = path.join(homeDir, "Library", "Logs", "Emberhut", "hut.log");
-    launchAgentPath = path.join(homeDir, "Library", "LaunchAgents", "com.emberhut.hut.plist");
+    dataDir = path.join(homeDir, "Library", "Application Support", "OpenSecond", "Hut");
+    logPath = path.join(homeDir, "Library", "Logs", "OpenSecond", "hut.log");
+    launchAgentPath = path.join(homeDir, "Library", "LaunchAgents", "ai.opensecond.hut.plist");
   } else if (platform === "win32") {
     const localAppData = env.LOCALAPPDATA && path.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path.join(homeDir, "AppData", "Local");
-    const root = path.join(localAppData, "Emberhut");
+    const root = path.join(localAppData, "OpenSecond");
     dataDir = path.join(root, "Hut");
     logPath = path.join(root, "Logs", "hut.log");
   } else {
-    dataDir = path.join(xdg("XDG_DATA_HOME", [".local", "share"]), "emberhut", "hut");
-    logPath = path.join(xdg("XDG_STATE_HOME", [".local", "state"]), "emberhut", "hut.log");
-    systemdUnitPath = path.join(xdg("XDG_CONFIG_HOME", [".config"]), "systemd", "user", "emberhut-hut.service");
+    dataDir = path.join(xdg("XDG_DATA_HOME", [".local", "share"]), "opensecond", "hut");
+    logPath = path.join(xdg("XDG_STATE_HOME", [".local", "state"]), "opensecond", "hut.log");
+    systemdUnitPath = path.join(xdg("XDG_CONFIG_HOME", [".config"]), "systemd", "user", "opensecond-hut.service");
   }
 
   return {
     dataDir,
-    databasePath: path.join(dataDir, "emberhut.db"),
+    databasePath: path.join(dataDir, "opensecond.db"),
     machineKeyPath: path.join(dataDir, "machine.key"),
     secretsDir: path.join(dataDir, "secrets"),
     statePath: path.join(dataDir, "hut.json"),
@@ -130,7 +130,7 @@ function quoteSystemdArg(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$")}"`;
 }
 
-/** Formats the macOS launchd plist for Keep Lit (`com.emberhut.hut`). */
+/** Formats the macOS launchd plist for Keep Lit (`ai.opensecond.hut`). */
 export function buildLaunchAgentPlist(params: {
   binary: string;
   args: readonly string[];
@@ -144,7 +144,7 @@ export function buildLaunchAgentPlist(params: {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>com.emberhut.hut</string>
+  <key>Label</key><string>ai.opensecond.hut</string>
   <key>ProgramArguments</key><array>
 ${programArgs}
   </array>
@@ -163,7 +163,7 @@ ${programArgs}
 `;
 }
 
-/** Formats the Linux systemd user unit for Keep Lit (`emberhut-hut.service`). */
+/** Formats the Linux systemd user unit for Keep Lit (`opensecond-hut.service`). */
 export function buildSystemdUnit(params: {
   binary: string;
   args: readonly string[];
@@ -173,7 +173,7 @@ export function buildSystemdUnit(params: {
 }): string {
   const cmd = [params.binary, ...params.args].map(quoteSystemdArg).join(" ");
   return `[Unit]
-Description=Emberhut personal server
+Description=OpenSecond personal server
 After=network.target
 
 [Service]
@@ -228,12 +228,12 @@ export function shouldAutoStartLocalServer(options: {
   env: Record<string, string | undefined>;
 }): boolean {
   if (!options.hasBinary) return false;
-  if (options.env.EMBERHUT_DISABLE_AUTO_START === "1") return false;
+  if (options.env.OPENSECOND_DISABLE_AUTO_START === "1") return false;
   if (options.savedServerUrls.length === 0) return true;
   return options.savedServerUrls.some(isLoopbackUrl);
 }
 
-/** Searches bundle, resources, executable directory, and `EMBERHUT_SERVER_BIN` in ADR 0030 order. */
+/** Searches bundle, resources, executable directory, and `OPENSECOND_SERVER_BIN` in ADR 0030 order. */
 export function findServerBinary(options: {
   platform: NodeJS.Platform;
   exePath: string;
@@ -269,7 +269,7 @@ export function findServerBinary(options: {
 
 const CODE_RE = /\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/;
 
-/** Parses `emberhut-server pair --json` stdout or legacy plain-text pairing output. */
+/** Parses `opensecond-server pair --json` stdout or legacy plain-text pairing output. */
 export function parsePairOutput(stdout: string): HutPairResult | null {
   for (const line of stdout.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -448,7 +448,7 @@ export interface HutSidecarOptions {
   resolveAgentCommand?: (pathEnv: string) => string;
 }
 
-/** Manages the local `emberhut-server` sidecar lifecycle per ADR 0030 and ADR 0036. */
+/** Manages the local `opensecond-server` sidecar lifecycle per ADR 0030 and ADR 0036. */
 export class HutSidecar {
   private child: SpawnedProcess | null = null;
   private activePort: number | null = null;
@@ -526,7 +526,7 @@ export class HutSidecar {
       this.lastError = null;
       const binary = this.options.binaryPath;
       if (!binary) {
-        this.lastError = "emberhut-server binary was not found beside the app or via EMBERHUT_SERVER_BIN.";
+        this.lastError = "opensecond-server binary was not found beside the app or via OPENSECOND_SERVER_BIN.";
         return this.status();
       }
 
@@ -613,7 +613,7 @@ export class HutSidecar {
     return this.serialize(() => {
       const binary = this.options.binaryPath;
       if (!binary) {
-        throw new Error("emberhut-server binary is unavailable.");
+        throw new Error("opensecond-server binary is unavailable.");
       }
       const ran = this.options.runner.runSync(
         binary,
@@ -625,7 +625,7 @@ export class HutSidecar {
       }
       const parsed = parsePairOutput(ran.stdout);
       if (!parsed) {
-        throw new Error("emberhut-server pair did not return a pairing code.");
+        throw new Error("opensecond-server pair did not return a pairing code.");
       }
       return Promise.resolve(parsed);
     });
@@ -679,7 +679,7 @@ export class HutSidecar {
     const homeDir = this.options.paths.homeDir ?? path.dirname(this.options.paths.dataDir);
     const shellPath = this.options.resolveShellPath ? this.options.resolveShellPath() : resolveUserShellPath(this.options.platform);
     const pathEnv = buildSidecarPathEnv(this.options.platform, homeDir, process.env.PATH, shellPath);
-    const configured = process.env.EMBERHUT_AGENT_COMMAND?.trim();
+    const configured = process.env.OPENSECOND_AGENT_COMMAND?.trim();
     const detected =
       this.options.resolveAgentCommand?.(pathEnv) ??
       detectLocalClaudeBinary({
@@ -703,7 +703,7 @@ export class HutSidecar {
   }
 
   private syncServiceManager(keep: HutKeepLit): void {
-    const disabled = this.options.serviceDisabled || process.env.EMBERHUT_HUT_SERVICE === "none";
+    const disabled = this.options.serviceDisabled || process.env.OPENSECOND_HUT_SERVICE === "none";
     if (disabled) return;
 
     this.options.onLoginItemChange?.(keep.atLogin);
@@ -728,7 +728,7 @@ export class HutSidecar {
       const plistPath = this.options.paths.launchAgentPath;
       const uid = typeof process.getuid === "function" ? process.getuid() : 501;
       const domain = `gui/${uid}`;
-      const target = `${domain}/com.emberhut.hut`;
+      const target = `${domain}/ai.opensecond.hut`;
       this.options.runner.runSync("/bin/launchctl", ["bootout", target]);
 
       if (enabled && this.options.binaryPath) {
@@ -767,9 +767,9 @@ export class HutSidecar {
           }),
         );
         this.options.runner.runSync("systemctl", ["--user", "daemon-reload"]);
-        this.options.runner.runSync("systemctl", ["--user", keep.atLogin ? "enable" : "disable", "emberhut-hut.service"]);
+        this.options.runner.runSync("systemctl", ["--user", keep.atLogin ? "enable" : "disable", "opensecond-hut.service"]);
       } else {
-        this.options.runner.runSync("systemctl", ["--user", "disable", "emberhut-hut.service"]);
+        this.options.runner.runSync("systemctl", ["--user", "disable", "opensecond-hut.service"]);
         this.options.fs.removeFile?.(unitPath);
         this.options.runner.runSync("systemctl", ["--user", "daemon-reload"]);
       }

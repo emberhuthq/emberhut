@@ -1,6 +1,6 @@
-import type { EmberhutState, ProviderDriver } from "@/api";
+import type { OpenSecondState, ProviderDriver } from "@/api";
 
-export interface EmberhutStatus {
+export interface OpenSecondStatus {
   text: string;
   tone: "secondary" | "warning" | "danger";
 }
@@ -19,14 +19,14 @@ const percent = (x: number) => `${Math.round(x * 100)}%`;
  * is used. Reads the active Claude provider instance (`used5h`/`used7d` 0..100, `limitedUntil`) and suppresses quota
  * warnings for non-Claude drivers such as Gemini ACP.
  */
-export function emberhutStatus(
-  state: EmberhutState | undefined,
+export function opensecondStatus(
+  state: OpenSecondState | undefined,
   working: boolean,
   offline: boolean,
   runtime?: ActiveRuntimeStatus | null,
   now = Date.now(),
   lite?: { active: boolean },
-): EmberhutStatus {
+): OpenSecondStatus {
   if (lite?.active) return { text: "Ember Lite", tone: "secondary" };
   if (state === undefined) return { text: "Connecting…", tone: "secondary" };
   if (offline) return { text: "Offline", tone: "warning" };

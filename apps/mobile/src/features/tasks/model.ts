@@ -1,4 +1,4 @@
-import { OWNER, taskKey, type AreaTree, type Issue, type EmberhutState, type PlanSummary, type Project, type TaskRollup } from "@/api";
+import { OWNER, taskKey, type AreaTree, type Issue, type OpenSecondState, type PlanSummary, type Project, type TaskRollup } from "@/api";
 import { parseInstant, relative, shortDate } from "@/format/time";
 import { needsRows, rowWhen } from "@/features/needsYou/model";
 import { betweenName, runningLine } from "./liveWords";
@@ -6,7 +6,7 @@ import { betweenName, runningLine } from "./liveWords";
 // Tasks as the app reads them: where each stands and the lists by project.
 // A project's areas are in laneModel.ts, a task's own page in taskPage.ts.
 
-/** What is happening on it (its runs), not the label Emberhut last set: "working" only while a run is open. */
+/** What is happening on it (its runs), not the label OpenSecond last set: "working" only while a run is open. */
 export function taskState(task: Issue): string {
   return task.live?.state ?? (task.status === "working" ? "stalled" : task.status);
 }
@@ -22,7 +22,7 @@ export interface TodayLists {
 }
 
 /** The Today page's two lists; More counts the same tasks. */
-export function todayLists(state: EmberhutState | undefined, gone: ReadonlySet<number>, now: Date = new Date()): TodayLists {
+export function todayLists(state: OpenSecondState | undefined, gone: ReadonlySet<number>, now: Date = new Date()): TodayLists {
   const open = (state?.issues ?? []).filter((t) => isOpen(t) && !gone.has(t.id));
   const due = new Set(needsRows(state, gone).flatMap((r) => (r.task != null && rowWhen(r, now) === "today" ? [r.task] : [])));
   return {
@@ -115,8 +115,8 @@ export function liveLine(task: Issue, now: Date = new Date()): string | null {
     case "queued": {
       if (live.state === "running" && live.runner) {
         const runner = live.runner;
-        if (runner === "browser") return "Emberhut's browser is on it";
-        if (runner.startsWith("watch:")) return `Emberhut's watch #${runner.slice(6)} is on it`;
+        if (runner === "browser") return "OpenSecond's browser is on it";
+        if (runner.startsWith("watch:")) return `OpenSecond's watch #${runner.slice(6)} is on it`;
         return `Waiting on ${runner.slice(5)}`;
       }
       const run = live.run;
@@ -124,7 +124,7 @@ export function liveLine(task: Issue, now: Date = new Date()): string | null {
       // The server's words for the machine, else its id: the app has no names of its own for anyone's machines.
       const place = run.place ?? run.machine;
       const kind = run.machine.startsWith("runner") ? "session" : "thread";
-      const what = run.worker ? "Emberhut's worker" : run.title ? `${run.title} ${kind}` : `A ${kind}`;
+      const what = run.worker ? "OpenSecond's worker" : run.title ? `${run.title} ${kind}` : `A ${kind}`;
       const started = ago(run.started);
       const when = live.state === "running" ? (started ? `started ${started}` : null) : "waiting behind another turn";
       return [`${what} on ${place}`, when, live.inferred ? "task guessed" : null].filter(Boolean).join(" · ");
@@ -175,7 +175,7 @@ export function taskLine(task: Issue, project?: string | null, plans = false, ag
     task.status === "canceled" ? "Archived" : null,
     runningLine(task),
     project,
-    isMine(task) || task.parent != null ? null : (agentName ?? "Emberhut"),
+    isMine(task) || task.parent != null ? null : (agentName ?? "OpenSecond"),
     task.status === "waiting" ? (task.action ?? task.decision?.question) : null,
     plans && isOpen(task) ? planLine(task.plan) : null,
     countText(task),
@@ -209,7 +209,7 @@ export interface TaskOverview {
 }
 
 /** Your work by project: open top-level tasks (a parent counts once; its subtasks open under it), waiting ones left out. */
-export function taskOverview(state: EmberhutState | undefined, gone: ReadonlySet<number>): TaskOverview {
+export function taskOverview(state: OpenSecondState | undefined, gone: ReadonlySet<number>): TaskOverview {
   const projects = state?.projects ?? [];
   const open = (state?.issues ?? []).filter((t) => t.parent == null && isOpen(t) && !gone.has(t.id));
   const shown = open.filter((t) => t.status !== "waiting" && t.area == null);
@@ -237,7 +237,10 @@ export function taskOverview(state: EmberhutState | undefined, gone: ReadonlySet
  * Projects hidden (state.ui): your tasks as one list, what needs you first, then Today, then the rest in the order of
  * their projects; tasks of paused and archived projects wait.
  */
-export function flatTasks(state: EmberhutState | undefined, gone: ReadonlySet<number>): { needs: Issue[]; today: Issue[]; rest: Issue[] } {
+export function flatTasks(
+  state: OpenSecondState | undefined,
+  gone: ReadonlySet<number>,
+): { needs: Issue[]; today: Issue[]; rest: Issue[] } {
   const order = (state?.projects ?? []).filter((p) => p.status === "active").map((p) => p.id);
   const open = (state?.issues ?? []).filter(
     (t) => t.parent == null && isOpen(t) && !gone.has(t.id) && (t.pid == null || order.includes(t.pid)),
@@ -253,6 +256,6 @@ export function flatTasks(state: EmberhutState | undefined, gone: ReadonlySet<nu
 }
 
 /** The open subtasks of a parent, in their order. */
-export function subtasksOf(parent: number, state: EmberhutState | undefined, gone: ReadonlySet<number>): Issue[] {
+export function subtasksOf(parent: number, state: OpenSecondState | undefined, gone: ReadonlySet<number>): Issue[] {
   return (state?.issues ?? []).filter((t) => t.parent === parent && t.status !== "canceled" && !gone.has(t.id)).sort((a, b) => a.id - b.id);
 }

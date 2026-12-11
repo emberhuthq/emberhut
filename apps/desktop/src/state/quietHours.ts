@@ -1,4 +1,4 @@
-const QUIET_HOURS_KEY = "emberhut.quietHours.v1";
+const QUIET_HOURS_KEY = "opensecond.quietHours.v1";
 
 export interface QuietHoursConfig {
   enabled: boolean;
@@ -48,7 +48,7 @@ export function saveQuietHours(next: QuietHoursConfig): QuietHoursConfig {
   try {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(QUIET_HOURS_KEY, JSON.stringify(normalized));
-      window.dispatchEvent(new CustomEvent("emberhut:quiet-hours-changed", { detail: normalized }));
+      window.dispatchEvent(new CustomEvent("opensecond:quiet-hours-changed", { detail: normalized }));
     }
   } catch {
     // Non-fatal storage error

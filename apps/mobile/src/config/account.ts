@@ -1,4 +1,4 @@
-// The emberhut.com account is off unless the build turns it on (ADR 0007, section 5). Official builds set the Clerk publishable
+// The opensecond.ai account is off unless the build turns it on (ADR 0007, section 5). Official builds set the Clerk publishable
 // key and the directory's URL at build time; builds from source leave both unset and have no account at all: no Clerk, no
 // account screen, and nothing on any screen about one. Pairing by code or by link works the same either way.
 //
@@ -32,21 +32,22 @@ export function readAccountSettings(env: AccountEnv): AccountSettings {
   const publishableKey = env.publishableKey?.trim() ?? "";
   const directory = env.directoryUrl?.trim() ?? "";
   const passkeys = env.passkeys?.trim() ?? "";
-  if (passkeys !== "" && passkeys !== "1") return { ok: false, error: "EXPO_PUBLIC_EMBERHUT_PASSKEYS is 1 to turn passkeys on, or unset." };
+  if (passkeys !== "" && passkeys !== "1")
+    return { ok: false, error: "EXPO_PUBLIC_OPENSECOND_PASSKEYS is 1 to turn passkeys on, or unset." };
   if (publishableKey === "" && directory === "") {
     return passkeys === "1"
-      ? { ok: false, error: "EXPO_PUBLIC_EMBERHUT_PASSKEYS needs the account on: set its publishable key and directory URL too." }
+      ? { ok: false, error: "EXPO_PUBLIC_OPENSECOND_PASSKEYS needs the account on: set its publishable key and directory URL too." }
       : { ok: true, account: null };
   }
   if (publishableKey === "" || directory === "")
     return {
       ok: false,
-      error: "The account needs both EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY and EXPO_PUBLIC_EMBERHUT_DIRECTORY_URL, or neither.",
+      error: "The account needs both EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY and EXPO_PUBLIC_OPENSECOND_DIRECTORY_URL, or neither.",
     };
-  if (/\s/.test(publishableKey)) return { ok: false, error: "EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY has white space in it." };
+  if (/\s/.test(publishableKey)) return { ok: false, error: "EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY has white space in it." };
   const directoryUrl = directoryOrigin(directory);
   if (directoryUrl === null)
-    return { ok: false, error: "EXPO_PUBLIC_EMBERHUT_DIRECTORY_URL is the directory's https origin, like https://relay.example.com." };
+    return { ok: false, error: "EXPO_PUBLIC_OPENSECOND_DIRECTORY_URL is the directory's https origin, like https://relay.example.com." };
   return { ok: true, account: { publishableKey, directoryUrl, passkeys: passkeys === "1" } };
 }
 
@@ -57,9 +58,9 @@ function directoryOrigin(text: string): string | null {
 }
 
 const settings = readAccountSettings({
-  publishableKey: process.env.EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY,
-  directoryUrl: process.env.EXPO_PUBLIC_EMBERHUT_DIRECTORY_URL,
-  passkeys: process.env.EXPO_PUBLIC_EMBERHUT_PASSKEYS,
+  publishableKey: process.env.EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY,
+  directoryUrl: process.env.EXPO_PUBLIC_OPENSECOND_DIRECTORY_URL,
+  passkeys: process.env.EXPO_PUBLIC_OPENSECOND_PASSKEYS,
 });
 
 /** This build's account, or null when it has none. A build whose settings are wrong doesn't get this far (app.config.ts). */

@@ -19,9 +19,9 @@ export interface QueueEdit extends QueueTarget {
  */
 export interface SettingsChange {
   room?: number;
-  /** Pause or resume Emberhut. */
+  /** Pause or resume OpenSecond. */
   on?: boolean;
-  /** Stop the answer Emberhut is writing in `room`; its background jobs keep running. */
+  /** Stop the answer OpenSecond is writing in `room`; its background jobs keep running. */
   interrupt?: true;
   cancelCheckin?: Instant;
   stopWatch?: number;
@@ -103,7 +103,7 @@ export interface SettingsChange {
   queueEdit?: QueueEdit;
 }
 
-/** GET /api/switches: Emberhut's MCP servers and skills, each on or off. */
+/** GET /api/switches: OpenSecond's MCP servers and skills, each on or off. */
 export interface SwitchPage {
   at: Instant;
   account: string | null;
@@ -115,7 +115,7 @@ export interface SwitchPage {
     source: string | null;
     kind: string | null;
     on: boolean;
-    /** Emberhut's own server: no switch. */
+    /** OpenSecond's own server: no switch. */
     fixed: boolean;
     note: string | null;
   }[];
@@ -145,7 +145,7 @@ export interface Environment {
   lastError?: { error: string; at: Instant };
 }
 
-/** GET /api/environments: the sources and machines Emberhut depends on. */
+/** GET /api/environments: the sources and machines OpenSecond depends on. */
 export interface EnvironmentsPage {
   at: Instant;
   summary: { ok: number; warn: number; down: number };

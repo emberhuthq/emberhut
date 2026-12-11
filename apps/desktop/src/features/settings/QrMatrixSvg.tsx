@@ -32,7 +32,7 @@ function isFinderCell(row: number, col: number): boolean | null {
 }
 
 function buildMatrix(value: string): boolean[][] {
-  const bytes = new TextEncoder().encode(value || "emberhut");
+  const bytes = new TextEncoder().encode(value || "opensecond");
   let hash = 2166136261;
   for (const b of bytes) {
     hash ^= b;

@@ -11,7 +11,7 @@ import {
   type RandomBytes,
   type SealedResponse,
   type WebSocketFactory,
-} from "@emberhut/connect";
+} from "@opensecond/connect";
 import type { Fetch, UploadFile } from "@/api/fetch";
 import type { ServerAddress } from "@/api/server";
 import type { DeviceKeyStore } from "./deviceKey";

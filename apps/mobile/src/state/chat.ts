@@ -1,5 +1,5 @@
 import { createStore } from "zustand/vanilla";
-import type { ChatMsg, EmberhutApi } from "@/api";
+import type { ChatMsg, OpenSecondApi } from "@/api";
 
 /** The server's page size for /api/history and the state's chat. */
 export const pageSize = 60;
@@ -34,7 +34,7 @@ export interface ChatState {
   loadEarlier: (room: number) => Promise<void>;
 }
 
-export function createChatStore(api: EmberhutApi) {
+export function createChatStore(api: OpenSecondApi) {
   const loading = new Map<number, Promise<void>>();
   return createStore<ChatState>()((set, get) => ({
     chats: {},

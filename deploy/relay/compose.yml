@@ -7,24 +7,24 @@
 # which serves plain HTTP on the compose network and is reached from nowhere else.
 # For the relay ending TLS itself, use compose.direct.yml instead.
 
-name: emberhut-relay
+name: opensecond-relay
 
 services:
   relay:
     build:
       context: ../..
       dockerfile: deploy/relay/Dockerfile
-    image: emberhut-relay
+    image: opensecond-relay
     restart: unless-stopped
     env_file: relay.env
     environment:
-      EMBERHUT_RELAY_LISTEN: "0.0.0.0:18980"
+      OPENSECOND_RELAY_LISTEN: "0.0.0.0:18980"
       # Nothing but Caddy can reach the relay (it publishes no port), so every peer is the
       # proxy, and its X-Forwarded-For names the client.
-      EMBERHUT_RELAY_TRUSTED_PROXIES: "0.0.0.0/0,::/0"
+      OPENSECOND_RELAY_TRUSTED_PROXIES: "0.0.0.0/0,::/0"
     volumes:
-      - relay-state:/var/lib/emberhut-relay
-      - ./machines:/etc/emberhut-relay/machines:ro
+      - relay-state:/var/lib/opensecond-relay
+      - ./machines:/etc/opensecond-relay/machines:ro
     ulimits:
       nofile: { soft: 1048576, hard: 1048576 }
     # Gives open connections time to move (`drain`) before the relay stops.

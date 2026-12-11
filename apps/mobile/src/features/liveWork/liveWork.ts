@@ -1,4 +1,4 @@
-import type { EmberhutState } from "@/api";
+import type { OpenSecondState } from "@/api";
 import { span } from "@/format/time";
 import { agentWork } from "./agentWork";
 
@@ -31,7 +31,7 @@ export interface LiveWorkItem {
  * on shows once, as that task), and sessions no such task covers. Nothing waiting, finished or not started (ADR 0044's one
  * list, its running part).
  */
-export function liveWork(state: EmberhutState | undefined): LiveWorkItem[] {
+export function liveWork(state: OpenSecondState | undefined): LiveWorkItem[] {
   if (!state) return [];
   const rooms = state.rooms ?? [];
   return agentWork(state)

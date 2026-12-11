@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { ChatMsg, LabReplay, LabReplayRequest, LabTrace, LabTraceQuery } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { SettingsAdvancedPane } from "@/features/settings/SettingsPrivacyUpdatesShortcutsPanes.tsx";
@@ -24,9 +24,9 @@ function renderIn(store: Store, ui: React.ReactNode) {
   );
 }
 
-function liveStore(client: Partial<EmberhutApiClient>): Store {
+function liveStore(client: Partial<OpenSecondApiClient>): Store {
   const store = createWorkspaceStore({ demoMode: null });
-  store.setState({ connectionMode: "live", getClient: () => client as unknown as EmberhutApiClient });
+  store.setState({ connectionMode: "live", getClient: () => client as unknown as OpenSecondApiClient });
   return store;
 }
 
@@ -57,7 +57,7 @@ describe("Developer Mode", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Show the Lab" }));
     expect(store.getState().route.kind).not.toBe("lab");
     expect(screen.queryByTestId("sidebar-nav-lab")).toBeNull();
-    expect(localStorage.getItem("emberhut:developer-mode")).toBeNull();
+    expect(localStorage.getItem("opensecond:developer-mode")).toBeNull();
   });
 });
 

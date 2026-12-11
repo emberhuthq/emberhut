@@ -14,7 +14,7 @@ export const SETTINGS_SECTIONS = ["General", "Runtime", "Safety & Memory", "Syst
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number];
 
-/** Settings' groups, in the order expected by Settings tests. Account shows only in builds with the emberhut.com account. */
+/** Settings' groups, in the order expected by Settings tests. Account shows only in builds with the opensecond.ai account. */
 export const groups = ["ember", "appearance", "devices", "connections", "sharing", "privacy", "advanced", "account"] as const;
 
 export type GroupId = (typeof groups)[number];
@@ -87,7 +87,7 @@ export interface Now {
   sourcesToFix: string[];
   /** How many data sources are working. */
   sourcesOn: number;
-  /** Whether this build has the emberhut.com account. */
+  /** Whether this build has the opensecond.ai account. */
   hasAccount: boolean;
   /** Whether the rooms list shows the agents' rooms (this device's choice). */
   showAgents: boolean;
@@ -481,7 +481,7 @@ export const entries: readonly Entry[] = [
   {
     id: "builtin-ai",
     title: "Built-in AI & Privacy",
-    line: "Choose how Emberhut's built-in services (Focus, Memory, Guided Setup) run.",
+    line: "Choose how OpenSecond's built-in services (Focus, Memory, Guided Setup) run.",
     group: "privacy",
     place: "Built-in AI",
     synonyms: ["focus", "ember lite", "perceive", "privacy", "built-in ai", "local model", "own model", "manual only"],
@@ -541,9 +541,9 @@ export const entries: readonly Entry[] = [
   {
     id: "account",
     title: "Account",
-    line: "Your emberhut.com account · optional",
+    line: "Your opensecond.ai account · optional",
     group: "account",
-    synonyms: ["sign in", "emberhut.com", "relay", "login", "log in"],
+    synonyms: ["sign in", "opensecond.ai", "relay", "login", "log in"],
     to: { screen: "Account" },
     icon: "person-circle-outline",
   },

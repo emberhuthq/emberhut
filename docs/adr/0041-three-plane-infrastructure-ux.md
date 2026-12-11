@@ -6,7 +6,7 @@
 
 ## Context
 
-Underneath the primary Work plane (`Rooms`, `Needs you`, `Tasks`, `Approvals`), Emberhut Desktop accumulated eight overlapping infrastructure surfaces: `Huts & Machines`, `Working Jobs`, `Environments`, `Scheduled`, `Devices`, `Connections & MCP`, `Chrome Profiles`, and `Accounts & Quotas`.
+Underneath the primary Work plane (`Rooms`, `Needs you`, `Tasks`, `Approvals`), OpenSecond Desktop accumulated eight overlapping infrastructure surfaces: `Huts & Machines`, `Working Jobs`, `Environments`, `Scheduled`, `Devices`, `Connections & MCP`, `Chrome Profiles`, and `Accounts & Quotas`.
 
 This fragmentation caused two usability problems:
 
@@ -33,13 +33,13 @@ We organize all Desktop infrastructure underneath the Work plane into **three mu
   - **0 issues:** remains subtle and quiet (a small green dot with tooltip `"All systems healthy"`).
   - **>= 1 issue:** renders a compact amber or red pill (`"N issues"`) aggregated from offline/low/warn machines, failed background jobs/workers, and down/warn connections, outdated Chrome profiles, or signed-out/limited/high-usage model accounts.
   - Clicking opens a popover grouped strictly by plane (`Machines`, `Activity`, `Connections`) showing **only** items needing attention, with a `"Check now"` refresh action and 1-click navigation to the affected resource.
-- **Retiring `"Environments"` as a user-facing noun.** `"Environments"` is removed from top-level navigation and Spotlight view labels. `EnvironmentDetailPage` is reframed in the UI as **Connection Diagnostics** (opened via `Inspect` / `Connection Diagnostics` or `emberhut://environment/<id>`).
-- **Full API and deep-link compatibility preserved.** The Rust HTTP API (`GET /api/environments`, `POST /api/environments/check`), DOM diagnostic test hook (`data-testid="environment-detail-page"`), and all `emberhut://` deep links remain backwards-compatible:
-  - `emberhut://machines`, `emberhut://huts` → `Machines`
-  - `emberhut://jobs`, `emberhut://working`, `emberhut://activity` → `Activity` (`Running`)
-  - `emberhut://scheduled` → `Activity` (`Scheduled` tab)
-  - `emberhut://environments`, `emberhut://environment/<id>` → `Connection Diagnostics`
-  - `emberhut://connections`, `emberhut://plugins`, `emberhut://plugin/<id>`, `emberhut://settings/...` → `Connections` / specific settings pane
+- **Retiring `"Environments"` as a user-facing noun.** `"Environments"` is removed from top-level navigation and Spotlight view labels. `EnvironmentDetailPage` is reframed in the UI as **Connection Diagnostics** (opened via `Inspect` / `Connection Diagnostics` or `opensecond://environment/<id>`).
+- **Full API and deep-link compatibility preserved.** The Rust HTTP API (`GET /api/environments`, `POST /api/environments/check`), DOM diagnostic test hook (`data-testid="environment-detail-page"`), and all `opensecond://` deep links remain backwards-compatible:
+  - `opensecond://machines`, `opensecond://huts` → `Machines`
+  - `opensecond://jobs`, `opensecond://working`, `opensecond://activity` → `Activity` (`Running`)
+  - `opensecond://scheduled` → `Activity` (`Scheduled` tab)
+  - `opensecond://environments`, `opensecond://environment/<id>` → `Connection Diagnostics`
+  - `opensecond://connections`, `opensecond://plugins`, `opensecond://plugin/<id>`, `opensecond://settings/...` → `Connections` / specific settings pane
 
 ### 3. Cross-linking contract between planes
 

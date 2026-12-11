@@ -16,8 +16,8 @@ const count = (text: string, part: string) => text.split(part).length - 1;
 describe("withReleaseSigning", () => {
   it("adds the loader once, before android { }, and is idempotent", () => {
     const once = plugin.apply(template);
-    expect(count(once, "// Emberhut release signing")).toBe(1);
-    expect(once.indexOf("// Emberhut release signing")).toBeLessThan(once.search(/^android\s*\{/m));
+    expect(count(once, "// OpenSecond release signing")).toBe(1);
+    expect(once.indexOf("// OpenSecond release signing")).toBeLessThan(once.search(/^android\s*\{/m));
     expect(plugin.apply(once)).toBe(once);
   });
 
@@ -25,13 +25,15 @@ describe("withReleaseSigning", () => {
     const signed = plugin.apply(template);
     const buildTypes = signed.slice(signed.indexOf("buildTypes {"));
     const release = buildTypes.slice(buildTypes.indexOf("release {"));
-    expect(release).toMatch(/^release \{[\s\S]*?signingConfig emberhutSigning != null \? signingConfigs\.release : signingConfigs\.debug/);
+    expect(release).toMatch(
+      /^release \{[\s\S]*?signingConfig opensecondSigning != null \? signingConfigs\.release : signingConfigs\.debug/,
+    );
     expect(buildTypes.slice(0, buildTypes.indexOf("release {"))).toContain("signingConfig signingConfigs.debug");
     const configs = signed.slice(signed.indexOf("signingConfigs {"), signed.indexOf("buildTypes {"));
-    for (const name of plugin.signingProperties) expect(configs).toContain(`emberhutSigning.getProperty("${name}")`);
+    for (const name of plugin.signingProperties) expect(configs).toContain(`opensecondSigning.getProperty("${name}")`);
     // Every property is checked by name before the keystore is opened, so a missing one is a clear error.
     expect(signed).toContain('for (name in ["storeFile", "storePassword", "keyAlias", "keyPassword"])');
-    expect(signed).toContain('throw new GradleException(emberhutSigningPath + " has no " + name)');
+    expect(signed).toContain('throw new GradleException(opensecondSigningPath + " has no " + name)');
     expect(signed).toContain('graph.allTasks.any { it.name == "bundleRelease" }');
   });
 
@@ -43,11 +45,11 @@ describe("withReleaseSigning", () => {
 
   it("reads the .env path whole, with spaces, without its quotes", () => {
     const pathOf = (line: string) => new RegExp(plugin.envLine).exec(line)?.[2];
-    expect(pathOf("EMBERHUT_ANDROID_KEYSTORE_PROPERTIES=/keys/emberhut.properties")).toBe("/keys/emberhut.properties");
-    expect(pathOf('  EMBERHUT_ANDROID_KEYSTORE_PROPERTIES = "/My Keys/emberhut.properties"  ')).toBe("/My Keys/emberhut.properties");
-    expect(pathOf("EMBERHUT_ANDROID_KEYSTORE_PROPERTIES='/keys/a b.properties'")).toBe("/keys/a b.properties");
-    expect(pathOf("EMBERHUT_ANDROID_KEYSTORE_PROPERTIES=")).toBeUndefined();
-    expect(pathOf("# EMBERHUT_ANDROID_KEYSTORE_PROPERTIES=/x")).toBeUndefined();
+    expect(pathOf("OPENSECOND_ANDROID_KEYSTORE_PROPERTIES=/keys/opensecond.properties")).toBe("/keys/opensecond.properties");
+    expect(pathOf('  OPENSECOND_ANDROID_KEYSTORE_PROPERTIES = "/My Keys/opensecond.properties"  ')).toBe("/My Keys/opensecond.properties");
+    expect(pathOf("OPENSECOND_ANDROID_KEYSTORE_PROPERTIES='/keys/a b.properties'")).toBe("/keys/a b.properties");
+    expect(pathOf("OPENSECOND_ANDROID_KEYSTORE_PROPERTIES=")).toBeUndefined();
+    expect(pathOf("# OPENSECOND_ANDROID_KEYSTORE_PROPERTIES=/x")).toBeUndefined();
     expect(pathOf("OTHER=/x")).toBeUndefined();
   });
 });

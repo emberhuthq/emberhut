@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutState, RoomNotificationPrefs } from "@/api/types.ts";
-import type { EmberhutBridge, NotificationPayload } from "@/shared/ipc.ts";
+import type { OpenSecondState, RoomNotificationPrefs } from "@/api/types.ts";
+import type { OpenSecondBridge, NotificationPayload } from "@/shared/ipc.ts";
 import {
   applyRoomNotificationPatchLocal,
   buildRoomNotificationPatch,
@@ -34,7 +34,7 @@ function sseResponse(frames: string[]): Response {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  Reflect.deleteProperty(window, "emberhut");
+  Reflect.deleteProperty(window, "opensecond");
 });
 
 describe("Room notification policy, validation & patch diffing", () => {
@@ -145,7 +145,7 @@ describe("Room notification policy, validation & patch diffing", () => {
         nowMs,
       }),
     ).toEqual({
-      title: "Emberhut",
+      title: "OpenSecond",
       body: "New message",
       silent: true,
       urgency: "low",
@@ -220,7 +220,7 @@ describe("Room notification policy, validation & patch diffing", () => {
 describe("WorkspaceStore SSE room_notifications sync & native Electron dispatch", () => {
   it("syncs SSE room_notifications into store state and honors per-room rules on chat_message & needs_you", async () => {
     const sentNotifications: NotificationPayload[] = [];
-    Object.defineProperty(window, "emberhut", {
+    Object.defineProperty(window, "opensecond", {
       configurable: true,
       value: {
         shell: {
@@ -240,7 +240,7 @@ describe("WorkspaceStore SSE room_notifications sync & native Electron dispatch"
           clearServer: () => Promise.resolve(),
           clearAll: () => Promise.resolve(),
         },
-      } satisfies Partial<EmberhutBridge>,
+      } satisfies Partial<OpenSecondBridge>,
     });
 
     // Simulate inactive window so incoming chat messages trigger desktop notifications
@@ -252,7 +252,7 @@ describe("WorkspaceStore SSE room_notifications sync & native Electron dispatch"
       releaseSecondSseFrame = resolve;
     });
 
-    const baseState: EmberhutState = {
+    const baseState: OpenSecondState = {
       on: true,
       busy: false,
       unread: false,
@@ -261,7 +261,7 @@ describe("WorkspaceStore SSE room_notifications sync & native Electron dispatch"
       chat: [],
       earlier: false,
       rooms: [
-        { id: 1, name: "Emberhut", unread: 0, needs: 0, busy: false, active: true },
+        { id: 1, name: "OpenSecond", unread: 0, needs: 0, busy: false, active: true },
         { id: 2, name: "Backend", unread: 0, needs: 0, busy: false, active: true, project: 10 },
       ],
       working: [],
@@ -366,7 +366,7 @@ describe("WorkspaceStore SSE room_notifications sync & native Electron dispatch"
     expect(sentNotifications[0]).toMatchObject({
       title: "Prod Ops",
       body: "New message",
-      deepLink: "emberhut://room/2",
+      deepLink: "opensecond://room/2",
       silent: true,
       urgency: "critical",
       icon: { kind: "badge", glyph: "⚡", color: "#E0501E" },

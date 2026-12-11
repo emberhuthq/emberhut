@@ -1,12 +1,12 @@
 /**
- * Built-in AI & Privacy (Settings › Privacy): the one choice of how Emberhut's built-in services run, a model of your own's
+ * Built-in AI & Privacy (Settings › Privacy): the one choice of how OpenSecond's built-in services run, a model of your own's
  * form, and what a test said. Kept pure for the tests; BuiltinAiSection.tsx draws it.
  */
 
 import type { BuiltinAiMode, BuiltinAiTestResult, BuiltinAiUpdate, BuiltinAiView } from "@/api";
 
 export const builtinAiTitle = "Built-in AI & Privacy";
-export const builtinAiSubtitle = "Choose how Emberhut's built-in services (Focus, Memory, Guided Setup) run.";
+export const builtinAiSubtitle = "Choose how OpenSecond's built-in services (Focus, Memory, Guided Setup) run.";
 
 export interface BuiltinAiChoice {
   mode: BuiltinAiMode;

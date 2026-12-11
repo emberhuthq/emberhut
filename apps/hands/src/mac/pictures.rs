@@ -24,7 +24,7 @@ impl Scratch {
         getrandom::getrandom(&mut bytes).ok()?;
         let name: String = bytes.iter().map(|b| char::from(b'a' + b % 26)).collect();
         Some(Self(
-            std::env::temp_dir().join(format!("emberhut-hands-{name}.png")),
+            std::env::temp_dir().join(format!("opensecond-hands-{name}.png")),
         ))
     }
 }

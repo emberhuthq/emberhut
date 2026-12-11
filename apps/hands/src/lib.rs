@@ -1,4 +1,4 @@
-//! Emberhut Hands: the helper on the owner's Mac that gives the assistant hands there (ADR 0024).
+//! OpenSecond Hands: the helper on the owner's Mac that gives the assistant hands there (ADR 0024).
 //!
 //! It is a small HTTP service the server calls (`POST /snapshot`, `/press`, `/screen/act`…, with
 //! a bearer token), and the only program that holds the Mac's Accessibility and Screen

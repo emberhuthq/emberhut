@@ -27,7 +27,7 @@ export interface RequestOptions {
 /** What requests need of a session: an AuthSession, or one standing for whichever server is in use. */
 export type RequestAuth = Pick<AuthSession, "accessToken" | "currentAccess" | "noteResponse">;
 
-export interface EmberhutHttpOptions {
+export interface OpenSecondHttpOptions {
   /** The server, as it is now: it's typed in at pairing, and may be the fallback server while the server is down. */
   baseUrl: () => string;
   fetch: Fetch;
@@ -40,9 +40,9 @@ export interface EmberhutHttpOptions {
   dialect?: Dialect | (() => Dialect);
 }
 
-/** Requests to Emberhut's server with this device's session. */
-export class EmberhutHttp {
-  constructor(private readonly options: EmberhutHttpOptions) {}
+/** Requests to OpenSecond's server with this device's session. */
+export class OpenSecondHttp {
+  constructor(private readonly options: OpenSecondHttpOptions) {}
 
   get baseUrl(): string {
     return this.options.baseUrl();
@@ -111,7 +111,7 @@ export class EmberhutHttp {
           : await fetch(url, { method, headers, body, signal });
     } catch (cause) {
       if (options.signal?.aborted) throw cause;
-      throw new ApiError(0, "Can't reach Emberhut");
+      throw new ApiError(0, "Can't reach OpenSecond");
     } finally {
       limit?.done(); // the timeout covers reaching the server and its headers
     }

@@ -10,7 +10,7 @@ import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
 import { api } from "@/services";
 import { usePrefs } from "@/state/hooks";
-import { useEmberhutState } from "@/state/queries";
+import { useOpenSecondState } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { useTheme } from "@/theme";
 import { ActionSheet, Icon, Text, type SheetAction } from "@/ui";
@@ -25,13 +25,13 @@ import { keyScript, pasteScript, resetZoomScript } from "./scripts";
 const idle: BrowserInfo = { connected: false, url: "", title: "", control: "agent" };
 
 /**
- * Emberhut's browser, live: the whole screen of the Chrome on the server's machine. While an agent drives you watch; Take over gives
- * you the mouse and keyboard and the agents wait; Give back wakes Emberhut. What Emberhut needs you to do shows at its foot.
+ * OpenSecond's browser, live: the whole screen of the Chrome on the server's machine. While an agent drives you watch; Take over gives
+ * you the mouse and keyboard and the agents wait; Give back wakes OpenSecond. What OpenSecond needs you to do shows at its foot.
  */
 export function BrowserScreen({ navigation }: RootScreenProps<"Browser">) {
   const { colors, radius, spacing } = useTheme();
   const room = usePrefs((s) => s.room);
-  const state = useEmberhutState(room);
+  const state = useOpenSecondState(room);
   const info = state.data?.browser ?? idle;
   const device = useBrowserDevice();
   const mine = isMine(info, device);
@@ -63,7 +63,7 @@ export function BrowserScreen({ navigation }: RootScreenProps<"Browser">) {
   const act = (i: BrowserInput) => mutate(i);
   const takeOver = () => device && act({ kind: "takeover", device });
 
-  // Emberhut handed it over and none of your devices has it yet: this one, now it's open here. Only on opening, as in
+  // OpenSecond handed it over and none of your devices has it yet: this one, now it's open here. Only on opening, as in
   // the reference client: a handover that comes while you're watching waits for your Take over.
   const unclaimed = isUnclaimed(info);
   const loaded = state.data !== undefined;
@@ -158,7 +158,7 @@ export function BrowserScreen({ navigation }: RootScreenProps<"Browser">) {
               >
                 <Icon name="hand-left" color={colors.needsYou} weight="duotone" />
                 <Text variant="callout" weight="500" tone="needsYou" style={styles.fill}>
-                  {`Emberhut asked you: ${info.handoff}. Give back when you're done.`}
+                  {`OpenSecond asked you: ${info.handoff}. Give back when you're done.`}
                 </Text>
               </View>
             )}

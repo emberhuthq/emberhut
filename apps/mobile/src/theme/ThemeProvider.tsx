@@ -54,7 +54,7 @@ export function themeFor(
 const ThemeContext = createContext<Theme>(themeFor("light", builtInTheme.tokens, builtInTheme.choice));
 
 /**
- * Emberhut's theme (its tokens and layout/typography choices, from the server or the built-in one) in the system's
+ * OpenSecond's theme (its tokens and layout/typography choices, from the server or the built-in one) in the system's
  * light or dark, unless you picked one; native views (dialogs, the keyboard) follow too. A new choice shows at once, no
  * restart.
  */

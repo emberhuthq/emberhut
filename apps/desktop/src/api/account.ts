@@ -1,4 +1,4 @@
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type {
   AccountAuthState,
@@ -77,7 +77,7 @@ export function otherHomes(
  * as a Home, or (with `joinHome`) as a Device of that Home.
  */
 export async function linkLocalHutToAccount(
-  client: EmberhutApiClient | null,
+  client: OpenSecondApiClient | null,
   activeServerUrl: string | null | undefined,
   account: AccountSummary,
   options: { joinHome?: AccountLinkedMachine } = {},

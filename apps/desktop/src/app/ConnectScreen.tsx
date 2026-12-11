@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EmberhutApiClient } from "@/api/client.ts";
+import { OpenSecondApiClient } from "@/api/client.ts";
 import {
   Badge,
   Button,
@@ -128,8 +128,8 @@ export function ConnectScreen({
         }
       }
       const code = await onMintLocalPairCode();
-      const client = new EmberhutApiClient({ baseUrl: targetUrl });
-      const reply = await client.pair({ code, name: "Emberhut Desktop (Electron)", model: "desktop" });
+      const client = new OpenSecondApiClient({ baseUrl: targetUrl });
+      const reply = await client.pair({ code, name: "OpenSecond Desktop (Electron)", model: "desktop" });
       if (!reply.ok || !reply.access) {
         throw new Error(reply.error || "Could not sign in to this computer.");
       }
@@ -157,7 +157,7 @@ export function ConnectScreen({
     setErrorMessage(null);
     setStatusMessage(null);
     try {
-      const client = new EmberhutApiClient({ baseUrl: serverUrl });
+      const client = new OpenSecondApiClient({ baseUrl: serverUrl });
       const health = await client.health();
       if (!health.ok) throw new Error("Server answered without ok: true");
       const auth = await client.authStatus();
@@ -188,8 +188,8 @@ export function ConnectScreen({
         onConnected(sealed.serverUrl, sealed);
         return;
       }
-      const client = new EmberhutApiClient({ baseUrl: serverUrl });
-      const reply = await client.pair({ code, name: "Emberhut Desktop (Electron)", model: "desktop" });
+      const client = new OpenSecondApiClient({ baseUrl: serverUrl });
+      const reply = await client.pair({ code, name: "OpenSecond Desktop (Electron)", model: "desktop" });
       if (!reply.ok || !reply.access) {
         throw new Error(reply.error || "Pairing rejected");
       }
@@ -246,7 +246,7 @@ export function ConnectScreen({
     <div className="flex flex-1 items-center justify-center overflow-y-auto bg-[var(--eh-bg)] px-6 py-10">
       <div className="flex w-full max-w-[480px] flex-col gap-5">
         <div className="flex flex-col items-center gap-3 text-center">
-          <EmberMark variant="welcome" size={56} state={hutBusy || effectiveStatus?.running ? "working" : "idle"} alt="Emberhut" />
+          <EmberMark variant="welcome" size={56} state={hutBusy || effectiveStatus?.running ? "working" : "idle"} alt="OpenSecond" />
           <div>
             <h1 className="text-page-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Ready on this computer</h1>
             <p className="mt-1 text-list text-[var(--eh-text-muted)]">
@@ -355,7 +355,7 @@ export function ConnectScreen({
               <Card>
                 <CardBody className="flex flex-col gap-3 py-4">
                   <p className="text-caption text-[var(--eh-text-muted)]">
-                    Already have Emberhut running on your Home device or another server? Enter its address and a one-time pairing code.
+                    Already have OpenSecond running on your Home device or another server? Enter its address and a one-time pairing code.
                   </p>
 
                   <div className="flex items-end gap-2">

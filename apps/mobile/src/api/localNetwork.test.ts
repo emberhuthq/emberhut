@@ -29,7 +29,7 @@ describe("isLocalHost", () => {
   it("refuses host names, public addresses and the edges just outside", () => {
     for (const host of [
       "my-server",
-      "emberhut.example.com",
+      "opensecond.example.com",
       "localhost.example.com",
       ip(8, 8, 8, 8),
       ip(172, 15, 255, 255),

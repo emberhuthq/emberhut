@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, type AgentRow, type Approval, type EmberhutState } from "@/api";
+import { ApiError, type AgentRow, type Approval, type OpenSecondState } from "@/api";
 import {
   agentCaption,
   agentLine,
@@ -172,9 +172,9 @@ describe("who waits", () => {
   it("counts what waits on you from the state, nothing without approvals", () => {
     const state = {
       approvals: [approval(1), approval(2, { waitsOnOwner: false }), approval(3, { kind: "secret" })],
-    } as unknown as EmberhutState;
+    } as unknown as OpenSecondState;
     expect(approvalsWaitingOnYou(state)).toBe(2);
-    expect(approvalsWaitingOnYou({} as EmberhutState)).toBe(0);
+    expect(approvalsWaitingOnYou({} as OpenSecondState)).toBe(0);
     expect(approvalsWaitingOnYou(undefined)).toBe(0);
   });
 
@@ -197,7 +197,7 @@ describe("an agent's room", () => {
   it("counts only its requests that wait on you, as every other count does", () => {
     const state = {
       approvals: [approval(1), approval(2, { waitsOnOwner: false, approver: "example-lead" }), approval(3, { agent: "client-b" })],
-    } as unknown as EmberhutState;
+    } as unknown as OpenSecondState;
     expect(agentWaitingOnYou(state, "client-a")).toBe(1);
     expect(agentWaitingOnYou(undefined, "client-a")).toBe(0);
     expect(waitingWords(0)).toBe("No approvals wait on you");
@@ -235,8 +235,8 @@ describe("a decision that didn't go through", () => {
 
   it("tells a gone request, an unreachable server and any other refusal apart", () => {
     expect(decisionFailure(new ApiError(404, "no such request"))).toEqual({ message: "This request is gone.", refresh: true });
-    expect(decisionFailure(new ApiError(0, "Can't reach Emberhut"))).toEqual({
-      message: "Couldn't reach Emberhut: it may or may not have gone through. Here it is as the server has it.",
+    expect(decisionFailure(new ApiError(0, "Can't reach OpenSecond"))).toEqual({
+      message: "Couldn't reach OpenSecond: it may or may not have gone through. Here it is as the server has it.",
       refresh: true,
     });
     expect(decisionFailure(new ApiError(400, "payloadHash: not 64 hex digits"))).toEqual({

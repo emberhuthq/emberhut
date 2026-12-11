@@ -1,7 +1,7 @@
 # 0032. GitHub releases: built in CI, signed for macOS on the Mac, versions from the tag
 
 - Status: Accepted; superseded in part by [ADR 0039](0039-static-release-feeds.md) (desktop update
-  discovery now reads static feeds on `emberhut.com/releases/v1/` first and falls back to
+  discovery now reads static feeds on `opensecond.ai/releases/v1/` first and falls back to
   `api.github.com`)
 - Date: 2026-11-28
 - Supersedes parts of: [ADR 0005](0005-releases-and-updates.md) (hosting, the build counter, the
@@ -20,26 +20,26 @@ Mac that builds, signs, notarizes and uploads everything. Since then three thing
 - **There are more platforms than one Mac can build.** The desktop app now has a Windows
   installer, and the hut's server ships on its own for Linux (x64, arm64), macOS and Windows.
   One Mac can't build Windows and Linux binaries; GitHub's hosted runners can.
-- **Builds need trying before they are final.** Emberhut is in alpha: early builds have to
+- **Builds need trying before they are final.** OpenSecond is in alpha: early builds have to
   reach the apps that opt in without reaching every app.
 
 ## Decision
 
 ### 1. Releases are GitHub Releases
 
-Every release is a GitHub release of `emberhuthq/emberhut`, made by
+Every release is a GitHub release of `opensecond/opensecond`, made by
 `.github/workflows/release.yml`, with these assets (V is the full version, e.g. `0.1.0-alpha.1`):
 
-- `Emberhut-V-macos-universal.dmg`: one disk image for Apple silicon and Intel (the binaries are
+- `OpenSecond-V-macos-universal.dmg`: one disk image for Apple silicon and Intel (the binaries are
   joined with `lipo`), the app and the bundled server signed with the Developer ID identity and
   the hardened runtime, the app and the image notarized and stapled. ADR 0005's open question 3
   recommended one image per processor; a universal image is one download page entry and one
   updater asset for both, at the cost of a build twice as long, which CI's dry run and the Mac
   absorb.
-- `Emberhut-V-windows-x64.msi`: a per-user installer (no administrator prompt).
-- `emberhut-server-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `…-macos-universal.tar.gz`
+- `OpenSecond-V-windows-x64.msi`: a per-user installer (no administrator prompt).
+- `opensecond-server-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `…-macos-universal.tar.gz`
   (signed and notarized) and `…-windows-x64.zip`, each with the licenses and the README.
-- The updater's feeds, `emberhut-desktop-macos.json` and `emberhut-desktop-windows.json`, in
+- The updater's feeds, `opensecond-desktop-macos.json` and `opensecond-desktop-windows.json`, in
   ADR 0005's format 1, with absolute `https://github.com/…/releases/download/vV/<file>` URLs. The
   universal image is listed for `arm64` and for `x86_64`, each with its own signature, since the
   signature's trusted comment names the processor.
@@ -111,7 +111,7 @@ code is the same either way.
   `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` (N from 1 to 32) or `vX.Y.Z`, and `X.Y.Z`
   must be the workspace's `version`, which stays plain. Nothing in `Cargo.toml` changes per tag.
   The first release is `v0.1.0-alpha.1`.
-- `EMBERHUT_VERSION` is the tag without the `v`; `EMBERHUT_BUILD` is
+- `OPENSECOND_VERSION` is the tag without the `v`; `OPENSECOND_BUILD` is
   `X*1,000,000 + Y*10,000 + Z*100 + S`, where S is N for an alpha, 32 + N for a beta, 64 + N for
   an RC and 99 for the final release. It rises through the lifecycle, is the same on every
   rebuild of a tag, and needs no committed counter; Y and Z stay below 100 so the order holds. This replaces ADR 0005's `[workspace.metadata.release] build`: the first release's
@@ -119,11 +119,11 @@ code is the same either way.
 - The Windows installer's `ProductVersion` is `X.Y.(Z*100 + S)`, because Windows Installer
   compares only the first three fields.
 - On macOS, `CFBundleShortVersionString` is `X.Y.Z` (Apple accepts only numbers there),
-  `CFBundleVersion` is the build, and `EmberhutVersion` holds the full version.
-- On mobile (`apps/mobile/app.config.ts`), when `EMBERHUT_BUILD` and `EMBERHUT_VERSION` are set,
-  `ios.buildNumber` and `android.versionCode` use `EMBERHUT_BUILD` (`1000N`), `version`
+  `CFBundleVersion` is the build, and `OpenSecondVersion` holds the full version.
+- On mobile (`apps/mobile/app.config.ts`), when `OPENSECOND_BUILD` and `OPENSECOND_VERSION` are set,
+  `ios.buildNumber` and `android.versionCode` use `OPENSECOND_BUILD` (`1000N`), `version`
   (`CFBundleShortVersionString` and Android `versionName`) uses plain `X.Y.Z`, and iOS
-  `Info.plist` carries `EmberhutVersion`. Unset falls back to local development build numbers, and
+  `Info.plist` carries `OpenSecondVersion`. Unset falls back to local development build numbers, and
   invalid values fail config evaluation.
 - `cargo xtask release version <tag>` does the check and prints these values; the workflow, the
   Mac's leg, `bundle-macos`, `release android`, `release ios`, and `release mobile` all use it.
@@ -133,8 +133,8 @@ code is the same either way.
 ### 4. Channels
 
 Alphas, betas and release candidates are GitHub pre-releases; a final release is a full
-release, titled "Emberhut 0.1.0" (the others "Emberhut 0.1.0 alpha 1", "… beta 2", "… RC 1").
-`EMBERHUT_CHANNEL` is `alpha`, `beta`, `rc` or `stable`. The app has three channels, read from
+release, titled "OpenSecond 0.1.0" (the others "OpenSecond 0.1.0 alpha 1", "… beta 2", "… RC 1").
+`OPENSECOND_CHANNEL` is `alpha`, `beta`, `rc` or `stable`. The app has three channels, read from
 the tag rather than GitHub's pre-release mark, which can't tell an alpha from a beta: Alpha
 installs every release, Beta installs betas, release candidates and final releases, and Stable
 installs final releases only. The build number decides which release is newest, so a later

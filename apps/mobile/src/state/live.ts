@@ -15,7 +15,7 @@ import type {
 } from "@/api";
 
 export interface LiveState {
-  /** Each room's live line from its stream; null when Emberhut isn't working there. */
+  /** Each room's live line from its stream; null when OpenSecond isn't working there. */
   byRoom: Record<number, Live | null>;
   /** The room's stream is connected: its line is current, not the last poll's. */
   following: Record<number, boolean>;
@@ -319,7 +319,7 @@ export function isStalePolledLive(s: LiveState, room: number, polled: Live | nul
   return polled.turn <= ended;
 }
 
-/** What Emberhut is doing in a room: the stream's line while connected, the last state's otherwise. */
+/** What OpenSecond is doing in a room: the stream's line while connected, the last state's otherwise. */
 export function liveLine(s: LiveState, room: number, polled: Live | null | undefined): Live | null {
   if (s.following[room]) return s.byRoom[room] ?? null;
   if (polled == null || isStalePolledLive(s, room, polled)) return null;

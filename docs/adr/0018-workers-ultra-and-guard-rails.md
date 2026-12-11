@@ -35,7 +35,7 @@ runtime (`WorkerSessions`). ADR 0020 left messaging's other OKs (`SendOks`) as a
 
 ### Rules in the core, state in the settings
 
-`emberhut_core::guard` holds the rules without I/O, each with its own tests on its
+`opensecond_core::guard` holds the rules without I/O, each with its own tests on its
 cases: `shell` (a command line cut into its simple commands as bash runs them: words unquoted,
 the folder each runs in, what heredocs feed them; a line it can't read is an error), `outward`
 (the outward steps of a line, read through `bash -c`, `ssh`, `sudo`, `env`, `xargs`, `eval`,
@@ -44,7 +44,7 @@ the owner's words that name a step; a repository's name), `key_mask` (token shap
 sites keys are never saved from), `go` (a clear go, a clear yes, a stop), `grants` (what a
 step is, a text's key, what a tap grants), `chat_ok`, `send_tap`, `go_ahead` and `ask_guard`
 (what always asks, a reply that asks, the judge's instructions and how its answer is checked:
-a quote must be the owner's own words, word for word). `emberhut_core::ultra` holds the estimate,
+a quote must be the owner's own words, word for word). `opensecond_core::ultra` holds the estimate,
 the caps, a sub-agent's kind and part from its name, the parts done and the lead's brief.
 
 The server's `services::guard` keeps the OKs in the settings, one key each (`jobGrants`, `textOks`,
@@ -68,7 +68,7 @@ area.
   dropped at the stop. The task's session is kept, and the tick picks the task up again (the
   owner's answer, or its brief).
 - Each worker reaches `POST /mcp/worker` with its task's token (held in memory as a hash, like
-  the rooms'; in the child's environment only, as `EMBERHUT_MCP_TOKEN`). Its tools are the room's
+  the rooms'; in the child's environment only, as `OPENSECOND_MCP_TOKEN`). Its tools are the room's
   read tools (messages, calendar, facts, recall, the plan and tasks; nothing that acts), its own
   task's (`task`, `task_note`, `task_findings`, `task_ask`, `task_runner`, `task_done`, which
   take another task only when the brief names it), and an ultra lead's (`ultra_plan`,
@@ -94,7 +94,7 @@ area.
   and the lead's step and tokens in `streams`.
 - Every 30 seconds the tick sweeps sub-agents whose run ended, resumes the tasks the owner
   answered (their `next`), starts every assistant task with a brief and no worker yet (a ceiling
-  with `EMBERHUT_WORKER_MAX`), and tells the assistant once of a task with a brief that sat three
+  with `OPENSECOND_WORKER_MAX`), and tells the assistant once of a task with a brief that sat three
   minutes with no worker. A worker that ends without `task_done` or `task_ask` asks the owner
   whether to try again; the assistant hears what came of the task (`ask` or `work` events).
 - No worker takes a task a runner session works on: one linked to it that hasn't failed or
@@ -111,10 +111,10 @@ area.
 
 The run is kept on the task (`issues.ultra_run`, as JSON; `issues.turn_file`
 for the stream), its caps from the task (`ultra_parallel`, `ultra_budget`) or the server's
-(`EMBERHUT_ULTRA_PARALLEL` 4, `EMBERHUT_ULTRA_BUDGET` 3M tokens, a plan over `EMBERHUT_ULTRA_ASK_TOKENS`
-1.5M tokens or `EMBERHUT_ULTRA_ASK_AGENTS` 12 sub-agents asks). A big plan the owner's own OK covers
+(`OPENSECOND_ULTRA_PARALLEL` 4, `OPENSECOND_ULTRA_BUDGET` 3M tokens, a plan over `OPENSECOND_ULTRA_ASK_TOKENS`
+1.5M tokens or `OPENSECOND_ULTRA_ASK_AGENTS` 12 sub-agents asks). A big plan the owner's own OK covers
 (the job's grant, their OK relayed) starts without a card; their Go ahead raises the cap to fit.
-A lane is a runner session (ADR 0017) on `EMBERHUT_ULTRA_LANE_RUNNER` or the first runner, on
+A lane is a runner session (ADR 0017) on `OPENSECOND_ULTRA_LANE_RUNNER` or the first runner, on
 another account the runner picks; `ultra_wait` reads each lane's state from its thread, and
 only for this run's own lanes (another session id is named as not one of them, never read). A
 runner's session has neither the gate nor the deny rules, and the runner's protocol has no way
@@ -128,7 +128,7 @@ takers, which now hear every taker in turn (the guard rails', messaging's, the u
 - `GuardOks` is messaging's `SendOks` (ADR 0020) over the guard rails, layered over the
   dependencies' own (the stand-in by default, the tests' fakes in theirs): the tap just made,
   the owner's go in the chat on the exact text, an exact text's OK on another card, the standing
-  OK for a 1:1 chat (`EMBERHUT_SEND_WITHOUT_OK`, a file read at every send), and spending them.
+  OK for a 1:1 chat (`OPENSECOND_SEND_WITHOUT_OK`, a file read at every send), and spending them.
   The owner's Send it on a Slack or WhatsApp card is done there and then through the channel's
   own guard (`answer_card`), the result kept for the task (`sendTaps`) and the room told. A tap
   is a send card's only when the ask it answers (the task's open ask, by its id) is the one
@@ -136,10 +136,10 @@ takers, which now hear every taker in turn (the guard rails', messaging's, the u
   sends nothing (ADR 0020). The answer's history line is masked like every other line.
 - The outward rule holds a worker's step until the owner's words cover it: their request naming
   it, their OK (relayed, or their Go ahead on the outward card the server puts on the task), or
-  every repository it touches being one of `EMBERHUT_ALWAYS_MERGE` (`owner/name` or `*/name`, none by
+  every repository it touches being one of `OPENSECOND_ALWAYS_MERGE` (`owner/name` or `*/name`, none by
   default), told from the folders' git remotes (`git remote -v`, behind `RepoRemotes`).
 - The reader fails closed: what it can't be sure of is held like an outward step, with no
-  repository (so `EMBERHUT_ALWAYS_MERGE` never lets it through). That is a line it can't take apart,
+  repository (so `OPENSECOND_ALWAYS_MERGE` never lets it through). That is a line it can't take apart,
   more than nine words before a command (`sudo`, `env`, `nice`...), a command whose name is a
   variable or a substitution, a script file (`sh p.sh`, `./p.sh`, `source`) or a shell reading a
   pipe, an interpreter's inline code or script (`python -c`, `node -e`, a heredoc, a file), a
@@ -192,7 +192,7 @@ takers, which now hear every taker in turn (the guard rails', messaging's, the u
   `GateResult::By(line)` (logging the line), holding it and telling the agent the text on
   `GateResult::Text`; the default `CardGate`'s one card per step becomes the grant model's.
 - The ask guard's judge is a trait (`Judge`): one CLI turn with no tools and no MCP servers on
-  the first configured account (`CliJudge`, model `EMBERHUT_ASK_GUARD_MODEL` or the agent's; `off`
+  the first configured account (`CliJudge`, model `OPENSECOND_ASK_GUARD_MODEL` or the agent's; `off`
   turns it off), none without an agent command. With no judge every ask reaches the owner;
   merging to main is still sent back when the owner's request names it (the outward rule).
 
@@ -214,7 +214,7 @@ takers, which now hear every taker in turn (the guard rails', messaging's, the u
 
 ## Consequences
 
-- With `EMBERHUT_AGENT_COMMAND` set, the assistant's tasks with a brief are worked by workers on the
+- With `OPENSECOND_AGENT_COMMAND` set, the assistant's tasks with a brief are worked by workers on the
   same CLI and accounts; without it nothing changes.
 - Every worker's shell command and every ultra sub-agent pass a gate that is the server's code,
   not the prompt; a gate the server can't answer refuses, and a command it can't read is held.
@@ -226,6 +226,6 @@ takers, which now hear every taker in turn (the guard rails', messaging's, the u
 - The state's `working` rows follow the `WorkRow` type; its document now describes the waiting
   group's fields as optional (a row that doesn't wait has none), which the rows the server now
   sends need.
-- New configuration: `EMBERHUT_WORKER_MODEL`, `EMBERHUT_WORKER_MAX`, `EMBERHUT_ULTRA_PARALLEL`,
-  `EMBERHUT_ULTRA_BUDGET`, `EMBERHUT_ULTRA_ASK_TOKENS`, `EMBERHUT_ULTRA_ASK_AGENTS`, `EMBERHUT_ULTRA_LANE_RUNNER`,
-  `EMBERHUT_ALWAYS_MERGE`, `EMBERHUT_SEND_WITHOUT_OK`, `EMBERHUT_ASK_GUARD_MODEL`.
+- New configuration: `OPENSECOND_WORKER_MODEL`, `OPENSECOND_WORKER_MAX`, `OPENSECOND_ULTRA_PARALLEL`,
+  `OPENSECOND_ULTRA_BUDGET`, `OPENSECOND_ULTRA_ASK_TOKENS`, `OPENSECOND_ULTRA_ASK_AGENTS`, `OPENSECOND_ULTRA_LANE_RUNNER`,
+  `OPENSECOND_ALWAYS_MERGE`, `OPENSECOND_SEND_WITHOUT_OK`, `OPENSECOND_ASK_GUARD_MODEL`.

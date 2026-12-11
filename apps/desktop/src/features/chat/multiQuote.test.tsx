@@ -79,7 +79,7 @@ describe("multi-quote desktop helpers and store actions", () => {
 
   it("renders compact horizontal composer quote cards, removes individual items, clears all, and clears on Escape", () => {
     const store = createWorkspaceStore({ demoMode: "preview" });
-    renderWithStore(<Composer roomId={1} roomName="Emberhut" isWorking={false} voiceSupported={false} />, store);
+    renderWithStore(<Composer roomId={1} roomName="OpenSecond" isWorking={false} voiceSupported={false} />, store);
 
     act(() => {
       store.getState().addReplyTarget(1, makeTarget(102, "first quoted clause"));
@@ -239,7 +239,7 @@ describe("multi-quote desktop helpers and store actions", () => {
       state: {
         ...s.state!,
         room: 9,
-        thread: { room: 9, parent: 1, parentName: "Emberhut", task: 3, anchor: 10, running: false },
+        thread: { room: 9, parent: 1, parentName: "OpenSecond", task: 3, anchor: 10, running: false },
       },
     }));
     act(() => {

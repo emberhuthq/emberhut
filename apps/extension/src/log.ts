@@ -5,7 +5,7 @@
 export type LogSink = (where: string, cause: unknown) => void;
 
 // eslint-disable-next-line no-console -- the extension's one way to its service worker's console (chrome://extensions, Inspect)
-const toConsole: LogSink = (where, cause) => console.warn(`[emberhut] ${where}:`, cause);
+const toConsole: LogSink = (where, cause) => console.warn(`[opensecond] ${where}:`, cause);
 
 let sink: LogSink = toConsole;
 

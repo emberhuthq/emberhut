@@ -1,7 +1,7 @@
-const DEEP_LINK_SCHEME = "emberhut://";
-const OAUTH_CALLBACK_PREFIX = "emberhut://oauth/callback";
+const DEEP_LINK_SCHEME = "opensecond://";
+const OAUTH_CALLBACK_PREFIX = "opensecond://oauth/callback";
 
-/** Normalizes an incoming `emberhut://` deep-link argument (trims whitespace and matching quotes). */
+/** Normalizes an incoming `opensecond://` deep-link argument (trims whitespace and matching quotes). */
 export function normalizeDeepLinkUrl(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   let cleaned = raw.trim();
@@ -14,7 +14,7 @@ export function normalizeDeepLinkUrl(raw: unknown): string | null {
   return cleaned;
 }
 
-/** Extracts the first `emberhut://` URI from a process argv array (Windows/Linux cold launch or second-instance). */
+/** Extracts the first `opensecond://` URI from a process argv array (Windows/Linux cold launch or second-instance). */
 export function extractDeepLinkFromArgv(argv: readonly string[]): string | null {
   for (const arg of argv) {
     const normalized = normalizeDeepLinkUrl(arg);

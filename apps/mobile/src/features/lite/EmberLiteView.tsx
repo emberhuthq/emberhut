@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useAccountAuth } from "@/account/accountStatus";
-import { EMBERHUT_DOWNLOAD_URL } from "@/config";
+import { OPENSECOND_DOWNLOAD_URL } from "@/config";
 import { accountConfig } from "@/config/account";
 import { useEmberTint } from "@/features/ember/useEmberTint";
 import { inBackground } from "@/log";
@@ -31,7 +31,7 @@ const STARTERS = [
 
 /**
  * Stateless Ember Lite view shown in Chat when Home is asleep (and no cached Home chat is loaded) or when using
- * Emberhut phone-first before linking a computer. Supports stateless chat + durable on-device note/task capture.
+ * OpenSecond phone-first before linking a computer. Supports stateless chat + durable on-device note/task capture.
  */
 export function EmberLiteView({
   mode,
@@ -70,7 +70,7 @@ export function EmberLiteView({
     }
   };
 
-  const openDownload = () => inBackground(Linking.openURL(EMBERHUT_DOWNLOAD_URL), "EmberLiteView: download");
+  const openDownload = () => inBackground(Linking.openURL(OPENSECOND_DOWNLOAD_URL), "EmberLiteView: download");
   const syncDestination = mode === "asleep" ? homeName : "your Home computer";
 
   return (
@@ -291,7 +291,7 @@ export function EmberLiteView({
         <Card>
           <Text variant="headline">Want full tools &amp; background tasks?</Text>
           <Text variant="callout" tone="secondary">
-            Install Emberhut on a Mac, Windows, or Linux computer, then link it to sync your queued notes and tasks.
+            Install OpenSecond on a Mac, Windows, or Linux computer, then link it to sync your queued notes and tasks.
           </Text>
           <Button label="Link a computer" icon="qr-code-outline" variant="secondary" onPress={onLinkComputer} block />
           <Button label="Download for computer" icon="download-outline" variant="plain" onPress={openDownload} />

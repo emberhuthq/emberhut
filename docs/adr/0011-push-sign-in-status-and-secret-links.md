@@ -10,7 +10,7 @@ Four more things around devices come up after the first slice (ADR 0002):
 - **Push.** Phones register where to push (`POST /api/devices`: an iPhone's APNs device token
   and its service, or an Android phone's FCM registration token), and each of the assistant's
   replies reaches them as an alert, unless the room is on screen (the looking header,
-  `emberhut_api::headers::LOOKING`, 10 s). The state's `push` says whether the server can push at
+  `opensecond_api::headers::LOOKING`, 10 s). The state's `push` says whether the server can push at
   all.
 - **The sign-in status** (`GET /api/auth/status`): the mode, whether the server is bound, the
   signed-in devices, and whether this request's session is one.
@@ -28,7 +28,7 @@ reached through the settings dispatcher (ADR 0009) as its `authRevoke` action.
 
 ### Push: two senders behind traits, keys as files
 
-`PushService` (emberhut-server) keeps the addresses (`PushStore`, tables `push_devices` and
+`PushService` (opensecond-server) keeps the addresses (`PushStore`, tables `push_devices` and
 `fcm_devices`), and sends through two traits, `ApnsSender` and `FcmSender`, so tests use fakes
 and never the network. Each send answers `Delivered`, `Gone` (the token will never work again:
 it is forgotten) or `Failed` (logged, the token kept). A push
@@ -44,11 +44,11 @@ wait for APNs or FCM.
   session, so a lost or signed-out phone is sent nothing more. Keying push addresses by the
   token alone would keep pushing to a signed-out phone until Apple or Google said the token
   was gone.
-- **What an alert says** is `emberhut-core`'s `Alert`: titled `Emberhut`, or `Emberhut · <room>` outside
+- **What an alert says** is `opensecond-core`'s `Alert`: titled `OpenSecond`, or `OpenSecond · <room>` outside
   Main; the reply as one plain line (Markdown links become their text, marks go), cut to 240
-  UTF-16 units; grouped per room (`emberhut-<id>`); opening `emberhut://chat?room=<id>`, which the
-  mobile app takes as its own scheme. The Android channel id is `emberhut`
-  (`emberhut_api::push::ANDROID_CHANNEL`), the channel the Android app creates.
+  UTF-16 units; grouped per room (`opensecond-<id>`); opening `opensecond://chat?room=<id>`, which the
+  mobile app takes as its own scheme. The Android channel id is `opensecond`
+  (`opensecond_api::push::ANDROID_CHANNEL`), the channel the Android app creates.
 - **Held back** while the room is on screen: `Presence`, which the looking header already fed,
   now has its consumer.
 - **APNs** (`HttpApns`): HTTP/2 only, as Apple requires; a provider token (ES256 JWT naming the
@@ -58,16 +58,16 @@ wait for APNs or FCM.
   with the service account's key, kept until five minutes before it expires and dropped on a
   401; data values as strings (`link`, `thread`, `room`).
 - **Configuration.** Keys are files in the secrets directory (`--secrets-dir`,
-  `EMBERHUT_SECRETS_DIR`, default `secrets`): `apns-key.p8` and `fcm-service-account.json`, read
+  `OPENSECOND_SECRETS_DIR`, default `secrets`): `apns-key.p8` and `fcm-service-account.json`, read
   when they are needed (and kept for a minute), so a key put there later works without a
   restart. (A secret link can't save them: its names are lowercase letters, digits and
   dashes, with no `.`.)
   APNs also needs the key id, the team id and the app's bundle id
-  (`EMBERHUT_APNS_KEY_ID`, `EMBERHUT_APNS_TEAM_ID`, `EMBERHUT_APNS_TOPIC`), configured rather than
+  (`OPENSECOND_APNS_KEY_ID`, `OPENSECOND_APNS_TEAM_ID`, `OPENSECOND_APNS_TOPIC`), configured rather than
   compiled in, since a self-hosted build has its own. No key is ever a configuration value or an
   environment variable. Without a sender's keys that kind of phone gets no pushes, and the
   state's `push` is `true` when either sender is ready.
-- **Crates.** The HTTP client is the server's one client (`emberhut-server`'s `http` module, also
+- **Crates.** The HTTP client is the server's one client (`opensecond-server`'s `http` module, also
   used for the Mac helper and the coding-thread app): reqwest on rustls with **ring** and the
   Mozilla roots (`webpki-roots`), so a container needs no system certificates. reqwest is given
   its TLS configuration ready-made (`tls_backend_preconfigured`, with ring as the provider), so
@@ -95,7 +95,7 @@ keeps ADR 0002's meaning (a device has signed in).
 `SecretLinkService` makes a link for 1 to 6 names (lowercase letters, digits and dashes, not
 `api-key`) and a line saying why. The `secret_link` MCP tool (ADR 0009's registry) calls it and
 answers the link's address. The link is `<public URL>/s/<token>`: 24 random bytes, base64url. The
-public URL is `--public-url` (`EMBERHUT_PUBLIC_URL`), or `http://` and the listen address. Only the
+public URL is `--public-url` (`OPENSECOND_PUBLIC_URL`), or `http://` and the listen address. Only the
 token's SHA-256 is stored (`secret_links`), as with every other token (ADR 0002). Expired links are
 deleted when a new one is made.
 
@@ -110,8 +110,8 @@ service's own part.
 
 ### No Sign in with Apple
 
-There is no `POST /api/auth/apple`. ADR 0002 decided that emberhut binds no outside identity, and
-ADR 0007 that an account (the emberhut.com account) finds machines and never grants access to one:
+There is no `POST /api/auth/apple`. ADR 0002 decided that opensecond binds no outside identity, and
+ADR 0007 that an account (the opensecond.ai account) finds machines and never grants access to one:
 a device proves itself to the machine with a pairing code, and holds a session the machine made.
 Sign in with Apple is exactly an outside identity that grants a session, so both ADRs already
 replace it. It also can't work for most self-hosters: Apple's token names the app's bundle id
@@ -134,6 +134,6 @@ pairs with a code like every other device.
 - rustls, webpki-roots and ring become direct dependencies, and reqwest gains its `http2` and
   `rustls-no-provider` features; none brings a C toolchain beyond ring's.
 - A phone registers again after it pairs again: signing out forgot its push address.
-- `emberhut_api::State` gains `push`, and the contract gains `GET /api/auth/status`,
+- `opensecond_api::State` gains `push`, and the contract gains `GET /api/auth/status`,
   `POST /api/devices` and the secret pages.
 - The `secret_link` tool and the `authRevoke` settings action call this logic.

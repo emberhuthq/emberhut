@@ -4,11 +4,11 @@
  * Play, so it opens the app's Play listing. The phone never updates itself.
  */
 
-/** Where the product as a whole is, said beside the app's version: one line to change when Emberhut moves on (`null` once it is finished). */
+/** Where the product as a whole is, said beside the app's version: one line to change when OpenSecond moves on (`null` once it is finished). */
 export const productStage: string | null = "Alpha";
 
 /** The app's id in the stores (`app.config.ts`). */
-export const appId = "com.emberhut.mobile";
+export const appId = "ai.opensecond.mobile";
 
 /** The row that says where updates come from: its title, the address it opens, and the one to try when that fails. */
 export interface StoreLink {

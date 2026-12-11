@@ -45,7 +45,7 @@ pub const PATHS: &[&str] = &[
 ];
 
 /// What the agent is told without the Accessibility grant.
-const NO_ACCESSIBILITY: &str = "Emberhut Hands has no Accessibility permission yet: the owner turns \
+const NO_ACCESSIBILITY: &str = "OpenSecond Hands has no Accessibility permission yet: the owner turns \
                                 it on in System Settings → Privacy & Security → Accessibility.";
 
 /// The time now, swapped in tests.

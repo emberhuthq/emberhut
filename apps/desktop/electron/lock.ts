@@ -235,7 +235,7 @@ export class AppLockController {
     return this.getSnapshot();
   }
 
-  unlock(reason = "unlock Emberhut"): Promise<LockSnapshot> {
+  unlock(reason = "unlock OpenSecond"): Promise<LockSnapshot> {
     if (!this.locked) {
       return Promise.resolve(this.getSnapshot());
     }

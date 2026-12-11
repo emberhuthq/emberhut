@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EmberhutState } from "@/api";
+import type { OpenSecondState } from "@/api";
 import { emberName } from "@/features/ember/name";
 import { EMBER_TITLE, emberTabOptions, tintedFaces } from "./emberTab";
 
@@ -31,7 +31,7 @@ describe("Ember's tab", () => {
 describe("a rename made elsewhere", () => {
   it("shows at the next poll: the title is read from each state the poll brings, nothing kept from before", () => {
     // The state as the poll brings it, nothing else: there is no cache of the name apart from it.
-    const polled = (name: EmberhutState["emberName"]): Pick<EmberhutState, "emberName"> => ({ emberName: name });
+    const polled = (name: OpenSecondState["emberName"]): Pick<OpenSecondState, "emberName"> => ({ emberName: name });
     const before = polled({ name: "Your ember", custom: false, at: null });
     const after = polled({ name: "Juniper", custom: true, at: "2026-11-28T10:00:00.000Z" });
     expect(emberTabOptions(true, faces, emberName(before)).title).toBe("Ember");

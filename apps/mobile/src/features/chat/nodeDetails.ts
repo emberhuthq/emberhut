@@ -1,4 +1,4 @@
-import type { EmberhutState, LinkDirection, LinkKind } from "@/api";
+import type { OpenSecondState, LinkDirection, LinkKind } from "@/api";
 
 /** Maximum length in characters of a node's distilled summary card. */
 export const CARD_MAX_CHARS = 1500;
@@ -23,7 +23,7 @@ export function linkKindLabel(kind: LinkKind, direction: LinkDirection): string 
 }
 
 /** Candidate destination nodes for adding a sideways link from `currentRoom`. */
-export function linkTargets(state: EmberhutState | undefined, currentRoom: number): { id: number; name: string }[] {
+export function linkTargets(state: OpenSecondState | undefined, currentRoom: number): { id: number; name: string }[] {
   if (!state) return [];
   const out: { id: number; name: string }[] = [];
   const seen = new Set<number>([currentRoom]);

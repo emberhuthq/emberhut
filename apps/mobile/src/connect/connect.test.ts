@@ -72,7 +72,7 @@ describe("the machine id", () => {
   it("is the first 160 bits of the hash of the key's statement, in lowercase base32", () => {
     for (const key of keys) {
       const publicKey = fromHex(key.publicKeyHex);
-      expect(hex(statement("emberhut machine id v1", [publicKey]))).toBe(key.machineIdInput);
+      expect(hex(statement("opensecond machine id v1", [publicKey]))).toBe(key.machineIdInput);
       expect(encodeBase32Lower(fromHex(key.machineIdHash).subarray(0, 20))).toBe(key.machineId);
       expect(machineIdOf(publicKey), key.name).toBe(key.machineId);
       const decoded = decodeBase64Url(key.publicKey, 32);
@@ -83,8 +83,8 @@ describe("the machine id", () => {
 
 describe("a pairing answer's machine", () => {
   const vectors = connectVectors<Connect>("connect.json");
-  const machine = "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c";
-  const other = "qoasjogo65qh2cy62xmytganhyz74fla";
+  const machine = "7ap25vy2kzsc4mt4wbb7tq6kdenky67o";
+  const other = "yvifkuknmp2dl3qhzv3etu7dcwbkjyma";
 
   it("proves its id with its key, unknown fields and all", () => {
     expect(checkMachine(vectors.messages.pairAnswer.machine, machine)).toMatchObject({ ok: true, machine: { id: machine } });
@@ -130,18 +130,18 @@ describe("the pairing link, against the shared vectors", () => {
   });
 
   it("names the key that is missing or repeated", () => {
-    const id = "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c";
-    expect(parsePairingLink(`https://emberhut.com/pair#code=A`)).toEqual({ ok: false, error: { kind: "missing", key: "id" } });
-    expect(parsePairingLink(`https://emberhut.com/pair#id=${id}`)).toEqual({ ok: false, error: { kind: "missing", key: "code" } });
-    expect(parsePairingLink(`https://emberhut.com/pair#id=${id}&code=A&code=B`)).toEqual({
+    const id = "7ap25vy2kzsc4mt4wbb7tq6kdenky67o";
+    expect(parsePairingLink(`https://opensecond.ai/pair#code=A`)).toEqual({ ok: false, error: { kind: "missing", key: "id" } });
+    expect(parsePairingLink(`https://opensecond.ai/pair#id=${id}`)).toEqual({ ok: false, error: { kind: "missing", key: "code" } });
+    expect(parsePairingLink(`https://opensecond.ai/pair#id=${id}&code=A&code=B`)).toEqual({
       ok: false,
       error: { kind: "repeated", key: "code" },
     });
   });
 
   it("counts its length in characters, as the Rust reader does", () => {
-    const id = "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c";
-    const head = `https://emberhut.com/pair#id=${id}&code=A&x=`;
+    const id = "7ap25vy2kzsc4mt4wbb7tq6kdenky67o";
+    const head = `https://opensecond.ai/pair#id=${id}&code=A&x=`;
     // 2,000 characters, some of them taking two UTF-16 units.
     const fits = head + "😀".repeat(2_000 - head.length);
     expect(parsePairingLink(fits).ok).toBe(true);
@@ -219,7 +219,7 @@ describe("signatures, by the contract's one rule", () => {
       if (error === "length") expect(decoded.ok).toBe(false);
       else expect(decoded.ok && isPublicKey(decoded.bytes), text).toBe(false);
     }
-    expect(isPublicKey(bytes("iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g", 32))).toBe(true);
+    expect(isPublicKey(bytes("fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA", 32))).toBe(true);
   });
 });
 
@@ -309,7 +309,7 @@ describe("the probe, against the shared vectors", () => {
     expect(linkRouteKind("http://[::1]:18990")).toBe("loopback");
     expect(linkRouteKind("http://192.168.1.10:18990")).toBe("lan");
     expect(linkRouteKind("http://[2001:db8::10]:18990")).toBe("lan");
-    expect(linkRouteKind("https://emberhut.example")).toBe("public");
+    expect(linkRouteKind("https://opensecond.example")).toBe("public");
     expect(linkRouteKind("wss://relay.example/v1/sealed/x")).toBeNull();
   });
 });

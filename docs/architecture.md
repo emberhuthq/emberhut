@@ -1,20 +1,20 @@
 # Architecture
 
-emberhut is one repository for every part of the product: the Rust server, the Electron desktop app, the
+opensecond is one repository for every part of the product: the Rust server, the Electron desktop app, the
 React Native mobile app, the web app, and the TypeScript packages they share. The decision and
 its reasons are in [ADR 0003](adr/0003-monorepo-layout.md).
 
 ## The rule
 
 **The Rust server is the single source of truth for the API.** The schemas come from the
-`emberhut-api` types, and the paths from the server's handlers. Tests hold the generated OpenAPI
+`opensecond-api` types, and the paths from the server's handlers. Tests hold the generated OpenAPI
 document to what the server really does:
 
 - every served route is documented, and every documented one is served;
 - real responses are validated against the document;
 - every live-stream event is a `LiveEvent`.
 
-A snapshot test keeps `crates/emberhut-server/openapi.json` current. The TypeScript client in
+A snapshot test keeps `crates/opensecond-server/openapi.json` current. The TypeScript client in
 `packages/api-client` is generated from that file, and a CI job fails if the committed client
 differs. [ADR 0003](adr/0003-monorepo-layout.md) has the details. These checks arrive with the
 server's first slice and the first TypeScript package; the Status table below says what exists
@@ -26,23 +26,23 @@ package's build step generates its code from it, so there is no generated token 
 ## Layout
 
 ```
-emberhut/
+opensecond/
 ├── apps/
-│   ├── desktop/          Electron + React/TypeScript desktop app (@emberhut/desktop)
+│   ├── desktop/          Electron + React/TypeScript desktop app (@opensecond/desktop)
 │   ├── mobile/           React Native app, iOS and Android
 │   └── web/              web app, TypeScript and React
 ├── crates/
-│   ├── emberhut-server/      the server: an axum binary, and the OpenAPI document it serves
-│   ├── emberhut-core/        domain logic, no I/O
-│   ├── emberhut-db/          SeaORM entities and migrations
-│   ├── emberhut-api/         request and response types, the OpenAPI schemas
-│   ├── emberhut-client/      blocking Rust HTTP client for the CLI and tests
-│   ├── emberhut-cli/         the `emberhut` command line, on emberhut-client
-│   ├── emberhut-identity/    machine keys, machine ids and signed statements
-│   ├── emberhut-relay/       the relay and the account directory: one binary (the directory so far)
-│   ├── emberhut-sealed/      sealed sessions: the Noise handshake, records and CPace pairing, no I/O
-│   ├── emberhut-runner/      the runner: runs coding-agent sessions on each machine for the server
-│   └── emberhut-acp/         one Agent Client Protocol client: an agent process over stdio
+│   ├── opensecond-server/      the server: an axum binary, and the OpenAPI document it serves
+│   ├── opensecond-core/        domain logic, no I/O
+│   ├── opensecond-db/          SeaORM entities and migrations
+│   ├── opensecond-api/         request and response types, the OpenAPI schemas
+│   ├── opensecond-client/      blocking Rust HTTP client for the CLI and tests
+│   ├── opensecond-cli/         the `opensecond` command line, on opensecond-client
+│   ├── opensecond-identity/    machine keys, machine ids and signed statements
+│   ├── opensecond-relay/       the relay and the account directory: one binary (the directory so far)
+│   ├── opensecond-sealed/      sealed sessions: the Noise handshake, records and CPace pairing, no I/O
+│   ├── opensecond-runner/      the runner: runs coding-agent sessions on each machine for the server
+│   └── opensecond-acp/         one Agent Client Protocol client: an agent process over stdio
 ├── packages/             TypeScript packages, one pnpm workspace
 │   ├── api-client/       TS client generated from the server's OpenAPI document
 │   ├── connect/          (planned) TS route rules and statements, on the shared vectors
@@ -63,24 +63,24 @@ emberhut/
 | Folder | Why it exists |
 | --- | --- |
 | `apps/` | Everything a user installs or opens; each app is built and shipped on its own. |
-| `apps/desktop` | The macOS, Windows, and Linux desktop app, built with Electron, React, and TypeScript ([ADR 0040](adr/0040-electron-desktop-and-design-system.md)), speaking HTTP/SSE to `emberhut-server`. It can run the server on its own computer, the hut ([ADR 0030](adr/0030-the-hut-inside-the-app.md)): the binary ships in the bundle and is driven as a process, never linked. |
+| `apps/desktop` | The macOS, Windows, and Linux desktop app, built with Electron, React, and TypeScript ([ADR 0040](adr/0040-electron-desktop-and-design-system.md)), speaking HTTP/SSE to `opensecond-server`. It can run the server on its own computer, the hut ([ADR 0030](adr/0030-the-hut-inside-the-app.md)): the binary ships in the bundle and is driven as a process, never linked. |
 | `apps/mobile` | The iOS and Android app, in React Native, one codebase for both phones. |
 | `apps/web` | The browser app, in TypeScript and React, sharing the generated client with mobile. |
 | `crates/` | Every Rust library and the server, so `crates/*` is the Rust workspace's member glob. |
-| `crates/emberhut-server` | The HTTP/SSE server: routing, middleware, wiring. It is the only place that serves the API, so it owns `openapi.json`. |
-| `crates/emberhut-core` | Domain rules (pairing, sessions, rooms, ETags, agents and approvals) with no I/O, so they're unit-tested without a database or network; shared across the Rust crates. |
-| `crates/emberhut-db` | SeaORM entities, migrations and repositories in one place, the only crate that knows the server's schema. |
-| `crates/emberhut-api` | The contract types every Rust side shares, and their OpenAPI schemas (optional feature). |
-| `crates/emberhut-client` | A blocking Rust client for the contract, used by the CLI and integration tests. |
-| `crates/emberhut-cli` | The `emberhut` command line ([docs/cli.md](cli.md)): sign in with a pairing code, status, doctor, huts, rooms, ask, chat and tasks, as text or `--json`. A binary on `emberhut-client`, so it speaks the contract directly. |
-| `crates/emberhut-identity` | A machine's Ed25519 keys, the machine id derived from the public key, and the one encoding of every signed statement ([ADR 0007](adr/0007-connectivity.md)): [`bayt-identity`](https://github.com/aboudzein/bayt), pinned by commit, bound to emberhut's prefixes and pairing address. No I/O, so every side signs and checks the same bytes. |
-| `crates/emberhut-relay` | The relay machines dial out to and the account directory, one binary ([ADR 0007](adr/0007-connectivity.md)). The directory is built (`src/directory/`, with its own SQLite file and migrations, since the server's schema in `emberhut-db` is not the relay's); the gateway is planned. |
-| `crates/emberhut-sealed` | Sealed sessions between a device and a machine ([ADR 0008](adr/0008-end-to-end-encryption.md), [sealed.md](sealed.md)): the `Noise_XX_25519_ChaChaPoly_SHA256` handshake on snow, with a 25519 that refuses an all-zero key agreement, the hellos and static statements, records, rekeying and close codes, and the CPace pairing exchange on ristretto255, as state machines over bytes. It does no I/O: emberhut-client and emberhut-server drive it; the relay never depends on it. Its tests write and check the vectors in `crates/emberhut-api/tests/fixtures/connect/sealed/`. |
-| `crates/emberhut-runner` | The runner on each machine, the other side of the runner protocol ([ADR 0017](adr/0017-runners-machines-and-accounts.md), [ADR 0033](adr/0033-the-runner-in-rust.md)): Claude Code sessions through its command line, accounts and their limits, machine samples, and the service it installs as. Its own SQLite file, as the relay has. |
-| `crates/emberhut-acp` | One client for the Agent Client Protocol: an agent's process over its standard input and output (JSON-RPC 2.0, one message per line), the version handshake (offers 2, takes 1 or 2), sign-in, sessions new, loaded or resumed, prompts and their updates, cancel, and the agent's permission requests for the caller to answer. The runner's ACP engine drives its sessions on it. |
+| `crates/opensecond-server` | The HTTP/SSE server: routing, middleware, wiring. It is the only place that serves the API, so it owns `openapi.json`. |
+| `crates/opensecond-core` | Domain rules (pairing, sessions, rooms, ETags, agents and approvals) with no I/O, so they're unit-tested without a database or network; shared across the Rust crates. |
+| `crates/opensecond-db` | SeaORM entities, migrations and repositories in one place, the only crate that knows the server's schema. |
+| `crates/opensecond-api` | The contract types every Rust side shares, and their OpenAPI schemas (optional feature). |
+| `crates/opensecond-client` | A blocking Rust client for the contract, used by the CLI and integration tests. |
+| `crates/opensecond-cli` | The `opensecond` command line ([docs/cli.md](cli.md)): sign in with a pairing code, status, doctor, huts, rooms, ask, chat and tasks, as text or `--json`. A binary on `opensecond-client`, so it speaks the contract directly. |
+| `crates/opensecond-identity` | A machine's Ed25519 keys, the machine id derived from the public key, and the one encoding of every signed statement ([ADR 0007](adr/0007-connectivity.md)): [`bayt-identity`](https://github.com/aboudzein/bayt), pinned by commit, bound to OpenSecond's prefixes and pairing address. No I/O, so every side signs and checks the same bytes. |
+| `crates/opensecond-relay` | The relay machines dial out to and the account directory, one binary ([ADR 0007](adr/0007-connectivity.md)). The directory is built (`src/directory/`, with its own SQLite file and migrations, since the server's schema in `opensecond-db` is not the relay's); the gateway is planned. |
+| `crates/opensecond-sealed` | Sealed sessions between a device and a machine ([ADR 0008](adr/0008-end-to-end-encryption.md), [sealed.md](sealed.md)): the `Noise_XX_25519_ChaChaPoly_SHA256` handshake on snow, with a 25519 that refuses an all-zero key agreement, the hellos and static statements, records, rekeying and close codes, and the CPace pairing exchange on ristretto255, as state machines over bytes. It does no I/O: opensecond-client and opensecond-server drive it; the relay never depends on it. Its tests write and check the vectors in `crates/opensecond-api/tests/fixtures/connect/sealed/`. |
+| `crates/opensecond-runner` | The runner on each machine, the other side of the runner protocol ([ADR 0017](adr/0017-runners-machines-and-accounts.md), [ADR 0033](adr/0033-the-runner-in-rust.md)): Claude Code sessions through its command line, accounts and their limits, machine samples, and the service it installs as. Its own SQLite file, as the relay has. |
+| `crates/opensecond-acp` | One client for the Agent Client Protocol: an agent's process over its standard input and output (JSON-RPC 2.0, one message per line), the version handshake (offers 2, takes 1 or 2), sign-in, sessions new, loaded or resumed, prompts and their updates, cancel, and the agent's permission requests for the caller to answer. The runner's ACP engine drives its sessions on it. |
 | `packages/` | TypeScript shared by mobile and web, kept in one pnpm workspace. |
 | `packages/api-client` | The TS client generated from the server's OpenAPI document, so mobile and web share one checked contract. |
-| `packages/connect` | (planned) The route rules and the statement encoding in TypeScript for mobile and web, held to the Rust ones by the shared test vectors in `crates/emberhut-api/tests/fixtures/connect/`. |
+| `packages/connect` | (planned) The route rules and the statement encoding in TypeScript for mobile and web, held to the Rust ones by the shared test vectors in `crates/opensecond-api/tests/fixtures/connect/`. |
 | `packages/tool-lines` | How a session's tool calls read in the desktop and phone apps: one plain line per call (a verb and what it acted on), its input and output kept short, without the harness's own notes, and with anything that looks like a secret or a key's path masked. |
 | `packages/design-tokens` | One source of colours, type and spacing, read by the TS builds and app stylesheets. |
 | `docs/` | Decisions (`adr/`) and this map, next to the code they describe. |
@@ -93,47 +93,47 @@ emberhut/
 ## Dependencies between the parts
 
 ```
-apps/desktop ──► HTTP/SSE ──► emberhut-server ──► emberhut-api, emberhut-core, emberhut-db
-       └── sidecar process (ADR 0030) ──► emberhut-server
-emberhut-cli ──► emberhut-client, emberhut-api, emberhut-identity
-emberhut-relay ──► emberhut-api, emberhut-identity
-emberhut-sealed ──► emberhut-identity
-emberhut-runner ──► (tests only) emberhut-api
-emberhut-db ──► emberhut-core
-xtask ──► emberhut-api (the release feed), emberhut-core
-mobile, web ──► packages/api-client ◄── crates/emberhut-server/openapi.json
+apps/desktop ──► HTTP/SSE ──► opensecond-server ──► opensecond-api, opensecond-core, opensecond-db
+       └── sidecar process (ADR 0030) ──► opensecond-server
+opensecond-cli ──► opensecond-client, opensecond-api, opensecond-identity
+opensecond-relay ──► opensecond-api, opensecond-identity
+opensecond-sealed ──► opensecond-identity
+opensecond-runner ──► (tests only) opensecond-api
+opensecond-db ──► opensecond-core
+xtask ──► opensecond-api (the release feed), opensecond-core
+mobile, web ──► packages/api-client ◄── crates/opensecond-server/openapi.json
             └─► packages/design-tokens
 
 planned (ADR 0007, ADR 0008):
-emberhut-client, emberhut-server ──► emberhut-identity, emberhut-sealed
-mobile, web ──► packages/connect ◄── crates/emberhut-api/tests/fixtures/connect/ (the vectors)
+opensecond-client, opensecond-server ──► opensecond-identity, opensecond-sealed
+mobile, web ──► packages/connect ◄── crates/opensecond-api/tests/fixtures/connect/ (the vectors)
 ```
 
-- `emberhut-core` depends on no other workspace crate and does no I/O, so domain rules
+- `opensecond-core` depends on no other workspace crate and does no I/O, so domain rules
   (pairing, sessions, rooms, ETags, approvals) are unit-tested without a database or network.
-- `emberhut-identity` depends on no other workspace crate and does no I/O: the server keeps the
+- `opensecond-identity` depends on no other workspace crate and does no I/O: the server keeps the
   key file, and callers send what is signed.
-- `emberhut-sealed` depends only on `emberhut-identity` among the workspace's crates, and does no
+- `opensecond-sealed` depends only on `opensecond-identity` among the workspace's crates, and does no
   I/O: its drivers own the byte streams, the deadlines and the inner yamux.
-- `emberhut-api` depends only on `emberhut-identity`, whose keys, ids and signatures the connect,
+- `opensecond-api` depends only on `opensecond-identity`, whose keys, ids and signatures the connect,
   relay and directory types carry. It is serde types, with optional `openapi` (utoipa) and
   `validate` (garde) features.
-- `emberhut-db` maps between its entities and `emberhut-core`'s domain types. Application code
+- `opensecond-db` maps between its entities and `opensecond-core`'s domain types. Application code
   contains no SQL: the schema is defined in migrations.
-- `emberhut-server` wires everything once, in `main`, into axum `State`. It uses constructor
+- `opensecond-server` wires everything once, in `main`, into axum `State`. It uses constructor
   injection with no container.
-- `apps/desktop` doesn't link `emberhut-server`: the hut it runs is the server's binary,
+- `apps/desktop` doesn't link `opensecond-server`: the hut it runs is the server's binary,
   bundled beside the app and started as a process (its `serve`, `pair --json`, `id` and
   `--version`), and spoken to over HTTP like any server.
 
 ## Plugging an area into the server
 
-Three places in `crates/emberhut-server` take every feature area: the MCP endpoint's tools, the
+Three places in `crates/opensecond-server` take every feature area: the MCP endpoint's tools, the
 settings actions and the state's keys. Each is a registry, so an area adds a module of its own
 and a line ([ADR 0009](adr/0009-mcp-settings-and-state-groundwork.md) has the reasons). The
 area's logic lives in its service (`services/<area>.rs`), tested on its own; these are thin.
 
-- **An MCP tool** (`POST` at `emberhut_api::paths::MCP_ROOM`, called by a room's agent session): a
+- **An MCP tool** (`POST` at `opensecond_api::paths::MCP_ROOM`, called by a room's agent session): a
   module `src/mcp/tools/<area>.rs` (declared with `mod <area>;` in `src/mcp/tools/mod.rs`) with a
   type implementing `Tool`: its `name`, its `description`, an `Args` type deriving `Deserialize`,
   `utoipa::ToSchema` and `garde::Validate` (or `NoArgs`), and `async fn call(&self, ctx:
@@ -146,7 +146,7 @@ area's logic lives in its service (`services/<area>.rs`), tested on its own; the
   in `ORDER`, which fixes when it runs) and `async fn apply(&self, ctx: &ActionContext, body:
   &Body)`, which reads its field (and any that go with it), does nothing for a field of the wrong
   kind, and refuses with `ActionError::Refused` (400 `{ ok: false, error }`). Then one line in
-  `actions()`: `action(<area>::TheAction),`; and the field in `emberhut-api`'s `SettingsRequest`.
+  `actions()`: `action(<area>::TheAction),`; and the field in `opensecond-api`'s `SettingsRequest`.
 - **A state key** (`GET /api/state` and every settings answer): the area's service as a field
   of `services::state::Sections`, its line where `AppState::new` makes the `Sections`, and the
   key read from it in `StateService::state`'s `State`, in place of its stand-in
@@ -158,9 +158,9 @@ area's logic lives in its service (`services/<area>.rs`), tested on its own; the
 | Part | Exists today |
 | --- | --- |
 | Workspace, CI (fmt, clippy, rustdoc, tests, builds, coverage, deny, machete, secret scan, workflow lint) | yes |
-| `crates/emberhut-api`, `crates/emberhut-client` | in progress |
+| `crates/opensecond-api`, `crates/opensecond-client` | in progress |
 | `apps/desktop`, `xtask` | yes |
-| `crates/emberhut-server`, `emberhut-core`, `emberhut-db` (ADR 0002 first) | in progress |
+| `crates/opensecond-server`, `opensecond-core`, `opensecond-db` (ADR 0002 first) | in progress |
 | OpenAPI document, its snapshot and route tests | with the server's first slice |
 | `packages/api-client` and the `js` CI job | after the first slice |
 | `packages/design-tokens` | later |
@@ -168,16 +168,16 @@ area's logic lives in its service (`services/<area>.rs`), tested on its own; the
 | `apps/web`, `deploy/` | placeholders |
 | The MCP endpoint and its tools, the settings actions, the state's sections (ADR 0009) | yes: the registries, with `theme`, `ui` and the theme routes; the areas add theirs |
 | Tasks, projects, areas, findings, artifacts, runs and the plan (ADR 0015) | yes: the tables, the board and the state's keys, `/api/tasks*`, `/api/artifacts/*`, `/api/scheduled`, their settings actions and tools; the workers, runner sessions and projects' rooms plug in when their areas land |
-| Task plans (ADR 0035): a task's steps (`plan_steps`), the plan tools, each task's plan in the state and on its page | yes: behind `--task-plans` (`EMBERHUT_TASK_PLANS`), off by default |
-| The agent runtime (a CLI session per room, failover, interrupt), the wake rule, check-ins, watches, routines and the assistant's own tools (ADR 0014) | yes: `Silent` unless `EMBERHUT_AGENT_COMMAND` is set |
-| The assistant's workers (a CLI session per task on `POST /mcp/worker`), ultra runs (`POST /ultra/gate`) and the guard rails: grants, the chat's OK, a card's Send it, Go ahead cards, outward steps, the ask guard, keys masked (ADR 0018) | yes: workers run when `EMBERHUT_AGENT_COMMAND` is set; the ask guard's judge with it |
-| The agent's model provider, saved from the apps (ADR 0028), and the OpenAI bridge the CLI reaches `openai` and `openai-compatible` through, on its own loopback listener (ADR 0029) | yes: the bridge listens when `EMBERHUT_AGENT_COMMAND` is set |
+| Task plans (ADR 0035): a task's steps (`plan_steps`), the plan tools, each task's plan in the state and on its page | yes: behind `--task-plans` (`OPENSECOND_TASK_PLANS`), off by default |
+| The agent runtime (a CLI session per room, failover, interrupt), the wake rule, check-ins, watches, routines and the assistant's own tools (ADR 0014) | yes: `Silent` unless `OPENSECOND_AGENT_COMMAND` is set |
+| The assistant's workers (a CLI session per task on `POST /mcp/worker`), ultra runs (`POST /ultra/gate`) and the guard rails: grants, the chat's OK, a card's Send it, Go ahead cards, outward steps, the ask guard, keys masked (ADR 0018) | yes: workers run when `OPENSECOND_AGENT_COMMAND` is set; the ask guard's judge with it |
+| The agent's model provider, saved from the apps (ADR 0028), and the OpenAI bridge the CLI reaches `openai` and `openai-compatible` through, on its own loopback listener (ADR 0029) | yes: the bridge listens when `OPENSECOND_AGENT_COMMAND` is set |
 | Releases on GitHub (ADR 0032, docs/releasing.md): `cargo xtask release`, `release.yml`, the signed feed | yes: the first tag still to cut |
 | The desktop updater (ADR 0005) reading GitHub's releases | in progress |
-| Connectivity (ADR 0007): `crates/emberhut-identity`, the connect, relay and directory types in `emberhut-api`, and the shared vectors | yes |
-| Connectivity (ADR 0007): the account directory (`crates/emberhut-relay`, `emberhut-relay serve --role directory`, docs/directory.md) | yes: plain HTTP behind a TLS proxy until the gateway brings TLS |
-| End-to-end encryption (ADR 0008): `crates/emberhut-sealed` and sealed.md's vectors | yes |
-| The machine's uplink and sealed sessions (ADR 0007 part 7, ADR 0008): `EMBERHUT_RELAY`, `emberhut-server`'s `uplink/` and `sealed/` (the handshake per stream, device keys on their rows, pairing sessions and the sealed pairing routes, tickets and their retirement, marks) | yes |
-| The client's routes (ADR 0007 part 4, ADR 0008): `emberhut-client`'s `routes/` (the race, moving back, hold-downs, the plain-HTTP token rule, the relay's close codes) and `transport/sealed/` (`Sealed<RelayDial>`, tickets, pairing through the relay) | yes: the apps' stores, Connections and `packages/connect` come next |
+| Connectivity (ADR 0007): `crates/opensecond-identity`, the connect, relay and directory types in `opensecond-api`, and the shared vectors | yes |
+| Connectivity (ADR 0007): the account directory (`crates/opensecond-relay`, `opensecond-relay serve --role directory`, docs/directory.md) | yes: plain HTTP behind a TLS proxy until the gateway brings TLS |
+| End-to-end encryption (ADR 0008): `crates/opensecond-sealed` and sealed.md's vectors | yes |
+| The machine's uplink and sealed sessions (ADR 0007 part 7, ADR 0008): `OPENSECOND_RELAY`, `opensecond-server`'s `uplink/` and `sealed/` (the handshake per stream, device keys on their rows, pairing sessions and the sealed pairing routes, tickets and their retirement, marks) | yes |
+| The client's routes (ADR 0007 part 4, ADR 0008): `opensecond-client`'s `routes/` (the race, moving back, hold-downs, the plain-HTTP token rule, the relay's close codes) and `transport/sealed/` (`Sealed<RelayDial>`, tickets, pairing through the relay) | yes: the apps' stores, Connections and `packages/connect` come next |
 | Connectivity (ADR 0007): the server's probe (`GET /api/connect/probe`) | yes: direct listeners; relayed probes come with sealed sessions |
-| Connectivity (ADR 0007): the server's route list, routes and their race in `emberhut-client` and `packages/connect`, the relay's gateway (`crates/emberhut-relay`, `deploy/relay/`), the machine's uplink, account sign-in | planned |
+| Connectivity (ADR 0007): the server's route list, routes and their race in `opensecond-client` and `packages/connect`, the relay's gateway (`crates/opensecond-relay`, `deploy/relay/`), the machine's uplink, account sign-in | planned |

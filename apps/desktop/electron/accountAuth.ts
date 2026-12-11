@@ -16,7 +16,7 @@ import type { CipherBackend } from "./credentials.ts";
 
 /** `email` and `profile` put the address and name in the ID token, so the app can show who is signed in. */
 export const OIDC_SCOPES = "openid offline_access email profile";
-export const UNIVERSAL_CALLBACK_URL = "https://emberhut.com/oauth/callback";
+export const UNIVERSAL_CALLBACK_URL = "https://opensecond.ai/oauth/callback";
 export const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
 const RENEW_BEFORE_SEC = 60;
 const ASSUMED_LIFETIME_SEC = 3600;
@@ -59,11 +59,11 @@ export function normalizeRelayDomain(raw: string): string | null {
 }
 
 /** The account variables `scripts/build-electron.ts` baked in (official builds); undefined under tests and dev. */
-declare const __EMBERHUT_BUILD_ACCOUNT_ENV__: Record<string, string | undefined> | undefined;
+declare const __OPENSECOND_BUILD_ACCOUNT_ENV__: Record<string, string | undefined> | undefined;
 
 /** The hosted account's settings this build carries; empty in builds from source. */
 export const BUILD_ACCOUNT_ENV: Record<string, string | undefined> =
-  typeof __EMBERHUT_BUILD_ACCOUNT_ENV__ === "object" && __EMBERHUT_BUILD_ACCOUNT_ENV__ ? __EMBERHUT_BUILD_ACCOUNT_ENV__ : {};
+  typeof __OPENSECOND_BUILD_ACCOUNT_ENV__ === "object" && __OPENSECOND_BUILD_ACCOUNT_ENV__ ? __OPENSECOND_BUILD_ACCOUNT_ENV__ : {};
 
 /** The default provider: the app's own environment when it names a whole one (self-hosters, dev, tests), else the build's. */
 export function resolveAccountConfig(
@@ -75,10 +75,10 @@ export function resolveAccountConfig(
 
 /** Reads optional build/runtime hosted-account configuration from environment variables. */
 export function resolveAccountConfigFromEnv(env: Record<string, string | undefined>): AccountProviderConfig | null {
-  const rawIssuer = env.EMBERHUT_ACCOUNT_ISSUER?.trim();
-  const rawClientId = env.EMBERHUT_ACCOUNT_CLIENT_ID?.trim();
-  const rawDirectory = env.EMBERHUT_DIRECTORY_URL?.trim();
-  const rawRelay = env.EMBERHUT_RELAY_DOMAIN?.trim();
+  const rawIssuer = env.OPENSECOND_ACCOUNT_ISSUER?.trim();
+  const rawClientId = env.OPENSECOND_ACCOUNT_CLIENT_ID?.trim();
+  const rawDirectory = env.OPENSECOND_DIRECTORY_URL?.trim();
+  const rawRelay = env.OPENSECOND_RELAY_DOMAIN?.trim();
   if (!rawIssuer || !rawClientId || !rawDirectory || !rawRelay) return null;
 
   const issuer = validateWebOrigin(rawIssuer);
@@ -86,7 +86,7 @@ export function resolveAccountConfigFromEnv(env: Record<string, string | undefin
   const relayDomain = normalizeRelayDomain(rawRelay);
   if (!issuer || !directoryUrl || !relayDomain) return null;
 
-  const associatedDomain = env.EMBERHUT_ASSOCIATED_DOMAIN?.trim() || null;
+  const associatedDomain = env.OPENSECOND_ASSOCIATED_DOMAIN?.trim() || null;
   return {
     issuer,
     clientId: rawClientId,
@@ -178,7 +178,7 @@ export function parsePkceCallback(flow: PkceFlow, rawCallbackUrl: string): PkceC
   }
 
   const sameHttpCallback = parsed.origin === expected.origin && parsed.pathname === expected.pathname;
-  const isDeepLinkCallback = parsed.protocol === "emberhut:" && parsed.hostname === "oauth" && parsed.pathname === "/callback";
+  const isDeepLinkCallback = parsed.protocol === "opensecond:" && parsed.hostname === "oauth" && parsed.pathname === "/callback";
   if (!sameHttpCallback && !isDeepLinkCallback) {
     return { ok: false, kind: "not_ours", message: "The sign-in came back for another request." };
   }
@@ -927,7 +927,7 @@ export class AccountAuthManager {
             const fullUrl = `http://127.0.0.1:${port}${req.url ?? "/"}`;
             res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
             res.end(
-              "<!doctype html><html><body style='font-family:system-ui;padding:32px'><h2>Sign-in received</h2><p>You can close this tab and return to Emberhut.</p></body></html>",
+              "<!doctype html><html><body style='font-family:system-ui;padding:32px'><h2>Sign-in received</h2><p>You can close this tab and return to OpenSecond.</p></body></html>",
             );
             this.handleOAuthCallback(fullUrl).catch(() => undefined);
           });
@@ -985,7 +985,7 @@ export class AccountAuthManager {
     }
   }
 
-  /** Completes an active PKCE sign-in from a loopback HTTP request or `emberhut://oauth/callback` deep link. */
+  /** Completes an active PKCE sign-in from a loopback HTTP request or `opensecond://oauth/callback` deep link. */
   async handleOAuthCallback(rawCallbackUrl: string): Promise<boolean> {
     const pending = this.activePkce;
     if (!pending) return false;

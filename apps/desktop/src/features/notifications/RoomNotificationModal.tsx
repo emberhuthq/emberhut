@@ -123,7 +123,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
 
   const effectiveRoomId = roomId ?? 1;
   const roomRow = state?.rooms?.find((r) => r.id === effectiveRoomId);
-  const roomName = roomRow?.name ?? (effectiveRoomId === 1 ? "Emberhut" : `Room #${effectiveRoomId}`);
+  const roomName = roomRow?.name ?? (effectiveRoomId === 1 ? "OpenSecond" : `Room #${effectiveRoomId}`);
 
   const storePrefs = useMemo(() => {
     const raw =
@@ -295,7 +295,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
       roomName,
       senderLabel: state?.emberName?.name ?? "Ember",
       body: "Build finished and ready for your review.",
-      deepLink: `emberhut://room/${effectiveRoomId}`,
+      deepLink: `opensecond://room/${effectiveRoomId}`,
       quietHoursActive: false,
     });
   }, [draftPrefs, effectiveRoomId, roomName, state?.emberName?.name]);
@@ -390,7 +390,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
         bridge.shell.notify({
           title: previewNotification.title,
           body: previewNotification.body,
-          deepLink: `emberhut://room/${effectiveRoomId}`,
+          deepLink: `opensecond://room/${effectiveRoomId}`,
           silent: draftPrefs.sound === "silent",
           urgency: priorityToElectronUrgency(draftPrefs.priority),
           sound: draftPrefs.sound,

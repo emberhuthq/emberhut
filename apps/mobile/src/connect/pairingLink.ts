@@ -5,4 +5,4 @@ export {
   type PairingLink,
   type PairingLinkError,
   type ParsedLink,
-} from "@emberhut/connect";
+} from "@opensecond/connect";

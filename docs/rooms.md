@@ -62,7 +62,7 @@ part of what your ember remembers. It's kept in its own file beside the hut's da
 out of backups.
 
 The desktop and mobile apps don't show the Dark room for now: it isn't in the sidebar, the
-command palette or Settings, and an `emberhut://dark` link opens Main chat. The hut still keeps
+command palette or Settings, and an `opensecond://dark` link opens Main chat. The hut still keeps
 it, and its routes under `/api/dark` answer as before. It needs a model configured on the hut
 (`--dark-model-url`); `DELETE /api/dark` deletes everything said there.
 

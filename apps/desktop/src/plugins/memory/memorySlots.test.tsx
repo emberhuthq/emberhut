@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { MemoryConfigView, MemoryProfileResponse, MemorySummaryResponse, PluginDescriptor, PluginLiveEvent } from "@/api/types.ts";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { clearPluginSlotRegistry, registerBuiltInPluginSlots, registerPluginSlotComponent } from "@/plugins/registry.ts";
@@ -110,13 +110,13 @@ function makeSummary(overrides?: Partial<MemorySummaryResponse>): MemorySummaryR
   };
 }
 
-function createConnectedStore(mockClient: Partial<EmberhutApiClient>) {
+function createConnectedStore(mockClient: Partial<OpenSecondApiClient>) {
   const store = createWorkspaceStore({ demoMode: null });
   store.setState({
     connectionMode: "live",
     plugins: [makeMemoryDescriptor(true)],
     pluginsLoaded: true,
-    getClient: () => mockClient as unknown as EmberhutApiClient,
+    getClient: () => mockClient as unknown as OpenSecondApiClient,
   });
   return store;
 }

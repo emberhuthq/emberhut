@@ -18,8 +18,8 @@ import { RuntimeCapsule } from "./RuntimeCapsule.tsx";
 import { resetPickerStore } from "@/features/providers/pickerStore.ts";
 import { resetProvidersStore } from "@/features/providers/providersStore.ts";
 import { taskKey } from "@/api/wire.ts";
-import type { EmberhutApiClient } from "@/api/client.ts";
-import type { ChatMsg, EmberhutState, PickerPage, ProvidersPage } from "@/api/types.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
+import type { ChatMsg, OpenSecondState, PickerPage, ProvidersPage } from "@/api/types.ts";
 
 afterEach(() => {
   cleanup();
@@ -43,7 +43,7 @@ function renderWithProviders(ui: React.ReactNode, store = createWorkspaceStore({
 describe("TextPacer & Chronicle Spine heading", () => {
   it("smoothly paces text deltas and snaps immediately when reducedMotion is true", () => {
     const pacer = new TextPacer();
-    const target = "Hello world from Emberhut streaming pacer!";
+    const target = "Hello world from OpenSecond streaming pacer!";
     pacer.sync(1, target, false);
     expect(pacer.visible()).toBe("");
     expect(pacer.isCatchingUp()).toBe(true);
@@ -317,10 +317,10 @@ describe("Flagship Chat UI surfaces", () => {
     const client = {
       getPicker: vi.fn(() => Promise.resolve(currentPicker)),
       getProviders: vi.fn(() => Promise.resolve(currentProviders)),
-    } as unknown as EmberhutApiClient;
+    } as unknown as OpenSecondApiClient;
 
     const store = createWorkspaceStore({ demoMode: null });
-    const baseState: EmberhutState = store.getState().state!;
+    const baseState: OpenSecondState = store.getState().state!;
     store.setState({ connectionMode: "live", getClient: () => client, state: { ...baseState } });
 
     const { rerender } = renderWithProviders(<RuntimeCapsule roomId={1} isMac={false} variant="inline" />, store);
@@ -436,7 +436,7 @@ describe("EventBatch folding, rollup separation & MessageBubble footer", () => {
     renderWithProviders(
       <MessageList
         roomId={1}
-        roomName="Emberhut"
+        roomName="OpenSecond"
         authorLabel="Ember"
         messages={messages}
         pinnedIds={new Set()}
@@ -619,7 +619,7 @@ describe("QueuedMessagesTray standalone", () => {
                 unread: false,
                 pending: 0,
                 room: 1,
-                rooms: [{ id: 1, name: "Emberhut", unread: 0, needs: 0, busy: false, active: true }],
+                rooms: [{ id: 1, name: "OpenSecond", unread: 0, needs: 0, busy: false, active: true }],
                 chat: [{ id: 777, mine: false, text: "Committed reply.", time: "Now" }],
                 earlier: false,
               }),
@@ -660,7 +660,7 @@ describe("QueuedMessagesTray standalone", () => {
 
   it("navigates to TaskDetailPage when clicking inline task references in user/assistant bubbles and LiveTurnView", () => {
     const store = createWorkspaceStore({ demoMode: null });
-    const baseState: EmberhutState = store.getState().state!;
+    const baseState: OpenSecondState = store.getState().state!;
     const key204 = taskKey(204);
     const legacy305 = `${"OT-"}${305}`;
 
@@ -725,7 +725,7 @@ describe("QueuedMessagesTray standalone", () => {
         />
         <MessageList
           roomId={1}
-          roomName="Emberhut"
+          roomName="OpenSecond"
           authorLabel="Ember"
           messages={[]}
           pinnedIds={new Set()}

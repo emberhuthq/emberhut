@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, anyhow};
 use clap::Args;
-use emberhut_core::private_network::{check_listen, check_server_url};
+use opensecond_core::private_network::{check_listen, check_server_url};
 use url::Url;
 
 use super::install::Agent;
@@ -30,11 +30,11 @@ pub(crate) struct HandsArgs {
     /// The code signing identity, as `security find-identity -v -p codesigning` lists it.
     /// Without one the helper is signed ad hoc, and the Mac forgets its Accessibility and
     /// Screen Recording grants at every new build; a Developer ID keeps them.
-    #[arg(long, value_name = "IDENTITY", env = "EMBERHUT_SIGN_IDENTITY")]
+    #[arg(long, value_name = "IDENTITY", env = "OPENSECOND_SIGN_IDENTITY")]
     pub(crate) sign: Option<String>,
 
-    /// Put the helper in ~/Applications/Emberhut Hands.app and (re)start its launch agent,
-    /// com.emberhut.hands. An app already there is replaced only when it is this helper.
+    /// Put the helper in ~/Applications/OpenSecond Hands.app and (re)start its launch agent,
+    /// ai.opensecond.hands. An app already there is replaced only when it is this helper.
     #[arg(long)]
     pub(crate) install: bool,
 
@@ -131,16 +131,16 @@ mod tests {
             "--listen",
             "10.0.0.5",
             "--server-url",
-            "https://emberhut.example",
+            "https://opensecond.example",
             "--server-token-file",
-            "/Users/example/.emberhut/hands-device",
+            "/Users/example/.opensecond/hands-device",
         ])
         .unwrap();
         let agent = args.agent().unwrap();
         assert_eq!(agent.listen.as_deref(), Some("10.0.0.5"));
         assert_eq!(
             agent.server_url.as_deref(),
-            Some("https://emberhut.example/")
+            Some("https://opensecond.example/")
         );
         assert!(agent.server_token_file.unwrap().is_absolute());
     }
@@ -161,7 +161,7 @@ mod tests {
         let relative = parse(&[
             "--install",
             "--server-url",
-            "https://emberhut.example",
+            "https://opensecond.example",
             "--server-token-file",
             "hands-device-token",
         ])
@@ -181,14 +181,14 @@ mod tests {
         assert!(with(&["--listen", "8.8.8.8"]).is_err());
         assert!(with(&["--listen", "192.168.1.10"]).is_ok());
         let server = |url: &str| with(&["--server-url", url, "--server-token-file", "/t"]);
-        assert!(server("http://emberhut.example").is_err());
-        assert!(server("ftp://emberhut.example").is_err());
+        assert!(server("http://opensecond.example").is_err());
+        assert!(server("ftp://opensecond.example").is_err());
         assert!(server("http://192.168.1.11:8791").is_ok());
-        assert!(server("https://emberhut.example").is_ok());
+        assert!(server("https://opensecond.example").is_ok());
     }
 
     #[test]
     fn a_server_needs_its_token_file() {
-        assert!(parse(&["--install", "--server-url", "https://emberhut.example"]).is_err());
+        assert!(parse(&["--install", "--server-url", "https://opensecond.example"]).is_err());
     }
 }

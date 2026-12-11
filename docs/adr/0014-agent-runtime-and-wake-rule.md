@@ -57,13 +57,13 @@ speaks is the agent SDK's, as far as a turn needs it (`services::claude::stream`
 message per turn, `interrupt`, and an error answer to any control request the server does not
 serve (it registers no hooks and no permission callback).
 
-Nothing names an account, a machine or a person. The configuration (`EMBERHUT_AGENT_*`, flags of
+Nothing names an account, a machine or a person. The configuration (`OPENSECOND_AGENT_*`, flags of
 the same names) gives the command, extra arguments, the model, the working directory, the
 permission mode, the accounts (`ID` or `ID=CONFIG_DIR`, the CLI's configuration directory set
 as `CLAUDE_CONFIG_DIR`), a file of extra system prompt, and the cap on sessions. Without a
 command the server keeps `Silent`. The sessions are unattended: nobody answers a permission
 prompt. Every session allows its own MCP server's tools (`--allowedTools=mcp__<server>__*`), and
-the permission mode (`EMBERHUT_AGENT_PERMISSION_MODE`) decides the rest:
+the permission mode (`OPENSECOND_AGENT_PERMISSION_MODE`) decides the rest:
 
 - `dontAsk`, the default: any other tool that would ask is refused without asking. Out of the
   box the assistant acts only through the server's own tools (and the CLI's tools that never
@@ -75,12 +75,12 @@ the permission mode (`EMBERHUT_AGENT_PERMISSION_MODE`) decides the rest:
 - Any other mode the CLI knows is passed through as it is.
 
 The session id (and the account it last ran on) is a setting per room (`agentSession:<room>`). The
-cap (`EMBERHUT_AGENT_MAX_SESSIONS`, four) counts every open session, those in a turn too: a new one
+cap (`OPENSECOND_AGENT_MAX_SESSIONS`, four) counts every open session, those in a turn too: a new one
 closes the room session idle longest, never Main's and never one in a turn. The wake tick closes
 rooms' sessions idle for 30 minutes. The MCP endpoint is passed as `--mcp-config`; its URL is the
 listen address (`127.0.0.1` when the server listens on every address). The room's token is not in
-that JSON: its header reads `Bearer ${EMBERHUT_MCP_TOKEN}`, which the CLI expands from its
-environment, and the server sets `EMBERHUT_MCP_TOKEN` for the child only.
+that JSON: its header reads `Bearer ${OPENSECOND_MCP_TOKEN}`, which the CLI expands from its
+environment, and the server sets `OPENSECOND_MCP_TOKEN` for the child only.
 
 ### The turn carries what the runtime needs
 
@@ -93,9 +93,9 @@ activity log; a reply to an event's turn reaches the phones only outside quiet h
 `Assistant` trait gains `test_limit`, a no-op by default. These are additions: `Silent` and the
 tests' scripted assistant answer as before.
 
-### Failover is a rule in emberhut-core
+### Failover is a rule in opensecond-core
 
-`emberhut_core::failover::AccountPool` keeps the accounts in their configured order and which are
+`opensecond_core::failover::AccountPool` keeps the accounts in their configured order and which are
 out until when; a session stays on its account while it can take work, else moves to the first
 that can. An account out without a reset time is out for an hour. The CLI's wordings for
 running out are matched by hand (no regex dependency). With every account out the answer
@@ -107,7 +107,7 @@ reaches the chat as it came. Which accounts the owner pins and the accounts' use
 `services::wake::WakeService` keeps the switch (`on`), the check-ins (`checkins`, each room's 20
 soonest) and the watches (`watches`, `watchSeq`) as settings (their shapes in api.md),
 and ticks every 30 seconds: due routines and check-ins become events, each room not in a turn
-wakes by `emberhut_core::wake`'s rule (the rooms whose oldest event waits longest first, so a wake a
+wakes by `opensecond_core::wake`'s rule (the rooms whose oldest event waits longest first, so a wake a
 ceiling gives back goes to the oldest news; a room a ceiling holds back is logged once, and a wake
 whose turn can't start puts the events it read back), and due watches remind their room (a watch on a coding thread
 only after that thread changed since its last note). It also takes over polling the coding
@@ -124,15 +124,15 @@ otherwise; a project given by number goes to Main until projects have rooms of t
 and `_`: the kind is written into the turn's `- [kind] text` lines, so a bracket or a line
 break in it would forge another event. Events still pile up while the assistant is paused or
 the hourly ceiling is reached, so a wake reads one bounded batch, the oldest ten
-(`emberhut_core::wake::PER_WAKE`, `EventStore::waiting`'s limit), marks only those read, and leaves
+(`opensecond_core::wake::PER_WAKE`, `EventStore::waiting`'s limit), marks only those read, and leaves
 the rest for the next wake: a turn's prompt, the chat line it is stored as and the state that
 serves it stay bounded however many events a script or a webhook sends.
 An event wakes the assistant, which then acts with its tools, so `POST /api/events` needs a
 signed-in device in either auth mode: a program posting events uses a paired device's token.
 
 Routines are a setting (`routines`, `quiet`), times of day in the server's time zone
-(`EMBERHUT_TIME_ZONE`, the system's by default). Until the owner sets their own, the routines are
-the morning brief and the evening wrap (`emberhut_core::briefs`), worded for any installation; the
+(`OPENSECOND_TIME_ZONE`, the system's by default). Until the owner sets their own, the routines are
+the morning brief and the evening wrap (`opensecond_core::briefs`), worded for any installation; the
 brief also carries what each room said since the day before. A routine wakes Main once a day
 (an event with the key `routine:<local day>:<time>`).
 
@@ -149,7 +149,7 @@ on an agent that can't run.
 
 **Not logged in.** A turn whose result is the CLI saying it isn't logged in (`Not logged in ·
 Please run /login`, `Invalid API key · Please run /login`;
-`emberhut_core::failover::says_not_logged_in`, beside the out-of-usage wordings, matched by hand:
+`opensecond_core::failover::says_not_logged_in`, beside the out-of-usage wordings, matched by hand:
 an error result asking for `/login` or starting `not logged in`, any other answer only when it is
 that one short line) never reaches the chat in the CLI's words. The session closes, the CLI is
 kept as signed out (the setting `agentLogin`), and the chat says `I can't think yet: choose what
@@ -185,7 +185,7 @@ title and start.
   as `~/.ssh` or the CLI's default configuration directory). It opens the file once and copies
   from that handle, at most 500 MB, so the size checked is the size copied.
 - `tell_owner` pushes an alert through the push service, whatever the quiet hours.
-- An answer's chips are found in its text without a model (`emberhut_core::refs`): a GitHub pull
+- An answer's chips are found in its text without a model (`opensecond_core::refs`): a GitHub pull
   request, a Linear ticket, and a report page (an `.html` address with no secret in its query).
   They are kept in a table of their own (`message_refs`, one JSON list per answer) and put back
   on the line wherever the chat is shown. Chips for tasks (the tasks a turn touched) come with
@@ -216,10 +216,10 @@ These parts of an agent loop belong to one installation or to other areas of the
 
 ## Consequences
 
-- An installation gets a working assistant by setting `EMBERHUT_AGENT_COMMAND` (and, for failover,
-  `EMBERHUT_AGENT_ACCOUNTS`); without it nothing changes. Without accounts, the CLI runs on the
+- An installation gets a working assistant by setting `OPENSECOND_AGENT_COMMAND` (and, for failover,
+  `OPENSECOND_AGENT_ACCOUNTS`); without it nothing changes. Without accounts, the CLI runs on the
   model provider the owner saves from the apps ([ADR 0028](0028-agent-model-providers.md)). It acts only through the server's tools
-  until `EMBERHUT_AGENT_PERMISSION_MODE=bypassPermissions` lets it run commands and edit files.
+  until `OPENSECOND_AGENT_PERMISSION_MODE=bypassPermissions` lets it run commands and edit files.
 - The session's MCP token is not on the CLI's command line (which any user of the machine can
   read, through `ps`), only in the child's environment, which only its own user (and root) can
   read. It is valid only until the server restarts and only for that room's tools. A CLI that

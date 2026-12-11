@@ -3,13 +3,13 @@
 //
 // Signing safety: adding an extra `app_extension` target and `com.apple.developer.usernotifications.communication`
 // requires a second provisioning profile (`<appBundleId>.NotificationService`) and Apple Communication Notifications
-// capability in Apple Developer Portal. Both stay disabled unless EMBERHUT_IOS_NOTIFICATION_EXTENSION=1 is set
+// capability in Apple Developer Portal. Both stay disabled unless OPENSECOND_IOS_NOTIFICATION_EXTENSION=1 is set
 // (or `{ enableExtension: true }` is passed), keeping single-profile TestFlight / App Store builds signing-clean.
 const fs = require("node:fs");
 const path = require("node:path");
 const { withDangerousMod, withEntitlementsPlist, withInfoPlist, withXcodeProject } = require("expo/config-plugins");
 
-const EXTENSION_ENV_VAR = "EMBERHUT_IOS_NOTIFICATION_EXTENSION";
+const EXTENSION_ENV_VAR = "OPENSECOND_IOS_NOTIFICATION_EXTENSION";
 const EXTENSION_TARGET_NAME = "NotificationService";
 const COMMUNICATION_ENTITLEMENT = "com.apple.developer.usernotifications.communication";
 const SEND_MESSAGE_INTENT = "INSendMessageIntent";
@@ -262,7 +262,7 @@ const withRoomNotificationIcons = (config, props) => {
   ]);
 
   config = withXcodeProject(config, (mod) => {
-    const appBundleId = mod.ios?.bundleIdentifier ?? "com.emberhut.mobile";
+    const appBundleId = mod.ios?.bundleIdentifier ?? "ai.opensecond.mobile";
     mod.modResults = applyXcodeProject(mod.modResults, {
       appBundleId,
       marketingVersion: mod.version,

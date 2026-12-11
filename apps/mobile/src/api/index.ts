@@ -20,7 +20,7 @@ import { stateEndpoints } from "./endpoints/state";
 import { taskEndpoints } from "./endpoints/tasks";
 import { taskViewEndpoints } from "./endpoints/taskViews";
 import { themeEndpoints } from "./endpoints/theme";
-import type { EmberhutHttp } from "./http";
+import type { OpenSecondHttp } from "./http";
 
 export interface ApiOptions {
   /** The account's sign-in token for Ember Lite, sent with each message; null when signed out. Kept in memory only. */
@@ -28,7 +28,7 @@ export interface ApiOptions {
 }
 
 /** Every endpoint the app uses, grouped as the server's routes are. */
-export function createApi(http: EmberhutHttp, options: ApiOptions = {}) {
+export function createApi(http: OpenSecondHttp, options: ApiOptions = {}) {
   return {
     http,
     auth: authEndpoints(http),
@@ -56,7 +56,7 @@ export function createApi(http: EmberhutHttp, options: ApiOptions = {}) {
   };
 }
 
-export type EmberhutApi = ReturnType<typeof createApi>;
+export type OpenSecondApi = ReturnType<typeof createApi>;
 
 export { agentEvent, agentStep } from "./agentSteps";
 export {
@@ -95,7 +95,7 @@ export {
   type Dialect,
   type DialectTable,
 } from "./dialect";
-export { EmberhutHttp, type RequestAuth } from "./http";
+export { OpenSecondHttp, type RequestAuth } from "./http";
 export { createServerHttp, type ServerHttpOptions, type ServerPlace } from "./places";
 export { createReach, firstReachable, type Reach, type RouteAnswer } from "./reach";
 export {

@@ -54,14 +54,14 @@ describe("a new send", () => {
   it("is not the same one, its note or failure later, or its end", () => {
     const sent = pending();
     expect(isNewSend(sent, sent)).toBe(false);
-    expect(isNewSend(sent, { ...sent, note: "Not sent: can't reach Emberhut", failed: true })).toBe(false);
+    expect(isNewSend(sent, { ...sent, note: "Not sent: can't reach OpenSecond", failed: true })).toBe(false);
     expect(isNewSend(sent, { ...sent, note: "Taking a while" })).toBe(false);
     expect(isNewSend(sent, undefined)).toBe(false);
     expect(isNewSend(undefined, undefined)).toBe(false);
   });
 
   it("is a failed one sent again", () => {
-    const failed = pending({ note: "Not sent: can't reach Emberhut", failed: true });
+    const failed = pending({ note: "Not sent: can't reach OpenSecond", failed: true });
     expect(isNewSend(failed, pending())).toBe(true);
   });
 });

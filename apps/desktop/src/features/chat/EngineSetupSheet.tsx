@@ -82,7 +82,7 @@ export function EngineSetupSheet({ roomId, item, onClose }: EngineSetupSheetProp
         ? Promise.resolve(previewJob(device, engine, previewStart.current))
         : client
           ? client.getEngineSetup(job.machine, job.jobId)
-          : Promise.reject(new Error("Connect to Emberhut to finish setting up."));
+          : Promise.reject(new Error("Connect to OpenSecond to finish setting up."));
       next
         .then((j) => {
           if (!live) return;
@@ -130,7 +130,7 @@ export function EngineSetupSheet({ roomId, item, onClose }: EngineSetupSheetProp
       } else if (client && item.machine) {
         setJob(await client.startEngineSetup(item.machine, engine));
       } else {
-        throw new Error("Connect to Emberhut to set this up.");
+        throw new Error("Connect to OpenSecond to set this up.");
       }
     });
 

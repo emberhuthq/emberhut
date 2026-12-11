@@ -529,7 +529,7 @@ impl Uploader for FakeUploader {
 /// A server for the recorder.
 pub(crate) fn server() -> Server {
     Server {
-        url: Url::parse("http://emberhut.test:8791/").unwrap(),
+        url: Url::parse("http://opensecond.test:8791/").unwrap(),
         token: "device-token".to_owned(),
     }
 }

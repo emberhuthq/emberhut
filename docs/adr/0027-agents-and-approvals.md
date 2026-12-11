@@ -94,7 +94,7 @@ What an agent has besides, each its own table so it is queried and changed row b
   logs that it was listed.
 - **Accounts** (`agent_accounts`): `label` and `secret` (the secret file's name). The server
   never shows a secret; an account is how an agent's MCP server is told which credentials to use,
-  through its environment (`EMBERHUT_AGENT_ACCOUNT_<LABEL>` holding the file's path, never its
+  through its environment (`OPENSECOND_AGENT_ACCOUNT_<LABEL>` holding the file's path, never its
   contents).
 - **Memory.** Its own facts are the facts whose category is `agent-<id>` (a dash, so the
   category's folder has the same name on every file system); its `facts` tool
@@ -168,7 +168,7 @@ shown plain only when it holds only an id's characters, so a display name such a
 and the files, every line quoted with `> `, so no line of the person's can pass for the server's
 or for a header. A line ends at every break a model or a terminal reads as one (`\n`, `\r`,
 `\r\n`, a vertical tab, a form feed, U+0085, U+2028 and U+2029), and every other control
-character but the tab is a space (`emberhut_core::agents::quote`, the one quoting of outside text the
+character but the tab is a space (`opensecond_core::agents::quote`, the one quoting of outside text the
 agent's room and the `agents` tool share). The fixed core tells the agent that `<who>` is the
 name the channel shows, which anyone there can set, and proves nobody's identity.
 Once it is taken the thread is remembered (`agent_threads`: channel, thread, its Slack team,
@@ -227,7 +227,7 @@ updated), or `none` (no approval needed). No row: `owner`.
 link may be sent to them (`link`). The owner is not a row: the owner approves in the apps, from a
 signed-in device.
 
-**The fixed core** is code (`emberhut_core::approvals::fixed_core`), not data:
+**The fixed core** is code (`opensecond_core::approvals::fixed_core`), not data:
 
 - a fixed-core kind is the owner's, whatever the policy says: a policy that names anyone else, or
   `none`, for a fixed-core kind is refused when written and ignored if it is in the table anyway
@@ -257,7 +257,7 @@ signed-in device.
   once and these checks run on the real path of the open handle, and what is sent to the
   approver is read again from that handle and must still have the hash, so a link swapped in
   meanwhile changes nothing);
-- `payload_hash`: SHA-256 over a canonical encoding of the version tag `emberhut-approval-v1`, the
+- `payload_hash`: SHA-256 over a canonical encoding of the version tag `opensecond-approval-v1`, the
   agent, the kind, the target, the text, the amount, and the files sorted by their hash (each
   file's hash, size and name), each length-prefixed, so no two different payloads share an
   encoding. The file's name is covered because the approver is shown it and may judge by it,
@@ -328,7 +328,7 @@ a file edited after it was approved does not match.
   lives). When a request is made, the server `POST`s it to the approver's `webhook_url` (JSON:
   `id`, `agent`, `agentName`, `kind`, `target`, `summary`, `text`, `files` with each name, size
   and hash, `amountCents`, `payloadHash`, `expiresAt`, `link` when the approver may have one,
-  and `answerUrl`, where to answer), signed `x-emberhut-timestamp` and `x-emberhut-signature: v1=<HMAC-SHA256 over
+  and `answerUrl`, where to answer), signed `x-opensecond-timestamp` and `x-opensecond-signature: v1=<HMAC-SHA256 over
   "<ts>.POST.<path>.<body>">` with the approver's secret. Their app answers on
   `POST /api/approvals/{id}/webhook` with `{ "decision", "payloadHash", "by" }`, signed the same
   way with the same secret over that path as written here (whatever proxy is in front), at most
@@ -462,12 +462,12 @@ was made with it; off for an agent given an existing room, or moved to another o
 approver), `approval_link_nonces` (per-approver signed links cleared atomically on decision,
 withdrawal, or expiry), nullable `(channel_kind, workspace, user_id)` on `trusted_requesters`,
 and `issues.verified_requester`. Times are milliseconds since the epoch. Every table is a `SeaORM`
-entity in `emberhut-db`, reached through `AgentStore` and `ApprovalStore`; no SQL outside the
+entity in `opensecond-db`, reached through `AgentStore` and `ApprovalStore`; no SQL outside the
 migration. The rules (validation, the fixed core, the payload hash, the link's token, the policy's
-answer) are `emberhut_core::agents` and `emberhut_core::approvals`, without I/O.
+answer) are `opensecond_core::agents` and `opensecond_core::approvals`, without I/O.
 
 An imported request is stored as it ended (used, expired, rejected or withdrawn), with its
-`source_ref`, and its hash is taken under a tag of its own (`emberhut-approval-import-v1`), so no
+`source_ref`, and its hash is taken under a tag of its own (`opensecond-approval-import-v1`), so no
 live step's hash ever matches it and it can never be used.
 
 ### Threat model
@@ -505,7 +505,7 @@ live step's hash ever matches it and it can never be used.
 ### Importing an existing setup
 
 The reference server's second assistant, its approvals history and its trusted-requester list
-map onto this model through `emberhut-server import --from-backup <file> --agents <file>`, a mapping
+map onto this model through `opensecond-server import --from-backup <file> --agents <file>`, a mapping
 file kept outside the repository (TOML) that names, for each agent: its id, name, persona file,
 principal, the source room it takes over (by the room's `person` value and its id), its facts
 category, its threads
@@ -538,7 +538,7 @@ file does.
 
 #### The mapping file
 
-TOML, version 1, given with `--from-backup`. It is read and checked by the same `emberhut_core`
+TOML, version 1, given with `--from-backup`. It is read and checked by the same `opensecond_core`
 rules as the routes (agent ids, `Agent::validate`, channels, tools, accounts, approvers, the
 fixed core's check of every policy, trusted requesters) before the backup is read, so a wrong
 file fails at once with nothing made. Every table refuses keys it does not know; a value holding
@@ -680,6 +680,6 @@ assistant's direct messages: none of these has a place in this model.
   and where it was used.
 - New secrets, read at every use: `approval-link-key`, `agent-<id>-inbound`, an agent channel's
   bot token, `slack-<team>-signing`, an approver's webhook secret.
-- The Slack DM and webhook adapters need the server reachable from outside (`EMBERHUT_PUBLIC_URL`)
+- The Slack DM and webhook adapters need the server reachable from outside (`OPENSECOND_PUBLIC_URL`)
   for the buttons and the webhook's answer; the signed link needs it too. Without it, approvals
   are made in the apps only.

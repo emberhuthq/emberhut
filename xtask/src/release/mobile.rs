@@ -20,7 +20,7 @@ use crate::say;
 use crate::workspace::Workspace;
 
 /// The mobile app's bundle identifier and Android application ID.
-pub(crate) const MOBILE_APP_ID: &str = "com.emberhut.mobile";
+pub(crate) const MOBILE_APP_ID: &str = "ai.opensecond.mobile";
 /// Google Play's maximum release-notes character count.
 pub(crate) const PLAY_MAX_NOTES: usize = 500;
 /// TestFlight's "What to Test" maximum character count.
@@ -57,7 +57,7 @@ pub(crate) struct MobileArgs {
     #[arg(
         long,
         value_name = "PATH",
-        env = "EMBERHUT_ANDROID_KEYSTORE_PROPERTIES"
+        env = "OPENSECOND_ANDROID_KEYSTORE_PROPERTIES"
     )]
     pub(crate) keystore_properties: Option<PathBuf>,
 
@@ -94,23 +94,23 @@ pub(crate) struct MobileArgs {
     pub(crate) upload: bool,
 
     /// App Store Connect API key `.p8` file (`AuthKey_<id>.p8`), read in place for `--upload`.
-    #[arg(long, value_name = "PATH", env = "EMBERHUT_ASC_KEY")]
+    #[arg(long, value_name = "PATH", env = "OPENSECOND_ASC_KEY")]
     pub(crate) asc_key: Option<PathBuf>,
 
     /// App Store Connect API key ID, for `--upload`.
-    #[arg(long, value_name = "ID", env = "EMBERHUT_ASC_KEY_ID")]
+    #[arg(long, value_name = "ID", env = "OPENSECOND_ASC_KEY_ID")]
     pub(crate) asc_key_id: Option<String>,
 
     /// App Store Connect API issuer UUID, for `--upload`.
-    #[arg(long, value_name = "UUID", env = "EMBERHUT_ASC_ISSUER")]
+    #[arg(long, value_name = "UUID", env = "OPENSECOND_ASC_ISSUER")]
     pub(crate) asc_issuer: Option<String>,
 
     /// Apple ID email for keychain-based `--upload`.
-    #[arg(long, value_name = "EMAIL", env = "EMBERHUT_APPLE_ID")]
+    #[arg(long, value_name = "EMAIL", env = "OPENSECOND_APPLE_ID")]
     pub(crate) apple_id: Option<String>,
 
     /// Login keychain item name for keychain-based `--upload` (`@keychain:<name>`).
-    #[arg(long, value_name = "NAME", env = "EMBERHUT_ASC_KEYCHAIN_ITEM")]
+    #[arg(long, value_name = "NAME", env = "OPENSECOND_ASC_KEYCHAIN_ITEM")]
     pub(crate) keychain_item: Option<String>,
 }
 
@@ -141,7 +141,7 @@ impl MobileArgs {
             None
         } else {
             let keystore_properties = self.keystore_properties.clone().context(
-                "Android release needs --keystore-properties (or EMBERHUT_ANDROID_KEYSTORE_PROPERTIES)",
+                "Android release needs --keystore-properties (or OPENSECOND_ANDROID_KEYSTORE_PROPERTIES)",
             )?;
             Some(
                 AndroidArgs {
@@ -215,15 +215,15 @@ pub(crate) fn mobile_dir(root: &Path) -> PathBuf {
 #[must_use]
 pub(crate) fn release_env(tag: &Tag) -> [(&'static str, String); 2] {
     [
-        ("EMBERHUT_VERSION", tag.version()),
-        ("EMBERHUT_BUILD", tag.build().to_string()),
+        ("OPENSECOND_VERSION", tag.version()),
+        ("OPENSECOND_BUILD", tag.build().to_string()),
     ]
 }
 
 /// The release artifact filename for `platform` (`android` or `ios`) and `ext` (`aab` or `ipa`).
 #[must_use]
 pub(crate) fn artifact_name(tag: &Tag, platform: &str, ext: &str) -> String {
-    format!("Emberhut-{}-{platform}.{ext}", tag.version())
+    format!("OpenSecond-{}-{platform}.{ext}", tag.version())
 }
 
 /// The default artifact output directory (`target/bundle`).
@@ -364,7 +364,7 @@ pub(crate) fn extract_store_notes(markdown: &str, max_chars: usize) -> String {
 }
 
 /// Extracts store release notes from `docs/releases/<tag>.md` when present, writes
-/// `Emberhut-<version>-<platform>-notes.txt` into `out_dir`, and prints them when `print_notes`
+/// `OpenSecond-<version>-<platform>-notes.txt` into `out_dir`, and prints them when `print_notes`
 /// is set.
 ///
 /// # Errors
@@ -393,7 +393,7 @@ pub(crate) fn handle_release_notes(
     };
     let notes = extract_store_notes(&markdown, max_chars);
     fs::create_dir_all(out_dir).with_context(|| format!("creating {}", out_dir.display()))?;
-    let dest = out_dir.join(format!("Emberhut-{}-{platform}-notes.txt", tag.version()));
+    let dest = out_dir.join(format!("OpenSecond-{}-{platform}-notes.txt", tag.version()));
     fs::write(&dest, &notes).with_context(|| format!("writing {}", dest.display()))?;
     say(&format!(
         "Wrote {platform} release notes to {} ({} chars)",
@@ -461,17 +461,17 @@ mod tests {
         assert_eq!(
             release_env(&rc),
             [
-                ("EMBERHUT_VERSION", "0.1.0-alpha.6".to_owned()),
-                ("EMBERHUT_BUILD", "10006".to_owned()),
+                ("OPENSECOND_VERSION", "0.1.0-alpha.6".to_owned()),
+                ("OPENSECOND_BUILD", "10006".to_owned()),
             ]
         );
         assert_eq!(
             artifact_name(&rc, "android", "aab"),
-            "Emberhut-0.1.0-alpha.6-android.aab"
+            "OpenSecond-0.1.0-alpha.6-android.aab"
         );
         assert_eq!(
             artifact_name(&rc, "ios", "ipa"),
-            "Emberhut-0.1.0-alpha.6-ios.ipa"
+            "OpenSecond-0.1.0-alpha.6-ios.ipa"
         );
         assert_eq!(
             release_notes_path(Path::new("/repo"), &rc),
@@ -520,17 +520,17 @@ mod tests {
                 .plan(&rc, false)
                 .unwrap_err()
                 .to_string()
-                .contains("EMBERHUT_ANDROID_KEYSTORE_PROPERTIES")
+                .contains("OPENSECOND_ANDROID_KEYSTORE_PROPERTIES")
         );
     }
 
     #[test]
     fn extract_store_notes_respects_play_and_testflight_caps_including_utf8() {
-        let md = "# Emberhut 0.1.0 alpha 6\n\n## What's new\n- Added streaming turns.\n";
+        let md = "# OpenSecond 0.1.0 alpha 6\n\n## What's new\n- Added streaming turns.\n";
         let short = extract_store_notes(md, PLAY_MAX_NOTES);
         assert_eq!(
             short,
-            "Emberhut 0.1.0 alpha 6\n\nWhat's new\n- Added streaming turns.\n"
+            "OpenSecond 0.1.0 alpha 6\n\nWhat's new\n- Added streaming turns.\n"
         );
 
         let mut long_lines = String::new();
@@ -585,7 +585,7 @@ mod tests {
         fs::create_dir_all(&notes_dir).unwrap();
         fs::write(
             notes_dir.join("v0.1.0-alpha.6.md"),
-            "# Emberhut 0.1.0 alpha 6\n\n- Synced mobile builds.\n",
+            "# OpenSecond 0.1.0 alpha 6\n\n- Synced mobile builds.\n",
         )
         .unwrap();
         let notes_file =
@@ -594,7 +594,7 @@ mod tests {
                 .unwrap();
         assert_eq!(
             fs::read_to_string(notes_file).unwrap(),
-            "Emberhut 0.1.0 alpha 6\n\n- Synced mobile builds.\n"
+            "OpenSecond 0.1.0 alpha 6\n\n- Synced mobile builds.\n"
         );
     }
 }

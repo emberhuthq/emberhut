@@ -1,12 +1,12 @@
-// Which sites and tabs are Emberhut's to touch: decided here, on the owner's machine, not by the server.
+// Which sites and tabs are OpenSecond's to touch: decided here, on the owner's machine, not by the server.
 
-/** The tab group Emberhut works in, in every window. */
-export const GROUP_TITLE = "Emberhut";
+/** The tab group OpenSecond works in, in every window. */
+export const GROUP_TITLE = "OpenSecond";
 /** Its colour in Chrome's palette: blue, the apps' accent (apps/mobile/src/theme/tokens.ts). */
 export const GROUP_COLOR = "blue";
 
 /**
- * Never Emberhut's, whatever the server asks: password managers' own pages, account security pages, the Web Store. The
+ * Never OpenSecond's, whatever the server asks: password managers' own pages, account security pages, the Web Store. The
  * owner adds more in the popup.
  */
 export const BUILT_IN_BLOCKED: readonly string[] = [
@@ -79,7 +79,7 @@ export function hostOf(url: string): string {
   }
 }
 
-/** Chrome's new-tab page: a tab the owner opened while one of Emberhut's was in front, which Chrome gives it as opener. */
+/** Chrome's new-tab page: a tab the owner opened while one of OpenSecond's was in front, which Chrome gives it as opener. */
 export function isNewTabPage(url: string): boolean {
   return /^(chrome|chrome-search|edge):\/\/(newtab|new-tab-page)/.test(url);
 }

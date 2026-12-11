@@ -5,7 +5,7 @@ import { inBackground } from "@/log";
 import { api } from "@/services";
 
 /** The words dictation is told, so the app's own names come out right. */
-const words = ["Emberhut", "Claude", "Claude Code", "MCP", "PR", "PRs"];
+const words = ["OpenSecond", "Claude", "Claude Code", "MCP", "PR", "PRs"];
 
 // Speech, not a tap: a recording smaller than this has nothing to transcribe.
 const minBytes = 2_000;
@@ -24,7 +24,7 @@ export interface Dictation {
 }
 
 /**
- * Dictation as the reference client does it: tap, speak (English, Arabic or both), tap again; the recording goes to Emberhut's server
+ * Dictation as the reference client does it: tap, speak (English, Arabic or both), tap again; the recording goes to OpenSecond's server
  * for speech to text and the words come back into the message box, after what is already typed.
  */
 export function useDictation(onText: (said: string) => void): Dictation {

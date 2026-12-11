@@ -6,24 +6,24 @@
 
 ## Context
 
-Emberhut started with clean vertical seams under [ADR 0002](0002-rust-server.md) and [ADR 0009](0009-mcp-settings-and-state-groundwork.md): typed constructor injection in `emberhut-server`, pure domain logic in `emberhut-core`, schema ownership in `emberhut-db`, and one registry each for MCP tools, settings actions, and state sections.
+OpenSecond started with clean vertical seams under [ADR 0002](0002-rust-server.md) and [ADR 0009](0009-mcp-settings-and-state-groundwork.md): typed constructor injection in `opensecond-server`, pure domain logic in `opensecond-core`, schema ownership in `opensecond-db`, and one registry each for MCP tools, settings actions, and state sections.
 
 As product surface area expanded across rooms, tasks, runners, messaging, memory, and desktop/mobile clients, those flat registries turned into structural scaling bottlenecks:
 
-1. **Monolithic service wiring and state aggregation.** `crates/emberhut-server/src/services/mod.rs` now exports 95 flat service modules, and `AppState` (`Inner` in `crates/emberhut-server/src/app.rs`) holds 87 concrete service and store fields constructed in one place. `StateService` (`crates/emberhut-server/src/services/state.rs`, `Sections`) requires editing the central struct whenever a feature adds state to `GET /api/state`.
+1. **Monolithic service wiring and state aggregation.** `crates/opensecond-server/src/services/mod.rs` now exports 95 flat service modules, and `AppState` (`Inner` in `crates/opensecond-server/src/app.rs`) holds 87 concrete service and store fields constructed in one place. `StateService` (`crates/opensecond-server/src/services/state.rs`, `Sections`) requires editing the central struct whenever a feature adds state to `GET /api/state`.
 2. **Central manual dispatch lists.**
-   - `crates/emberhut-server/src/mcp/tools/mod.rs` manually enumerates 128 `tool(...)` entries inside `room_tools()` (annotated with `#[expect(clippy::too_many_lines)]`), alongside separate lists for `family_tools()`, `runner_tools()`, `agent_tools()`, and `agent_worker_tools()` (`crates/emberhut-server/src/mcp/tools/agent_set.rs`).
-   - `crates/emberhut-server/src/routes/mod.rs` manually wires 58 route modules inside `api()` on `utoipa_axum::router::OpenApiRouter`.
-   - `crates/emberhut-server/src/settings/mod.rs` manually registers 36 `Action` instances plus a parallel `ORDER` slice.
-3. **Hard-wired turn context and cross-domain coupling.** Prompt and turn assembly in `ClaudeAssistant` (`crates/emberhut-server/src/services/claude/mod.rs`, `start` / `system_prompt` / `with_context`), `HutAssistant` (`crates/emberhut-server/src/services/hut_turns.rs`, `run_turn`), and `TalkService` (`crates/emberhut-server/src/services/talk.rs`) pulls context from concrete optional fields (`ProfileService`, `LearningService`, `NodeService`, `RoomContextService`). Task transitions in `TaskService` (`crates/emberhut-server/src/services/tasks/mod.rs`) and inbound signals in `WakeService` (`crates/emberhut-server/src/services/wake.rs`) and `services/messaging/news.rs` call sibling services directly rather than publishing typed lifecycle events.
-4. **Single monolithic migration history.** `crates/emberhut-db/src/migration/mod.rs` runs 43 sequential migrations under one `Migrator`, binding experimental or optional domain tables directly to the core server schema.
+   - `crates/opensecond-server/src/mcp/tools/mod.rs` manually enumerates 128 `tool(...)` entries inside `room_tools()` (annotated with `#[expect(clippy::too_many_lines)]`), alongside separate lists for `family_tools()`, `runner_tools()`, `agent_tools()`, and `agent_worker_tools()` (`crates/opensecond-server/src/mcp/tools/agent_set.rs`).
+   - `crates/opensecond-server/src/routes/mod.rs` manually wires 58 route modules inside `api()` on `utoipa_axum::router::OpenApiRouter`.
+   - `crates/opensecond-server/src/settings/mod.rs` manually registers 36 `Action` instances plus a parallel `ORDER` slice.
+3. **Hard-wired turn context and cross-domain coupling.** Prompt and turn assembly in `ClaudeAssistant` (`crates/opensecond-server/src/services/claude/mod.rs`, `start` / `system_prompt` / `with_context`), `HutAssistant` (`crates/opensecond-server/src/services/hut_turns.rs`, `run_turn`), and `TalkService` (`crates/opensecond-server/src/services/talk.rs`) pulls context from concrete optional fields (`ProfileService`, `LearningService`, `NodeService`, `RoomContextService`). Task transitions in `TaskService` (`crates/opensecond-server/src/services/tasks/mod.rs`) and inbound signals in `WakeService` (`crates/opensecond-server/src/services/wake.rs`) and `services/messaging/news.rs` call sibling services directly rather than publishing typed lifecycle events.
+4. **Single monolithic migration history.** `crates/opensecond-db/src/migration/mod.rs` runs 43 sequential migrations under one `Migrator`, binding experimental or optional domain tables directly to the core server schema.
 5. **Hardcoded Desktop and Mobile UI shells.** `apps/desktop/src/app/routes.ts` enumerates 31 `DesktopRoute` kinds and 13 `SettingsPane` variants; `apps/desktop/src/app/RouteOutlet.tsx`, `apps/desktop/src/app/WorkspaceShell.tsx`, `apps/desktop/src/features/shell/WorkspaceSidebar.tsx`, `apps/desktop/src/features/chat/ChatRoomView.tsx`, `apps/desktop/src/features/shell/SpotlightDialog.tsx`, and `apps/desktop/src/features/settings/pluginsCatalog.ts` hardcode panels, sidebars, right-rails, badges, commands, and integration entries. `apps/mobile/src/navigation/` and `apps/mobile/src/features/` mirror similar static enumerations.
 
-Upcoming capabilities—starting with **Focus** (attention stack, task-plan DAG, drift detection, turn scoring), pluggable **Memory/Retrieval** backends, **Briefings/Digests**, and external **Connector Bridges**—will amplify merge contention, risk latency regressions on the critical turn path, and prevent clean third-party extensibility unless Emberhut introduces an explicit microkernel boundary.
+Upcoming capabilities—starting with **Focus** (attention stack, task-plan DAG, drift detection, turn scoring), pluggable **Memory/Retrieval** backends, **Briefings/Digests**, and external **Connector Bridges**—will amplify merge contention, risk latency regressions on the critical turn path, and prevent clean third-party extensibility unless OpenSecond introduces an explicit microkernel boundary.
 
 ## Decision
 
-We adopt a **two-layer VS Code-style Microkernel + Built-in Plugin Architecture** across `emberhut-server`, `emberhut-db`, `apps/desktop`, and `apps/mobile`.
+We adopt a **two-layer VS Code-style Microkernel + Built-in Plugin Architecture** across `opensecond-server`, `opensecond-db`, `apps/desktop`, and `apps/mobile`.
 
 ### Two-Layer Architecture: Compile-Time First, Out-of-Process Ready
 
@@ -35,36 +35,36 @@ We adopt a **two-layer VS Code-style Microkernel + Built-in Plugin Architecture*
 +------------------------------------+------------------------------------+
                                      | HTTP (/api/plugins/*) + LiveHub SSE
 +------------------------------------v------------------------------------+
-|                     Emberhut Microkernel (emberhut-server)              |
+|                     OpenSecond Microkernel (opensecond-server)              |
 |  PluginRegistry | HookBus | ToolRegistry | KernelEventBus | PluginStore |
 +--------+---------------------------------------------------+------------+
          | In-process Rust traits (Phase 1)                  | MCP + IPC (Phase 2)
          v                                                   v
 +--------------------------------------+   +------------------------------+
-| Built-in Plugins (crates/emberhut-   |   | ExternalPluginAdapter        |
-| plugin-*) implementing EmberhutPlugin|   | (local MCP + loopback HTTP)  |
-|   - emberhut-plugin-focus (first)    |   |   - Third-party / remote     |
-|   - emberhut-plugin-memory           |   |     extensions               |
-|   - emberhut-plugin-briefings        |   +------------------------------+
+| Built-in Plugins (crates/opensecond-   |   | ExternalPluginAdapter        |
+| plugin-*) implementing OpenSecondPlugin|   | (local MCP + loopback HTTP)  |
+|   - opensecond-plugin-focus (first)    |   |   - Third-party / remote     |
+|   - opensecond-plugin-memory           |   |     extensions               |
+|   - opensecond-plugin-briefings        |   +------------------------------+
 +--------------------------------------+
 ```
 
-1. **Phase 1 (Immediate): Compile-time built-in Rust workspace crates (`crates/emberhut-plugin-*`).**
-   - Every built-in domain plugin lives in its own workspace crate matching `Cargo.toml`'s `members = ["apps/hands", "crates/*", "xtask"]` glob and depends only on a narrow new `crates/emberhut-plugin-sdk` crate plus shared wire/domain DTOs (`emberhut-core`, `emberhut-api`). Plugins never import `emberhut-server` internals or raw core database entities.
+1. **Phase 1 (Immediate): Compile-time built-in Rust workspace crates (`crates/opensecond-plugin-*`).**
+   - Every built-in domain plugin lives in its own workspace crate matching `Cargo.toml`'s `members = ["apps/hands", "crates/*", "xtask"]` glob and depends only on a narrow new `crates/opensecond-plugin-sdk` crate plus shared wire/domain DTOs (`opensecond-core`, `opensecond-api`). Plugins never import `opensecond-server` internals or raw core database entities.
    - Built-in plugins execute in-process with **zero IPC or JSON serialization overhead** on hot turn paths (`before_turn_context` passes typed Rust structs by value/reference) while honoring strict trait, storage, timeout, and UI boundaries from day one.
-   - Single-binary sidecar distribution (`emberhut-server`, [ADR 0030](0030-the-hut-inside-the-app.md)) stays intact: no extra runtime daemons are required to boot a hut, and built-in plugins can still be enabled, disabled, and inspected per hut under the `Connections` plane ([ADR 0041](0041-three-plane-infrastructure-ux.md)).
+   - Single-binary sidecar distribution (`opensecond-server`, [ADR 0030](0030-the-hut-inside-the-app.md)) stays intact: no extra runtime daemons are required to boot a hut, and built-in plugins can still be enabled, disabled, and inspected per hut under the `Connections` plane ([ADR 0041](0041-three-plane-infrastructure-ux.md)).
 2. **Phase 2 (Evolution Path): Out-of-process / third-party plugins over local MCP + HTTP/IPC.**
    - External plugins execute out-of-process, speaking local MCP for tools and lifecycle hooks plus loopback HTTP/IPC for scoped API routes and declarative UI slot payloads.
    - They implement the **exact same `PluginManifest`**, **same 4 lifecycle hooks**, **same capability model**, and **same UI slot declarations** as built-in plugins.
-   - A kernel-side `ExternalPluginAdapter` implements `EmberhutPlugin` on behalf of external processes so the turn pipeline, event bus, and frontend shells treat built-in and third-party plugins uniformly without rewriting domain logic.
+   - A kernel-side `ExternalPluginAdapter` implements `OpenSecondPlugin` on behalf of external processes so the turn pipeline, event bus, and frontend shells treat built-in and third-party plugins uniformly without rewriting domain logic.
 
 ---
 
 ### The 6 Microkernel Primitives
 
-All six primitives are defined as clean contracts in `crates/emberhut-plugin-sdk` and hosted by `emberhut-server`.
+All six primitives are defined as clean contracts in `crates/opensecond-plugin-sdk` and hosted by `opensecond-server`.
 
-#### 1. Plugin Manifest & `EmberhutPlugin` Trait
+#### 1. Plugin Manifest & `OpenSecondPlugin` Trait
 
 Every plugin declares a static `PluginManifest` describing its identity, required kernel capabilities, declared lifecycle hooks, ordered migrations, UI slot contributions, and optional settings schema, paired with an async lifecycle trait:
 
@@ -97,7 +97,7 @@ pub enum Capability {
     PluginStorage,
 }
 
-pub trait EmberhutPlugin: Send + Sync + 'static {
+pub trait OpenSecondPlugin: Send + Sync + 'static {
     fn manifest(&self) -> &PluginManifest;
     fn migrations(&self) -> Vec<PluginMigration> { Vec::new() }
     fn init<'a>(&'a self, ctx: &'a PluginContext) -> BoxFuture<'a, Result<(), PluginError>>;
@@ -160,16 +160,16 @@ pub struct SignalEvent {
 ```
 
 - When `before_turn_context` finishes (or hits the `250 ms` deadline), the kernel merges completed `ContextFrame`s deterministically by `(priority DESC, source_plugin ASC, id ASC)` until `remaining_token_budget` is exhausted, dropping late frames without blocking the chat turn.
-- `on_task_event` never runs inside an open `emberhut-db` SQLite write transaction, avoiding write-lock contention and nested transaction deadlocks.
+- `on_task_event` never runs inside an open `opensecond-db` SQLite write transaction, avoiding write-lock contention and nested transaction deadlocks.
 
 #### 3. Namespaced Plugin Storage (`PluginStore`) & Typed Kernel Readers
 
-Plugins persist durable state inside the same SQLite database (`emberhut-db` WAL connection pool, `MAX_CONNECTIONS = 8`) without adding tables to the core `Migrator` or exposing core entities directly:
+Plugins persist durable state inside the same SQLite database (`opensecond-db` WAL connection pool, `MAX_CONNECTIONS = 8`) without adding tables to the core `Migrator` or exposing core entities directly:
 
 - **Table prefix enforcement:** `PluginStore` binds each plugin to `plugin_<id>_*` tables (for example, `plugin_focus_stacks`, `plugin_focus_dag_edges`, `plugin_focus_turn_scores`). The migration runner rejects any SQL DDL touching unprefixed tables or sibling plugin namespaces.
-- **Per-plugin versioned migrations:** Applied state is tracked in a kernel-owned `plugin_migrations (plugin_id, version, checksum, applied_at)` table before `EmberhutPlugin::init` runs.
+- **Per-plugin versioned migrations:** Applied state is tracked in a kernel-owned `plugin_migrations (plugin_id, version, checksum, applied_at)` table before `OpenSecondPlugin::init` runs.
 - **Scoped settings:** `SettingNamespace` partitions `settings` rows under `plugin:<id>:*` using `SettingStore`.
-- **Capability-gated read-only Kernel readers:** Plugins read core Emberhut state strictly through async trait objects injected on `PluginContext` when declared in `PluginManifest::capabilities`:
+- **Capability-gated read-only Kernel readers:** Plugins read core OpenSecond state strictly through async trait objects injected on `PluginContext` when declared in `PluginManifest::capabilities`:
   - `TaskReader` (open/closed tasks, plans, asks, projects, areas)
   - `RoomReader` (room metadata, thread lineage, links/cards)
   - `TurnReader` (recent messages, message traces, context usage snapshots)
@@ -179,11 +179,11 @@ No plugin may execute raw SQL against core tables or mutate core entities outsid
 #### 4. Dynamic Tool & Route Registration
 
 - **`ToolRegistry` (replaces manual 128-entry `room_tools()`):**
-  - Preserves the existing `Tool` trait (`crates/emberhut-server/src/mcp/tools/mod.rs`), `utoipa::ToSchema` JSON Schema generation, and `garde::Validate` argument checks from [ADR 0009](0009-mcp-settings-and-state-groundwork.md).
+  - Preserves the existing `Tool` trait (`crates/opensecond-server/src/mcp/tools/mod.rs`), `utoipa::ToSchema` JSON Schema generation, and `garde::Validate` argument checks from [ADR 0009](0009-mcp-settings-and-state-groundwork.md).
   - Plugins register tools alongside scope tags (`Room`, `Runner`, `Family`, `Agent`, `Worker`). `ToolRegistry` fails startup deterministically on duplicate tool names and projects scope-filtered `ToolSet` lists at request time.
 - **Plugin-scoped Axum sub-routers (`/api/plugins/<id>/*`):**
   - Each plugin receives a `PluginRouter` wrapping `utoipa_axum::router::OpenApiRouter`, preserving the repository rule that bans bare `Router::route` in `clippy.toml` and ensuring every plugin endpoint appears in `openapi.json` and generated TypeScript clients (`packages/api-client`).
-  - The kernel mounts each sub-router under `/api/plugins/<id>/*` inside `crates/emberhut-server/src/app.rs`, automatically applying `SignedIn` / `acting` device auth, request ID propagation, `SetSensitiveRequestHeadersLayer`, `TraceLayer`, `CatchPanicLayer`, gzip compression, request timeouts, and `LoopMonitor` lag tracking.
+  - The kernel mounts each sub-router under `/api/plugins/<id>/*` inside `crates/opensecond-server/src/app.rs`, automatically applying `SignedIn` / `acting` device auth, request ID propagation, `SetSensitiveRequestHeadersLayer`, `TraceLayer`, `CatchPanicLayer`, gzip compression, request timeouts, and `LoopMonitor` lag tracking.
 - **Discovery endpoint (`GET /api/plugins`):**
   - Returns enabled/disabled plugin manifests, current `PluginHealth`, mounted route prefixes, and declared UI slot descriptors so Desktop and Mobile hydrate dynamically without hardcoding feature flags in `GET /api/state`.
 
@@ -193,8 +193,8 @@ No plugin may execute raw SQL against core tables or mutate core entities outsid
 
 - Implemented over `tokio::sync::broadcast` (with optional durable cursor backed by `PluginStore` for plugins needing replay across restarts).
 - Carries core domain events (`TaskEvent`, `TurnCompleted`, `SignalReceived`, `PluginHealthChanged`) and namespaced `PluginEvent { plugin_id, topic, payload }`.
-- Eliminates direct compile-time crates or service references between sibling plugins (for example, a briefings plugin can subscribe to `"focus.drift_detected"` without depending on `emberhut-plugin-focus`).
-- Bridges UI-subscribed `PluginEvent` messages onto `LiveHub` (`crates/emberhut-server/src/services/live.rs`) as namespaced SSE `plugin_event` frames on `/api/live`, so client views update incrementally without polling.
+- Eliminates direct compile-time crates or service references between sibling plugins (for example, a briefings plugin can subscribe to `"focus.drift_detected"` without depending on `opensecond-plugin-focus`).
+- Bridges UI-subscribed `PluginEvent` messages onto `LiveHub` (`crates/opensecond-server/src/services/live.rs`) as namespaced SSE `plugin_event` frames on `/api/live`, so client views update incrementally without polling.
 
 #### 6. Declarative UI Extension Slots
 
@@ -219,28 +219,28 @@ UI surfaces in `apps/desktop` and `apps/mobile` expose explicit, error-isolated 
 | Capability Domain | Owner | Rationale |
 | --- | --- | --- |
 | Identity & authentication (Clerk SSO, Ed25519 machine keys, Noise/CPace sealed sessions, pairing, device/agent/hut tokens) | **Microkernel Core** | Security boundary and trust root ([ADR 0007](0007-connectivity.md), [ADR 0008](0008-end-to-end-encryption.md)); cannot be delegated or bypassed |
-| SQLite connection pool, WAL configuration, core schema, `PluginStore` isolation, `plugin_migrations` | **Microkernel Core** | Single database handle (`emberhut-db`) guarantees transactional integrity and safe backups |
+| SQLite connection pool, WAL configuration, core schema, `PluginStore` isolation, `plugin_migrations` | **Microkernel Core** | Single database handle (`opensecond-db`) guarantees transactional integrity and safe backups |
 | HTTP/SSE gateway, middleware (`CatchPanicLayer`, timeouts, auth extractors), `OpenApi` assembly, `SIGTERM` drain | **Microkernel Core** | Enforces API contract ([ADR 0003](0003-monorepo-layout.md)), security headers, and clean turn recovery ([ADR 0036](0036-restarts-keep-turns.md)) |
 | Rooms, conversation tree, runner/hut/worker session lifecycle, account failover (`TalkService`, `ClaudeAssistant`, `HutAssistant`, `RunnerService`, `WorkerService`) | **Microkernel Core** | Core execution loop ([ADR 0014](0014-agent-runtime-and-wake-rule.md), [ADR 0038](0038-conversation-tree-and-hut-execution.md)); plugins hook into turns, never fork session managers |
 | Task core (`TaskService`, core plans, `ApprovalService`, `Guard` approval gates) | **Microkernel Core** | Authoritative state machine and cryptographic/human approval enforcement ([ADR 0015](0015-tasks-projects-and-plan.md), [ADR 0027](0027-agents-and-approvals.md), [ADR 0035](0035-task-plans.md)) |
 | MCP streamable HTTP endpoint, `ToolRegistry`, `HookBus`, `KernelEventBus`, `PluginRegistry` | **Microkernel Core** | Kernel extension substrate |
 | Base messaging & inbound signal transport spine | **Microkernel Core** | Owns outbound approval enforcement and normalized `SignalEvent` emission |
-| Focus management (`emberhut-plugin-focus` wrapping `bunyan-focus`) | **Built-in Plugin** | Attention stack, task-plan DAG, drift detection, and turn scoring live cleanly behind hooks, tools, and `chat.rightRail` |
-| Memory & retrieval adapters (`emberhut-plugin-memory`, e.g., `bunyan-mnemonic`, FTS5/vector strategies) | **Built-in Plugin** | Retrieval algorithms and ranking policies evolve rapidly and benefit from `before_turn_context` + `after_turn` |
-| Briefings & digests (`emberhut-plugin-briefings`: meeting prep, nightly rollups, weekly reports) | **Built-in Plugin** | Derived summaries over `TaskReader`, `TurnReader`, and `SignalEvent` streams |
+| Focus management (`opensecond-plugin-focus` wrapping `bunyan-focus`) | **Built-in Plugin** | Attention stack, task-plan DAG, drift detection, and turn scoring live cleanly behind hooks, tools, and `chat.rightRail` |
+| Memory & retrieval adapters (`opensecond-plugin-memory`, e.g., `bunyan-mnemonic`, FTS5/vector strategies) | **Built-in Plugin** | Retrieval algorithms and ranking policies evolve rapidly and benefit from `before_turn_context` + `after_turn` |
+| Briefings & digests (`opensecond-plugin-briefings`: meeting prep, nightly rollups, weekly reports) | **Built-in Plugin** | Derived summaries over `TaskReader`, `TurnReader`, and `SignalEvent` streams |
 | External bridges & optional verticals (`jisr` connector adapters, calendar/health integrations, browser/side-apps) | **Built-in / External Plugin** | Optional capabilities per hut; emit `SignalEvent`s and declare `Connections` panels without bloating core |
 
 ---
 
-### Inaugural Reference Plugin: `emberhut-plugin-focus` (wrapping `aboudzein/bunyan` `bunyan-focus`)
+### Inaugural Reference Plugin: `opensecond-plugin-focus` (wrapping `aboudzein/bunyan` `bunyan-focus`)
 
-`emberhut-plugin-focus` validates all six microkernel primitives end-to-end by pairing Emberhut's I/O runtime with the pure zero-I/O `bunyan-focus` crate from the public [`aboudzein/bunyan`](https://github.com/aboudzein/bunyan) workspace:
+`opensecond-plugin-focus` validates all six microkernel primitives end-to-end by pairing OpenSecond's I/O runtime with the pure zero-I/O `bunyan-focus` crate from the public [`aboudzein/bunyan`](https://github.com/aboudzein/bunyan) workspace:
 
 ```mermaid
 flowchart TD
-    Core["Microkernel Core (emberhut-server)"]
-    SDK["crates/emberhut-plugin-sdk (EmberhutPlugin, HookBus, PluginStore, ToolRegistry, KernelEventBus)"]
-    Adapter["crates/emberhut-plugin-focus (Emberhut I/O Adapter)"]
+    Core["Microkernel Core (opensecond-server)"]
+    SDK["crates/opensecond-plugin-sdk (OpenSecondPlugin, HookBus, PluginStore, ToolRegistry, KernelEventBus)"]
+    Adapter["crates/opensecond-plugin-focus (OpenSecond I/O Adapter)"]
     Engine["bunyan-focus in aboudzein/bunyan (Zero-I/O Focus Stack, Task-Plan DAG, TurnScorer)"]
     Store["SQLite PluginStore (plugin_focus_stacks, plugin_focus_dag_edges, plugin_focus_turn_scores)"]
     Hooks["HookBus: before_turn_context, after_turn, on_task_event, on_signal_event, wake_gate"]
@@ -259,7 +259,7 @@ flowchart TD
 #### Layer Separation & Rust Interface Sketch
 
 - **Pure domain engine (`bunyan-focus`):** Implements the Focus Stack state machine (push/pop/interrupt/resume depth rules), Task-Plan DAG dependency resolution, coherence/drift scoring math, and pure hexagonal traits (`FocusStore`, `TurnScorer`) with zero database, network, or async runtime dependencies.
-- **Emberhut adapter (`crates/emberhut-plugin-focus`):** Implements `EmberhutPlugin` plus `FocusStore` (backed by `PluginStore` tables `plugin_focus_stacks`, `plugin_focus_dag_edges`, `plugin_focus_turn_scores`) and `EmberhutTurnScorer` (reading turns/tasks through `TurnReader` and `TaskReader`):
+- **OpenSecond adapter (`crates/opensecond-plugin-focus`):** Implements `OpenSecondPlugin` plus `FocusStore` (backed by `PluginStore` tables `plugin_focus_stacks`, `plugin_focus_dag_edges`, `plugin_focus_turn_scores`) and `OpenSecondTurnScorer` (reading turns/tasks through `TurnReader` and `TaskReader`):
 
 ```rust
 pub struct FocusPlugin {
@@ -268,7 +268,7 @@ pub struct FocusPlugin {
     events: Mutex<Option<KernelEventPublisher>>,
 }
 
-impl EmberhutPlugin for FocusPlugin {
+impl OpenSecondPlugin for FocusPlugin {
     fn manifest(&self) -> &PluginManifest { &FOCUS_MANIFEST }
 
     fn migrations(&self) -> Vec<PluginMigration> {
@@ -317,33 +317,33 @@ impl EmberhutPlugin for FocusPlugin {
 2. **`after_turn`:** Runs `bunyan_focus::TurnScorer` on the completed turn summary, persists the coherence/drift reading to `plugin_focus_turn_scores`, and emits `PluginEvent { plugin_id: "focus", topic: "stack_updated" | "drift_detected", ... }` to `KernelEventBus` (which pushes an incremental SSE `plugin_event` to `chat.rightRail`).
 3. **`on_task_event`:** Keeps the Task-Plan DAG (`plugin_focus_dag_edges`) synchronized whenever `TaskService` emits `PlanSet`, `PlanStepUpdated`, `TaskStatusChanged`, or `TaskDone`, automatically surfacing newly unblocked frontier nodes.
 4. **`on_signal_event`:** Scores incoming `SignalEvent`s (`jisr`, messaging news, calendar, wake) against the top of the Focus Stack so low-urgency interruptions defer cleanly while urgent aligned signals surface with stack context.
-5. **MCP tools & HTTP routes:** Registers `focus_stack_push`, `focus_stack_pop`, `focus_stack_status`, `focus_dag_link`, and `focus_drift_report` via `ToolRegistry` (kept distinct from existing `plan::FocusSet` / `plan::FocusDrop` watch-list tools in `crates/emberhut-server/src/mcp/tools/plan.rs`) and exposes `/api/plugins/focus/*` via `OpenApiRouter`.
+5. **MCP tools & HTTP routes:** Registers `focus_stack_push`, `focus_stack_pop`, `focus_stack_status`, `focus_dag_link`, and `focus_drift_report` via `ToolRegistry` (kept distinct from existing `plan::FocusSet` / `plan::FocusDrop` watch-list tools in `crates/opensecond-server/src/mcp/tools/plan.rs`) and exposes `/api/plugins/focus/*` via `OpenApiRouter`.
 6. **UI slots:** Renders the live Focus Stack & DAG Plan Rail in `chat.rightRail`, focus-frontier badges in `task.badge`, quick push/pop/switch actions in `command.palette` (`SpotlightDialog.tsx`), and sensitivity/budget settings in `settings.panel` (`Connections`).
 
-#### Why Keep `bunyan-focus` Zero-I/O and `emberhut-plugin-focus` as the I/O Adapter
+#### Why Keep `bunyan-focus` Zero-I/O and `opensecond-plugin-focus` as the I/O Adapter
 
 - **Testability:** All Focus Stack invariants, DAG cycle/frontier checks, and turn-drift scoring equations run as deterministic in-memory unit tests, property tests, and multi-day simulations inside `bunyan-focus` without SQLite, Tokio timers, or mocked HTTP servers.
-- **Portability:** The identical `bunyan-focus` core can run inside standalone CLI tools, external MCP servers, or WASM visualizers without compiling `sea-orm`, `axum`, or `emberhut-server`.
-- **Clean separation:** Algorithmic tuning in `bunyan-focus` evolves independently of Emberhut's SQLite migrations, `LiveHub` SSE transport, and Electron/React Native presentation layers.
+- **Portability:** The identical `bunyan-focus` core can run inside standalone CLI tools, external MCP servers, or WASM visualizers without compiling `sea-orm`, `axum`, or `opensecond-server`.
+- **Clean separation:** Algorithmic tuning in `bunyan-focus` evolves independently of OpenSecond's SQLite migrations, `LiveHub` SSE transport, and Electron/React Native presentation layers.
 
 ---
 
 ### Strangler Fig Migration Plan
 
-Rather than pausing product delivery for a big-bang rewrite, Emberhut adopts the microkernel incrementally:
+Rather than pausing product delivery for a big-bang rewrite, OpenSecond adopts the microkernel incrementally:
 
 - **Phase 0 — Kernel Seams & SDK (Zero Breaking Changes):**
-  - Introduce `crates/emberhut-plugin-sdk`, `PluginRegistry`, `HookBus`, `PluginStore` + `plugin_migrations`, `KernelEventBus`, dynamic `ToolRegistry` (wrapping existing hardcoded tools first), `/api/plugins/<id>/*` sub-router host + `GET /api/plugins`, and `<PluginSlot>` + `ErrorBoundary` hosts in `apps/desktop` and `apps/mobile`.
+  - Introduce `crates/opensecond-plugin-sdk`, `PluginRegistry`, `HookBus`, `PluginStore` + `plugin_migrations`, `KernelEventBus`, dynamic `ToolRegistry` (wrapping existing hardcoded tools first), `/api/plugins/<id>/*` sub-router host + `GET /api/plugins`, and `<PluginSlot>` + `ErrorBoundary` hosts in `apps/desktop` and `apps/mobile`.
   - Existing routes, `AppState` fields, and `room_tools()` entries keep running unchanged alongside the new host.
-- **Phase 1 — `emberhut-plugin-focus` Vertical Proof:**
-  - Ship `crates/emberhut-plugin-focus` wrapping `bunyan-focus` as the inaugural built-in plugin exercising all 6 primitives end-to-end.
+- **Phase 1 — `opensecond-plugin-focus` Vertical Proof:**
+  - Ship `crates/opensecond-plugin-focus` wrapping `bunyan-focus` as the inaugural built-in plugin exercising all 6 primitives end-to-end.
   - Measure `before_turn_context` p50/p99 latency, token budget compliance, SSE update latency, and UI slot isolation under real workloads before extracting existing services.
 - **Phase 2 — Incremental Feature Extraction:**
-  - Selectively extract loosely coupled features from `crates/emberhut-server/src/services/` into built-in plugins without disrupting live releases:
-    - Briefings & digests (`meeting_prep.rs`, `nightly.rs`, `report.rs`) -> `emberhut-plugin-briefings`
-    - Retrieval & profile adapters (`recall.rs`, `profile.rs`, `learning.rs`) -> `emberhut-plugin-memory`
+  - Selectively extract loosely coupled features from `crates/opensecond-server/src/services/` into built-in plugins without disrupting live releases:
+    - Briefings & digests (`meeting_prep.rs`, `nightly.rs`, `report.rs`) -> `opensecond-plugin-briefings`
+    - Retrieval & profile adapters (`recall.rs`, `profile.rs`, `learning.rs`) -> `opensecond-plugin-memory`
     - Optional verticals (`parties.rs`, `dark.rs`, external `jisr` bridges) -> dedicated plugins
-  - Core API routes and existing `emberhut://` deep links stay backwards-compatible via thin kernel shims during extraction.
+  - Core API routes and existing `opensecond://` deep links stay backwards-compatible via thin kernel shims during extraction.
 - **Phase 3 — Out-of-Process Plugin Host:**
   - Introduce `ExternalPluginAdapter` speaking local MCP + loopback HTTP/IPC against the exact `PluginManifest`, hook contracts, and declarative UI slots.
   - Surface third-party install, capability approval, and per-plugin health toggles inside [ADR 0041](0041-three-plane-infrastructure-ux.md)'s `Connections` plane.
@@ -354,7 +354,7 @@ Rather than pausing product delivery for a big-bang rewrite, Emberhut adopts the
 
 ### Positive
 
-- **Bounded blast radius and parallel development.** New domain modules ship in isolated `crates/emberhut-plugin-*` crates with their own migrations, tools, routes, and UI slot entries instead of editing `app.rs`, `mcp/tools/mod.rs`, `routes/mod.rs`, `settings/mod.rs`, and `WorkspaceShell.tsx` on every feature.
+- **Bounded blast radius and parallel development.** New domain modules ship in isolated `crates/opensecond-plugin-*` crates with their own migrations, tools, routes, and UI slot entries instead of editing `app.rs`, `mcp/tools/mod.rs`, `routes/mod.rs`, `settings/mod.rs`, and `WorkspaceShell.tsx` on every feature.
 - **Zero-overhead hot path now, clean extensibility later.** Built-in plugins pay zero IPC cost on `before_turn_context` while establishing the exact manifest and hook boundaries needed for out-of-process plugins in Phase 3.
 - **Unified health and operations UX.** Every plugin reports structured `PluginHealth` directly into `Connections` and `System Health` ([ADR 0041](0041-three-plane-infrastructure-ux.md)).
 
@@ -367,6 +367,6 @@ Rather than pausing product delivery for a big-bang rewrite, Emberhut adopts the
 3. **Database schema corruption or cross-feature table coupling.**
    - *Guardrail:* `PluginStore` validates that plugin SQL migrations touch only `plugin_<id>_*` tables and tracks checksums in `plugin_migrations`. Disabling a plugin unmounts its hooks, tools, and routes without dropping its tables.
 4. **Electron bundle bloat and renderer security drift ([ADR 0040](0040-electron-desktop-and-design-system.md)).**
-   - *Guardrail:* Built-in slot UIs load lazily via `React.lazy()`, use only `--eh-*` design-system tokens, and Phase 2 external plugin views never receive `window.emberhut` preload IPC privileges or relaxed CSP rules.
+   - *Guardrail:* Built-in slot UIs load lazily via `React.lazy()`, use only `--eh-*` design-system tokens, and Phase 2 external plugin views never receive `window.opensecond` preload IPC privileges or relaxed CSP rules.
 5. **OpenAPI and TypeScript client drift ([ADR 0003](0003-monorepo-layout.md)).**
-   - *Guardrail:* Built-in plugins register routes exclusively through `utoipa_axum::router::OpenApiRouter`, keeping `crates/emberhut-server/openapi.json` and `packages/api-client` deterministic in CI; Phase 2 external routes mount behind a typed kernel proxy schema.
+   - *Guardrail:* Built-in plugins register routes exclusively through `utoipa_axum::router::OpenApiRouter`, keeping `crates/opensecond-server/openapi.json` and `packages/api-client` deterministic in CI; Phase 2 external routes mount behind a typed kernel proxy schema.

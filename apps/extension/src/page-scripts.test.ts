@@ -4,7 +4,7 @@ import { CLOSING_BINDING, ELEMENT_CHECK, FOCUS_CHECK, GUARD, PILL, PILL_BINDING,
 
 /** Runs a page script's text against a stand-in document whose focus is `focus`, remembering `was` as secret. */
 function focusOf(focus: unknown, was: WeakSet<object> | undefined = undefined): unknown {
-  return runInNewContext(FOCUS_CHECK, { document: { activeElement: focus }, __emberhutWasSecret: was });
+  return runInNewContext(FOCUS_CHECK, { document: { activeElement: focus }, __opensecondWasSecret: was });
 }
 
 const input = (type: string, autocomplete = "") => ({ tagName: "INPUT", type, getAttribute: () => autocomplete });
@@ -21,7 +21,7 @@ function memoryOver(fields: object[]): { was: WeakSet<object>; changed: (records
   const root = { nodeType: 1, tagName: "HTML", getAttribute: () => null, querySelectorAll: () => fields };
   const sandbox: Record<string, unknown> = { document: { documentElement: root }, MutationObserver: Watcher, WeakSet };
   runInNewContext(SECRET_MEMORY, sandbox);
-  return { was: sandbox.__emberhutWasSecret as WeakSet<object>, changed };
+  return { was: sandbox.__opensecondWasSecret as WeakSet<object>, changed };
 }
 
 describe("the page scripts", () => {
@@ -31,14 +31,14 @@ describe("the page scripts", () => {
     }
     expect(() => new Script(`(${ELEMENT_CHECK})`)).not.toThrow();
     expect(PILL).toContain(`${PILL_BINDING}("pause")`);
-    expect(PILL).toContain("Emberhut is driving");
+    expect(PILL).toContain("OpenSecond is driving");
     expect(PILL).toContain('mode: "closed"');
     expect(PILL).toContain('setAttribute("aria-hidden", "true")');
     expect(GUARD).toContain(CLOSING_BINDING);
     // The page's CSS can't hide the pill, and letting go stops what keeps it up.
     expect(PILL).toContain("display:block !important");
     expect(PILL).toContain("setInterval(draw, 1000)");
-    expect(UNPILL).toContain("__emberhutStop?.()");
+    expect(UNPILL).toContain("__opensecondStop?.()");
   });
 
   it("finds a password or code field with the focus", () => {
@@ -66,11 +66,11 @@ describe("the page scripts", () => {
     field.type = "text";
     expect(focusOf(field)).toBe("plain");
     expect(focusOf(field, was)).toBe("secret");
-    // A field turned from password to text after Emberhut came: its old type is remembered.
+    // A field turned from password to text after OpenSecond came: its old type is remembered.
     const later = input("text");
     changed([{ type: "attributes", attributeName: "type", oldValue: "password", target: later }]);
     expect(focusOf(later, was)).toBe("secret");
-    const check = runInNewContext(`(${ELEMENT_CHECK})`, { __emberhutWasSecret: was }) as (this: unknown) => boolean;
+    const check = runInNewContext(`(${ELEMENT_CHECK})`, { __opensecondWasSecret: was }) as (this: unknown) => boolean;
     expect(check.call(later)).toBe(true);
     // A password field added later is remembered too.
     const added = { ...input("password"), nodeType: 1, querySelectorAll: () => [] };

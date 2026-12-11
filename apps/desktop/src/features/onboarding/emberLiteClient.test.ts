@@ -10,26 +10,26 @@ import {
   summarizeEmberLiteQuota,
 } from "./emberLiteClient.ts";
 
-const originalLiteEnv = process.env.EMBERHUT_LITE_URL;
+const originalLiteEnv = process.env.OPENSECOND_LITE_URL;
 
 afterEach(() => {
   if (originalLiteEnv === undefined) {
-    delete process.env.EMBERHUT_LITE_URL;
+    delete process.env.OPENSECOND_LITE_URL;
   } else {
-    process.env.EMBERHUT_LITE_URL = originalLiteEnv;
+    process.env.OPENSECOND_LITE_URL = originalLiteEnv;
   }
 });
 
 describe("emberLiteClient", () => {
   it("resolves default, custom full endpoint, /v1 base, and origin URLs while rejecting insecure non-loopback HTTP", () => {
-    delete process.env.EMBERHUT_LITE_URL;
+    delete process.env.OPENSECOND_LITE_URL;
     expect(resolveEmberLiteUrls()).toEqual({
-      baseUrl: "https://lite.emberhut.com/v1",
+      baseUrl: "https://lite.opensecond.ai/v1",
       chatCompletionsUrl: DEFAULT_EMBER_LITE_URL,
-      quotaUrl: "https://lite.emberhut.com/v1/quota",
+      quotaUrl: "https://lite.opensecond.ai/v1/quota",
     });
 
-    process.env.EMBERHUT_LITE_URL = "http://127.0.0.1:4100/v1";
+    process.env.OPENSECOND_LITE_URL = "http://127.0.0.1:4100/v1";
     expect(resolveEmberLiteUrls()).toEqual({
       baseUrl: "http://127.0.0.1:4100/v1",
       chatCompletionsUrl: "http://127.0.0.1:4100/v1/chat/completions",

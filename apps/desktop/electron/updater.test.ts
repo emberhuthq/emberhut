@@ -60,7 +60,7 @@ function signPrehashed(pair: EphemeralSigningPair, payload: Buffer, trustedComme
 const tempDirs: string[] = [];
 
 async function makeTempDir(): Promise<string> {
-  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "emberhut-updater-test-"));
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "opensecond-updater-test-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -80,16 +80,16 @@ describe("Updater tag parsing, comment binding, and Minisign verification", () =
   });
 
   it("enforces exact repository release download URLs", () => {
-    expect(isAllowedDownloadUrl("https://github.com/emberhuthq/emberhut/releases/download/v0.2.0/Emberhut.dmg")).toBe(true);
-    expect(isAllowedDownloadUrl("https://github.com/emberhuthq/emberhut/releases/download/v0.2.0/../evil.dmg")).toBe(false);
-    expect(isAllowedDownloadUrl("https://example.com/Emberhut.dmg")).toBe(false);
-    expect(isAllowedDownloadUrl("https://github.com/emberhuthq/emberhut/releases/download/v0.2.0/a/b.dmg")).toBe(false);
+    expect(isAllowedDownloadUrl("https://github.com/opensecond/opensecond/releases/download/v0.2.0/OpenSecond.dmg")).toBe(true);
+    expect(isAllowedDownloadUrl("https://github.com/opensecond/opensecond/releases/download/v0.2.0/../evil.dmg")).toBe(false);
+    expect(isAllowedDownloadUrl("https://example.com/OpenSecond.dmg")).toBe(false);
+    expect(isAllowedDownloadUrl("https://github.com/opensecond/opensecond/releases/download/v0.2.0/a/b.dmg")).toBe(false);
   });
 
   it("verifies prehashed Minisign signatures and rejects legacy, tampered, or mismatched comments", async () => {
     const dir = await makeTempDir();
     const payload = Buffer.from("verified installer bytes");
-    const filePath = path.join(dir, "Emberhut.dmg");
+    const filePath = path.join(dir, "OpenSecond.dmg");
     await fsp.writeFile(filePath, payload);
 
     const pair = createEphemeralMinisignKey();
@@ -135,7 +135,7 @@ describe("Updater tag parsing, comment binding, and Minisign verification", () =
   it("checks static feed, falls back to GitHub on static failure, downloads, verifies, and installs", async () => {
     const dir = await makeTempDir();
     const pair = createEphemeralMinisignKey();
-    const payload = Buffer.from("emberhut-desktop-payload-0.2.0");
+    const payload = Buffer.from("opensecond-desktop-payload-0.2.0");
     const sha256 = crypto.createHash("sha256").update(payload).digest("hex");
     const notes = "Release notes\n";
     const comment = expectedTrustedComment({
@@ -150,7 +150,7 @@ describe("Updater tag parsing, comment binding, and Minisign verification", () =
 
     const feed: ReleaseFeedDocument = {
       format: 1,
-      product: "emberhut-desktop",
+      product: "opensecond-desktop",
       platform: "macos",
       published: "2026-12-03T10:00:00Z",
       releases: [
@@ -163,7 +163,7 @@ describe("Updater tag parsing, comment binding, and Minisign verification", () =
           assets: [
             {
               arch: "arm64",
-              url: "https://github.com/emberhuthq/emberhut/releases/download/v0.2.0/Emberhut-0.2.0-macos-arm64.dmg",
+              url: "https://github.com/opensecond/opensecond/releases/download/v0.2.0/OpenSecond-0.2.0-macos-arm64.dmg",
               size: payload.byteLength,
               sha256,
               signature: sig,
@@ -177,10 +177,10 @@ describe("Updater tag parsing, comment binding, and Minisign verification", () =
     const fetchMock: typeof fetch = (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       requests.push(url);
-      if (url.startsWith("https://emberhut.com/releases/v1/macos/")) {
+      if (url.startsWith("https://opensecond.ai/releases/v1/macos/")) {
         return Promise.resolve(new Response("down", { status: 503 }));
       }
-      if (url.startsWith("https://api.github.com/repos/emberhuthq/emberhut/releases")) {
+      if (url.startsWith("https://api.github.com/repos/opensecond/opensecond/releases")) {
         return Promise.resolve(
           new Response(
             JSON.stringify([
@@ -190,8 +190,8 @@ describe("Updater tag parsing, comment binding, and Minisign verification", () =
                 prerelease: false,
                 assets: [
                   {
-                    name: "emberhut-desktop-macos.json",
-                    browser_download_url: "https://github.com/emberhuthq/emberhut/releases/download/v0.2.0/emberhut-desktop-macos.json",
+                    name: "opensecond-desktop-macos.json",
+                    browser_download_url: "https://github.com/opensecond/opensecond/releases/download/v0.2.0/opensecond-desktop-macos.json",
                   },
                 ],
               },
@@ -200,10 +200,10 @@ describe("Updater tag parsing, comment binding, and Minisign verification", () =
           ),
         );
       }
-      if (url.endsWith("/emberhut-desktop-macos.json")) {
+      if (url.endsWith("/opensecond-desktop-macos.json")) {
         return Promise.resolve(new Response(JSON.stringify(feed), { status: 200, headers: { "Content-Type": "application/json" } }));
       }
-      if (url.endsWith("/Emberhut-0.2.0-macos-arm64.dmg")) {
+      if (url.endsWith("/OpenSecond-0.2.0-macos-arm64.dmg")) {
         return Promise.resolve(new Response(new Blob([payload]), { status: 200 }));
       }
       return Promise.resolve(new Response("not found", { status: 404 }));
@@ -269,14 +269,14 @@ describe("Updater tag parsing, comment binding, and Minisign verification", () =
 
     const feed: ReleaseFeedDocument = {
       format: 2,
-      product: "emberhut-desktop",
+      product: "opensecond-desktop",
       platform: "macos",
       published: "2026-12-03T10:00:00Z",
       releases: [],
     };
     expect(chooseOffer({ feed, currentBuild: 10_001, platform: "macos", arch: "arm64" })).toMatchObject({ kind: "by_hand" });
 
-    const stagedFile = path.join(dir, "Emberhut-0.2.0-macos-arm64.dmg");
+    const stagedFile = path.join(dir, "OpenSecond-0.2.0-macos-arm64.dmg");
     await fsp.writeFile(stagedFile, Buffer.from("tampered payload bytes"));
     await fsp.writeFile(
       path.join(dir, "update-check.json"),

@@ -5,10 +5,10 @@ import { createDialect, parseDialect } from "../dialect";
 import { writeMessage, type Message } from "../messages";
 
 /** The dialect file's JSON, injected by scripts/build.ts: empty when the build has none. */
-declare const EMBERHUT_WIRE_DIALECT: string;
+declare const OPENSECOND_WIRE_DIALECT: string;
 
 /** This build's wire dialect (src/dialect.ts): without one, the extension's own words, unchanged. */
-export const dialect = createDialect(parseDialect(EMBERHUT_WIRE_DIALECT));
+export const dialect = createDialect(parseDialect(OPENSECOND_WIRE_DIALECT));
 
 /** `message` as the server spells it, as JSON. */
 export function serverJson(message: Message): string {

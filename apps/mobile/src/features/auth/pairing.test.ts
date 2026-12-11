@@ -46,8 +46,8 @@ describe("pairing", () => {
     expect(store.getState()).toMatchObject({ pairError: "That code was already used. Make a new one.", refused: false });
   });
 
-  it("knows the phone isn't on Emberhut's network when the first gate refuses it", async () => {
-    const { store } = setup(() => json(401, { error: "not Emberhut's device" }));
+  it("knows the phone isn't on OpenSecond's network when the first gate refuses it", async () => {
+    const { store } = setup(() => json(401, { error: "not OpenSecond's device" }));
     await store.getState().start();
     expect(await store.getState().pair("4F7K-92QX")).toBe(false);
     expect(store.getState().refused).toBe(true);
@@ -57,7 +57,7 @@ describe("pairing", () => {
     let gate = true;
     const { store } = setup(() =>
       gate
-        ? json(401, { error: "not Emberhut's device" })
+        ? json(401, { error: "not OpenSecond's device" })
         : json(429, { ok: false, status: 429, error: "Too many wrong codes. Try again in 4 minutes." }),
     );
     await store.getState().start();
@@ -70,8 +70,8 @@ describe("pairing", () => {
 
 describe("the machine a pairing answer proves", () => {
   const device = { name: "Pixel 8", model: "Pixel 8" };
-  const machine = { id: "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c", publicKey: "iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g" };
-  const other = { id: "qoasjogo65qh2cy62xmytganhyz74fla", publicKey: "2cHeyDHvhA9M_VrS73JVkCm-NoudiJz4GiVevuJ32qc" };
+  const machine = { id: "7ap25vy2kzsc4mt4wbb7tq6kdenky67o", publicKey: "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA" };
+  const other = { id: "yvifkuknmp2dl3qhzv3etu7dcwbkjyma", publicKey: "WCq8dIjHQ8F8CZGd-ZuRwL_bpST2lrHU0a02FUO8Bp4" };
   const now = Date.parse("2026-11-24T10:00:00Z");
 
   function setup(reach?: Reach) {
@@ -87,7 +87,7 @@ describe("the machine a pairing answer proves", () => {
     await store.getState().start();
     expect(await store.getState().pair("4F7K-92QX")).toBe(true);
     expect(store.getState().machineId).toBe(machine.id);
-    expect(JSON.parse(storage.items.get("emberhut.machine") ?? "null")).toMatchObject(machine);
+    expect(JSON.parse(storage.items.get("opensecond.machine") ?? "null")).toMatchObject(machine);
 
     await store.getState().signOut();
     answerWith({ ...tokens(2, now), machine: other });
@@ -103,7 +103,7 @@ describe("the machine a pairing answer proves", () => {
 
   it("keeps the server it had when a pairing elsewhere is refused, for another machine or a wrong code", async () => {
     const { server, auth, api } = fakeApi();
-    const address = createServerAddress(memoryStorage({ "emberhut.server": "https://home.example" }));
+    const address = createServerAddress(memoryStorage({ "opensecond.server": "https://home.example" }));
     let answer = () => json(200, { ...tokens(1, now), machine: other });
     server.on("POST", "/api/auth/pair", () => answer());
     const store = createSessionStore({ auth, api, address, device, reach: async () => "proved" });
@@ -133,7 +133,7 @@ describe("the machine a pairing answer proves", () => {
     expect(await store.getState().pair("4F7K-92QX")).toBe(false);
     expect(store.getState().pairError).toBe(notTheMachine);
     expect(auth.signedIn).toBe(false);
-    expect(storage.items.has("emberhut.refresh")).toBe(false);
+    expect(storage.items.has("opensecond.refresh")).toBe(false);
   });
 
   it("takes a server older than machine keys only on a first, typed pairing", async () => {
@@ -142,7 +142,7 @@ describe("the machine a pairing answer proves", () => {
     await store.getState().start();
     expect(await store.getState().pair("4F7K-92QX")).toBe(true);
     expect(store.getState().machineId).toBeNull();
-    expect(storage.items.has("emberhut.machine")).toBe(false);
+    expect(storage.items.has("opensecond.machine")).toBe(false);
   });
 
   it("pairs a machine picked from the account only when the answer proves it is that one", async () => {
@@ -172,12 +172,12 @@ describe("the machine a pairing answer proves", () => {
       const routes = [
         "http://192.0.2.10:18990",
         "http://192.168.1.10:18990",
-        "https://emberhut.example",
-        "https://emberhut.example/",
+        "https://opensecond.example",
+        "https://opensecond.example/",
         "http://10.0.0.5:18990",
       ];
       expect(await store.getState().pairLink(link(routes))).toBe(true);
-      expect(asked).toEqual(["http://192.168.1.10:18990", "https://emberhut.example", "http://10.0.0.5:18990"]);
+      expect(asked).toEqual(["http://192.168.1.10:18990", "https://opensecond.example", "http://10.0.0.5:18990"]);
       expect(store.getState().serverUrl).toBe("http://10.0.0.5:18990");
       expect(server.to("/api/auth/pair")[0]?.body).toMatchObject({ code: "ABCD-EFGH" });
     });
@@ -185,7 +185,7 @@ describe("the machine a pairing answer proves", () => {
     it("refuses a server that answers as another machine than the link's", async () => {
       const { store, auth } = setup(async () => "answered");
       await store.getState().start();
-      expect(await store.getState().pairLink(link(["https://emberhut.example"], other.id))).toBe(false);
+      expect(await store.getState().pairLink(link(["https://opensecond.example"], other.id))).toBe(false);
       expect(store.getState().pairError).toBe(notTheMachine);
       expect(auth.signedIn).toBe(false);
     });
@@ -194,16 +194,16 @@ describe("the machine a pairing answer proves", () => {
       const { store, answerWith } = setup(async () => "answered");
       answerWith(tokens(1, now));
       await store.getState().start();
-      expect(await store.getState().pairLink(link(["https://emberhut.example"]))).toBe(false);
+      expect(await store.getState().pairLink(link(["https://opensecond.example"]))).toBe(false);
       expect(store.getState().pairError).toBe(notTheMachine);
     });
 
     it("sends the code nowhere when no route answers, or none can be used from the phone", async () => {
       const { server, store } = setup(async () => "none");
       await store.getState().start();
-      expect(await store.getState().pairLink(link(["https://emberhut.example"]))).toBe(false);
+      expect(await store.getState().pairLink(link(["https://opensecond.example"]))).toBe(false);
       expect(store.getState().pairError).toMatch(/Can't reach the device/);
-      const relayOnly = ["wss://relay.example/v1/sealed/" + machine.id, "http://emberhut.example:18990"];
+      const relayOnly = ["wss://relay.example/v1/sealed/" + machine.id, "http://opensecond.example:18990"];
       expect(await store.getState().pairLink(link(relayOnly))).toBe(false);
       expect(store.getState().pairError).toMatch(/None of the link's addresses/);
       expect(server.to("/api/auth/pair")).toEqual([]);
@@ -213,7 +213,7 @@ describe("the machine a pairing answer proves", () => {
       const { store } = setup(async () => "proved");
       await store.getState().start();
       store.getState().pinMachine({ id: other.id, name: "Room 2" });
-      expect(await store.getState().pairLink(link(["https://emberhut.example"]))).toBe(false);
+      expect(await store.getState().pairLink(link(["https://opensecond.example"]))).toBe(false);
       expect(store.getState().pairError).toBe("That pairing link is for another device, not Room 2.");
     });
   });
@@ -233,7 +233,7 @@ describe("probing a link's route before its code goes there", () => {
     const nonce = decodeBase64Url(query.get("nonce") ?? "", 32);
     if (!nonce.ok) throw new Error("bad nonce");
     const text = new TextEncoder();
-    const signed = statement("emberhut probe v1", [
+    const signed = statement("opensecond probe v1", [
       nonce.bytes,
       ...[fields.id, query.get("kind") ?? "", fields.via, fields.local, fields.host].map((f) => text.encode(f)),
     ]);
@@ -257,9 +257,9 @@ describe("probing a link's route before its code goes there", () => {
   });
 
   it("probes a name as a name route, bound to its host", async () => {
-    const { reach } = setup((query) => json(200, answer(query, { local: "127.0.0.1:18990", host: "emberhut.example" })));
-    expect(await reach("https://emberhut.example", machineKey.machineId)).toBe("proved");
-    expect(await reach("https://emberhut.example:8443", machineKey.machineId)).toBe("none");
+    const { reach } = setup((query) => json(200, answer(query, { local: "127.0.0.1:18990", host: "opensecond.example" })));
+    expect(await reach("https://opensecond.example", machineKey.machineId)).toBe("proved");
+    expect(await reach("https://opensecond.example:8443", machineKey.machineId)).toBe("none");
   });
 
   it("refuses another machine, a forged signature, an answer from elsewhere, and any other status", async () => {
@@ -271,7 +271,7 @@ describe("probing a link's route before its code goes there", () => {
       ],
       ["forwarded from another address", (q) => json(200, answer(q, { local: "192.168.1.11:18990", host: "192.168.1.11:18990" }))],
       ["relayed", (q) => json(200, answer(q, { via: "relayed", local: "" }))],
-      ["the network gate's 401", () => json(401, { error: "not Emberhut's device" })],
+      ["the network gate's 401", () => json(401, { error: "not OpenSecond's device" })],
       ["a server error", () => json(500, { error: "x" })],
       ["a page that isn't JSON", () => new Response("<html>login</html>", { status: 200 })],
     ];
@@ -281,18 +281,20 @@ describe("probing a link's route before its code goes there", () => {
     }
   });
 
-  it("falls back, for a server older than the probe, to its sign-in status in Emberhut's exact shape only", async () => {
+  it("falls back, for a server older than the probe, to its sign-in status in OpenSecond's exact shape only", async () => {
     const status = { mode: "report", bound: false, devices: [], signedIn: false };
     const older = (answer: () => Response) => setup(() => json(404, { error: "not found" }), answer).reach;
-    expect(await older(() => json(200, status))("https://emberhut.example", machineKey.machineId)).toBe("answered");
-    expect(await older(() => json(200, { ...status, mode: "open" }))("https://emberhut.example", machineKey.machineId)).toBe("none");
-    expect(await older(() => json(200, { mode: "report" }))("https://emberhut.example", machineKey.machineId)).toBe("none");
-    expect(await older(() => json(401, { error: "not Emberhut's device" }))("https://emberhut.example", machineKey.machineId)).toBe("none");
+    expect(await older(() => json(200, status))("https://opensecond.example", machineKey.machineId)).toBe("answered");
+    expect(await older(() => json(200, { ...status, mode: "open" }))("https://opensecond.example", machineKey.machineId)).toBe("none");
+    expect(await older(() => json(200, { mode: "report" }))("https://opensecond.example", machineKey.machineId)).toBe("none");
+    expect(await older(() => json(401, { error: "not OpenSecond's device" }))("https://opensecond.example", machineKey.machineId)).toBe(
+      "none",
+    );
     expect(
       await setup(
         () => json(405, {}),
         () => json(200, status),
-      ).reach("https://emberhut.example", machineKey.machineId),
+      ).reach("https://opensecond.example", machineKey.machineId),
     ).toBe("answered");
   });
 
@@ -302,9 +304,9 @@ describe("probing a link's route before its code goes there", () => {
       random,
       10,
     );
-    expect(await hangs("https://emberhut.example", machineKey.machineId)).toBe("none");
+    expect(await hangs("https://opensecond.example", machineKey.machineId)).toBe("none");
     const down = createReach(async () => Promise.reject(new TypeError("Network request failed")), random);
-    expect(await down("https://emberhut.example", machineKey.machineId)).toBe("none");
+    expect(await down("https://opensecond.example", machineKey.machineId)).toBe("none");
   });
 
   it("takes the earliest route in order that proved the machine, then the earliest that answered, not the fastest", async () => {

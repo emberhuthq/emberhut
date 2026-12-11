@@ -1,6 +1,6 @@
 //! Reading an extension's zip safely: every entry a plain file or folder inside the extension's
 //! folder (no absolute paths, no `..`, no links), within the size limits, and its manifest
-//! naming Emberhut's extension.
+//! naming OpenSecond's extension.
 
 use std::fs;
 use std::io::{self, Cursor, Read as _, Write as _};
@@ -46,7 +46,7 @@ fn checked_name(name: &str) -> Result<Vec<String>, ExtensionError> {
     Ok(parts)
 }
 
-/// The manifest in `zip`, checked to be Emberhut's extension (`id`), and the folder prefix its
+/// The manifest in `zip`, checked to be OpenSecond's extension (`id`), and the folder prefix its
 /// entries share (empty when the manifest is at the top).
 ///
 /// # Errors
@@ -102,12 +102,12 @@ pub fn manifest(zip: &[u8], id: &str) -> Result<(Manifest, Vec<String>), Extensi
         Some(given) if given == id => {}
         Some(given) => {
             return Err(ExtensionError::Refused(format!(
-                "its manifest's key is extension {given}'s, not Emberhut's ({id})"
+                "its manifest's key is extension {given}'s, not OpenSecond's ({id})"
             )));
         }
         None => {
             return Err(ExtensionError::Refused(
-                "its manifest has no key, so its id would not be Emberhut's".to_owned(),
+                "its manifest has no key, so its id would not be OpenSecond's".to_owned(),
             ));
         }
     }

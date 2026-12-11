@@ -14,7 +14,7 @@ export type ShownFile = Pick<ChatFile, "name" | "url" | "kind">;
 
 /**
  * What a message carries: pictures inline, HTML reports as cards, videos and other files as chips. A tap opens one full
- * screen. Video frames sent along for Emberhut (" · frame ") aren't shown.
+ * screen. Video frames sent along for OpenSecond (" · frame ") aren't shown.
  */
 export function Attachments({ files, align = "left" }: { files: readonly ShownFile[]; align?: "left" | "right" }) {
   const { spacing } = useTheme();

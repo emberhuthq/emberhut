@@ -13,8 +13,8 @@ describe("pinnedMessages helpers", () => {
   it("labels author as You or assistant name", () => {
     expect(pinnedAuthorLabel({ mine: true }, "Atlas")).toBe("You");
     expect(pinnedAuthorLabel({ mine: false }, "Atlas")).toBe("Atlas");
-    expect(pinnedAuthorLabel({ mine: false }, "   ")).toBe("Emberhut");
-    expect(pinnedAuthorLabel({ mine: false })).toBe("Emberhut");
+    expect(pinnedAuthorLabel({ mine: false }, "   ")).toBe("OpenSecond");
+    expect(pinnedAuthorLabel({ mine: false })).toBe("OpenSecond");
   });
 
   it("normalizes preview whitespace and falls back to attachment or label", () => {

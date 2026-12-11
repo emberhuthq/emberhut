@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { clearHeicPreviewCache } from "@/features/fileViewer/heicClient.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
-import type { EmberhutBridge } from "@/shared/ipc.ts";
+import type { OpenSecondBridge } from "@/shared/ipc.ts";
 import { clearAllOfflineCache } from "@/state/offlineCache.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { Composer } from "./Composer.tsx";
 
-const originalBridge = typeof window !== "undefined" ? window.emberhut : undefined;
+const originalBridge = typeof window !== "undefined" ? window.opensecond : undefined;
 
 function installObjectUrlMocks() {
   let seq = 0;
@@ -32,7 +32,7 @@ function installObjectUrlMocks() {
   return { createSpy, revokeSpy, createdBlobs };
 }
 
-function makeBridgeMock(overrides: Partial<EmberhutBridge> = {}): EmberhutBridge {
+function makeBridgeMock(overrides: Partial<OpenSecondBridge> = {}): OpenSecondBridge {
   const base = getDesktopBridge();
   return {
     ...base,
@@ -45,7 +45,7 @@ function renderComposer(store = createWorkspaceStore({ demoMode: "preview" }), r
     <ThemeProvider initialReducedMotion={true}>
       <ToastProvider>
         <WorkspaceStoreProvider value={store}>
-          <Composer roomId={roomId} roomName="Emberhut" isWorking={false} voiceSupported={false} />
+          <Composer roomId={roomId} roomName="OpenSecond" isWorking={false} voiceSupported={false} />
         </WorkspaceStoreProvider>
       </ToastProvider>
     </ThemeProvider>,
@@ -62,9 +62,9 @@ afterEach(async () => {
   await clearAllOfflineCache().catch(() => undefined);
   if (typeof window !== "undefined") {
     if (originalBridge) {
-      window.emberhut = originalBridge;
+      window.opensecond = originalBridge;
     } else {
-      delete window.emberhut;
+      delete window.opensecond;
     }
   }
 });
@@ -111,7 +111,7 @@ describe("Composer image thumbnail previews and attachment lifecycle", () => {
   it("creates an instant local object URL from Electron picker Uint8Array bytes", async () => {
     const { createSpy, createdBlobs } = installObjectUrlMocks();
     const baseFiles = getDesktopBridge().files;
-    window.emberhut = makeBridgeMock({
+    window.opensecond = makeBridgeMock({
       files: {
         ...baseFiles,
         pick: vi.fn().mockResolvedValue([{ path: "/tmp/picked-screen.png", name: "picked-screen.png", size: 4 }]),
@@ -153,7 +153,7 @@ describe("Composer image thumbnail previews and attachment lifecycle", () => {
       )
       .mockResolvedValueOnce({ ok: false, reason: "Unsupported HEIC codec" });
 
-    window.emberhut = makeBridgeMock({
+    window.opensecond = makeBridgeMock({
       files: {
         ...baseFiles,
         decodeHeic,
@@ -215,7 +215,7 @@ describe("Composer image thumbnail previews and attachment lifecycle", () => {
                 unread: false,
                 pending: 0,
                 room: 1,
-                rooms: [{ id: 1, name: "Emberhut", unread: 0, needs: 0, busy: false, active: true }],
+                rooms: [{ id: 1, name: "OpenSecond", unread: 0, needs: 0, busy: false, active: true }],
                 chat: [],
                 earlier: false,
               }),

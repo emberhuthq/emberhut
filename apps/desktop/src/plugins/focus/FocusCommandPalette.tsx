@@ -33,7 +33,7 @@ export function FocusCommandPalette({ context, events }: PluginSlotComponentProp
         keywords: "focus stack rail dag plan",
         run: () => {
           store.getState().navigate({ kind: "room", roomId: activeRoom });
-          window.dispatchEvent(new CustomEvent("emberhut:focus-rail-open", { detail: { roomId: activeRoom } }));
+          window.dispatchEvent(new CustomEvent("opensecond:focus-rail-open", { detail: { roomId: activeRoom } }));
           onClose?.();
         },
       },
@@ -45,7 +45,7 @@ export function FocusCommandPalette({ context, events }: PluginSlotComponentProp
         keywords: "focus push create new frame interruption",
         run: () => {
           store.getState().navigate({ kind: "room", roomId: activeRoom });
-          window.dispatchEvent(new CustomEvent("emberhut:focus-rail-open", { detail: { roomId: activeRoom, openCreate: true } }));
+          window.dispatchEvent(new CustomEvent("opensecond:focus-rail-open", { detail: { roomId: activeRoom, openCreate: true } }));
           onClose?.();
         },
       },
@@ -76,7 +76,7 @@ export function FocusCommandPalette({ context, events }: PluginSlotComponentProp
             keywords: `focus jump ${scope.activeFrameTitle.toLowerCase()} room ${targetRoom}`,
             run: () => {
               store.getState().navigate({ kind: "room", roomId: targetRoom });
-              window.dispatchEvent(new CustomEvent("emberhut:focus-rail-open", { detail: { roomId: targetRoom } }));
+              window.dispatchEvent(new CustomEvent("opensecond:focus-rail-open", { detail: { roomId: targetRoom } }));
               onClose?.();
             },
           });

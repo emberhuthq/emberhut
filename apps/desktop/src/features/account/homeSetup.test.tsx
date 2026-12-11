@@ -1,19 +1,19 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { otherHomes } from "@/api/account.ts";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
 import { HomeSetupStep, groupByHome } from "@/features/account/accountComputers.tsx";
 import { getDesktopBridge } from "@/platform/bridge.ts";
-import type { AccountAuthState, AccountLinkedMachine, AccountSignedLink, EmberhutBridge } from "@/shared/ipc.ts";
+import type { AccountAuthState, AccountLinkedMachine, AccountSignedLink, OpenSecondBridge } from "@/shared/ipc.ts";
 
-const originalBridge = typeof window !== "undefined" ? window.emberhut : undefined;
+const originalBridge = typeof window !== "undefined" ? window.opensecond : undefined;
 
 afterEach(() => {
   cleanup();
-  if (originalBridge) window.emberhut = originalBridge;
-  else delete window.emberhut;
+  if (originalBridge) window.opensecond = originalBridge;
+  else delete window.opensecond;
 });
 
 const THIS_KEY = "this-computer-key";
@@ -34,7 +34,7 @@ function machine(id: string, extra: Partial<AccountLinkedMachine> = {}): Account
 function signedIn(machines: AccountLinkedMachine[] | null): AccountAuthState {
   const account = {
     key: "acct",
-    issuer: "https://emberhut.example",
+    issuer: "https://opensecond.example",
     accountId: "user_1",
     relayDomain: "relay.example",
     email: "person@example.com",
@@ -53,7 +53,7 @@ function signedIn(machines: AccountLinkedMachine[] | null): AccountAuthState {
   } as unknown as AccountAuthState;
 }
 
-function client(): EmberhutApiClient {
+function client(): OpenSecondApiClient {
   return {
     linkStatement: vi.fn(() =>
       Promise.resolve({
@@ -65,12 +65,12 @@ function client(): EmberhutApiClient {
         signature: "sig",
       }),
     ),
-  } as unknown as EmberhutApiClient;
+  } as unknown as OpenSecondApiClient;
 }
 
-function bridgeWith(account: Partial<EmberhutBridge["account"]>) {
+function bridgeWith(account: Partial<OpenSecondBridge["account"]>) {
   const base = getDesktopBridge();
-  window.emberhut = { ...base, account: { ...base.account, ...account } };
+  window.opensecond = { ...base, account: { ...base.account, ...account } };
 }
 
 function renderStep(auth: AccountAuthState, api = client()) {

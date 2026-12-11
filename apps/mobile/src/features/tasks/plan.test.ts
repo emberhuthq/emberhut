@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ASSISTANT,
   taskKey,
-  type EmberhutState,
+  type OpenSecondState,
   type Issue,
   type Plan,
   type PlanStep,
@@ -91,9 +91,9 @@ function run(id: number, fields: Partial<RunInfo> = {}): RunInfo {
 describe("whether plans are on", () => {
   it("is off unless the server says it keeps plans", () => {
     expect(plansOn(undefined)).toBe(false);
-    expect(plansOn({ room: 1 } as EmberhutState)).toBe(false);
-    expect(plansOn({ room: 1, ui: { hideProjects: true } } as EmberhutState)).toBe(false);
-    expect(plansOn({ room: 1, ui: { taskPlans: true } } as EmberhutState)).toBe(true);
+    expect(plansOn({ room: 1 } as OpenSecondState)).toBe(false);
+    expect(plansOn({ room: 1, ui: { hideProjects: true } } as OpenSecondState)).toBe(false);
+    expect(plansOn({ room: 1, ui: { taskPlans: true } } as OpenSecondState)).toBe(true);
   });
 });
 
@@ -114,10 +114,10 @@ describe("a plan at a glance", () => {
 
   it("shows an open task's ticks in its row only with plans on", () => {
     const task = issue(1, { plan: { done: 4, total: 9 } });
-    expect(taskLine(task, null, true)).toBe("Emberhut · 4/9 steps");
-    expect(taskLine(task, null, false)).toBe("Emberhut");
-    expect(taskLine(issue(2, { plan: { done: 0, total: 0 } }), null, true)).toBe("Emberhut · No plan yet");
-    expect(taskLine(issue(3, { status: "done", plan: { done: 9, total: 9 } }), null, true)).toBe("Emberhut");
+    expect(taskLine(task, null, true)).toBe("OpenSecond · 4/9 steps");
+    expect(taskLine(task, null, false)).toBe("OpenSecond");
+    expect(taskLine(issue(2, { plan: { done: 0, total: 0 } }), null, true)).toBe("OpenSecond · No plan yet");
+    expect(taskLine(issue(3, { status: "done", plan: { done: 9, total: 9 } }), null, true)).toBe("OpenSecond");
   });
 
   it("names the step it is on, what blocks it first", () => {
@@ -225,7 +225,7 @@ describe("the checklist", () => {
     expect(stepLink("https://www.example.com/")).toEqual({ kind: "web", text: "example.com" });
     expect(stepLink("https://example.com/docs/plan?x=1")).toEqual({ kind: "web", text: "example.com/docs/plan" });
     expect(stepLink("/api/artifacts/12")).toEqual({ kind: "server", text: "The file" });
-    expect(stepLink("/files/Emberhut-2.4.dmg")).toEqual({ kind: "server", text: "Emberhut-2.4.dmg" });
+    expect(stepLink("/files/OpenSecond-2.4.dmg")).toEqual({ kind: "server", text: "OpenSecond-2.4.dmg" });
     expect(stepLink("//elsewhere.example.com/x")).toEqual({ kind: "text", text: "//elsewhere.example.com/x" });
     expect(stepLink("  ")).toBeNull();
   });
@@ -276,7 +276,7 @@ describe("the Tasks list with plans", () => {
         session("r-run", { status: "running", updatedAt: "2026-11-28T09:00:00Z" }),
         session("r-ask", { status: "waiting", updatedAt: "2026-11-20T09:00:00Z" }),
       ],
-    } as EmberhutState;
+    } as OpenSecondState;
     expect(tasklessSessions(state, now).map((s) => s.id)).toEqual(["r-run", "r-ask", "r-new"]);
   });
 });
@@ -290,7 +290,7 @@ describe("a task's activity", () => {
           thread: "r-1",
           asked: "## Build it\nthen test",
           answer: "\n- Built the Mac app.\nMore detail here.",
-          status: "STATUS: needs emberhut: pick the cluster",
+          status: "STATUS: needs opensecond: pick the cluster",
           ended: "2026-11-28T10:00:00Z",
           outcome: "completed",
         }),

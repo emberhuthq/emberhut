@@ -51,7 +51,7 @@ export function readPairing(codeOrLink: string, address: string): PairWith | str
   const link = linkOf(codeOrLink.trim());
   if (link) return link;
   const code = codeOf(codeOrLink);
-  if (!code) return "Paste the pairing link from the Emberhut app, or its code (ABCD-EFGH)";
+  if (!code) return "Paste the pairing link from the OpenSecond app, or its code (ABCD-EFGH)";
   const server = serverOf(address);
   if (!server) return "The server's address, as https://… (it is the start of the pairing link)";
   return { server, code };

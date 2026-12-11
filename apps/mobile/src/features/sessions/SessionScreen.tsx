@@ -19,7 +19,7 @@ import { openChat } from "@/navigation/openChat";
 import type { RootScreenProps } from "@/navigation/types";
 import { api, prefsStore } from "@/services";
 import { usePrefs } from "@/state/hooks";
-import { useEmberhutState, useTask } from "@/state/queries";
+import { useOpenSecondState, useTask } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { ActionSheet, ErrorState, Icon, KeyboardAvoider, Loading, Markdown, Screen, Text, type SheetAction } from "@/ui";
 import { LongText } from "./Blocks";
@@ -61,7 +61,7 @@ export function SessionScreen({ route, navigation }: RootScreenProps<"Session">)
   const room = usePrefs((s) => s.room);
   const details = usePrefs((s) => s.sessionDetails);
   const thinkingShown = usePrefs((s) => s.sessionThinking);
-  const state = useEmberhutState(room);
+  const state = useOpenSecondState(room);
   const info: RunnerSession | undefined = useMemo(() => allSessions(state.data).find((s) => s.id === id), [state.data, id]);
   const helper = agent ? state.data?.agentsNow?.find((a) => a.viewer === id && a.parent === agent) : undefined;
   const { view, ready, connected, failed, retry } = useSessionLive(id, agent);

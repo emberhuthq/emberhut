@@ -5,10 +5,10 @@ import { agentCaption } from "@/features/approvals/model";
 import { inBackground } from "@/log";
 import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
-import type { EmberhutStatus } from "./status";
+import type { OpenSecondStatus } from "./status";
 
 /**
- * The header: the room (for Main, the name you gave your ember, else its own) and what Emberhut is doing there; a tap lists the rooms. An agent's room is marked
+ * The header: the room (for Main, the name you gave your ember, else its own) and what OpenSecond is doing there; a tap lists the rooms. An agent's room is marked
  * as one, with who the agent works for beside its status.
  */
 export function ChatTitle({
@@ -18,7 +18,7 @@ export function ChatTitle({
   onPress,
 }: {
   name: string;
-  status: EmberhutStatus;
+  status: OpenSecondStatus;
   agent?: AgentRow;
   onPress: () => void;
 }) {

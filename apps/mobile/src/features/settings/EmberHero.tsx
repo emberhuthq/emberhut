@@ -4,7 +4,7 @@ import { emberCalled, emberName, EMBER_NAME_MAX, leaving, nameCount, takesEdit }
 import { inBackground } from "@/log";
 import { offlineReason } from "@/state/connection";
 import { useConnection } from "@/state/hooks";
-import { useApplySettings, useEmberhutState, useRenameEmber } from "@/state/queries";
+import { useApplySettings, useOpenSecondState, useRenameEmber } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, Face, Icon, Text, TextField, Toggle } from "@/ui";
 import { doingWord, type Now } from "./entries";
@@ -23,7 +23,7 @@ const SAVED_FOR = 2000;
  */
 export function EmberHero({ now, renaming = false }: { now: Now; renaming?: boolean }) {
   const { colors, radius, spacing } = useTheme();
-  const state = useEmberhutState().data;
+  const state = useOpenSecondState().data;
   const settings = useApplySettings();
   const rename = useRenameEmber();
   const offline = useConnection(offlineReason);

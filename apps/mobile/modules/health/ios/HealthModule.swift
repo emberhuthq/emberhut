@@ -11,7 +11,7 @@ import UIKit
 public final class HealthModule: Module {
   private let store = HKHealthStore()
   /// Everything below is read and changed on this queue only.
-  private let queue = DispatchQueue(label: "emberhut.health")
+  private let queue = DispatchQueue(label: "opensecond.health")
   private var observers: [HKObserverQuery] = []
   private var waiting: [() -> Void] = []
   private var listening = false
@@ -20,7 +20,7 @@ public final class HealthModule: Module {
   private static let holdSeconds = 25.0
 
   public func definition() -> ModuleDefinition {
-    Name("EmberhutHealth")
+    Name("OpenSecondHealth")
 
     Events("onChange")
 

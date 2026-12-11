@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { parsePairingLink } from "@/connect/pairingLink";
-import { emberhutLink, isSsoCallbackUrl, SSO_REDIRECT_URL } from "@/navigation/emberhutLink";
+import { opensecondLink, isSsoCallbackUrl, SSO_REDIRECT_URL } from "@/navigation/opensecondLink";
 import {
   createSsoCoordinator,
   isCancelledSsoError,
@@ -17,15 +17,15 @@ describe("social SSO providers and deep-link routing", () => {
     expect(SOCIAL_PROVIDERS.map((p) => p.label)).toEqual(["Continue with Apple", "Continue with Google", "Continue with GitHub"]);
   });
 
-  it("uses emberhut://sso-callback without colliding with app or pairing deep links", () => {
-    expect(SSO_REDIRECT_URL).toBe("emberhut://sso-callback");
-    const callbackUrl = "emberhut://sso-callback?rotating_token_nonce=abc#state=xyz";
+  it("uses opensecond://sso-callback without colliding with app or pairing deep links", () => {
+    expect(SSO_REDIRECT_URL).toBe("opensecond://sso-callback");
+    const callbackUrl = "opensecond://sso-callback?rotating_token_nonce=abc#state=xyz";
     expect(isSsoCallbackUrl(callbackUrl)).toBe(true);
-    expect(emberhutLink(callbackUrl)).toBeNull();
+    expect(opensecondLink(callbackUrl)).toBeNull();
     expect(parsePairingLink(callbackUrl)).toEqual({ ok: false, error: { kind: "notAPairingLink" } });
 
-    expect(isSsoCallbackUrl("emberhut://pair?code=1234")).toBe(false);
-    expect(isSsoCallbackUrl("emberhut://task/42")).toBe(false);
+    expect(isSsoCallbackUrl("opensecond://pair?code=1234")).toBe(false);
+    expect(isSsoCallbackUrl("opensecond://task/42")).toBe(false);
   });
 });
 

@@ -82,7 +82,7 @@ function formatWeightExpr(paths: ParsedPath[], sharedRegD?: string): string {
 function phosphorCompactDefsPlugin(): Plugin {
   let sparse: ReturnType<typeof readSparseWeightDefs> | undefined;
   return {
-    name: "emberhut-phosphor-compact-defs",
+    name: "opensecond-phosphor-compact-defs",
     buildStart() {
       sparse = readSparseWeightDefs();
       this.addWatchFile(ICON_SOURCE);
@@ -173,7 +173,7 @@ function katexWoff2OnlyPlugin(): Plugin {
   const katexCssRe = /katex[\\/]dist[\\/]katex(?:\.min)?\.css$/;
   const legacyFontSrcRe = /,?\s*url\([^)]+\.(?:woff|ttf)\)\s*format\(["'](?:woff|truetype)["']\)/g;
   return {
-    name: "emberhut-katex-woff2-only",
+    name: "opensecond-katex-woff2-only",
     enforce: "pre",
     transform(code, id) {
       if (!katexCssRe.test(id)) return null;

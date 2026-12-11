@@ -91,8 +91,8 @@ fn a_recording_starts_stops_and_both_tracks_reach_the_server() {
     assert_eq!(
         urls,
         [
-            "http://emberhut.test:8791/api/calls/in?call=2026-11-26-abc123&track=mic&seconds=65&title=Weekly",
-            "http://emberhut.test:8791/api/calls/in?call=2026-11-26-abc123&track=sys&seconds=65&title=Weekly&last=1",
+            "http://opensecond.test:8791/api/calls/in?call=2026-11-26-abc123&track=mic&seconds=65&title=Weekly",
+            "http://opensecond.test:8791/api/calls/in?call=2026-11-26-abc123&track=sys&seconds=65&title=Weekly&last=1",
         ]
     );
     assert!(sent.iter().all(|(_, token, _)| token == "device-token"));
@@ -182,7 +182,7 @@ fn ten_loud_seconds_of_a_track_go_to_the_live_transcript() {
     let sent = b.uploader.sent.lock().unwrap();
     assert_eq!(
         sent[0].0,
-        "http://emberhut.test:8791/api/calls/live?call=2026-11-26-abc123&track=sys&t=0.0"
+        "http://opensecond.test:8791/api/calls/live?call=2026-11-26-abc123&track=sys&t=0.0"
     );
     assert_eq!(&sent[0].2[0..4], b"RIFF");
 }

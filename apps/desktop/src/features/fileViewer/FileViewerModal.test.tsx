@@ -4,27 +4,27 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { ReportSplitPane } from "@/features/chat/ReportSplitPane.tsx";
 import { getDesktopBridge } from "@/platform/bridge.ts";
-import type { EmberhutBridge, HtmlPreviewRegistration } from "@/shared/ipc.ts";
+import type { OpenSecondBridge, HtmlPreviewRegistration } from "@/shared/ipc.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { FileViewerHost } from "./FileViewerModal.tsx";
 import { injectColorSchemeStyle } from "./fileViewerUtils.ts";
 
-const originalBridge = typeof window !== "undefined" ? window.emberhut : undefined;
+const originalBridge = typeof window !== "undefined" ? window.opensecond : undefined;
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   if (typeof window !== "undefined") {
     if (originalBridge) {
-      window.emberhut = originalBridge;
+      window.opensecond = originalBridge;
     } else {
-      delete window.emberhut;
+      delete window.opensecond;
     }
   }
 });
 
-function makeBridgeMock(filesOverrides: Partial<EmberhutBridge["files"]> = {}): EmberhutBridge {
+function makeBridgeMock(filesOverrides: Partial<OpenSecondBridge["files"]> = {}): OpenSecondBridge {
   const base = getDesktopBridge();
   return {
     ...base,
@@ -77,11 +77,11 @@ describe("FileViewerHost and ReportSplitPane isolated HTML preview lifecycle", (
       void html;
       return Promise.resolve({
         token,
-        url: `emberhut-preview://${token}/index.html`,
+        url: `opensecond-preview://${token}/index.html`,
       });
     });
     const releaseHtmlPreview = vi.fn().mockResolvedValue(undefined);
-    window.emberhut = makeBridgeMock({ registerHtmlPreview, releaseHtmlPreview });
+    window.opensecond = makeBridgeMock({ registerHtmlPreview, releaseHtmlPreview });
 
     const store = createWorkspaceStore({ demoMode: null });
     const firstHtml = "<!doctype html><html><head></head><body><main id='stage'></main><script>1+1</script></body></html>";
@@ -106,7 +106,7 @@ describe("FileViewerHost and ReportSplitPane isolated HTML preview lifecycle", (
       expect(iframe.tagName).toBe("IFRAME");
       expect(iframe.closest(".fixed")).toHaveClass("eh-no-drag");
       expect(iframe.getAttribute("sandbox")).toBe("allow-scripts");
-      expect(iframe.getAttribute("src")).toBe("emberhut-preview://00000000000000000000000000000001/index.html");
+      expect(iframe.getAttribute("src")).toBe("opensecond-preview://00000000000000000000000000000001/index.html");
       expect(iframe.getAttribute("srcdoc")).toBeNull();
     });
     expect(registerHtmlPreview).toHaveBeenCalledTimes(1);
@@ -126,7 +126,7 @@ describe("FileViewerHost and ReportSplitPane isolated HTML preview lifecycle", (
 
     await waitFor(() => {
       const iframe = screen.getByTitle("second-report.html");
-      expect(iframe.getAttribute("src")).toBe("emberhut-preview://00000000000000000000000000000002/index.html");
+      expect(iframe.getAttribute("src")).toBe("opensecond-preview://00000000000000000000000000000002/index.html");
       expect(iframe.getAttribute("srcdoc")).toBeNull();
     });
     expect(releaseHtmlPreview).toHaveBeenCalledWith("00000000000000000000000000000001");
@@ -145,7 +145,7 @@ describe("FileViewerHost and ReportSplitPane isolated HTML preview lifecycle", (
         }),
     );
     const releaseHtmlPreview = vi.fn().mockResolvedValue(undefined);
-    window.emberhut = makeBridgeMock({ registerHtmlPreview, releaseHtmlPreview });
+    window.opensecond = makeBridgeMock({ registerHtmlPreview, releaseHtmlPreview });
 
     const store = createWorkspaceStore({ demoMode: null });
     store.getState().openFileViewer(
@@ -170,7 +170,7 @@ describe("FileViewerHost and ReportSplitPane isolated HTML preview lifecycle", (
     unmount();
     resolveReg({
       token: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      url: "emberhut-preview://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/index.html",
+      url: "opensecond-preview://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/index.html",
     });
 
     await waitFor(() => {
@@ -180,7 +180,7 @@ describe("FileViewerHost and ReportSplitPane isolated HTML preview lifecycle", (
   });
 
   it("falls back synchronously to srcDoc when running without Electron preview registration", () => {
-    delete window.emberhut;
+    delete window.opensecond;
     const store = createWorkspaceStore({ demoMode: null });
     store.getState().openFileViewer(
       {
@@ -208,10 +208,10 @@ describe("FileViewerHost and ReportSplitPane isolated HTML preview lifecycle", (
   it("also renders ReportSplitPane HTML via isolated preview tokens when Electron bridge is present", async () => {
     const registerHtmlPreview = vi.fn().mockResolvedValue({
       token: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      url: "emberhut-preview://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/index.html",
+      url: "opensecond-preview://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/index.html",
     });
     const releaseHtmlPreview = vi.fn().mockResolvedValue(undefined);
-    window.emberhut = makeBridgeMock({ registerHtmlPreview, releaseHtmlPreview });
+    window.opensecond = makeBridgeMock({ registerHtmlPreview, releaseHtmlPreview });
 
     const store = createWorkspaceStore({ demoMode: "report" });
     const { unmount } = renderWithProviders(
@@ -224,7 +224,7 @@ describe("FileViewerHost and ReportSplitPane isolated HTML preview lifecycle", (
     await waitFor(() => {
       const iframe = screen.getByTitle("Electron + Rust Hut Runtime Profile");
       expect(iframe.getAttribute("sandbox")).toBe("allow-scripts");
-      expect(iframe.getAttribute("src")).toBe("emberhut-preview://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/index.html");
+      expect(iframe.getAttribute("src")).toBe("opensecond-preview://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/index.html");
       expect(iframe.getAttribute("srcdoc")).toBeNull();
     });
 

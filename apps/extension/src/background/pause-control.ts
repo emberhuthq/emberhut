@@ -10,7 +10,7 @@ import { emit } from "./wire";
 /** The alarm that ends a pause. */
 export const UNPAUSE_ALARM = "unpause";
 
-/** Pauses Emberhut in this Chrome for `ms`, saying `why`. */
+/** Pauses OpenSecond in this Chrome for `ms`, saying `why`. */
 export async function pause(why: string, ms = PAUSE_MS): Promise<void> {
   const now = Date.now();
   const was = pausedNow((await settings()).paused, now);
@@ -20,7 +20,7 @@ export async function pause(why: string, ms = PAUSE_MS): Promise<void> {
   await chrome.alarms.create(UNPAUSE_ALARM, { when: paused.until });
   await letGoAll("paused");
   emit(Msg.stopped, paused);
-  await step(`Paused Emberhut (${why}): back by itself at ${clock(paused.until)}`);
+  await step(`Paused OpenSecond (${why}): back by itself at ${clock(paused.until)}`);
   await badge();
 }
 
@@ -31,7 +31,7 @@ export async function unpause(why: string): Promise<void> {
   if (!paused) return;
   await setSettings({ paused: null });
   emit(Msg.stopped, null);
-  await step(`Emberhut is back: ${why}`);
+  await step(`OpenSecond is back: ${why}`);
   await syncAll();
   await badge();
 }

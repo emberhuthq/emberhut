@@ -7,7 +7,7 @@ const toConsole: LogSink = (where, cause) => {
   // Release builds keep nothing: the app has no crash reporting, and its logs would carry the user's data.
   if (typeof __DEV__ !== "undefined" && __DEV__) {
     // eslint-disable-next-line no-console -- the app's one way to the developer console (Metro shows it), debug builds only
-    console.warn(`[emberhut] ${where}:`, cause);
+    console.warn(`[opensecond] ${where}:`, cause);
   }
 };
 

@@ -64,7 +64,7 @@ protocol.registerSchemesAsPrivileged([
       bypassCSP: false,
     },
   },
-  // A sealed Home (`emberhut-home://<machine id>`): the app's API calls, event streams, uploads and downloads, which the
+  // A sealed Home (`opensecond-home://<machine id>`): the app's API calls, event streams, uploads and downloads, which the
   // main process carries over the Home's encrypted relay session or a direct route.
   {
     scheme: SEALED_HOME_SCHEME,
@@ -225,7 +225,7 @@ function buildWindowOptions(): BrowserWindowConstructorOptions {
     show: false,
     autoHideMenuBar: process.platform !== "darwin",
     backgroundColor: currentBgColor,
-    title: "Emberhut",
+    title: "OpenSecond",
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,
@@ -292,9 +292,9 @@ function installAppMenu(): void {
 
   if (process.platform === "darwin") {
     template.push({
-      label: "Emberhut",
+      label: "OpenSecond",
       submenu: [
-        { label: "About Emberhut", click: () => sendMenuAction({ kind: "about" }) },
+        { label: "About OpenSecond", click: () => sendMenuAction({ kind: "about" }) },
         {
           label: "Check for Updates…",
           click: () => sendMenuAction({ kind: "checkUpdates" }),
@@ -306,7 +306,7 @@ function installAppMenu(): void {
           click: () => sendMenuAction({ kind: "settings" }),
         },
         {
-          label: "Lock Emberhut",
+          label: "Lock OpenSecond",
           accelerator: "CommandOrControl+Shift+L",
           click: () => {
             appLock?.lockNow();
@@ -320,7 +320,7 @@ function installAppMenu(): void {
         { role: "unhide" },
         { type: "separator" },
         {
-          label: "Quit Emberhut",
+          label: "Quit OpenSecond",
           accelerator: "Command+Q",
           click: () => {
             isQuitting = true;
@@ -359,7 +359,7 @@ function installAppMenu(): void {
         ...(process.platform !== "darwin"
           ? [
               {
-                label: "Lock Emberhut",
+                label: "Lock OpenSecond",
                 accelerator: "CommandOrControl+Shift+L",
                 click: () => {
                   appLock?.lockNow();
@@ -418,22 +418,22 @@ function installAppMenu(): void {
       submenu: [
         ...(process.platform !== "darwin"
           ? [
-              { label: "About Emberhut", click: () => sendMenuAction({ kind: "about" }) },
+              { label: "About OpenSecond", click: () => sendMenuAction({ kind: "about" }) },
               { label: "Check for Updates…", click: () => sendMenuAction({ kind: "checkUpdates" }) },
               { label: "Settings…", accelerator: "CommandOrControl+,", click: () => sendMenuAction({ kind: "settings" }) },
               { type: "separator" as const },
             ]
           : []),
         {
-          label: "Emberhut Help",
+          label: "OpenSecond Help",
           click: () => {
-            shell.openExternal("https://emberhut.com").catch(() => undefined);
+            shell.openExternal("https://opensecond.ai").catch(() => undefined);
           },
         },
         {
           label: "Use your ember from the terminal",
           click: () => {
-            shell.openExternal("https://github.com/emberhuthq/emberhut/blob/main/docs/cli.md").catch(() => undefined);
+            shell.openExternal("https://github.com/opensecond/opensecond/blob/main/docs/cli.md").catch(() => undefined);
           },
         },
       ],
@@ -452,11 +452,11 @@ function ensureTray(): void {
       img.setTemplateImage(true);
     }
     tray = new Tray(img);
-    tray.setToolTip("Emberhut");
+    tray.setToolTip("OpenSecond");
     tray.setContextMenu(
       Menu.buildFromTemplate([
         {
-          label: "Show Emberhut",
+          label: "Show OpenSecond",
           click: () => {
             showOrCreateMainWindow();
           },
@@ -464,14 +464,14 @@ function ensureTray(): void {
         { label: "Quick Note", click: () => sendMenuAction({ kind: "quickNote" }) },
         { label: "Needs You", click: () => sendMenuAction({ kind: "needs" }) },
         {
-          label: "Lock Emberhut",
+          label: "Lock OpenSecond",
           click: () => {
             appLock?.lockNow();
           },
         },
         { type: "separator" },
         {
-          label: "Quit Emberhut",
+          label: "Quit OpenSecond",
           click: () => {
             isQuitting = true;
             app.quit();
@@ -614,7 +614,7 @@ if (!gotSingleInstance) {
     .then(() => {
       closeToTray = loadCloseToTrayPref();
       try {
-        app.setAsDefaultProtocolClient("emberhut");
+        app.setAsDefaultProtocolClient("opensecond");
       } catch {
         // Ignore if not packaged
       }
@@ -677,7 +677,7 @@ if (!gotSingleInstance) {
           return;
         }
 
-        // Inject CORS headers for API requests made by our renderer against Emberhut servers lacking CORS preflight handlers.
+        // Inject CORS headers for API requests made by our renderer against OpenSecond servers lacking CORS preflight handlers.
         if (
           isMainWebContents &&
           (details.url.startsWith("http://") || details.url.startsWith("https://")) &&
@@ -710,14 +710,14 @@ if (!gotSingleInstance) {
       let pkgBuild = 0;
       try {
         const pkgRaw = fs.readFileSync(path.resolve(__dirname, "../../package.json"), "utf8");
-        const pkgJson = JSON.parse(pkgRaw) as { emberhutBuild?: unknown };
-        if (typeof pkgJson.emberhutBuild === "number" && Number.isFinite(pkgJson.emberhutBuild)) {
-          pkgBuild = pkgJson.emberhutBuild;
+        const pkgJson = JSON.parse(pkgRaw) as { opensecondBuild?: unknown };
+        if (typeof pkgJson.opensecondBuild === "number" && Number.isFinite(pkgJson.opensecondBuild)) {
+          pkgBuild = pkgJson.opensecondBuild;
         }
       } catch {
         // Ignore optional package build number lookup
       }
-      const parsedBuild = Number(process.env.EMBERHUT_BUILD) || pkgBuild || parseReleaseTag(`v${appVersion}`)?.build || 0;
+      const parsedBuild = Number(process.env.OPENSECOND_BUILD) || pkgBuild || parseReleaseTag(`v${appVersion}`)?.build || 0;
 
       let hasDeveloperIdSignature = true;
       if (process.platform === "darwin" && app.isPackaged) {
@@ -758,7 +758,7 @@ if (!gotSingleInstance) {
       const lockController = new AppLockController({
         prefsPath: path.join(app.getPath("userData"), "lock-prefs.json"),
         backend: createElectronLockBackend(process.platform, systemPreferences),
-        openAtLaunch: Boolean(process.env.EMBERHUT_OPEN_UNLOCKED),
+        openAtLaunch: Boolean(process.env.OPENSECOND_OPEN_UNLOCKED),
         onChange: (snapshot) => {
           if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send(IPC_CHANNELS.LOCK_ON_CHANGE, snapshot);

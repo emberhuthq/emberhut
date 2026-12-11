@@ -1,10 +1,10 @@
 //! Which addresses the helper may listen on and answer, and which servers it may send to over
-//! plain http: loopback and the private ranges (`emberhut_core::private_network`), never the open
+//! plain http: loopback and the private ranges (`opensecond_core::private_network`), never the open
 //! internet.
 
 use std::net::IpAddr;
 
-use emberhut_core::private_network::{
+use opensecond_core::private_network::{
     self, NotPrivate, PrivateRange as Range, ServerUrlError, check_server_url, is_loopback,
 };
 use url::Url;
@@ -20,7 +20,7 @@ pub enum NetworkError {
     Server(#[from] ServerUrlError),
 }
 
-/// Checks a `--listen` address: a private one (`emberhut_core::private_network::check_listen`).
+/// Checks a `--listen` address: a private one (`opensecond_core::private_network::check_listen`).
 ///
 /// # Errors
 ///
@@ -29,7 +29,7 @@ pub fn check_listen(ip: IpAddr) -> Result<(), NetworkError> {
     Ok(private_network::check_listen(ip)?)
 }
 
-/// Checks a `--server-url` (`emberhut_core::private_network::check_server_url`).
+/// Checks a `--server-url` (`opensecond_core::private_network::check_server_url`).
 ///
 /// # Errors
 ///
@@ -114,12 +114,12 @@ mod tests {
     #[test]
     fn plain_http_only_to_local_or_private_servers() {
         let check = |url: &str| check_server(&Url::parse(url).unwrap());
-        assert!(check("https://emberhut.example").is_ok());
+        assert!(check("https://opensecond.example").is_ok());
         assert!(check("http://127.0.0.1:8791").is_ok());
         assert!(check(&format!("http://{}:8791", cgnat(4))).is_ok());
         assert!(check("http://server.local:8791").is_ok());
-        assert!(check("http://emberhut.example").is_err());
+        assert!(check("http://opensecond.example").is_err());
         assert!(check("http://8.8.8.8").is_err());
-        assert!(check("ftp://emberhut.example").is_err());
+        assert!(check("ftp://opensecond.example").is_err());
     }
 }

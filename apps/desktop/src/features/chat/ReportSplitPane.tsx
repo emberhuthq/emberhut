@@ -21,7 +21,7 @@ export const CANVAS_SHARE_MIN = 0.32;
 export const CANVAS_SHARE_MAX = 0.67;
 /** Below this width the canvas leaves the split for a right sheet (90% wide, at most 448px). */
 export const CANVAS_SHEET_BELOW_PX = 1100;
-const CANVAS_SHARE_KEY = "emberhut:canvas-share";
+const CANVAS_SHARE_KEY = "opensecond:canvas-share";
 
 export function clampCanvasShare(share: number): number {
   if (!Number.isFinite(share)) return CANVAS_SHARE_DEFAULT;

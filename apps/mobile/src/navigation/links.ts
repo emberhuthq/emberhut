@@ -1,14 +1,14 @@
 import { useNavigation } from "@react-navigation/native";
 import { useCallback } from "react";
 import { Linking } from "react-native";
-import { emberhutLink } from "./emberhutLink";
+import { opensecondLink } from "./opensecondLink";
 
-/** Opens a link from a message: Emberhut's own in the app, anything else in its app or the browser. */
+/** Opens a link from a message: OpenSecond's own in the app, anything else in its app or the browser. */
 export function useOpenLink(): (url: string) => void {
   const navigation = useNavigation();
   return useCallback(
     (url: string) => {
-      const link = emberhutLink(url);
+      const link = opensecondLink(url);
       if (link === null) {
         void Linking.openURL(url).catch(() => undefined);
         return;

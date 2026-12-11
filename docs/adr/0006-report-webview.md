@@ -23,7 +23,7 @@ declared under `[target.'cfg(target_os = "macos")'.dependencies]` in apps/deskto
 `gpui-webview` hosts the view. `wry` (package `lb-wry`) is there because gpui-webview takes
 Wry's `WebViewBuilder`, and the builder carries the settings below. Elsewhere the panel keeps
 `TextView::html`. It is also the fallback on macOS when the web view can't be made, and the
-reason is logged. `EMBERHUT_REPORT_WEBVIEW=off` turns the web view off, to check the fallback and
+reason is logged. `OPENSECOND_REPORT_WEBVIEW=off` turns the web view off, to check the fallback and
 to measure what the web view costs. Chat messages keep `TextView::html` everywhere.
 
 What was checked:
@@ -108,10 +108,10 @@ What stays open:
   `RTCPeerConnection` and file pickers. The Mac checklist tests all three. The permission
   handler of upstream Wry closes the camera and microphone part for good.
 
-**A rule while that stays open: Emberhut's app never declares camera or microphone use while
+**A rule while that stays open: OpenSecond's app never declares camera or microphone use while
 reports render in a web view without a permission handler.** Without
 `NSCameraUsageDescription` and `NSMicrophoneUsageDescription` in its Info.plist, macOS doesn't
-hand Emberhut the camera or the microphone, whatever Wry grants a page. A test in xtask's plist
+hand OpenSecond the camera or the microphone, whatever Wry grants a page. A test in xtask's plist
 generation (`xtask/src/bundle_macos/plist.rs`) fails if either key appears, and points here.
 Adding dictation or calls to the app means adding the permission handler first.
 
@@ -126,10 +126,10 @@ are the defence instead.
 and dropped, which removes its native view, when the panel closes, shows another report, or shows
 a report that is loading or failed. Nothing is kept hidden. Resizing the panel or letting it fill
 the window keeps the same view: gpui-webview sets the native view's frame from the element's
-layout on every frame it draws, so the view follows the panel's bounds. The page gets Emberhut's own
-light or dark appearance (gpui-webview's `set_theme`), so `prefers-color-scheme` follows Emberhut's
+layout on every frame it draws, so the view follows the panel's bounds. The page gets OpenSecond's own
+light or dark appearance (gpui-webview's `set_theme`), so `prefers-color-scheme` follows OpenSecond's
 choice rather than the system's. After the policy goes a style with no weight (`:where(:root)`)
-giving the root Emberhut's surface and text in each appearance, so a page without colours of its
+giving the root OpenSecond's surface and text in each appearance, so a page without colours of its
 own sits on the panel in its text rather than in WebKit's white and black (Wry's background colour
 does nothing on macOS). A preset change reaches an open page when it is next opened.
 
@@ -146,14 +146,14 @@ does nothing on macOS). A preset change reaches an open page when it is next ope
   tooltip.
 - While the page has keyboard focus, keys go to WebKit, so Esc doesn't close the panel there.
   The close button does.
-- The fallback covers a web view that can't be made, or that `EMBERHUT_REPORT_WEBVIEW=off` turns
+- The fallback covers a web view that can't be made, or that `OPENSECOND_REPORT_WEBVIEW=off` turns
   off. It does not cover a page that fails after the view was made. Wry 0.53 doesn't report a
   WebKit content process that died, so the panel stays blank. A warning is logged when the page
   hasn't finished loading after 15 s (a slow picture does that too). Open in browser and
   reopening the report still work.
 - lb-wry has two side effects on the window. Making a web view activates the app ("make sure the
   window is always on top"), so a report whose fetch finishes after the user switched away
-  brings Emberhut to the front, and `--background` runs come forward when a report opens. It also
+  brings OpenSecond to the front, and `--background` runs come forward when a report opens. It also
   sets the window's titlebar separator style to none, from the first report on. If the
   activation is a problem in use, it goes upstream (gpui-kit / Wry).
 - The web view's own memory and CPU are measured on a Mac. apps/desktop/README.md says how, and
@@ -186,5 +186,5 @@ It reuses this decision's crates and differs from a report on purpose:
 - **Kept on the stream.** The navigation handler allows only the stream's own origin (and
   `about:` frames); new windows and downloads are refused, drops are kept from WebKit, the data
   store is private, and devtools are on in debug builds only.
-- **No camera or microphone.** The rule above still holds: Emberhut declares neither, so macOS
+- **No camera or microphone.** The rule above still holds: OpenSecond declares neither, so macOS
   gives the page neither, whatever lb-wry's UI delegate grants.

@@ -1,4 +1,4 @@
-import type { EmberhutState, TaskStatus } from "@/api";
+import type { OpenSecondState, TaskStatus } from "@/api";
 import { agentWork } from "@/features/liveWork/agentWork";
 
 // A room's live agent work, for the island floating at its top: what runs now, what waits on you, and what has just
@@ -40,7 +40,7 @@ export { FINISHED_MS } from "@/features/liveWork/agentWork";
  * The live agent work of `room` (its tasks' threads, the tasks of its project, sessions working there): running first,
  * then waiting on you, then just finished, newest first in each. Empty: the island hides.
  */
-export function roomThreads(state: EmberhutState | undefined, room: number, now: Date = new Date()): RoomThread[] {
+export function roomThreads(state: OpenSecondState | undefined, room: number, now: Date = new Date()): RoomThread[] {
   if (!state) return [];
   const issues = new Map((state.issues ?? []).map((t) => [t.id, t]));
   return agentWork(state, now)

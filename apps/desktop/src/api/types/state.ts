@@ -32,7 +32,7 @@ import type {
   WorkRow,
 } from "./workspace.ts";
 
-export interface EmberhutState {
+export interface OpenSecondState {
   on: boolean;
   busy: boolean;
   live?: Live | null;

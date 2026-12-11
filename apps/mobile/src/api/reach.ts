@@ -5,7 +5,7 @@ import { buildUrl, readJson, timeoutSignal, type Fetch } from "./fetch";
 /**
  * What a pairing link's route showed before its code is sent there:
  * - proved: the machine answered the probe, signed with the link's machine key, from where the route says it is;
- * - answered: an Emberhut server older than the probe answered its sign-in status in Emberhut's exact shape (the pairing answer's
+ * - answered: an OpenSecond server older than the probe answered its sign-in status in OpenSecond's exact shape (the pairing answer's
  *   key is then the only proof, checked before anything is kept);
  * - none: no answer, or one from something else, or from another machine. The code is never sent there.
  */
@@ -21,7 +21,7 @@ export const reachTimeoutMs = 2_500;
  * Probes a route (`GET /api/connect/probe`, docs/api.md) with a fresh nonce, as the kind its URL gives (linkRouteKind).
  * Only a server that answers the probe with 404 or 405 (one that predates it) is asked `GET /api/auth/status` instead,
  * and counted only for a 200 of exactly that answer's shape: a 401, a captive portal's page or any other answer is not
- * Emberhut. Once servers serve the probe, a route that doesn't pass it is never used.
+ * OpenSecond. Once servers serve the probe, a route that doesn't pass it is never used.
  */
 export function createReach(fetch: Fetch, random: (size: number) => Uint8Array, timeoutMs = reachTimeoutMs): Reach {
   return async (url, machineId) => {
@@ -48,7 +48,7 @@ export function createReach(fetch: Fetch, random: (size: number) => Uint8Array, 
   };
 }
 
-/** `GET /api/auth/status` answered 200 with Emberhut's `AuthStatus`, field for field. */
+/** `GET /api/auth/status` answered 200 with OpenSecond's `AuthStatus`, field for field. */
 async function answersStatus(fetch: Fetch, url: string, signal: AbortSignal): Promise<boolean> {
   const response = await fetch(buildUrl(url, "/api/auth/status"), { method: "GET", signal });
   if (response.status !== 200) return false;
@@ -65,7 +65,7 @@ async function answersStatus(fetch: Fetch, url: string, signal: AbortSignal): Pr
 
 /**
  * The route to pair over: every one is asked at once, and the first in the link's order (the machine's) that proved the
- * machine wins, then the first that answered as an older Emberhut. Null when none did.
+ * machine wins, then the first that answered as an older OpenSecond. Null when none did.
  */
 export async function firstReachable(routes: readonly string[], machineId: string, reach: Reach): Promise<string | null> {
   const answers = await Promise.all(routes.map((route) => reach(route, machineId)));

@@ -1,0 +1,857 @@
+//! Microkernel plugin host (`PluginRegistry`, `HookBus`, `ToolRegistry`, `KernelEventBus`).
+//!
+//! Coordinates plugin validation, capability enforcement, storage migrations, lifecycle
+//! initialization, HTTP sub-router mounting under `/api/plugins/<id>/*`, health reporting, and
+//! graceful `SIGTERM` drain.
+
+pub mod asks;
+pub mod event_bus;
+pub mod external;
+pub mod health;
+pub mod hook_bus;
+pub mod readers;
+pub mod tool_registry;
+
+use std::collections::HashSet;
+use std::sync::{Arc, OnceLock, RwLock};
+use std::time::Duration;
+
+use jiff::tz::TimeZone;
+use opensecond_api::plugins::{
+    PluginDescriptor, PluginHealthInfo, PluginHealthStatus as ApiHealthStatus, PluginMigrationInfo,
+    PluginSlotKind as ApiSlotKind, PluginSource, PluginUiSlot,
+};
+use opensecond_api::time::Timestamp as ApiTimestamp;
+use opensecond_core::Clock;
+use opensecond_db::{Database, PluginMigrationInput, SettingKey};
+use opensecond_plugin_sdk::{
+    AskResolver, CalendarReader, Capability, DarkStatusReader, HealthReader, HookRegistrar,
+    MemoryReader, OpenSecondPlugin, PluginContext, PluginError, PluginHealth, PluginHealthStatus,
+    PluginManifest, PluginRouter, PluginSlotKind, PluginStoreHandle, PluginToolRegistrar,
+    is_valid_plugin_id, table_prefix,
+};
+use utoipa_axum::router::OpenApiRouter;
+
+use crate::services::live::LiveHub;
+
+pub use asks::KernelAskResolver;
+pub use event_bus::{KernelEvent, KernelEventBus};
+pub use external::ExternalPluginManager;
+pub use external::adapter::ExternalPluginAdapter;
+pub use external::ssrf::ExternalPluginError;
+pub use health::PluginHealthTracker;
+pub use hook_bus::{
+    BEFORE_TURN_PER_PLUGIN_TIMEOUT, BEFORE_TURN_TOTAL_TIMEOUT, HookBus, HookBusConfig,
+    WAKE_GATE_TIMEOUT, combine_wake_gates, format_context_frames, pack_context_frames,
+};
+pub use readers::{
+    DbPluginStorage, KernelCalendarReader, KernelDarkStatusReader, KernelHealthReader,
+    KernelMemoryReader, KernelRoomReader, KernelTaskReader, KernelTurnReader,
+};
+pub use tool_registry::ToolRegistry;
+
+/// Built-in microkernel plugins registered at server startup (`ADR 0042`), Focus reading
+/// turns through Perceive alone.
+#[must_use]
+pub fn builtin_plugins() -> Vec<Arc<dyn OpenSecondPlugin>> {
+    builtin_plugins_with(None)
+}
+
+/// Built-in microkernel plugins, Focus reading turns through Perceive's per-turn lift and
+/// `structured` (a model endpoint answering strict JSON readings) when given.
+#[must_use]
+pub fn builtin_plugins_with(
+    structured: Option<Arc<dyn opensecond_plugin_focus::semantic::StructuredTurnExtractor>>,
+) -> Vec<Arc<dyn OpenSecondPlugin>> {
+    let perceive = opensecond_plugin_perceive::PerceivePlugin::new();
+    let extraction =
+        crate::services::focus_extraction::focus_extraction(perceive.focus_feed(), structured);
+    builtin_plugins_around(extraction, perceive)
+}
+
+/// Built-in microkernel plugins, Focus reading turns under the owner's built-in AI setting `ai`
+/// (Ember Lite by default), with Perceive's lift as its on-device tier.
+#[must_use]
+pub fn builtin_plugins_reading(
+    ai: &crate::services::builtin_ai::BuiltinAi,
+) -> Vec<Arc<dyn OpenSecondPlugin>> {
+    let perceive = opensecond_plugin_perceive::PerceivePlugin::new();
+    ai.use_local(perceive.focus_feed());
+    let extraction =
+        crate::services::focus_extraction::switched_focus_extraction(perceive.focus_feed(), ai);
+    builtin_plugins_around(extraction, perceive)
+}
+
+fn builtin_plugins_around(
+    extraction: opensecond_plugin_focus::semantic::FocusExtraction,
+    perceive: opensecond_plugin_perceive::PerceivePlugin,
+) -> Vec<Arc<dyn OpenSecondPlugin>> {
+    vec![
+        Arc::new(opensecond_plugin_focus::FocusPlugin::with_extraction(
+            extraction,
+        )),
+        Arc::new(opensecond_plugin_briefings::BriefingsPlugin::new()),
+        Arc::new(opensecond_plugin_memory::MemoryPlugin::new()),
+        Arc::new(opensecond_plugin_health::HealthPlugin::new()),
+        Arc::new(opensecond_plugin_dark::DarkPlugin::new()),
+        Arc::new(opensecond_plugin_beliefs::BeliefsPlugin::with_grounding(
+            Arc::new(perceive.ground_feed()),
+        )),
+        Arc::new(perceive),
+        Arc::new(opensecond_plugin_jisr::JisrPlugin::new()),
+        Arc::new(opensecond_plugin_wake::WakePlugin::new()),
+        Arc::new(opensecond_plugin_compact::CompactPlugin::new()),
+    ]
+}
+
+/// Per-plugin timeout for `OpenSecondPlugin::health()` probes.
+const HEALTH_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Per-plugin timeout during `SIGTERM` shutdown.
+const SHUTDOWN_TIMEOUT_PER_PLUGIN: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Debug)]
+struct RegisteredPlugin {
+    plugin: Arc<dyn OpenSecondPlugin>,
+    source: PluginSource,
+    enabled: bool,
+    route_prefix: Option<String>,
+}
+
+type MountedRoutes = Vec<(String, OpenApiRouter<()>)>;
+
+/// Central microkernel host managing built-in and adapted plugins.
+#[derive(Clone)]
+pub struct PluginRegistry {
+    db: Database,
+    clock: Arc<dyn Clock>,
+    time_zone: Arc<OnceLock<TimeZone>>,
+    calendar_reader: Arc<OnceLock<Arc<dyn CalendarReader>>>,
+    memory_reader: Arc<OnceLock<Arc<dyn MemoryReader>>>,
+    health_reader: Arc<OnceLock<Arc<dyn HealthReader>>>,
+    dark_status_reader: Arc<OnceLock<Arc<dyn DarkStatusReader>>>,
+    ask_resolver: Arc<OnceLock<Arc<dyn AskResolver>>>,
+    plugins: Arc<Vec<Arc<dyn OpenSecondPlugin>>>,
+    registered: Arc<RwLock<Vec<RegisteredPlugin>>>,
+    mounted_routes: Arc<RwLock<MountedRoutes>>,
+    booted: Arc<std::sync::atomic::AtomicBool>,
+    health: PluginHealthTracker,
+    hooks: HookBus,
+    tools: ToolRegistry,
+    events: KernelEventBus,
+    external: ExternalPluginManager,
+}
+
+impl std::fmt::Debug for PluginRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PluginRegistry")
+            .field("plugin_count", &self.plugins.len())
+            .field(
+                "booted",
+                &self.booted.load(std::sync::atomic::Ordering::Relaxed),
+            )
+            .field("tools", &self.tools)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PluginRegistry {
+    /// Creates a new registry over `db`, `live`, `clock`, and `plugins` using default hook
+    /// timing and circuit-breaker settings.
+    #[must_use]
+    pub fn new(
+        db: Database,
+        live: LiveHub,
+        clock: Arc<dyn Clock>,
+        plugins: Vec<Arc<dyn OpenSecondPlugin>>,
+    ) -> Self {
+        Self::with_hook_config(db, live, clock, plugins, HookBusConfig::default())
+    }
+
+    /// Creates a registry with explicit [`HookBusConfig`] overrides (primarily for testing).
+    #[must_use]
+    pub fn with_hook_config(
+        db: Database,
+        live: LiveHub,
+        clock: Arc<dyn Clock>,
+        plugins: Vec<Arc<dyn OpenSecondPlugin>>,
+        hook_config: HookBusConfig,
+    ) -> Self {
+        let per_plugin_timeout = hook_config.per_plugin_timeout;
+        let builtin_ids: HashSet<String> = plugins
+            .iter()
+            .map(|plugin| plugin.manifest().id.to_string())
+            .collect();
+        let events = KernelEventBus::new(live, Arc::clone(&clock));
+        let health = PluginHealthTracker::new(
+            hook_config.circuit_threshold,
+            hook_config.circuit_cooldown,
+            Arc::clone(&clock),
+            events.clone(),
+        );
+        let hooks = HookBus::new(hook_config, health.clone(), events.clone());
+        let tools = ToolRegistry::new();
+        let external = ExternalPluginManager::new(
+            db.clone(),
+            Arc::clone(&clock),
+            builtin_ids,
+            per_plugin_timeout,
+        );
+        Self {
+            db,
+            clock,
+            time_zone: Arc::new(OnceLock::new()),
+            calendar_reader: Arc::new(OnceLock::new()),
+            memory_reader: Arc::new(OnceLock::new()),
+            health_reader: Arc::new(OnceLock::new()),
+            dark_status_reader: Arc::new(OnceLock::new()),
+            ask_resolver: Arc::new(OnceLock::new()),
+            plugins: Arc::new(plugins),
+            registered: Arc::default(),
+            mounted_routes: Arc::default(),
+            booted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            health,
+            hooks,
+            tools,
+            events,
+            external,
+        }
+    }
+
+    /// Configures the server local time zone injected into [`PluginContext`].
+    pub fn use_time_zone(&self, zone: TimeZone) {
+        drop(self.time_zone.set(zone));
+    }
+
+    /// Binds a read-only [`CalendarReader`] for plugins declaring [`Capability::ReadCalendar`].
+    pub fn use_calendar_reader(&self, reader: Arc<dyn CalendarReader>) {
+        drop(self.calendar_reader.set(reader));
+    }
+
+    /// Binds a read-only [`MemoryReader`] for plugins declaring [`Capability::ReadMemory`].
+    pub fn use_memory_reader(&self, reader: Arc<dyn MemoryReader>) {
+        drop(self.memory_reader.set(reader));
+    }
+
+    /// Binds a read-only [`HealthReader`] for plugins declaring [`Capability::ReadHealth`].
+    pub fn use_health_reader(&self, reader: Arc<dyn HealthReader>) {
+        drop(self.health_reader.set(reader));
+    }
+
+    /// Binds a non-sensitive [`DarkStatusReader`] for plugins declaring
+    /// [`Capability::ReadDarkStatus`].
+    pub fn use_dark_status_reader(&self, reader: Arc<dyn DarkStatusReader>) {
+        drop(self.dark_status_reader.set(reader));
+    }
+
+    /// Binds the [`AskResolver`] for plugins declaring [`Capability::ResolveAsks`].
+    pub fn use_ask_resolver(&self, resolver: Arc<dyn AskResolver>) {
+        drop(self.ask_resolver.set(resolver));
+    }
+
+    /// Returns a typed reference to a registered built-in plugin by `id`, if present.
+    #[must_use]
+    pub fn plugin_as<T: OpenSecondPlugin + 'static>(&self, id: &str) -> Option<&T> {
+        self.plugins
+            .iter()
+            .find(|plugin| plugin.manifest().id == id)
+            .and_then(|plugin| plugin.as_any()?.downcast_ref::<T>())
+    }
+
+    /// Validates manifests, runs `PluginMigration`s in order, initializes enabled plugins with
+    /// capability-gated contexts, registers hooks/tools, and collects scoped HTTP sub-routers.
+    ///
+    /// Idempotent when called multiple times after a successful boot.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError`] when validation, migration, initialization, or registration fails.
+    pub async fn boot(&self) -> Result<(), PluginError> {
+        if self.booted.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(());
+        }
+
+        let mut seen_ids = HashSet::new();
+        let mut seen_prefixes = HashSet::new();
+        for plugin in self.plugins.iter() {
+            let manifest = plugin.manifest();
+            if !is_valid_plugin_id(&manifest.id) {
+                return Err(PluginError::InvalidId(manifest.id.to_string()));
+            }
+            if !seen_ids.insert(manifest.id.to_string()) {
+                return Err(PluginError::DuplicatePlugin(manifest.id.to_string()));
+            }
+            let prefix = table_prefix(&manifest.id);
+            if !seen_prefixes.insert(prefix) {
+                return Err(PluginError::DuplicatePlugin(manifest.id.to_string()));
+            }
+        }
+
+        let mut booted_entries = Vec::with_capacity(self.plugins.len());
+        let mut mounted_routes = Vec::new();
+
+        for plugin in self.plugins.iter() {
+            let manifest = plugin.manifest().clone();
+            let enabled = self.is_enabled(&manifest).await?;
+            if !enabled {
+                self.health.mark_disabled(&manifest.id);
+                booted_entries.push(RegisteredPlugin {
+                    plugin: Arc::clone(plugin),
+                    source: PluginSource::Builtin,
+                    enabled: false,
+                    route_prefix: None,
+                });
+                continue;
+            }
+
+            let id = manifest.id.to_string();
+            let entry = match self.boot_one(plugin, manifest, &mut mounted_routes).await {
+                Ok(entry) => entry,
+                Err(err) => {
+                    self.health.mark_boot_failed(&id, err.to_string());
+                    return Err(err);
+                }
+            };
+            booted_entries.push(entry);
+        }
+
+        self.boot_external_plugins(&seen_ids, &mut booted_entries)
+            .await?;
+
+        *self
+            .registered
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = booted_entries;
+        *self
+            .mounted_routes
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = mounted_routes;
+        self.booted
+            .store(true, std::sync::atomic::Ordering::Release);
+        Ok(())
+    }
+
+    async fn is_enabled(&self, manifest: &PluginManifest) -> Result<bool, PluginError> {
+        let key: SettingKey<bool> = SettingKey::named(format!("plugin:{}:enabled", manifest.id));
+        self.db
+            .settings()
+            .get_or(&key, manifest.default_enabled)
+            .await
+            .map_err(|err| PluginError::Storage(err.to_string()))
+    }
+
+    async fn boot_one(
+        &self,
+        plugin: &Arc<dyn OpenSecondPlugin>,
+        manifest: PluginManifest,
+        mounted_routes: &mut Vec<(String, OpenApiRouter<()>)>,
+    ) -> Result<RegisteredPlugin, PluginError> {
+        let id = manifest.id.to_string();
+        let migrations = plugin.migrations();
+        if (!migrations.is_empty() || !manifest.migrations.is_empty())
+            && !manifest.has_capability(Capability::PluginStorage)
+        {
+            return Err(PluginError::CapabilityDenied {
+                plugin_id: id,
+                capability: Capability::PluginStorage,
+            });
+        }
+
+        let store = self
+            .db
+            .plugin_store(&id)
+            .map_err(|err| PluginError::Storage(err.to_string()))?;
+        if !migrations.is_empty() {
+            let db_migrations: Vec<PluginMigrationInput> = migrations
+                .into_iter()
+                .map(|m| PluginMigrationInput {
+                    version: m.version,
+                    name: m.name,
+                    sql: m.sql,
+                })
+                .collect();
+            store
+                .apply_migrations(&db_migrations, self.clock.now())
+                .await
+                .map_err(|err| PluginError::Migration(err.to_string()))?;
+        }
+
+        let ctx = self.build_context(&manifest, store);
+        plugin.init(&ctx).await?;
+
+        let mut hook_registrar = HookRegistrar::new(&manifest);
+        plugin.register_hooks(&mut hook_registrar)?;
+        self.hooks
+            .register_from(id.as_str(), hook_registrar.into_registrations());
+
+        let mut tool_registrar = PluginToolRegistrar::new(&manifest);
+        plugin.register_tools(&mut tool_registrar)?;
+        self.tools
+            .register_plugin_tools(tool_registrar.into_tools())?;
+
+        let router = plugin.register_routes(PluginRouter::new());
+        let route_prefix = if router.is_empty() {
+            None
+        } else {
+            if !manifest.has_capability(Capability::RegisterRoutes) {
+                return Err(PluginError::CapabilityDenied {
+                    plugin_id: id,
+                    capability: Capability::RegisterRoutes,
+                });
+            }
+            mounted_routes.push((id.clone(), router.into_inner()));
+            Some(format!("/api/plugins/{id}"))
+        };
+
+        Ok(RegisteredPlugin {
+            plugin: Arc::clone(plugin),
+            source: PluginSource::Builtin,
+            enabled: true,
+            route_prefix,
+        })
+    }
+
+    async fn boot_external_plugins(
+        &self,
+        builtin_ids: &HashSet<String>,
+        booted_entries: &mut Vec<RegisteredPlugin>,
+    ) -> Result<(), PluginError> {
+        let rows = self
+            .db
+            .external_plugins()
+            .list()
+            .await
+            .map_err(|err| PluginError::Storage(err.to_string()))?;
+        for row in rows {
+            if builtin_ids.contains(&row.id) {
+                tracing::warn!(
+                    plugin = %row.id,
+                    "ignoring persisted external plugin colliding with built-in plugin id"
+                );
+                continue;
+            }
+            let adapter = match self.external.adapter_from_stored(&row) {
+                Ok(adapter) => Arc::new(adapter),
+                Err(err) => {
+                    tracing::warn!(plugin = %row.id, %err, "failed to load external plugin from DB");
+                    self.health.mark_boot_failed(&row.id, err.to_string());
+                    continue;
+                }
+            };
+            let activate = row.capabilities_approved && row.enabled;
+            if !activate {
+                self.health.mark_disabled(&row.id);
+                booted_entries.push(RegisteredPlugin {
+                    plugin: adapter,
+                    source: PluginSource::External,
+                    enabled: false,
+                    route_prefix: None,
+                });
+                continue;
+            }
+            match self.activate_external_entry(Arc::clone(&adapter)).await {
+                Ok(entry) => booted_entries.push(entry),
+                Err(err) => {
+                    tracing::warn!(plugin = %row.id, %err, "external plugin activation failed");
+                    self.health.mark_boot_failed(&row.id, err.to_string());
+                    booted_entries.push(RegisteredPlugin {
+                        plugin: adapter,
+                        source: PluginSource::External,
+                        enabled: false,
+                        route_prefix: None,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn activate_external_entry(
+        &self,
+        adapter: Arc<ExternalPluginAdapter>,
+    ) -> Result<RegisteredPlugin, PluginError> {
+        let manifest = adapter.manifest().clone();
+        let id = manifest.id.to_string();
+        let plugin: Arc<dyn OpenSecondPlugin> = adapter;
+        let store = self
+            .db
+            .plugin_store(&id)
+            .map_err(|err| PluginError::Storage(err.to_string()))?;
+        let ctx = self.build_context(&manifest, store);
+        plugin.init(&ctx).await?;
+
+        let mut hook_registrar = HookRegistrar::new(&manifest);
+        plugin.register_hooks(&mut hook_registrar)?;
+        self.hooks
+            .register_from(id.as_str(), hook_registrar.into_registrations());
+
+        let mut tool_registrar = PluginToolRegistrar::new(&manifest);
+        if let Err(err) = plugin.register_tools(&mut tool_registrar).and_then(|()| {
+            self.tools
+                .register_plugin_tools(tool_registrar.into_tools())
+        }) {
+            self.hooks.unregister_plugin(&id);
+            return Err(err);
+        }
+
+        self.health.mark_enabled(&id);
+        let route_prefix = manifest
+            .has_capability(Capability::RegisterRoutes)
+            .then(|| format!("/api/plugins/external/{id}/proxy"));
+        Ok(RegisteredPlugin {
+            plugin,
+            source: PluginSource::External,
+            enabled: true,
+            route_prefix,
+        })
+    }
+
+    /// Installs, updates, activates, or deactivates a runtime external plugin adapter inside the
+    /// live microkernel host.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError`] if initializing hooks or registering MCP tools fails.
+    pub(crate) async fn upsert_external_adapter(
+        &self,
+        adapter: Arc<ExternalPluginAdapter>,
+        activate: bool,
+    ) -> Result<(), PluginError> {
+        let id = adapter.manifest().id.to_string();
+        self.hooks.unregister_plugin(&id);
+        self.tools.unregister_plugin(&id);
+
+        if activate {
+            match self.activate_external_entry(Arc::clone(&adapter)).await {
+                Ok(entry) => {
+                    self.replace_external_entry(entry);
+                    Ok(())
+                }
+                Err(err) => {
+                    self.health.mark_boot_failed(&id, err.to_string());
+                    self.replace_external_entry(RegisteredPlugin {
+                        plugin: adapter,
+                        source: PluginSource::External,
+                        enabled: false,
+                        route_prefix: None,
+                    });
+                    Err(err)
+                }
+            }
+        } else {
+            self.health.mark_disabled(&id);
+            self.replace_external_entry(RegisteredPlugin {
+                plugin: adapter,
+                source: PluginSource::External,
+                enabled: false,
+                route_prefix: None,
+            });
+            Ok(())
+        }
+    }
+
+    /// Unmounts hooks, MCP tools, health state, and discovery metadata for an uninstalled external
+    /// plugin, invoking best-effort shutdown if currently active.
+    pub(crate) async fn remove_external_adapter(&self, id: &str) {
+        let existing = {
+            let mut guard = self
+                .registered
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let pos = guard.iter().position(|entry| {
+                entry.source == PluginSource::External && entry.plugin.manifest().id == id
+            });
+            pos.map(|idx| guard.remove(idx))
+        };
+        self.hooks.unregister_plugin(id);
+        self.tools.unregister_plugin(id);
+        self.health.remove(id);
+        if let Some(entry) = existing
+            && entry.enabled
+        {
+            let plugin = Arc::clone(&entry.plugin);
+            let task = tokio::spawn(async move { plugin.shutdown().await });
+            drop(tokio::time::timeout(SHUTDOWN_TIMEOUT_PER_PLUGIN, task).await);
+        }
+    }
+
+    fn replace_external_entry(&self, entry: RegisteredPlugin) {
+        let target_id = entry.plugin.manifest().id.to_string();
+        let mut guard = self
+            .registered
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(slot) = guard.iter_mut().find(|existing| {
+            existing.source == PluginSource::External && existing.plugin.manifest().id == target_id
+        }) {
+            *slot = entry;
+        } else {
+            guard.push(entry);
+        }
+    }
+
+    fn build_context(
+        &self,
+        manifest: &PluginManifest,
+        store: opensecond_db::PluginStore,
+    ) -> PluginContext {
+        let zone = self
+            .time_zone
+            .get()
+            .cloned()
+            .unwrap_or_else(TimeZone::system);
+        let mut builder = PluginContext::builder(manifest.clone())
+            .with_clock(Arc::clone(&self.clock))
+            .with_time_zone(zone);
+        if manifest.has_capability(Capability::ReadTasks) {
+            builder = builder.with_task_reader(Arc::new(KernelTaskReader::new(self.db.tasks())));
+        }
+        if manifest.has_capability(Capability::ReadRooms) {
+            builder = builder.with_room_reader(Arc::new(KernelRoomReader::new(self.db.rooms())));
+        }
+        if manifest.has_capability(Capability::ReadTurns) {
+            builder = builder.with_turn_reader(Arc::new(KernelTurnReader::new(self.db.messages())));
+        }
+        if manifest.has_capability(Capability::ReadCalendar) {
+            let reader = self
+                .calendar_reader
+                .get()
+                .cloned()
+                .unwrap_or_else(|| Arc::new(readers::EmptyCalendarReader));
+            builder = builder.with_calendar_reader(reader);
+        }
+        if manifest.has_capability(Capability::ReadMemory) {
+            let reader = self
+                .memory_reader
+                .get()
+                .cloned()
+                .unwrap_or_else(|| Arc::new(readers::EmptyMemoryReader));
+            builder = builder.with_memory_reader(reader);
+        }
+        if manifest.has_capability(Capability::ReadHealth) {
+            let reader = self
+                .health_reader
+                .get()
+                .cloned()
+                .unwrap_or_else(|| Arc::new(readers::EmptyHealthReader));
+            builder = builder.with_health_reader(reader);
+        }
+        if manifest.has_capability(Capability::ReadDarkStatus) {
+            let reader = self
+                .dark_status_reader
+                .get()
+                .cloned()
+                .unwrap_or_else(|| Arc::new(readers::EmptyDarkStatusReader));
+            builder = builder.with_dark_status_reader(reader);
+        }
+        if manifest.has_capability(Capability::ResolveAsks)
+            && let Some(resolver) = self.ask_resolver.get()
+        {
+            builder = builder.with_ask_resolver(Arc::clone(resolver));
+        }
+        if manifest.has_capability(Capability::PluginStorage) {
+            builder = builder.with_plugin_store(PluginStoreHandle::new(Arc::new(
+                DbPluginStorage::new(store),
+            )));
+        }
+        if manifest.has_capability(Capability::EmitEvents) {
+            let publisher = self.events.publisher_for(&manifest.id);
+            builder = builder.with_event_publisher(publisher);
+        }
+        builder.build()
+    }
+
+    /// Mounted HTTP sub-routers keyed by plugin id for composition under `/api/plugins/<id>`.
+    #[must_use]
+    pub fn mounted_routes(&self) -> Vec<(String, OpenApiRouter<()>)> {
+        self.mounted_routes
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Returns `true` when at least one plugin mounted HTTP routes.
+    #[must_use]
+    pub fn has_routes(&self) -> bool {
+        !self
+            .mounted_routes
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+    }
+
+    /// Lifecycle hook bus shared with `TalkService`, `TaskService`, and signal producers.
+    #[must_use]
+    pub fn hooks(&self) -> &HookBus {
+        &self.hooks
+    }
+
+    /// Dynamic MCP tool registry backing `/mcp/*`.
+    #[must_use]
+    pub fn tools(&self) -> &ToolRegistry {
+        &self.tools
+    }
+
+    /// Typed kernel event bus bridged to `LiveHub`.
+    #[must_use]
+    pub fn events(&self) -> &KernelEventBus {
+        &self.events
+    }
+
+    /// Direct reference to the kernel health tracker.
+    #[must_use]
+    pub fn health_tracker(&self) -> &PluginHealthTracker {
+        &self.health
+    }
+
+    /// Out-of-process external plugin host manager.
+    #[must_use]
+    pub fn external(&self) -> &ExternalPluginManager {
+        &self.external
+    }
+
+    /// Lists all registered plugins, their manifests, mounted route prefixes, UI slot
+    /// descriptors, and live merged `PluginHealth` for `GET /api/plugins`.
+    pub async fn list(&self) -> Vec<PluginDescriptor> {
+        let entries: Vec<RegisteredPlugin> = {
+            let guard = self
+                .registered
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if guard.is_empty() && !self.plugins.is_empty() {
+                self.plugins
+                    .iter()
+                    .map(|plugin| RegisteredPlugin {
+                        plugin: Arc::clone(plugin),
+                        source: PluginSource::Builtin,
+                        enabled: plugin.manifest().default_enabled,
+                        route_prefix: None,
+                    })
+                    .collect()
+            } else {
+                guard.clone()
+            }
+        };
+
+        let mut descriptors = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let manifest = entry.plugin.manifest();
+            let reported = if entry.enabled {
+                probe_health(Arc::clone(&entry.plugin)).await
+            } else {
+                PluginHealth::disabled()
+            };
+            let merged = self.health.merge_health(&manifest.id, reported);
+            descriptors.push(PluginDescriptor {
+                id: manifest.id.to_string(),
+                name: manifest.name.to_string(),
+                version: manifest.version.to_string(),
+                description: manifest.description.to_string(),
+                source: entry.source,
+                enabled: entry.enabled,
+                default_enabled: manifest.default_enabled,
+                capabilities: manifest
+                    .capabilities
+                    .iter()
+                    .map(|c| c.as_str().to_owned())
+                    .collect(),
+                hooks: manifest
+                    .hooks
+                    .iter()
+                    .map(|h| h.as_str().to_owned())
+                    .collect(),
+                migrations: manifest
+                    .migrations
+                    .iter()
+                    .map(|m| PluginMigrationInfo {
+                        version: m.version,
+                        name: m.name.to_string(),
+                    })
+                    .collect(),
+                ui_slots: manifest
+                    .ui_slots
+                    .iter()
+                    .map(|s| PluginUiSlot {
+                        slot: map_slot_kind(s.slot),
+                        slot_id: s.slot_id.to_string(),
+                        title: s.title.to_string(),
+                        description: s.description.as_deref().map(str::to_owned),
+                        route: s.route.as_deref().map(str::to_owned),
+                        priority: s.priority,
+                    })
+                    .collect(),
+                route_prefix: entry.route_prefix,
+                settings_schema: manifest.settings_schema.as_deref().map(str::to_owned),
+                health: map_health(merged),
+            });
+        }
+        descriptors
+    }
+
+    /// Drains async hook tasks and invokes `OpenSecondPlugin::shutdown` in reverse registration
+    /// order during `SIGTERM` shutdown.
+    pub async fn shutdown(&self, grace: Duration) {
+        self.hooks.drain(grace).await;
+        let entries: Vec<RegisteredPlugin> = self
+            .registered
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        for entry in entries.into_iter().rev() {
+            if !entry.enabled {
+                continue;
+            }
+            let id = entry.plugin.manifest().id.to_string();
+            let plugin = Arc::clone(&entry.plugin);
+            let task = tokio::spawn(async move { plugin.shutdown().await });
+            match tokio::time::timeout(SHUTDOWN_TIMEOUT_PER_PLUGIN, task).await {
+                Ok(Ok(Ok(()))) => {}
+                Ok(Ok(Err(err))) => {
+                    tracing::warn!(plugin = %id, %err, "plugin shutdown returned error");
+                }
+                Ok(Err(join_err)) => {
+                    tracing::error!(plugin = %id, error = %join_err, "plugin shutdown panicked");
+                }
+                Err(_) => {
+                    tracing::warn!(plugin = %id, "plugin shutdown timed out");
+                }
+            }
+        }
+    }
+}
+
+async fn probe_health(plugin: Arc<dyn OpenSecondPlugin>) -> PluginHealth {
+    let task = tokio::spawn(async move { plugin.health().await });
+    match tokio::time::timeout(HEALTH_CHECK_TIMEOUT, task).await {
+        Ok(Ok(health)) => health,
+        Ok(Err(join_err)) => PluginHealth::degraded(format!("health probe panicked: {join_err}")),
+        Err(_) => PluginHealth::degraded("health probe timed out"),
+    }
+}
+
+fn map_slot_kind(slot: PluginSlotKind) -> ApiSlotKind {
+    match slot {
+        PluginSlotKind::ChatRightRail => ApiSlotKind::ChatRightRail,
+        PluginSlotKind::SidebarSection => ApiSlotKind::SidebarSection,
+        PluginSlotKind::TaskBadge => ApiSlotKind::TaskBadge,
+        PluginSlotKind::CommandPalette => ApiSlotKind::CommandPalette,
+        PluginSlotKind::SettingsPanel => ApiSlotKind::SettingsPanel,
+    }
+}
+
+fn map_health(health: PluginHealth) -> PluginHealthInfo {
+    PluginHealthInfo {
+        status: match health.status {
+            PluginHealthStatus::Healthy => ApiHealthStatus::Healthy,
+            PluginHealthStatus::Degraded => ApiHealthStatus::Degraded,
+            PluginHealthStatus::CircuitOpen => ApiHealthStatus::CircuitOpen,
+            PluginHealthStatus::Disabled => ApiHealthStatus::Disabled,
+            PluginHealthStatus::Failed => ApiHealthStatus::Failed,
+        },
+        message: health.message,
+        consecutive_failures: health.consecutive_failures,
+        total_failures: health.total_failures,
+        last_error: health.last_error,
+        checked_at: health.checked_at.map(ApiTimestamp::from),
+    }
+}

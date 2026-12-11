@@ -50,7 +50,7 @@ export interface MessageListProps {
   working: boolean;
   doing: string | null;
   doingSeq?: number;
-  /** The turn's trail of steps, while Emberhut works. */
+  /** The turn's trail of steps, while OpenSecond works. */
   steps?: readonly LiveStep[];
   /** Purposeful grouped work summaries folded from `steps`. */
   groups?: readonly LiveActivityGroup[];
@@ -94,14 +94,14 @@ export interface MessageListProps {
   keyboardOffset: number;
   /** What covers the list's ends: the header above, the message box and the tab bar below; it scrolls under them. */
   insets: { top: number; bottom: number };
-  /** What the list shows before the room's chat is here (Emberhut not reached yet, or why not); "Opening the chat" if unset. */
+  /** What the list shows before the room's chat is here (OpenSecond not reached yet, or why not); "Opening the chat" if unset. */
   waiting?: ReactNode;
 }
 
 /**
  * The conversation, newest at the bottom like Messages. It opens at the newest message, and a send goes back to it.
  * Pinned to the newest unless you scrolled up to read; then nothing moves the page, and a button (a pill saying so when
- * Emberhut said something since) takes you back down.
+ * OpenSecond said something since) takes you back down.
  */
 export function MessageList(props: MessageListProps) {
   const {
@@ -281,7 +281,7 @@ export function MessageList(props: MessageListProps) {
     if (latest !== seenLatest.current && away) setUnseen(true);
     seenLatest.current = latest;
   }, [latest, away]);
-  // At the newest, what arrives (a reply, Emberhut's step while it works) keeps the newest in view; away, it doesn't move.
+  // At the newest, what arrives (a reply, OpenSecond's step while it works) keeps the newest in view; away, it doesn't move.
   const newest = items[0]?.key;
   const followed = useRef(newest);
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EmberhutApiClient } from "@/api/client.ts";
+import { OpenSecondApiClient } from "@/api/client.ts";
 import type { Machine, MachinePoint, MachinesPage } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { renderPhase4Route } from "@/features/phase4Routes.tsx";
@@ -90,7 +90,7 @@ describe("Devices, Activity, Scheduled & Connection Diagnostics views", () => {
     expect(screen.getByText(/Quiet hours & routines:/i)).toBeInTheDocument();
   });
 
-  it("routes emberhut://scheduled through renderPhase4Route into Activity Scheduled tab", async () => {
+  it("routes opensecond://scheduled through renderPhase4Route into Activity Scheduled tab", async () => {
     const node = renderPhase4Route(
       { kind: "scheduled" },
       {
@@ -299,7 +299,7 @@ describe("Devices, Activity, Scheduled & Connection Diagnostics views", () => {
       ],
     } satisfies MachinesPage);
 
-    const client = new EmberhutApiClient({
+    const client = new OpenSecondApiClient({
       baseUrl: "http://127.0.0.1:18990",
       fetchImpl: () =>
         Promise.resolve(

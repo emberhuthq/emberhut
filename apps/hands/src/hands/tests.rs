@@ -493,7 +493,7 @@ fn the_whole_screen_shows_the_bar_and_stop_ends_it_at_once() {
             .cloned()
             .flatten()
             .as_deref(),
-        Some("Emberhut is using your screen: fill the form")
+        Some("OpenSecond is using your screen: fill the form")
     );
     rig.desktop.run(50, "Notes", "com.apple.Notes");
     *rig.desktop.under_pointer.lock().unwrap() = Some(50);
@@ -637,7 +637,7 @@ fn recording_shows_the_bar_and_stop_on_it_ends_the_recording() {
             .cloned()
             .flatten()
             .as_deref(),
-        Some("Emberhut is recording: Weekly")
+        Some("OpenSecond is recording: Weekly")
     );
     rig.hands.owner_stopped();
     assert!(rig.audio.finished.load(Ordering::SeqCst));

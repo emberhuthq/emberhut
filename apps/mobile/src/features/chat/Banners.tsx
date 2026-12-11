@@ -46,14 +46,14 @@ export function PausedBanner({ onResume, resuming }: { onResume: () => void; res
     <Banner
       icon="pause-circle"
       color={colors.textSecondary}
-      title="Emberhut is paused"
+      title="OpenSecond is paused"
       detail="It wakes for nothing until you resume it. It still answers you here."
       action={<Button label="Resume" onPress={onResume} loading={resuming} />}
     />
   );
 }
 
-/** Emberhut handed you the browser: one tap opens it, where you do the step and hands it back. */
+/** OpenSecond handed you the browser: one tap opens it, where you do the step and hands it back. */
 export function HandoffBanner({ line, onOpen }: { line: string; onOpen: () => void }) {
   const { colors, radius, spacing } = useTheme();
   return (

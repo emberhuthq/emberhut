@@ -1,5 +1,5 @@
-# The Home Manager module: `programs.emberhut` (the `emberhut` command line) and
-# `services.emberhut-runner`, the runner as a systemd user service of your own, so its sessions
+# The Home Manager module: `programs.opensecond` (the `opensecond` command line) and
+# `services.opensecond-runner`, the runner as a systemd user service of your own, so its sessions
 # work in your folders with your tools and agent logins. docs/nixos.md shows it in use.
 { self }:
 {
@@ -20,53 +20,53 @@ let
     types
     ;
 
-  cli = config.programs.emberhut;
-  runner = config.services.emberhut-runner;
+  cli = config.programs.opensecond;
+  runner = config.services.opensecond-runner;
 
   flakePackages = self.packages.${pkgs.stdenv.hostPlatform.system} or { };
   packageOption =
     name:
     mkPackageOption flakePackages name {
-      pkgsText = "emberhut.packages.\${pkgs.stdenv.hostPlatform.system}";
+      pkgsText = "opensecond.packages.\${pkgs.stdenv.hostPlatform.system}";
     };
 
   environment = {
-    EMBERHUT_RUNNER_HOME = runner.dataDir;
-    EMBERHUT_RUNNER_PORT = toString runner.port;
+    OPENSECOND_RUNNER_HOME = runner.dataDir;
+    OPENSECOND_RUNNER_PORT = toString runner.port;
   }
-  // lib.optionalAttrs (runner.server != null) { EMBERHUT_SERVER = runner.server; }
-  // lib.optionalAttrs (runner.name != null) { EMBERHUT_RUNNER_NAME = runner.name; }
+  // lib.optionalAttrs (runner.server != null) { OPENSECOND_SERVER = runner.server; }
+  // lib.optionalAttrs (runner.name != null) { OPENSECOND_RUNNER_NAME = runner.name; }
   // runner.environment;
 in
 {
-  options.programs.emberhut = {
-    enable = mkEnableOption "the emberhut command line";
-    package = packageOption "emberhut";
+  options.programs.opensecond = {
+    enable = mkEnableOption "the OpenSecond command line";
+    package = packageOption "opensecond";
   };
 
-  options.services.emberhut-runner = {
-    enable = mkEnableOption "the Emberhut runner as a systemd user service";
+  options.services.opensecond-runner = {
+    enable = mkEnableOption "the OpenSecond runner as a systemd user service";
 
-    package = packageOption "emberhut-runner";
+    package = packageOption "opensecond-runner";
 
     dataDir = mkOption {
       type = types.str;
-      default = "${config.xdg.dataHome}/emberhut-runner";
-      defaultText = literalExpression ''"''${config.xdg.dataHome}/emberhut-runner"'';
-      description = "The runner's home (`EMBERHUT_RUNNER_HOME`), the same place it uses by default.";
+      default = "${config.xdg.dataHome}/opensecond-runner";
+      defaultText = literalExpression ''"''${config.xdg.dataHome}/opensecond-runner"'';
+      description = "The runner's home (`OPENSECOND_RUNNER_HOME`), the same place it uses by default.";
     };
 
     server = mkOption {
       type = types.nullOr types.str;
       default = null;
       example = "https://hut.example.com";
-      description = "The server's address (`EMBERHUT_SERVER`). Pairing records it too.";
+      description = "The server's address (`OPENSECOND_SERVER`). Pairing records it too.";
     };
 
     name = mkOption {
       type = types.nullOr types.str;
       default = null;
-      description = "The runner's name on the server (`EMBERHUT_RUNNER_NAME`); the machine's when null.";
+      description = "The runner's name on the server (`OPENSECOND_RUNNER_NAME`); the machine's when null.";
     };
 
     bind = mkOption {
@@ -78,7 +78,7 @@ in
     port = mkOption {
       type = types.port;
       default = 8806;
-      description = "The port the runner's API listens on (`EMBERHUT_RUNNER_PORT`).";
+      description = "The port the runner's API listens on (`OPENSECOND_RUNNER_PORT`).";
     };
 
     settings = mkOption {
@@ -96,14 +96,14 @@ in
     environment = mkOption {
       type = types.attrsOf types.str;
       default = { };
-      description = "More `EMBERHUT_RUNNER_*` variables for the runner.";
+      description = "More `OPENSECOND_RUNNER_*` variables for the runner.";
     };
 
     environmentFile = mkOption {
       type = types.nullOr types.str;
       default = null;
       description = ''
-        A file of `NAME=value` lines read when the service starts. With `EMBERHUT_PAIR_CODE` in
+        A file of `NAME=value` lines read when the service starts. With `OPENSECOND_PAIR_CODE` in
         it (and the server's address), an unpaired runner pairs before it starts.
       '';
     };
@@ -127,16 +127,16 @@ in
       assertions = [
         {
           assertion = pkgs.stdenv.hostPlatform.isLinux;
-          message = "services.emberhut-runner is a systemd user service; on macOS, run `emberhut-runner install`, which sets up a launchd agent.";
+          message = "services.opensecond-runner is a systemd user service; on macOS, run `opensecond-runner install`, which sets up a launchd agent.";
         }
       ];
 
       home.packages = [ runner.package ];
 
-      systemd.user.services.emberhut-runner = {
+      systemd.user.services.opensecond-runner = {
         Unit = {
-          Description = "Emberhut runner";
-          Documentation = [ "https://emberhut.com/docs/nixos/" ];
+          Description = "OpenSecond runner";
+          Documentation = [ "https://opensecond.ai/docs/nixos/" ];
           After = [ "network-online.target" ];
         };
         Service = {

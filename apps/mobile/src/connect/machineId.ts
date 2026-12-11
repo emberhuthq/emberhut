@@ -7,4 +7,4 @@ export {
   statement,
   type MachineCheck,
   type MachineKey,
-} from "@emberhut/connect";
+} from "@opensecond/connect";

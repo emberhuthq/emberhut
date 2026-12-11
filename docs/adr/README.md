@@ -29,7 +29,7 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | [0021](0021-browser-chrome-and-mac-tools.md) | The browser the assistant drives, the owner's Chrome profiles and the Mac tools | Proposed |
 | [0022](0022-side-apps.md) | The side apps: parties, the off-the-record room and family members' rooms | Proposed |
 | [0023](0023-browser-extension.md) | The browser extension: in the repository, in TypeScript, its own protocol, updated from the owner's server | Proposed |
-| [0024](0024-mac-helper.md) | Emberhut Hands: the Mac helper as its own app, in Rust over objc2 | Proposed |
+| [0024](0024-mac-helper.md) | OpenSecond Hands: the Mac helper as its own app, in Rust over objc2 | Proposed |
 | [0027](0027-agents-and-approvals.md) | Agents and approvals: configured assistants, one approval mechanism, and a fixed core | Proposed |
 | [0028](0028-agent-model-providers.md) | The agent's model provider: chosen from the apps, handed to the CLI in its environment | Proposed |
 | [0029](0029-openai-bridge.md) | The OpenAI bridge: Anthropic's Messages API on loopback, answered by a Chat Completions endpoint | Proposed |
@@ -42,9 +42,9 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | [0036](0036-restarts-keep-turns.md) | Restarts keep the person's turns: drain on shutdown, mark and replay | Proposed |
 | [0037](0037-workers-on-the-acp-agent.md) | Workers on the ACP agent: the same worker, the same steps, the same gate | Proposed |
 | [0038](0038-conversation-tree-and-hut-execution.md) | One conversation tree: rooms, task threads, a glass-box trace, and any hut's turns | Accepted |
-| [0039](0039-static-release-feeds.md) | Static release feeds on emberhut.com | Accepted |
+| [0039](0039-static-release-feeds.md) | Static release feeds on opensecond.ai | Accepted |
 | [0040](0040-electron-desktop-and-design-system.md) | Electron desktop and foundational Design System | Accepted |
 | [0041](0041-three-plane-infrastructure-ux.md) | Three-plane desktop infrastructure UX: Machines, Activity, Connections, and System Health | Accepted |
 | [0042](0042-microkernel-plugin-architecture.md) | Microkernel and built-in plugin architecture (with Focus as inaugural plugin) | Proposed |
-| [0043](0043-jisr-connector-bridge.md) | Jisr external connector bridge (`emberhut-plugin-jisr`) | Proposed |
+| [0043](0043-jisr-connector-bridge.md) | Jisr external connector bridge (`opensecond-plugin-jisr`) | Proposed |
 | [0044](0044-unified-session-execution.md) | One session primitive: a device, a workspace and a policy, and one list of the work going on | Proposed |

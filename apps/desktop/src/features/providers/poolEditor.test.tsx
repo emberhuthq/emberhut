@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { FailoverHistoryPage, FailoverHistoryQuery, PoolView, PoolWrite } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { previewFailoverHistory, previewPoolsPage, previewProvidersPage } from "@/state/previewProviders.ts";
@@ -63,7 +63,7 @@ function liveSrc(overrides: Record<string, unknown> = {}) {
 
 function renderWithToast(ui: React.ReactElement, client?: Record<string, unknown>) {
   const store = createWorkspaceStore({ demoMode: null });
-  if (client) store.setState({ connectionMode: "live", getClient: () => client as unknown as EmberhutApiClient });
+  if (client) store.setState({ connectionMode: "live", getClient: () => client as unknown as OpenSecondApiClient });
   else store.getState().enablePreviewDemo();
   render(
     <ThemeProvider>
@@ -102,7 +102,7 @@ describe("SettingsProvidersPane sub-views & PoolEditor", () => {
     const { client, providers } = liveSrc();
     let rejectUpdate: (e: Error) => void = () => undefined;
     client.updatePool = vi.fn(() => new Promise<PoolView>((_res, rej) => (rejectUpdate = rej)));
-    const src = { preview: false, client: client as unknown as EmberhutApiClient };
+    const src = { preview: false, client: client as unknown as OpenSecondApiClient };
     renderWithToast(<PoolsSection src={src} providersPage={providers} />, client);
 
     const card = await screen.findByTestId("pool-card-claude-home");
@@ -124,7 +124,7 @@ describe("SettingsProvidersPane sub-views & PoolEditor", () => {
 
   it("filters compatible members by continuationFamily & device, supports button + drag reorder, and saves PoolWrite", async () => {
     const { client, providers } = liveSrc();
-    const src = { preview: false, client: client as unknown as EmberhutApiClient };
+    const src = { preview: false, client: client as unknown as OpenSecondApiClient };
     const onClose = vi.fn();
     renderWithToast(<PoolEditorDialog pool={null} src={src} instances={providers.instances} onClose={onClose} />, client);
 
@@ -196,7 +196,7 @@ describe("SettingsProvidersPane sub-views & PoolEditor", () => {
         return Promise.resolve(first);
       }),
     });
-    const src = { preview: false, client: client as unknown as EmberhutApiClient };
+    const src = { preview: false, client: client as unknown as OpenSecondApiClient };
     renderWithToast(<FailoverHistorySection src={src} providersPage={providers} />, client);
 
     expect(await screen.findByTestId("failover-event-105")).toHaveTextContent("Relinked");

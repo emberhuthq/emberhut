@@ -1,12 +1,12 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { ApiError, EmberhutApiClient } from "@/api/client.ts";
+import { ApiError, OpenSecondApiClient } from "@/api/client.ts";
 import { SessionKeeper } from "@/api/sessionKeeper.ts";
 import { FailoverController, type FailoverSnapshot } from "@/api/failover.ts";
 import type {
   BusySendMode,
   ChatFile,
   ChatMsg,
-  EmberhutState,
+  OpenSecondState,
   Live,
   MessageTrace,
   PinnedMessage,
@@ -107,7 +107,7 @@ export interface FailedOutgoing {
 }
 
 /** Local persistence key for power-user expanded sidebar sections. */
-const SIDEBAR_SHOW_ALL_KEY = "emberhut:sidebar-show-all";
+const SIDEBAR_SHOW_ALL_KEY = "opensecond:sidebar-show-all";
 
 function readShowAllSidebarSections(): boolean {
   try {
@@ -129,7 +129,7 @@ function writeShowAllSidebarSections(value: boolean): void {
 }
 
 /** Local persistence key for Developer Mode (the Lab and its math receipts); off unless turned on. */
-const DEVELOPER_MODE_KEY = "emberhut:developer-mode";
+const DEVELOPER_MODE_KEY = "opensecond:developer-mode";
 
 /** Whether Developer Mode is on (only an explicit `"true"` turns it on). */
 export function readDeveloperMode(): boolean {
@@ -151,7 +151,7 @@ function writeDeveloperMode(value: boolean): void {
 }
 
 /** Local persistence key for the sidebar's open (260px) or rail (52px) state. */
-const SIDEBAR_OPEN_KEY = "emberhut:sidebar-open";
+const SIDEBAR_OPEN_KEY = "opensecond:sidebar-open";
 
 /** Below this window width a fresh window opens with the sidebar as its 52px rail. */
 export const SIDEBAR_RAIL_BREAKPOINT_PX = 1024;
@@ -214,7 +214,7 @@ export interface WorkspaceState {
   hutStatus: HutStatusSnapshot | null;
   lastError: string | null;
 
-  state: EmberhutState | null;
+  state: OpenSecondState | null;
   activeRoom: number;
   route: DesktopRoute;
   history: DesktopRoute[];
@@ -262,7 +262,7 @@ export interface WorkspaceState {
   deepLinkSeq: number;
 
   // Setup & actions
-  getClient: () => EmberhutApiClient | null;
+  getClient: () => OpenSecondApiClient | null;
   openFileViewer: (file: ChatFile, mode?: "modal" | "split") => void;
   closeFileViewer: () => void;
   setFileViewerMode: (mode: "modal" | "split") => void;
@@ -453,7 +453,7 @@ export interface CreateWorkspaceStoreOptions {
   onThemeSync?: (page: ThemePage) => void;
 }
 
-function extractRoomNotificationsMap(state: EmberhutState | null | undefined): Record<number, RoomNotificationPrefs> {
+function extractRoomNotificationsMap(state: OpenSecondState | null | undefined): Record<number, RoomNotificationPrefs> {
   const map: Record<number, RoomNotificationPrefs> = {};
   if (!state) return map;
   for (const r of state.rooms ?? []) {
@@ -509,7 +509,7 @@ function rememberLastServer(serverUrl: string): void {
 
 export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}): StoreApi<WorkspaceState> {
   const liveStore = createLiveStore();
-  let client: EmberhutApiClient | null = null;
+  let client: OpenSecondApiClient | null = null;
   let failoverCtrl: FailoverController | null = null;
   let sseAbort: AbortController | null = null;
   let reportAbort: AbortController | null = null;
@@ -547,8 +547,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       prefs,
       importance: opts.importance,
       roomId: opts.roomId,
-      roomName: roomRow?.name ?? (opts.roomId === 1 ? "Emberhut" : `Room #${opts.roomId}`),
-      senderLabel: cur.state?.emberName?.name ?? "Emberhut",
+      roomName: roomRow?.name ?? (opts.roomId === 1 ? "OpenSecond" : `Room #${opts.roomId}`),
+      senderLabel: cur.state?.emberName?.name ?? "OpenSecond",
       eventTitle: opts.eventTitle,
       body: opts.body,
       deepLink: opts.deepLink,
@@ -558,7 +558,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
 
     const dispatch = (iconDataUrl: string | null) => {
       try {
-        const api = window.emberhut;
+        const api = window.opensecond;
         api?.shell
           ?.notify({
             title: evaluated.title,
@@ -598,7 +598,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
   const initialRoomId = options.initialRoute?.kind === "room" ? options.initialRoute.roomId : 1;
   const initialPreview = buildPreviewState(initialRoomId, options.demoMode ?? null);
 
-  const applyServerState = (store: StoreApi<WorkspaceState>, rawState: EmberhutState) => {
+  const applyServerState = (store: StoreApi<WorkspaceState>, rawState: OpenSecondState) => {
     liveStateArrived = true;
     const liveState = store.getState().liveState;
     const reconciled = reconcilePolledState(liveState, rawState.room, rawState);
@@ -621,7 +621,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
             importance: "important",
             eventTitle: "Needs your input",
             body: row.title,
-            deepLink: `emberhut://task/${tid}`,
+            deepLink: `opensecond://task/${tid}`,
           });
         }
       }
@@ -633,7 +633,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
             importance: "important",
             eventTitle: "Approval requested",
             body: appr.summary || appr.target || appr.kind,
-            deepLink: `emberhut://approval/${appr.id}`,
+            deepLink: `opensecond://approval/${appr.id}`,
           });
         }
       }
@@ -693,7 +693,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
     }
   };
 
-  const startRoomStream = (store: StoreApi<WorkspaceState>, activeClient: EmberhutApiClient, room: number) => {
+  const startRoomStream = (store: StoreApi<WorkspaceState>, activeClient: OpenSecondApiClient, room: number) => {
     stopStreams();
     const controller = new AbortController();
     sseAbort = controller;
@@ -768,7 +768,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
                   roomId: room,
                   importance: "normal",
                   body: excerpt || "New message",
-                  deepLink: `emberhut://room/${room}`,
+                  deepLink: `opensecond://room/${room}`,
                 });
               }
               store.setState((prev) => {
@@ -2017,7 +2017,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
                     kind: "tool",
                     label: "Run pnpm test",
                     status: "done",
-                    detail: { command: "pnpm --filter @emberhut/desktop test", exit: 0, output: "All tests passed." },
+                    detail: { command: "pnpm --filter @opensecond/desktop test", exit: 0, output: "All tests passed." },
                   },
                 ],
               },

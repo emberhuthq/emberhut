@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 function tempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "emberhut-account-build-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opensecond-account-build-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -41,22 +41,22 @@ const xorCipher: CipherBackend = {
 
 // A build's settings, shaped like the official ones (the client id is made up).
 const BUILD_ENV = {
-  EMBERHUT_ACCOUNT_ISSUER: "https://clerk.emberhut.com",
-  EMBERHUT_ACCOUNT_CLIENT_ID: "example-desktop-client",
-  EMBERHUT_DIRECTORY_URL: "https://relay.emberhut.com",
-  EMBERHUT_RELAY_DOMAIN: "relay.emberhut.com",
-  EMBERHUT_ASSOCIATED_DOMAIN: "emberhut.com",
+  OPENSECOND_ACCOUNT_ISSUER: "https://clerk.opensecond.ai",
+  OPENSECOND_ACCOUNT_CLIENT_ID: "example-desktop-client",
+  OPENSECOND_DIRECTORY_URL: "https://relay.opensecond.ai",
+  OPENSECOND_RELAY_DOMAIN: "relay.opensecond.ai",
+  OPENSECOND_ASSOCIATED_DOMAIN: "opensecond.ai",
 };
 
-// Clerk's discovery document as clerk.emberhut.com serves it (the fields the app reads, and the ones that tell it apart).
+// Clerk's discovery document as clerk.opensecond.ai serves it (the fields the app reads, and the ones that tell it apart).
 const CLERK_DISCOVERY = {
-  issuer: "https://clerk.emberhut.com",
-  authorization_endpoint: "https://clerk.emberhut.com/oauth/authorize",
-  token_endpoint: "https://clerk.emberhut.com/oauth/token",
-  revocation_endpoint: "https://clerk.emberhut.com/oauth/token/revoke",
-  userinfo_endpoint: "https://clerk.emberhut.com/oauth/userinfo",
-  device_authorization_endpoint: "https://clerk.emberhut.com/oauth/device_authorization",
-  jwks_uri: "https://clerk.emberhut.com/.well-known/jwks.json",
+  issuer: "https://clerk.opensecond.ai",
+  authorization_endpoint: "https://clerk.opensecond.ai/oauth/authorize",
+  token_endpoint: "https://clerk.opensecond.ai/oauth/token",
+  revocation_endpoint: "https://clerk.opensecond.ai/oauth/token/revoke",
+  userinfo_endpoint: "https://clerk.opensecond.ai/oauth/userinfo",
+  device_authorization_endpoint: "https://clerk.opensecond.ai/oauth/device_authorization",
+  jwks_uri: "https://clerk.opensecond.ai/.well-known/jwks.json",
   scopes_supported: ["openid", "offline_access", "user:org:read", "email", "profile", "public_metadata", "private_metadata"],
   response_types_supported: ["code"],
   grant_types_supported: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"],
@@ -73,13 +73,13 @@ function unsignedJwt(claims: Record<string, unknown>): string {
 describe("The account settings a build carries", () => {
   it("takes the set ones from the build's environment and names the required ones a partial set lacks", () => {
     expect(accountBuildEnv({})).toEqual({ values: {}, missing: [] });
-    expect(accountBuildEnv({ ...BUILD_ENV, EMBERHUT_ACCOUNT_ISSUER: " https://clerk.emberhut.com ", OTHER: "x" })).toEqual({
+    expect(accountBuildEnv({ ...BUILD_ENV, OPENSECOND_ACCOUNT_ISSUER: " https://clerk.opensecond.ai ", OTHER: "x" })).toEqual({
       values: BUILD_ENV,
       missing: [],
     });
-    expect(accountBuildEnv({ EMBERHUT_ACCOUNT_ISSUER: "https://clerk.emberhut.com", EMBERHUT_RELAY_DOMAIN: "  " })).toEqual({
-      values: { EMBERHUT_ACCOUNT_ISSUER: "https://clerk.emberhut.com" },
-      missing: ["EMBERHUT_ACCOUNT_CLIENT_ID", "EMBERHUT_DIRECTORY_URL", "EMBERHUT_RELAY_DOMAIN"],
+    expect(accountBuildEnv({ OPENSECOND_ACCOUNT_ISSUER: "https://clerk.opensecond.ai", OPENSECOND_RELAY_DOMAIN: "  " })).toEqual({
+      values: { OPENSECOND_ACCOUNT_ISSUER: "https://clerk.opensecond.ai" },
+      missing: ["OPENSECOND_ACCOUNT_CLIENT_ID", "OPENSECOND_DIRECTORY_URL", "OPENSECOND_RELAY_DOMAIN"],
     });
   });
 
@@ -96,7 +96,7 @@ describe("The account settings a build carries", () => {
         format: "cjs",
         external: ["electron"],
         logLevel: "silent",
-        define: { __EMBERHUT_BUILD_ACCOUNT_ENV__: JSON.stringify(values) },
+        define: { __OPENSECOND_BUILD_ACCOUNT_ENV__: JSON.stringify(values) },
       });
       return (createRequire(import.meta.url)(out) as { BUILD_ACCOUNT_ENV: Record<string, string> }).BUILD_ACCOUNT_ENV;
     };
@@ -108,23 +108,23 @@ describe("The account settings a build carries", () => {
 
   it("are the default provider unless the app's own environment names a whole one", () => {
     const official = {
-      issuer: "https://clerk.emberhut.com",
+      issuer: "https://clerk.opensecond.ai",
       clientId: "example-desktop-client",
-      directoryUrl: "https://relay.emberhut.com",
-      relayDomain: "relay.emberhut.com",
-      associatedDomain: "emberhut.com",
+      directoryUrl: "https://relay.opensecond.ai",
+      relayDomain: "relay.opensecond.ai",
+      associatedDomain: "opensecond.ai",
     };
     expect(resolveAccountConfig({}, BUILD_ENV)).toEqual(official);
     // Part of a set at run time doesn't replace the build's.
-    expect(resolveAccountConfig({ EMBERHUT_ACCOUNT_ISSUER: "https://auth.example.org" }, BUILD_ENV)).toEqual(official);
+    expect(resolveAccountConfig({ OPENSECOND_ACCOUNT_ISSUER: "https://auth.example.org" }, BUILD_ENV)).toEqual(official);
     // A self-hoster's whole set wins, and doesn't inherit the build's associated domain.
     expect(
       resolveAccountConfig(
         {
-          EMBERHUT_ACCOUNT_ISSUER: "https://auth.example.org/",
-          EMBERHUT_ACCOUNT_CLIENT_ID: "self-hosted-client",
-          EMBERHUT_DIRECTORY_URL: "https://relay.example.org",
-          EMBERHUT_RELAY_DOMAIN: "relay.example.org",
+          OPENSECOND_ACCOUNT_ISSUER: "https://auth.example.org/",
+          OPENSECOND_ACCOUNT_CLIENT_ID: "self-hosted-client",
+          OPENSECOND_DIRECTORY_URL: "https://relay.example.org",
+          OPENSECOND_RELAY_DOMAIN: "relay.example.org",
         },
         BUILD_ENV,
       ),
@@ -135,29 +135,29 @@ describe("The account settings a build carries", () => {
       relayDomain: "relay.example.org",
     });
     expect(resolveAccountConfig({}, {})).toBeNull();
-    expect(resolveAccountConfig({}, { EMBERHUT_ACCOUNT_ISSUER: "https://clerk.emberhut.com" })).toBeNull();
+    expect(resolveAccountConfig({}, { OPENSECOND_ACCOUNT_ISSUER: "https://clerk.opensecond.ai" })).toBeNull();
   });
 });
 
 describe("Sign-in against Clerk with the built-in provider", () => {
   it("reads Clerk's discovery and asks for a PKCE code at the one redirect Clerk has registered", () => {
-    const discovery = readOidcDiscovery(CLERK_DISCOVERY, "https://clerk.emberhut.com/");
+    const discovery = readOidcDiscovery(CLERK_DISCOVERY, "https://clerk.opensecond.ai/");
     expect(discovery).toEqual({
-      issuer: "https://clerk.emberhut.com",
-      authorizationEndpoint: "https://clerk.emberhut.com/oauth/authorize",
-      tokenEndpoint: "https://clerk.emberhut.com/oauth/token",
-      deviceAuthorizationEndpoint: "https://clerk.emberhut.com/oauth/device_authorization",
-      userinfoEndpoint: "https://clerk.emberhut.com/oauth/userinfo",
+      issuer: "https://clerk.opensecond.ai",
+      authorizationEndpoint: "https://clerk.opensecond.ai/oauth/authorize",
+      tokenEndpoint: "https://clerk.opensecond.ai/oauth/token",
+      deviceAuthorizationEndpoint: "https://clerk.opensecond.ai/oauth/device_authorization",
+      userinfoEndpoint: "https://clerk.opensecond.ai/oauth/userinfo",
     });
     for (const scope of OIDC_SCOPES.split(" ")) expect(CLERK_DISCOVERY.scopes_supported).toContain(scope);
 
     const flow = generatePkceFlow(UNIVERSAL_CALLBACK_URL);
     const url = new URL(buildAuthorizeUrl(discovery.authorizationEndpoint, "example-desktop-client", flow, "google"));
-    expect(`${url.origin}${url.pathname}`).toBe("https://clerk.emberhut.com/oauth/authorize");
+    expect(`${url.origin}${url.pathname}`).toBe("https://clerk.opensecond.ai/oauth/authorize");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       response_type: "code",
       client_id: "example-desktop-client",
-      redirect_uri: "https://emberhut.com/oauth/callback",
+      redirect_uri: "https://opensecond.ai/oauth/callback",
       scope: "openid offline_access email profile",
       state: flow.state,
       code_challenge: flow.challenge,
@@ -167,15 +167,15 @@ describe("Sign-in against Clerk with the built-in provider", () => {
     });
   });
 
-  it("signs in from Continue with Google: no loopback, the emberhut.com callback handed on as emberhut://", async () => {
+  it("signs in from Continue with Google: no loopback, the opensecond.ai callback handed on as opensecond://", async () => {
     const opened: string[] = [];
     const posts: Record<string, string>[] = [];
     const fetchImpl = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url === "https://clerk.emberhut.com/.well-known/openid-configuration") {
+      if (url === "https://clerk.opensecond.ai/.well-known/openid-configuration") {
         return Promise.resolve(Response.json(CLERK_DISCOVERY));
       }
-      if (url === "https://clerk.emberhut.com/oauth/token" && init?.method === "POST") {
+      if (url === "https://clerk.opensecond.ai/oauth/token" && init?.method === "POST") {
         posts.push(Object.fromEntries(new URLSearchParams(init.body as string)));
         return Promise.resolve(
           Response.json({
@@ -183,7 +183,7 @@ describe("Sign-in against Clerk with the built-in provider", () => {
             refresh_token: "refresh-placeholder",
             expires_in: 3600,
             id_token: unsignedJwt({
-              iss: "https://clerk.emberhut.com",
+              iss: "https://clerk.opensecond.ai",
               aud: "example-desktop-client",
               sub: "user_example",
               email: "person@example.com",
@@ -212,9 +212,9 @@ describe("Sign-in against Clerk with the built-in provider", () => {
     expect(authorize.searchParams.get("redirect_uri")).toBe(UNIVERSAL_CALLBACK_URL);
     const state = authorize.searchParams.get("state");
 
-    // emberhut.com/oauth/callback passes Clerk's answer on unchanged (site/shared/oauth.js).
+    // opensecond.ai/oauth/callback passes Clerk's answer on unchanged (site/shared/oauth.js).
     const handled = await manager.handleOAuthCallback(
-      `emberhut://oauth/callback?code=example-code&state=${state}&iss=${encodeURIComponent("https://clerk.emberhut.com")}`,
+      `opensecond://oauth/callback?code=example-code&state=${state}&iss=${encodeURIComponent("https://clerk.opensecond.ai")}`,
     );
     expect(handled).toBe(true);
     expect(posts[0]).toMatchObject({

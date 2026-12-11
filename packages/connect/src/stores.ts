@@ -22,7 +22,7 @@ export interface KeyValueStorage {
 }
 
 /** The storage key of a device's Ed25519 identity seed. */
-export const DEVICE_IDENTITY_KEY = "emberhut.device.identity.v1";
+export const DEVICE_IDENTITY_KEY = "opensecond.device.identity.v1";
 
 export interface DeviceKeyProof {
   publicKey: string;

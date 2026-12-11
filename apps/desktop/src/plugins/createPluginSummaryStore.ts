@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { PluginLiveEvent } from "@/api/types.ts";
 import { useWorkspace } from "@/state/WorkspaceContext.tsx";
 
@@ -15,15 +15,15 @@ export interface PluginSummaryStore<TSummary, TConfig> {
   getSnapshot: () => PluginSummarySnapshot<TSummary>;
   reset: () => void;
   setConfig: (config: TConfig) => void;
-  shouldFetch: (client: EmberhutApiClient) => boolean;
-  refresh: (client: EmberhutApiClient) => Promise<void>;
+  shouldFetch: (client: OpenSecondApiClient) => boolean;
+  refresh: (client: OpenSecondApiClient) => Promise<void>;
 }
 
 /** Creates an external summary cache store for a plugin slot (no hooks inside). */
 export function createPluginSummaryStore<TSummary, TConfig>(options: {
   pluginId: string;
   fallbackError: string;
-  fetchSummary: (client: EmberhutApiClient) => Promise<TSummary>;
+  fetchSummary: (client: OpenSecondApiClient) => Promise<TSummary>;
   applyConfig: (summary: TSummary, config: TConfig) => TSummary;
 }): PluginSummaryStore<TSummary, TConfig> {
   let snapshot: PluginSummarySnapshot<TSummary> = {
@@ -31,7 +31,7 @@ export function createPluginSummaryStore<TSummary, TConfig>(options: {
     loading: false,
     error: null,
   };
-  let lastClient: EmberhutApiClient | null = null;
+  let lastClient: OpenSecondApiClient | null = null;
   let inFlight: Promise<void> | null = null;
   const listeners = new Set<() => void>();
 
@@ -66,10 +66,10 @@ export function createPluginSummaryStore<TSummary, TConfig>(options: {
     emit();
   };
 
-  const shouldFetch = (client: EmberhutApiClient): boolean =>
+  const shouldFetch = (client: OpenSecondApiClient): boolean =>
     lastClient !== client || (!snapshot.summary && !snapshot.loading && !snapshot.error);
 
-  const refresh = async (client: EmberhutApiClient): Promise<void> => {
+  const refresh = async (client: OpenSecondApiClient): Promise<void> => {
     if (lastClient !== client) {
       lastClient = client;
       inFlight = null;

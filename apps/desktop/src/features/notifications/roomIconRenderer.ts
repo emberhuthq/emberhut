@@ -1,4 +1,4 @@
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { NotificationSound, RoomNotificationIcon } from "@/api/types.ts";
 import { ROOM_GEOMETRY_NOTIFICATION_PLATE } from "@/design-system/index.ts";
 import { badgeContrastColor, validateImagePath } from "@/state/roomNotifications.ts";
@@ -218,7 +218,7 @@ async function circularPngFromBuffer(bytes: ArrayBuffer, mimeHint: string, size 
 /** Resolves a `RoomNotificationIcon` to a PNG/JPEG data URL suitable for Electron notifications and UI avatars. */
 export async function resolveRoomNotificationIconDataUrl(
   icon: RoomNotificationIcon | null | undefined,
-  client?: EmberhutApiClient | null,
+  client?: OpenSecondApiClient | null,
   signal?: AbortSignal,
 ): Promise<string | null> {
   if (!icon) return null;

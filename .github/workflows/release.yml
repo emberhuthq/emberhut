@@ -47,7 +47,7 @@ on:
       - apps/desktop/scripts/build-electron.ts
       - apps/desktop/scripts/sign-windows.cjs
       - apps/extension/scripts/**
-      - crates/emberhut-api/src/releases.rs
+      - crates/opensecond-api/src/releases.rs
       - docs/releases/**
 
 permissions: {}
@@ -83,13 +83,13 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
       ref: ${{ steps.tag.outputs.ref }}
       stage: ${{ steps.tag.outputs.stage }}
-      version: ${{ steps.numbers.outputs.EMBERHUT_VERSION }}
-      build: ${{ steps.numbers.outputs.EMBERHUT_BUILD }}
-      channel: ${{ steps.numbers.outputs.EMBERHUT_CHANNEL }}
-      prerelease: ${{ steps.numbers.outputs.EMBERHUT_PRERELEASE }}
-      msi-version: ${{ steps.numbers.outputs.EMBERHUT_MSI_VERSION }}
-      previous-tag: ${{ steps.numbers.outputs.EMBERHUT_PREVIOUS_TAG }}
-      title: ${{ steps.numbers.outputs.EMBERHUT_TITLE }}
+      version: ${{ steps.numbers.outputs.OPENSECOND_VERSION }}
+      build: ${{ steps.numbers.outputs.OPENSECOND_BUILD }}
+      channel: ${{ steps.numbers.outputs.OPENSECOND_CHANNEL }}
+      prerelease: ${{ steps.numbers.outputs.OPENSECOND_PRERELEASE }}
+      msi-version: ${{ steps.numbers.outputs.OPENSECOND_MSI_VERSION }}
+      previous-tag: ${{ steps.numbers.outputs.OPENSECOND_PREVIOUS_TAG }}
+      title: ${{ steps.numbers.outputs.OPENSECOND_TITLE }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -177,8 +177,8 @@ jobs:
     permissions:
       contents: read
     env:
-      EMBERHUT_VERSION: ${{ needs.plan.outputs.version }}
-      EMBERHUT_BUILD: ${{ needs.plan.outputs.build }}
+      OPENSECOND_VERSION: ${{ needs.plan.outputs.version }}
+      OPENSECOND_BUILD: ${{ needs.plan.outputs.build }}
       TARGET_NAME: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -192,7 +192,7 @@ jobs:
             curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
-      - run: cargo build --profile dist -p emberhut-server --locked
+      - run: cargo build --profile dist -p opensecond-server --locked
       - name: Setup Azure Trusted Signing (Windows release builds)
         id: signing
         if: runner.os == 'Windows' && needs.plan.outputs.stage == 'build'
@@ -204,7 +204,7 @@ jobs:
           endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
           account: ${{ vars.AZURE_SIGNING_ACCOUNT || secrets.AZURE_SIGNING_ACCOUNT }}
           profile: ${{ vars.AZURE_SIGNING_PROFILE || secrets.AZURE_SIGNING_PROFILE }}
-      - name: Sign emberhut-server.exe
+      - name: Sign opensecond-server.exe
         if: runner.os == 'Windows' && steps.signing.outputs.enabled == 'true'
         env:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
@@ -215,16 +215,16 @@ jobs:
           AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE || secrets.AZURE_SIGNING_PROFILE }}
           AZURE_SIGNING_DLIB_PATH: ${{ steps.signing.outputs.dlib }}
         run: |
-          node apps/desktop/scripts/sign-windows.cjs target/dist/emberhut-server.exe
-          node apps/desktop/scripts/sign-windows.cjs --verify target/dist/emberhut-server.exe
+          node apps/desktop/scripts/sign-windows.cjs target/dist/opensecond-server.exe
+          node apps/desktop/scripts/sign-windows.cjs --verify target/dist/opensecond-server.exe
       - name: Package
         run: |
-          name="emberhut-server-${EMBERHUT_VERSION}-${TARGET_NAME}"
+          name="opensecond-server-${OPENSECOND_VERSION}-${TARGET_NAME}"
           mkdir -p "dist/$name"
           if [ "$RUNNER_OS" = Windows ]; then
-            cp target/dist/emberhut-server.exe "dist/$name/"
+            cp target/dist/opensecond-server.exe "dist/$name/"
           else
-            cp target/dist/emberhut-server "dist/$name/"
+            cp target/dist/opensecond-server "dist/$name/"
           fi
           cp LICENSE-MIT LICENSE-APACHE README.md "dist/$name/"
           cd dist
@@ -242,8 +242,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The Windows installer: compiles `emberhut-server` (--profile dist) and packs the Electron NSIS
-  # installer `Emberhut-<version>-windows-x64.exe` with the server sidecar beside it.
+  # The Windows installer: compiles `opensecond-server` (--profile dist) and packs the Electron NSIS
+  # installer `OpenSecond-<version>-windows-x64.exe` with the server sidecar beside it.
   windows:
     name: windows installer
     needs: plan
@@ -254,14 +254,14 @@ jobs:
     permissions:
       contents: read
     env:
-      EMBERHUT_VERSION: ${{ needs.plan.outputs.version }}
-      EMBERHUT_BUILD: ${{ needs.plan.outputs.build }}
+      OPENSECOND_VERSION: ${{ needs.plan.outputs.version }}
+      OPENSECOND_BUILD: ${{ needs.plan.outputs.build }}
       # The hosted account's public settings, baked into the app by apps/desktop/scripts/build-electron.ts.
-      EMBERHUT_ACCOUNT_ISSUER: ${{ vars.EMBERHUT_ACCOUNT_ISSUER }}
-      EMBERHUT_ACCOUNT_CLIENT_ID: ${{ vars.EMBERHUT_ACCOUNT_CLIENT_ID }}
-      EMBERHUT_DIRECTORY_URL: ${{ vars.EMBERHUT_DIRECTORY_URL }}
-      EMBERHUT_RELAY_DOMAIN: ${{ vars.EMBERHUT_RELAY_DOMAIN }}
-      EMBERHUT_ASSOCIATED_DOMAIN: ${{ vars.EMBERHUT_ASSOCIATED_DOMAIN }}
+      OPENSECOND_ACCOUNT_ISSUER: ${{ vars.OPENSECOND_ACCOUNT_ISSUER }}
+      OPENSECOND_ACCOUNT_CLIENT_ID: ${{ vars.OPENSECOND_ACCOUNT_CLIENT_ID }}
+      OPENSECOND_DIRECTORY_URL: ${{ vars.OPENSECOND_DIRECTORY_URL }}
+      OPENSECOND_RELAY_DOMAIN: ${{ vars.OPENSECOND_RELAY_DOMAIN }}
+      OPENSECOND_ASSOCIATED_DOMAIN: ${{ vars.OPENSECOND_ASSOCIATED_DOMAIN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -272,14 +272,14 @@ jobs:
           STAGE: ${{ needs.plan.outputs.stage }}
         run: |
           missing=()
-          for name in EMBERHUT_ACCOUNT_ISSUER EMBERHUT_ACCOUNT_CLIENT_ID EMBERHUT_DIRECTORY_URL EMBERHUT_RELAY_DOMAIN EMBERHUT_ASSOCIATED_DOMAIN; do
+          for name in OPENSECOND_ACCOUNT_ISSUER OPENSECOND_ACCOUNT_CLIENT_ID OPENSECOND_DIRECTORY_URL OPENSECOND_RELAY_DOMAIN OPENSECOND_ASSOCIATED_DOMAIN; do
             [ -n "${!name}" ] || missing+=("$name")
           done
           if [ "${#missing[@]}" -gt 0 ]; then
             message="repository variables unset: ${missing[*]}; this app would have no sign-in"
             if [ "$STAGE" = dry-run ]; then echo "::warning::$message"; else echo "::error::$message"; exit 1; fi
           fi
-      - run: cargo build --profile dist -p emberhut-server --locked
+      - run: cargo build --profile dist -p opensecond-server --locked
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -289,7 +289,7 @@ jobs:
           echo "$pnpm_prefix" >> "$GITHUB_PATH"
           echo "$pnpm_prefix/bin" >> "$GITHUB_PATH"
       - run: pnpm --version && pnpm install --frozen-lockfile
-      - run: pnpm --filter @emberhut/desktop run electron:install
+      - run: pnpm --filter @opensecond/desktop run electron:install
       - name: Setup Azure Trusted Signing (release builds)
         id: signing
         if: needs.plan.outputs.stage == 'build'
@@ -313,12 +313,12 @@ jobs:
           AZURE_SIGNING_PROFILE: ${{ steps.signing.outputs.enabled == 'true' && (vars.AZURE_SIGNING_PROFILE || secrets.AZURE_SIGNING_PROFILE) || '' }}
           AZURE_SIGNING_DLIB_PATH: ${{ steps.signing.outputs.enabled == 'true' && steps.signing.outputs.dlib || '' }}
         run: |
-          EMBERHUT_SERVER_BIN="$(node -p "require('node:path').resolve('target/dist/emberhut-server.exe')")"
-          export EMBERHUT_SERVER_BIN
-          pnpm --filter @emberhut/desktop run pack:win:x64 \
-            -c.extraMetadata.version="$EMBERHUT_VERSION" \
-            -c.extraMetadata.emberhutBuild="$EMBERHUT_BUILD"
-          exe="apps/desktop/release/Emberhut-${EMBERHUT_VERSION}-windows-x64.exe"
+          OPENSECOND_SERVER_BIN="$(node -p "require('node:path').resolve('target/dist/opensecond-server.exe')")"
+          export OPENSECOND_SERVER_BIN
+          pnpm --filter @opensecond/desktop run pack:win:x64 \
+            -c.extraMetadata.version="$OPENSECOND_VERSION" \
+            -c.extraMetadata.opensecondBuild="$OPENSECOND_BUILD"
+          exe="apps/desktop/release/OpenSecond-${OPENSECOND_VERSION}-windows-x64.exe"
           test -f "$exe" || { echo "::error::$exe is missing"; exit 1; }
           if [ "$SIGNING_ENABLED" = true ]; then
             node apps/desktop/scripts/sign-windows.cjs --verify "$exe"
@@ -333,7 +333,7 @@ jobs:
           retention-days: 14
 
   # The browser extension's two zips (ADR 0031): to load unpacked, and the Chrome Web Store's upload. The release's
-  # EMBERHUT_VERSION and EMBERHUT_BUILD number the manifest (`X.Y.Z.S`, the tag's version as `version_name`), so every
+  # OPENSECOND_VERSION and OPENSECOND_BUILD number the manifest (`X.Y.Z.S`, the tag's version as `version_name`), so every
   # release is newer than the one before it in Chrome and on the store.
   extension:
     name: browser extension
@@ -344,8 +344,8 @@ jobs:
     permissions:
       contents: read
     env:
-      EMBERHUT_VERSION: ${{ needs.plan.outputs.version }}
-      EMBERHUT_BUILD: ${{ needs.plan.outputs.build }}
+      OPENSECOND_VERSION: ${{ needs.plan.outputs.version }}
+      OPENSECOND_BUILD: ${{ needs.plan.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -363,7 +363,7 @@ jobs:
         run: |
           pnpm run build && pnpm run zip
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp "dist/emberhut-extension-$EMBERHUT_VERSION.zip" "dist/emberhut-extension-$EMBERHUT_VERSION-store.zip" "$GITHUB_WORKSPACE/dist/"
+          cp "dist/opensecond-extension-$OPENSECOND_VERSION.zip" "dist/opensecond-extension-$OPENSECOND_VERSION-store.zip" "$GITHUB_WORKSPACE/dist/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extension
@@ -371,7 +371,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Dry run only: per-architecture Electron macOS builds plus universal emberhut-server check,
+  # Dry run only: per-architecture Electron macOS builds plus universal opensecond-server check,
   # unsigned, so a change that breaks the Mac's part shows here. Release assets are signed on the Mac (`release mac`).
   macos:
     name: macos (dry run, unsigned)
@@ -382,15 +382,15 @@ jobs:
     permissions:
       contents: read
     env:
-      EMBERHUT_VERSION: ${{ needs.plan.outputs.version }}
-      EMBERHUT_BUILD: ${{ needs.plan.outputs.build }}
+      OPENSECOND_VERSION: ${{ needs.plan.outputs.version }}
+      OPENSECOND_BUILD: ${{ needs.plan.outputs.build }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       # The hosted account's public settings, baked into the app by apps/desktop/scripts/build-electron.ts.
-      EMBERHUT_ACCOUNT_ISSUER: ${{ vars.EMBERHUT_ACCOUNT_ISSUER }}
-      EMBERHUT_ACCOUNT_CLIENT_ID: ${{ vars.EMBERHUT_ACCOUNT_CLIENT_ID }}
-      EMBERHUT_DIRECTORY_URL: ${{ vars.EMBERHUT_DIRECTORY_URL }}
-      EMBERHUT_RELAY_DOMAIN: ${{ vars.EMBERHUT_RELAY_DOMAIN }}
-      EMBERHUT_ASSOCIATED_DOMAIN: ${{ vars.EMBERHUT_ASSOCIATED_DOMAIN }}
+      OPENSECOND_ACCOUNT_ISSUER: ${{ vars.OPENSECOND_ACCOUNT_ISSUER }}
+      OPENSECOND_ACCOUNT_CLIENT_ID: ${{ vars.OPENSECOND_ACCOUNT_CLIENT_ID }}
+      OPENSECOND_DIRECTORY_URL: ${{ vars.OPENSECOND_DIRECTORY_URL }}
+      OPENSECOND_RELAY_DOMAIN: ${{ vars.OPENSECOND_RELAY_DOMAIN }}
+      OPENSECOND_ASSOCIATED_DOMAIN: ${{ vars.OPENSECOND_ASSOCIATED_DOMAIN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -401,7 +401,7 @@ jobs:
           STAGE: ${{ needs.plan.outputs.stage }}
         run: |
           missing=()
-          for name in EMBERHUT_ACCOUNT_ISSUER EMBERHUT_ACCOUNT_CLIENT_ID EMBERHUT_DIRECTORY_URL EMBERHUT_RELAY_DOMAIN EMBERHUT_ASSOCIATED_DOMAIN; do
+          for name in OPENSECOND_ACCOUNT_ISSUER OPENSECOND_ACCOUNT_CLIENT_ID OPENSECOND_DIRECTORY_URL OPENSECOND_RELAY_DOMAIN OPENSECOND_ASSOCIATED_DOMAIN; do
             [ -n "${!name}" ] || missing+=("$name")
           done
           if [ "${#missing[@]}" -gt 0 ]; then
@@ -409,14 +409,14 @@ jobs:
             if [ "$STAGE" = dry-run ]; then echo "::warning::$message"; else echo "::error::$message"; exit 1; fi
           fi
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - name: Build emberhut-server for both macOS architectures
+      - name: Build opensecond-server for both macOS architectures
         run: |
-          cargo build --profile dist -p emberhut-server --target aarch64-apple-darwin --target x86_64-apple-darwin --locked
+          cargo build --profile dist -p opensecond-server --target aarch64-apple-darwin --target x86_64-apple-darwin --locked
           mkdir -p target/universal-apple-darwin/dist
-          lipo -create -output target/universal-apple-darwin/dist/emberhut-server \
-            target/aarch64-apple-darwin/dist/emberhut-server \
-            target/x86_64-apple-darwin/dist/emberhut-server
-          lipo -info target/universal-apple-darwin/dist/emberhut-server
+          lipo -create -output target/universal-apple-darwin/dist/opensecond-server \
+            target/aarch64-apple-darwin/dist/opensecond-server \
+            target/x86_64-apple-darwin/dist/opensecond-server
+          lipo -info target/universal-apple-darwin/dist/opensecond-server
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -424,22 +424,22 @@ jobs:
           npm install --global --prefix "$RUNNER_TEMP/pnpm" "pnpm@$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")"
           echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - run: pnpm --version && pnpm install --frozen-lockfile
-      - run: pnpm --filter @emberhut/desktop run electron:install
+      - run: pnpm --filter @opensecond/desktop run electron:install
       - name: Package unsigned per-arch DMGs
         run: |
           mkdir -p dist
-          EMBERHUT_SERVER_BIN="$PWD/target/aarch64-apple-darwin/dist/emberhut-server" \
-            pnpm --filter @emberhut/desktop run pack:mac:arm64 \
-            -c.extraMetadata.version="$EMBERHUT_VERSION" \
-            -c.extraMetadata.emberhutBuild="$EMBERHUT_BUILD"
-          dmg_arm64="apps/desktop/release/Emberhut-${EMBERHUT_VERSION}-macos-arm64.dmg"
+          OPENSECOND_SERVER_BIN="$PWD/target/aarch64-apple-darwin/dist/opensecond-server" \
+            pnpm --filter @opensecond/desktop run pack:mac:arm64 \
+            -c.extraMetadata.version="$OPENSECOND_VERSION" \
+            -c.extraMetadata.opensecondBuild="$OPENSECOND_BUILD"
+          dmg_arm64="apps/desktop/release/OpenSecond-${OPENSECOND_VERSION}-macos-arm64.dmg"
           test -f "$dmg_arm64" || { echo "::error::$dmg_arm64 is missing"; exit 1; }
           cp "$dmg_arm64" dist/
-          EMBERHUT_SERVER_BIN="$PWD/target/x86_64-apple-darwin/dist/emberhut-server" \
-            pnpm --filter @emberhut/desktop run pack:mac:x64 \
-            -c.extraMetadata.version="$EMBERHUT_VERSION" \
-            -c.extraMetadata.emberhutBuild="$EMBERHUT_BUILD"
-          dmg_x64="apps/desktop/release/Emberhut-${EMBERHUT_VERSION}-macos-x64.dmg"
+          OPENSECOND_SERVER_BIN="$PWD/target/x86_64-apple-darwin/dist/opensecond-server" \
+            pnpm --filter @opensecond/desktop run pack:mac:x64 \
+            -c.extraMetadata.version="$OPENSECOND_VERSION" \
+            -c.extraMetadata.opensecondBuild="$OPENSECOND_BUILD"
+          dmg_x64="apps/desktop/release/OpenSecond-${OPENSECOND_VERSION}-macos-x64.dmg"
           test -f "$dmg_x64" || { echo "::error::$dmg_x64 is missing"; exit 1; }
           cp "$dmg_x64" dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -505,16 +505,16 @@ jobs:
         run: |
           cargo xtask release keygen --out-dir "$RUNNER_TEMP/key" > "$RUNNER_TEMP/key.txt"
           public=$(sed -n 's/^public key: //p' "$RUNNER_TEMP/key.txt")
-          printf '%s\n' '## What'"'"'s Changed' '* ci: a dry run of the release by @example in https://github.com/emberhuthq/emberhut/pull/1' > "$RUNNER_TEMP/body.md"
+          printf '%s\n' '## What'"'"'s Changed' '* ci: a dry run of the release by @example in https://github.com/opensecond/opensecond/pull/1' > "$RUNNER_TEMP/body.md"
           hand=()
           if [ -f "docs/releases/$TAG.md" ]; then hand=(--hand-written "docs/releases/$TAG.md"); fi
           cargo xtask release notes --github-body "$RUNNER_TEMP/body.md" "${hand[@]}" --out "$RUNNER_TEMP/notes.txt"
           cat "$RUNNER_TEMP/notes.txt"
           cargo xtask release feed --tag "$TAG" --notes-file "$RUNNER_TEMP/notes.txt" \
-            --key-file "$RUNNER_TEMP/key/emberhut-update.key" --out-dir dist dist/*
+            --key-file "$RUNNER_TEMP/key/opensecond-update.key" --out-dir dist dist/*
           expect=()
-          [ -f "dist/Emberhut-${TAG#v}-macos-arm64.dmg" ] && [ -f "dist/Emberhut-${TAG#v}-macos-x64.dmg" ] && expect+=(--expect macos)
-          [ -f "dist/Emberhut-${TAG#v}-windows-x64.exe" ] && expect+=(--expect windows)
+          [ -f "dist/OpenSecond-${TAG#v}-macos-arm64.dmg" ] && [ -f "dist/OpenSecond-${TAG#v}-macos-x64.dmg" ] && expect+=(--expect macos)
+          [ -f "dist/OpenSecond-${TAG#v}-windows-x64.exe" ] && expect+=(--expect windows)
           cargo xtask release verify-feed --tag "$TAG" --dir dist --public-key "$public" "${expect[@]}"
           cat dist/SHA256SUMS
 
@@ -603,26 +603,26 @@ jobs:
           # Every release has at least these; a job that adds assets to the draft adds to them,
           # and whatever else the draft holds is downloaded, scanned and summed too.
           required=(
-            "Emberhut-$VERSION-macos-arm64.dmg"
-            "Emberhut-$VERSION-macos-x64.dmg"
-            "Emberhut-$VERSION-windows-x64.exe"
-            "emberhut-server-$VERSION-linux-arm64.tar.gz"
-            "emberhut-server-$VERSION-linux-x64.tar.gz"
-            "emberhut-server-$VERSION-macos-universal.tar.gz"
-            "emberhut-server-$VERSION-windows-x64.zip"
-            "emberhut-extension-$VERSION.zip"
-            "emberhut-extension-$VERSION-store.zip"
+            "OpenSecond-$VERSION-macos-arm64.dmg"
+            "OpenSecond-$VERSION-macos-x64.dmg"
+            "OpenSecond-$VERSION-windows-x64.exe"
+            "opensecond-server-$VERSION-linux-arm64.tar.gz"
+            "opensecond-server-$VERSION-linux-x64.tar.gz"
+            "opensecond-server-$VERSION-macos-universal.tar.gz"
+            "opensecond-server-$VERSION-windows-x64.zip"
+            "opensecond-extension-$VERSION.zip"
+            "opensecond-extension-$VERSION-store.zip"
           )
           # The runner's and the command line's downloads: an archive per platform each, and their
           # installers (runner-release.yml, cli-release.yml).
-          for tool in emberhut-runner emberhut; do
+          for tool in opensecond-runner opensecond; do
             for target in linux-arm64.tar.gz linux-x64.tar.gz macos-arm64.tar.gz macos-x64.tar.gz windows-x64.zip; do
               required+=("$tool-$VERSION-$target")
             done
           done
           required+=(install-runner.sh install-runner.ps1 install-cli.sh install-cli.ps1)
           # A rerun after a failed publish finds the feeds and sums it wrote; they're made anew.
-          written='^(emberhut-desktop-(macos|windows)\.json|SHA256SUMS|SHA256SUMS\.minisig)$'
+          written='^(opensecond-desktop-(macos|windows)\.json|SHA256SUMS|SHA256SUMS\.minisig)$'
           jq -r '.assets[].name' "$RUNNER_TEMP/draft.json" | grep -Ev "$written" | sort > "$RUNNER_TEMP/assets.txt" || true
           missing=0
           for name in "${required[@]}"; do
@@ -707,7 +707,7 @@ jobs:
               if n <= 4: sys.exit(1)
               f.seek(dd + 36); off, csz = struct.unpack("<II", f.read(8))
           sys.exit(0 if off > 0 and csz > 0 and off + csz <= sz else 1)
-          ' "dist/Emberhut-$VERSION-windows-x64.exe" 2> /dev/null; then
+          ' "dist/OpenSecond-$VERSION-windows-x64.exe" 2> /dev/null; then
             win_signed=true
           fi
           {
@@ -723,21 +723,21 @@ jobs:
             fi
             echo "## Install"
             echo
-            echo "- **macOS 13 or later**: open \`Emberhut-$VERSION-macos-arm64.dmg\` (Apple silicon) or \`Emberhut-$VERSION-macos-x64.dmg\` (Intel) and drag Emberhut to Applications. Both are signed and notarized by Apple."
+            echo "- **macOS 13 or later**: open \`OpenSecond-$VERSION-macos-arm64.dmg\` (Apple silicon) or \`OpenSecond-$VERSION-macos-x64.dmg\` (Intel) and drag OpenSecond to Applications. Both are signed and notarized by Apple."
             if [ "$win_signed" = true ]; then
-              echo "- **Windows 10 (version 2004) or later, x64**: run \`Emberhut-$VERSION-windows-x64.exe\`. It installs for your account only, with no administrator prompt, and is Authenticode-signed."
+              echo "- **Windows 10 (version 2004) or later, x64**: run \`OpenSecond-$VERSION-windows-x64.exe\`. It installs for your account only, with no administrator prompt, and is Authenticode-signed."
             else
-              echo "- **Windows 10 (version 2004) or later, x64**: run \`Emberhut-$VERSION-windows-x64.exe\`. It installs for your account only, with no administrator prompt."
+              echo "- **Windows 10 (version 2004) or later, x64**: run \`OpenSecond-$VERSION-windows-x64.exe\`. It installs for your account only, with no administrator prompt."
               echo
               echo "  Windows: this preview installer isn't code-signed yet, so Microsoft Defender SmartScreen may show 'Windows protected your PC'. Choose More info → Run anyway. Check the download against SHA256SUMS first."
             fi
-            echo "- **The server alone** (the hut, for a computer without the app): the \`emberhut-server-$VERSION-*\` archives for Linux (x64, arm64), macOS (universal) and Windows (x64)."
+            echo "- **The server alone** (the hut, for a computer without the app): the \`opensecond-server-$VERSION-*\` archives for Linux (x64, arm64), macOS (universal) and Windows (x64)."
             echo "- **Checking a download**: \`sha256sum --check --ignore-missing SHA256SUMS\`. SHA256SUMS is signed with the update key: \`minisign -Vm SHA256SUMS -P $UPDATE_PUBLIC_KEY\`."
             echo
             cat "$RUNNER_TEMP/generated.md"
           } > "$RUNNER_TEMP/release-notes.md"
           gh release edit "$TAG" --title "$TITLE" --notes-file "$RUNNER_TEMP/release-notes.md"
-          gh release upload "$TAG" --clobber dist/emberhut-desktop-macos.json dist/emberhut-desktop-windows.json dist/SHA256SUMS dist/SHA256SUMS.minisig
+          gh release upload "$TAG" --clobber dist/opensecond-desktop-macos.json dist/opensecond-desktop-windows.json dist/SHA256SUMS dist/SHA256SUMS.minisig
           if [ "$PRERELEASE" = true ]; then
             gh release edit "$TAG" --draft=false --prerelease
           else

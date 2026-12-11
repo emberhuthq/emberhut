@@ -6,26 +6,26 @@
 # Host networking: the relay sees clients' own addresses, and a planned restart can hand the
 # listening socket to the next container (README.md, "Restarts").
 
-name: emberhut-relay
+name: opensecond-relay
 
 services:
   relay:
     build:
       context: ../..
       dockerfile: deploy/relay/Dockerfile
-    image: emberhut-relay
+    image: opensecond-relay
     restart: unless-stopped
     network_mode: host
     env_file: relay.env
     environment:
-      EMBERHUT_RELAY_LISTEN: "[::]:443"
-      EMBERHUT_RELAY_CERT: /etc/emberhut-relay/tls/fullchain.pem
-      EMBERHUT_RELAY_KEY: /etc/emberhut-relay/tls/privkey.pem
+      OPENSECOND_RELAY_LISTEN: "[::]:443"
+      OPENSECOND_RELAY_CERT: /etc/opensecond-relay/tls/fullchain.pem
+      OPENSECOND_RELAY_KEY: /etc/opensecond-relay/tls/privkey.pem
     volumes:
-      - relay-state:/var/lib/emberhut-relay
-      - relay-run:/run/emberhut-relay
-      - ./machines:/etc/emberhut-relay/machines:ro
-      - ./tls:/etc/emberhut-relay/tls:ro
+      - relay-state:/var/lib/opensecond-relay
+      - relay-run:/run/opensecond-relay
+      - ./machines:/etc/opensecond-relay/machines:ro
+      - ./tls:/etc/opensecond-relay/tls:ro
     cap_add: [NET_BIND_SERVICE]
     ulimits:
       nofile: { soft: 1048576, hard: 1048576 }

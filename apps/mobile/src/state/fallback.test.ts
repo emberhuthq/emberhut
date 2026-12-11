@@ -103,7 +103,7 @@ function phone(kept: Record<string, string> = {}) {
 
 /** A phone paired with the old server (it speaks the build's dialect, by default) that has the new one as its server. */
 async function switched() {
-  const p = phone({ "emberhut.server": old, "emberhut.refresh": "refresh-old", "emberhut.device": "5", "emberhut.install": "i" });
+  const p = phone({ "opensecond.server": old, "opensecond.refresh": "refresh-old", "opensecond.device": "5", "opensecond.install": "i" });
   await p.store.getState().start();
   await p.fallback.getState().launch(); // the launch check run, as the app's start runs it
   expect(await p.store.getState().pair("ABCD-EFGH", undefined, fresh, "switch")).toBe(true);
@@ -123,25 +123,25 @@ describe("pairing a new server and keeping the old one as the fallback", () => {
       fallback: { url: old, speaksDialect: true, signedIn: true },
     });
     expect(Object.fromEntries(storage.items)).toMatchObject({
-      "emberhut.server": fresh,
-      "emberhut.refresh": "refresh-2",
-      "emberhut.device": "20",
-      "emberhut.dialect": "off",
-      "emberhut.fallback.server": old,
-      "emberhut.fallback.refresh": "renewed-1", // as it was after the launch's renewal
-      "emberhut.fallback.device": "5",
-      "emberhut.install": "i",
+      "opensecond.server": fresh,
+      "opensecond.refresh": "refresh-2",
+      "opensecond.device": "20",
+      "opensecond.dialect": "off",
+      "opensecond.fallback.server": old,
+      "opensecond.fallback.refresh": "renewed-1", // as it was after the launch's renewal
+      "opensecond.fallback.device": "5",
+      "opensecond.install": "i",
     });
-    expect(storage.items.has("emberhut.fallback.dialect")).toBe(false);
+    expect(storage.items.has("opensecond.fallback.dialect")).toBe(false);
   });
 
   it("keeps the old session as it is after a renewal in flight turns it over", async () => {
-    const p = phone({ "emberhut.server": old, "emberhut.refresh": "refresh-old", "emberhut.install": "i" });
+    const p = phone({ "opensecond.server": old, "opensecond.refresh": "refresh-old", "opensecond.install": "i" });
     p.net.on(old, "POST", "/api/auth/refresh", () => json(200, tokens(9, start)));
     await p.store.getState().start();
     await p.api.http.send("/api/facts"); // renews the old session first
     expect(await p.store.getState().pair("ABCD-EFGH", undefined, fresh, "switch")).toBe(true);
-    expect(p.storage.items.get("emberhut.fallback.refresh")).toBe("refresh-9");
+    expect(p.storage.items.get("opensecond.fallback.refresh")).toBe("refresh-9");
   });
 
   it("reads both places back at the next launch", async () => {
@@ -156,12 +156,12 @@ describe("pairing a new server and keeping the old one as the fallback", () => {
   });
 
   it("leaves both as they were when the new server refuses the code", async () => {
-    const p = phone({ "emberhut.server": old, "emberhut.refresh": "refresh-old", "emberhut.install": "i" });
+    const p = phone({ "opensecond.server": old, "opensecond.refresh": "refresh-old", "opensecond.install": "i" });
     p.net.on(fresh, "POST", "/api/auth/pair", () => json(401, { ok: false, error: "Wrong code." }));
     await p.store.getState().start();
     expect(await p.store.getState().pair("ABCD-EFGH", undefined, fresh, "switch")).toBe(false);
     expect(p.store.getState()).toMatchObject({ serverUrl: old, fallback: null, pairError: "Wrong code." });
-    expect([...p.storage.items.keys()].some((key) => key.startsWith("emberhut.fallback."))).toBe(false);
+    expect([...p.storage.items.keys()].some((key) => key.startsWith("opensecond.fallback."))).toBe(false);
   });
 
   it("needs a server with a session to keep, and another address", async () => {
@@ -170,7 +170,7 @@ describe("pairing a new server and keeping the old one as the fallback", () => {
     expect(await empty.store.getState().pair("ABCD-EFGH", undefined, fresh, "switch")).toBe(false);
     expect(empty.store.getState().pairError).toBe("Pair this phone with its server first.");
 
-    const p = phone({ "emberhut.server": old, "emberhut.refresh": "refresh-old", "emberhut.install": "i" });
+    const p = phone({ "opensecond.server": old, "opensecond.refresh": "refresh-old", "opensecond.install": "i" });
     await p.store.getState().start();
     expect(await p.store.getState().pair("ABCD-EFGH", undefined, old, "switch")).toBe(false);
     expect(p.store.getState().pairError).toBe("That is this phone's server already.");
@@ -180,12 +180,12 @@ describe("pairing a new server and keeping the old one as the fallback", () => {
 
 describe("pairing a fallback server", () => {
   it("pairs it in its own place and leaves the server as it is", async () => {
-    const p = phone({ "emberhut.server": fresh, "emberhut.refresh": "refresh-fresh", "emberhut.install": "i" });
+    const p = phone({ "opensecond.server": fresh, "opensecond.refresh": "refresh-fresh", "opensecond.install": "i" });
     await p.store.getState().start();
     expect(await p.store.getState().pair("ABCD-EFGH", undefined, old, "fallback")).toBe(true);
     expect(p.store.getState()).toMatchObject({ serverUrl: fresh, fallback: { url: old, signedIn: true, speaksDialect: true } });
-    expect(p.storage.items.get("emberhut.refresh")).toBe("renewed-2");
-    expect(p.storage.items.get("emberhut.fallback.refresh")).toBe("refresh-1");
+    expect(p.storage.items.get("opensecond.refresh")).toBe("renewed-2");
+    expect(p.storage.items.get("opensecond.fallback.refresh")).toBe("refresh-1");
     expect(p.net.to(old, "/api/auth/pair")[0]?.body).toMatchObject({ install: "i", name: device.name });
   });
 
@@ -194,8 +194,8 @@ describe("pairing a fallback server", () => {
     await store.getState().setSpeaksDialect("fallback", false);
     await store.getState().setSpeaksDialect("server", true);
     expect(store.getState()).toMatchObject({ speaksDialect: true, fallback: { speaksDialect: false } });
-    expect(storage.items.get("emberhut.fallback.dialect")).toBe("off");
-    expect(storage.items.has("emberhut.dialect")).toBe(false);
+    expect(storage.items.get("opensecond.fallback.dialect")).toBe("off");
+    expect(storage.items.has("opensecond.dialect")).toBe(false);
   });
 
   it("is removed with its session, revoked there; signing out removes it too", async () => {
@@ -203,7 +203,7 @@ describe("pairing a fallback server", () => {
     await p.store.getState().removeFallback();
     expect(p.net.to(old, "/api/settings")[0]?.body).toEqual({ authRevoke: 5 });
     expect(p.store.getState().fallback).toBeNull();
-    expect([...p.storage.items.keys()].some((key) => key.startsWith("emberhut.fallback."))).toBe(false);
+    expect([...p.storage.items.keys()].some((key) => key.startsWith("opensecond.fallback."))).toBe(false);
 
     const q = await switched();
     await q.store.getState().signOut();
@@ -281,7 +281,7 @@ describe("going to the fallback server", () => {
   });
 
   it("never checks without a fallback server, or once it signed this phone out", async () => {
-    const p = phone({ "emberhut.server": fresh, "emberhut.refresh": "refresh-fresh", "emberhut.install": "i" });
+    const p = phone({ "opensecond.server": fresh, "opensecond.refresh": "refresh-fresh", "opensecond.install": "i" });
     p.net.down.add(fresh);
     await p.store.getState().start();
     for (let n = 0; n < 5; n++) await p.fallback.getState().check();

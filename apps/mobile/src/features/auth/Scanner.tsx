@@ -55,13 +55,13 @@ function ScannerBody({ onLink, onClose }: { onLink: (link: PairingLink) => void;
         ) : (
           <View style={[styles.fill, styles.centre, { padding: spacing.xl, gap: spacing.md }]}>
             <Icon name="qr-code-outline" size={44} color={colors.accent} weight="duotone" />
-            <Text align="center">Emberhut uses the camera only to read the pairing QR code. Nothing is recorded.</Text>
+            <Text align="center">OpenSecond uses the camera only to read the pairing QR code. Nothing is recorded.</Text>
             {permission === null || permission.canAskAgain ? (
               <Button label="Allow the camera" onPress={() => inBackground(ask(), "Scanner: ask for the camera")} />
             ) : (
               <>
                 <Text align="center" tone="secondary">
-                  The camera is off for Emberhut. Turn it on in the system settings, or paste the link instead.
+                  The camera is off for OpenSecond. Turn it on in the system settings, or paste the link instead.
                 </Text>
                 <Button
                   label="Open settings"

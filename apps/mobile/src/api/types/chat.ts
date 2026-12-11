@@ -54,7 +54,7 @@ export interface ChatMsg {
   /** The server's row id: stable however the list around it changes. */
   id: number;
   mine: boolean;
-  /** The server's own line to Emberhut (events, check-ins), not Emberhut's words. */
+  /** The server's own line to OpenSecond (events, check-ins), not OpenSecond's words. */
   event?: boolean | null;
   text: string;
   /** A relative label ("now", "4m", "3h", "2d") as of when the server answered (docs/api.md); screens show `at` as a clock. */
@@ -184,7 +184,7 @@ export interface RoomContextEvent {
   context?: RoomContextUsage | null;
 }
 
-/** One /api/live value while Emberhut works: its current step, steps trail, and optional streaming text. */
+/** One /api/live value while OpenSecond works: its current step, steps trail, and optional streaming text. */
 export interface Live {
   text: string;
   doing: string | null;

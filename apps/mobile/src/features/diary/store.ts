@@ -180,7 +180,7 @@ export function createDiaryStore(deps: DiaryDeps) {
         };
       },
       {
-        name: "emberhut.diary",
+        name: "opensecond.diary",
         version: 1,
         storage: createJSONStorage(() => deps.storage),
         partialize: ({ book }) => ({ book }),

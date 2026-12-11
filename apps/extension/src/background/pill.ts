@@ -1,4 +1,4 @@
-// What Emberhut sets up in a tab it attaches to: the tab kept awake, the page's console quiet, the page-closed-itself
+// What OpenSecond sets up in a tab it attaches to: the tab kept awake, the page's console quiet, the page-closed-itself
 // binding, and the pill with its cursor (page-scripts.ts).
 
 import { CLOSING_BINDING, GUARD, PILL, PILL_BINDING, PILL_WORLD, pointAt } from "../page-scripts";
@@ -14,12 +14,12 @@ interface World {
 }
 
 /**
- * Emberhut's tab acts as seen and focused while Emberhut holds it, wherever it is: behind the owner's tab, in a covered or
+ * OpenSecond's tab acts as seen and focused while OpenSecond holds it, wherever it is: behind the owner's tab, in a covered or
  * minimized window. Chrome draws no frames for a page nobody sees, and a click that waits for the element to hold
  * still over two frames would time out. DevTools' focus emulation counts as a capture of the tab, so the page runs as
  * if visible and focused while the owner's window, tab and focus don't move. Active: a tab Chrome froze in the
  * background runs again. Quiet: the page's console goes nowhere, from this document on, and what it logged before
- * Emberhut came is dropped. All of it ends with Emberhut's link to the tab, and lasts across the tab's navigations
+ * OpenSecond came is dropped. All of it ends with OpenSecond's link to the tab, and lasts across the tab's navigations
  * until then.
  */
 export async function awake(tabId: number): Promise<void> {
@@ -57,7 +57,7 @@ export async function pill(tabId: number): Promise<void> {
   await chrome.debugger.sendCommand(tab, "Runtime.evaluate", { expression: PILL, contextId: world.executionContextId });
 }
 
-/** Emberhut's cursor to where its mouse event went (a page between worlds just doesn't show it this once). */
+/** OpenSecond's cursor to where its mouse event went (a page between worlds just doesn't show it this once). */
 export function pointTo(tabId: number, event: unknown): void {
   const contextId = pillWorld.get(tabId);
   const e = (event ?? {}) as { x?: unknown; y?: unknown; type?: unknown };

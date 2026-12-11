@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutState, RoomNotificationPage, RoomNotificationPatch } from "@/api";
+import type { OpenSecondState, RoomNotificationPage, RoomNotificationPatch } from "@/api";
 import { NotificationsSettingsScreen } from "./NotificationsSettingsScreen";
 import { RoomNotificationsScreen, draftFromPrefs, resolveDraftPrefs } from "./RoomNotificationsScreen";
 import { buildRoomNotificationPatch, normalizeRoomNotificationPrefs } from "./model";
@@ -17,7 +17,7 @@ const captured = vi.hoisted(() => ({
   navigate: vi.fn(),
   mutate: vi.fn(),
   roomPrefsPage: undefined as RoomNotificationPage | undefined,
-  stateData: undefined as EmberhutState | undefined,
+  stateData: undefined as OpenSecondState | undefined,
 }));
 
 vi.mock("react-native", () => ({
@@ -66,7 +66,7 @@ vi.mock("@/log", () => ({
 vi.mock("@/services", () => ({
   api: {
     files: {
-      source: (path: string) => ({ uri: `http://emberhut.test${path}`, headers: { Authorization: "Bearer test" } }),
+      source: (path: string) => ({ uri: `http://opensecond.test${path}`, headers: { Authorization: "Bearer test" } }),
     },
   },
 }));
@@ -164,7 +164,7 @@ vi.mock("@/state/hooks", () => ({
 }));
 
 vi.mock("@/state/queries", () => ({
-  useEmberhutState: () => ({
+  useOpenSecondState: () => ({
     isPending: false,
     data: captured.stateData,
     refetch: vi.fn(async () => undefined),
@@ -454,7 +454,7 @@ describe("RoomNotificationsScreen & NotificationsSettingsScreen UI", () => {
     expect(html).toContain("Prod Ops");
     expect(html).toContain("Important only · Time-Sensitive · Chime · Room only");
     expect(html).toContain("Alerts");
-    expect(html).toContain("http://emberhut.test/uploads/avatars/ops.png");
+    expect(html).toContain("http://opensecond.test/uploads/avatars/ops.png");
 
     const backendRow = captured.pressables.find((p) => p.accessibilityLabel?.startsWith("Backend,"));
     expect(backendRow).toBeDefined();

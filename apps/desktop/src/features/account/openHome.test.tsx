@@ -11,12 +11,12 @@ import type { AccountAuthState, AccountLinkedMachine, HomePairRequest, SessionTo
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 
-const originalBridge = window.emberhut;
+const originalBridge = window.opensecond;
 
 afterEach(() => {
   cleanup();
-  if (originalBridge) window.emberhut = originalBridge;
-  else delete window.emberhut;
+  if (originalBridge) window.opensecond = originalBridge;
+  else delete window.opensecond;
 });
 
 const PAIRED = "a".repeat(32);
@@ -68,7 +68,7 @@ function signedIn(machines: AccountLinkedMachine[]): AccountAuthState {
 }
 
 function sealedSession(id: string, access: string): SessionTokens {
-  return { serverUrl: `emberhut-home://${id}`, accessToken: access, refreshToken: `${access}-refresh`, machineId: id };
+  return { serverUrl: `opensecond-home://${id}`, accessToken: access, refreshToken: `${access}-refresh`, machineId: id };
 }
 
 /** A bridge with these saved sessions, whose Home pairing answers with a new sealed session. */
@@ -81,7 +81,7 @@ function bridgeWith(saved: SessionTokens[]) {
     return Promise.resolve(session);
   });
   const base = getDesktopBridge();
-  window.emberhut = {
+  window.opensecond = {
     ...base,
     credentials: {
       ...base.credentials,
@@ -165,7 +165,7 @@ describe("planHomeOpen", () => {
 
   it("reads a code typed or pasted in a pairing link", () => {
     expect(pairCodeOf(" ABCD-EFGH ")).toBe("ABCD-EFGH");
-    expect(pairCodeOf("https://emberhut.com/pair#code=WXYZ-2345&v=1")).toBe("WXYZ-2345");
+    expect(pairCodeOf("https://opensecond.ai/pair#code=WXYZ-2345&v=1")).toBe("WXYZ-2345");
   });
 });
 
@@ -177,7 +177,7 @@ describe("Open on the account's Homes", () => {
     fireEvent.click(await screen.findByTestId(`open-home-${PAIRED}`));
     await waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
     expect(connect).toHaveBeenCalledWith(
-      expect.objectContaining({ primaryUrl: `emberhut-home://${PAIRED}`, accessToken: "held", session: sealedSession(PAIRED, "held") }),
+      expect.objectContaining({ primaryUrl: `opensecond-home://${PAIRED}`, accessToken: "held", session: sealedSession(PAIRED, "held") }),
     );
     expect(store.getState().route).toEqual({ kind: "room", roomId: 1 });
     expect(screen.queryByTestId(`open-home-${DEVICE}`)).toBeNull();
@@ -204,7 +204,7 @@ describe("Open on the account's Homes", () => {
       );
       await waitFor(() =>
         expect(connect).toHaveBeenCalledWith(
-          expect.objectContaining({ primaryUrl: `emberhut-home://${UNPAIRED}`, accessToken: "paired-access" }),
+          expect.objectContaining({ primaryUrl: `opensecond-home://${UNPAIRED}`, accessToken: "paired-access" }),
         ),
       );
       await waitFor(() => expect(screen.queryByTestId("open-home-pair-code")).toBeNull());
@@ -247,14 +247,14 @@ describe("Open on the account's Homes", () => {
     fireEvent.click(screen.getByTestId("connect-remote-disclosure-toggle"));
 
     fireEvent.click(await screen.findByTestId(`open-home-${PAIRED}`));
-    await waitFor(() => expect(onConnected).toHaveBeenCalledWith(`emberhut-home://${PAIRED}`, sealedSession(PAIRED, "held")));
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith(`opensecond-home://${PAIRED}`, sealedSession(PAIRED, "held")));
 
     fireEvent.click(screen.getByTestId(`open-home-${UNPAIRED}`));
     fireEvent.change(await screen.findByTestId("open-home-pair-code"), { target: { value: "ABCD-EFGH" } });
     fireEvent.click(screen.getByTestId("open-home-pair-submit"));
     await waitFor(() => expect(pair).toHaveBeenCalledTimes(1));
     await waitFor(() =>
-      expect(onConnected).toHaveBeenLastCalledWith(`emberhut-home://${UNPAIRED}`, sealedSession(UNPAIRED, "paired-access")),
+      expect(onConnected).toHaveBeenLastCalledWith(`opensecond-home://${UNPAIRED}`, sealedSession(UNPAIRED, "paired-access")),
     );
     store.getState().dispose();
   });
@@ -262,7 +262,7 @@ describe("Open on the account's Homes", () => {
 
 describe("startup order", () => {
   it("tries the server opened last before this computer's own, then the rest, each once", () => {
-    const home = `emberhut-home://${PAIRED}`;
+    const home = `opensecond-home://${PAIRED}`;
     expect(startupServerOrder(home, "http://127.0.0.1:18990", ["http://127.0.0.1:18990", home, "http://192.168.1.10:18990"])).toEqual([
       home,
       "http://127.0.0.1:18990",
@@ -275,10 +275,10 @@ describe("startup order", () => {
   it("remembers the server the workspace opened as the one to open first", async () => {
     const setLastServer = vi.fn(() => Promise.resolve());
     const base = getDesktopBridge();
-    window.emberhut = { ...base, credentials: { ...base.credentials, setLastServer } };
+    window.opensecond = { ...base, credentials: { ...base.credentials, setLastServer } };
     const store = createWorkspaceStore({ fetchImpl: () => Promise.reject(new TypeError("offline")) });
-    await store.getState().connect({ primaryUrl: `emberhut-home://${PAIRED}/`, accessToken: "held" });
-    expect(setLastServer).toHaveBeenCalledWith(`emberhut-home://${PAIRED}`);
+    await store.getState().connect({ primaryUrl: `opensecond-home://${PAIRED}/`, accessToken: "held" });
+    expect(setLastServer).toHaveBeenCalledWith(`opensecond-home://${PAIRED}`);
     store.getState().dispose();
   });
 });

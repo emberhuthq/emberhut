@@ -22,7 +22,7 @@ Pick whichever suits you.
   It makes `research/<year>-<month>-<title-in-words>/` from the template, fills in the title, today's date and
   your name, marks it `draft: true`, and opens `index.md` in your editor. `--slug`, `--author`, `--date` and
   `--no-open` change those.
-- **On GitHub.** [Propose a research piece](https://github.com/emberhuthq/emberhut/new/main/research?filename=YYYY-MM-your-topic/index.md)
+- **On GitHub.** [Propose a research piece](https://github.com/opensecond/opensecond/new/main/research?filename=YYYY-MM-your-topic/index.md)
   opens a new `index.md` in the browser; when you commit it, GitHub offers to open the pull request.
 
 ## What's in the folder
@@ -36,9 +36,9 @@ research/2027-01-recall-misses/
   figure-misses.svg        a figure, and figure-misses.dark.svg for dark paper if you like
 ```
 
-The folder's name is the piece's address: `emberhut.com/research/2027-01-recall-misses/`. The
+The folder's name is the piece's address: `opensecond.ai/research/2027-01-recall-misses/`. The
 [template](2026-11-template/index.md) shows every part with made-up numbers; its
-[folder](https://github.com/emberhuthq/emberhut/tree/main/research/2026-11-template) is what `research new` copies.
+[folder](https://github.com/opensecond/opensecond/tree/main/research/2026-11-template) is what `research new` copies.
 
 ## The front matter
 
@@ -100,6 +100,6 @@ the end.
    Locally, `pnpm --dir website install` once, then `pnpm --dir website dev` shows it at
    `http://localhost:4321/research/`, drafts included.
 2. When it's ready, delete `draft: true`.
-3. Merge. The piece is on emberhut.com/research and in the RSS feed a few minutes later.
+3. Merge. The piece is on opensecond.ai/research and in the RSS feed a few minutes later.
 
 The docs are written the same way; [Writing docs and research](../docs/writing.md) covers the docs' side.

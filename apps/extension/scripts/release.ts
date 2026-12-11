@@ -23,20 +23,20 @@ export function versionProblem(manifestJson: string, packageJson: string, cargoT
  * The manifest of a release build: its `version` gets the tag's stage as a fourth part (`X.Y.Z.S`, S the build's last
  * two digits: an alpha's N, a beta's 32 + N, a release candidate's 64 + N, 99 for the final), so every release is newer
  * than the one before it in Chrome's eyes and on the Chrome Web Store, and `version_name` shows the tag's version
- * (`0.1.0-alpha.1`). `emberhutVersion` and `build` are the release's EMBERHUT_VERSION and EMBERHUT_BUILD; their X.Y.Z
+ * (`0.1.0-alpha.1`). `opensecondVersion` and `build` are the release's OPENSECOND_VERSION and OPENSECOND_BUILD; their X.Y.Z
  * must be the manifest's.
  */
-export function releaseManifest(manifestJson: string, emberhutVersion: string, build: string): string {
+export function releaseManifest(manifestJson: string, opensecondVersion: string, build: string): string {
   const manifest = JSON.parse(manifestJson) as Record<string, unknown>;
   const plain = String(manifest.version);
   const number = Number(build);
-  if (!/^\d+$/.test(build) || !Number.isSafeInteger(number)) throw new Error(`EMBERHUT_BUILD isn't a number: ${build}`);
+  if (!/^\d+$/.test(build) || !Number.isSafeInteger(number)) throw new Error(`OPENSECOND_BUILD isn't a number: ${build}`);
   const fromBuild = [Math.floor(number / 1_000_000), Math.floor(number / 10_000) % 100, Math.floor(number / 100) % 100].join(".");
-  if (fromBuild !== plain || !(emberhutVersion === plain || emberhutVersion.startsWith(`${plain}-`))) {
-    throw new Error(`release ${emberhutVersion} (build ${build}) isn't the extension's version ${plain}`);
+  if (fromBuild !== plain || !(opensecondVersion === plain || opensecondVersion.startsWith(`${plain}-`))) {
+    throw new Error(`release ${opensecondVersion} (build ${build}) isn't the extension's version ${plain}`);
   }
   manifest.version = `${plain}.${number % 100}`;
-  manifest.version_name = emberhutVersion;
+  manifest.version_name = opensecondVersion;
   return `${JSON.stringify(manifest, null, 2)}\n`;
 }
 

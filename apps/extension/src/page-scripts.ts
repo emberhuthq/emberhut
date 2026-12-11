@@ -1,27 +1,27 @@
-// The scripts the extension runs in the pages of Emberhut's tabs, as text for DevTools' Runtime.evaluate and
+// The scripts the extension runs in the pages of OpenSecond's tabs, as text for DevTools' Runtime.evaluate and
 // Page.addScriptToEvaluateOnNewDocument.
 
 /** The isolated world the pill, the cursor and the password check live in: the page's own scripts can't reach it. */
-export const PILL_WORLD = "emberhut-pill";
+export const PILL_WORLD = "opensecond-pill";
 /** The binding the pill's Pause calls (in its isolated world only). */
-export const PILL_BINDING = "__emberhutPause";
+export const PILL_BINDING = "__opensecondPause";
 /** The binding a page calls just before it closes itself (in the page's own world), so the server hears who closed it. */
-export const CLOSING_BINDING = "__emberhutClosing";
+export const CLOSING_BINDING = "__opensecondClosing";
 
-const PILL_HOST = "emberhut-pill-host";
-const CURSOR_HOST = "emberhut-cursor-host";
-const POINT = "__emberhutPoint";
+const PILL_HOST = "opensecond-pill-host";
+const CURSOR_HOST = "opensecond-cursor-host";
+const POINT = "__opensecondPoint";
 const BLUE = "#2563eb";
 
 const SECRET_AUTOCOMPLETE = "/current-password|new-password|one-time-code/i";
 const SECRET_FIELD = `(e) => !!e && e.tagName === "INPUT" && (String(e.type).toLowerCase() === "password" || ${SECRET_AUTOCOMPLETE}.test(e.getAttribute("autocomplete") || ""))`;
 /** The isolated world's memory of the fields that were password or code fields in this document. */
-const WAS_SECRET = "__emberhutWasSecret";
+const WAS_SECRET = "__opensecondWasSecret";
 
 /**
  * Remembers, in the isolated world, every field that is or was a password or code field in this document: one whose
  * type is changed from password to text (or whose autocomplete loses its secret word) stays one for the password
- * guard. Every field there when Emberhut comes, and every one added or changed after.
+ * guard. Every field there when OpenSecond comes, and every one added or changed after.
  */
 export const SECRET_MEMORY = `(() => {
   if (globalThis.${WAS_SECRET}) return;
@@ -60,10 +60,10 @@ const HOST_STYLE = [
   .join(";");
 
 /**
- * The pill on every page Emberhut drives, "Emberhut is driving · Pause", and Emberhut's own cursor. Drawn from the isolated world in
+ * The pill on every page OpenSecond drives, "OpenSecond is driving · Pause", and OpenSecond's own cursor. Drawn from the isolated world in
  * a closed shadow root that is aria-hidden, so the assistant's snapshots never see it (or press its Pause), and the
  * page's scripts can't press it either. The page can't take it away: removed, it comes back; its style is all
- * important and put back when changed; and it is kept the page's last element, above what the page adds. Emberhut never
+ * important and put back when changed; and it is kept the page's last element, above what the page adds. OpenSecond never
  * takes the owner's focus: its tabs open behind theirs and its clicks and keys go to its tab alone through
  * chrome.debugger; the cursor shows where its mouse events went, for when the owner looks. The same script keeps the
  * password guard's memory (SECRET_MEMORY), in every frame.
@@ -71,7 +71,7 @@ const HOST_STYLE = [
 export const PILL = `(() => {
   ${SECRET_MEMORY}
   if (self !== top) return; // Chrome runs it in every frame too: one pill per page, the top frame's
-  if (globalThis.__emberhutPill) return globalThis.__emberhutPill();
+  if (globalThis.__opensecondPill) return globalThis.__opensecondPill();
   let host = null, cursor = null, at = null, timer = 0;
   const watchers = [];
   const style = "${HOST_STYLE}";
@@ -79,17 +79,17 @@ export const PILL = `(() => {
     clearInterval(timer);
     for (const w of watchers) w.disconnect();
     host?.remove(); cursor?.remove();
-    delete globalThis.__emberhutPill; delete globalThis.__emberhutStop; delete globalThis.${POINT};
+    delete globalThis.__opensecondPill; delete globalThis.__opensecondStop; delete globalThis.${POINT};
   };
   const draw = () => {
-    if (typeof ${PILL_BINDING} !== "function") return stop(); // Emberhut's link to the tab is gone
+    if (typeof ${PILL_BINDING} !== "function") return stop(); // OpenSecond's link to the tab is gone
     const root = document.documentElement;
     if (!root) return;
     for (const old of document.querySelectorAll("#${PILL_HOST}")) if (old !== host) old.remove();
     if (!host) {
       host = document.createElement("div"); host.id = "${PILL_HOST}"; host.setAttribute("aria-hidden", "true");
       const shadow = host.attachShadow({ mode: "closed" });
-      shadow.innerHTML = '<style>div{display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;border-radius:999px;background:${BLUE};color:#fff;font:600 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25)}i{width:8px;height:8px;border-radius:50%;background:#fff;animation:p 1.4s infinite}@keyframes p{50%{opacity:.35}}button{all:unset;cursor:pointer;padding:5px 11px;border-radius:999px;background:#fff;color:${BLUE};font:700 12px/1 inherit}</style><div><i></i>Emberhut is driving<button title="Emberhut lets go now and comes back by itself in 10 minutes">Pause</button></div>';
+      shadow.innerHTML = '<style>div{display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;border-radius:999px;background:${BLUE};color:#fff;font:600 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25)}i{width:8px;height:8px;border-radius:50%;background:#fff;animation:p 1.4s infinite}@keyframes p{50%{opacity:.35}}button{all:unset;cursor:pointer;padding:5px 11px;border-radius:999px;background:#fff;color:${BLUE};font:700 12px/1 inherit}</style><div><i></i>OpenSecond is driving<button title="OpenSecond lets go now and comes back by itself in 10 minutes">Pause</button></div>';
       shadow.querySelector("button").addEventListener("click", (e) => { e.stopPropagation(); ${PILL_BINDING}("pause"); });
       const kept = new MutationObserver(() => { if (host.getAttribute("style") !== style) host.setAttribute("style", style); });
       kept.observe(host, { attributes: true });
@@ -114,25 +114,25 @@ export const PILL = `(() => {
   };
   globalThis.${POINT} = (x, y, type) => { at = [x, y]; point();
     const r = type === "mousePressed" && cursor?.ring; if (r) { r.classList.remove("on"); void r.offsetWidth; r.classList.add("on"); } };
-  globalThis.__emberhutPill = draw;
-  globalThis.__emberhutStop = stop;
+  globalThis.__opensecondPill = draw;
+  globalThis.__opensecondStop = stop;
   draw(); document.addEventListener("DOMContentLoaded", draw);
-  const page = new MutationObserver(() => { if (globalThis.__emberhutPill) { draw(); if (at) point(); } });
+  const page = new MutationObserver(() => { if (globalThis.__opensecondPill) { draw(); if (at) point(); } });
   page.observe(document, { childList: true, subtree: true });
   watchers.push(page);
   timer = setInterval(draw, 1000);
 })()`;
 
-/** The pill and the cursor gone, and their watchers stopped, when Emberhut lets go of the tab (in the pill's world). */
-export const UNPILL = `globalThis.__emberhutStop?.(); document.getElementById("${PILL_HOST}")?.remove(); document.getElementById("${CURSOR_HOST}")?.remove()`;
+/** The pill and the cursor gone, and their watchers stopped, when OpenSecond lets go of the tab (in the pill's world). */
+export const UNPILL = `globalThis.__opensecondStop?.(); document.getElementById("${PILL_HOST}")?.remove(); document.getElementById("${CURSOR_HOST}")?.remove()`;
 
-/** Emberhut's cursor moved to (x, y), with a ring on a press. */
+/** OpenSecond's cursor moved to (x, y), with a ring on a press. */
 export function pointAt(x: number, y: number, type: string): string {
   return `globalThis.${POINT}?.(${x}, ${y}, ${JSON.stringify(type)})`;
 }
 
 /**
- * Pages can't tell Emberhut is attached: their console goes nowhere. Under chrome.debugger every page looks like it has
+ * Pages can't tell OpenSecond is attached: their console goes nowhere. Under chrome.debugger every page looks like it has
  * DevTools open, and some sites watch for that and close their own tab: their checks log trap objects (a RegExp's, a
  * Date's or a function's toString, read only when a debugger takes the line) and time console.table; with a quiet
  * console nothing is read and nothing is slow. Nobody reads a page's console here. In the page's own world, as its

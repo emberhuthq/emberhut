@@ -32,7 +32,7 @@ const mcpColor: Record<Mcp["state"], keyof Palette> = {
 };
 
 /**
- * Emberhut's MCP servers and skills, each with its state and your switch, which is real: Emberhut's sessions start again without
+ * OpenSecond's MCP servers and skills, each with its state and your switch, which is real: OpenSecond's sessions start again without
  * what you turn off. A tap on one shows the rest of it, and Reconnect for a server that isn't connected.
  */
 export function Switches() {
@@ -45,8 +45,8 @@ export function Switches() {
   });
   const busy = act.isPending ? act.variables.name : null;
   const toggle = (key: string) => setOpen(open === key ? null : key);
-  if (page.isPending) return <ListRow title="Looking at Emberhut's servers…" />;
-  if (page.isError) return <ListRow title={`Can't read Emberhut's servers: ${page.error.message}`} destructive />;
+  if (page.isPending) return <ListRow title="Looking at OpenSecond's servers…" />;
+  if (page.isError) return <ListRow title={`Can't read OpenSecond's servers: ${page.error.message}`} destructive />;
   return (
     <>
       <Section
@@ -54,7 +54,7 @@ export function Switches() {
         count={page.data.mcp.length}
         footer={
           page.data.note ??
-          `What Emberhut's own session has${page.data.account ? ` (on ${page.data.account})` : ""}. Off: Emberhut's sessions start again without it once their turn is over; the runners' at their next start.`
+          `What OpenSecond's own session has${page.data.account ? ` (on ${page.data.account})` : ""}. Off: OpenSecond's sessions start again without it once their turn is over; the runners' at their next start.`
         }
       >
         {page.data.mcp.map((server) => (
@@ -71,7 +71,7 @@ export function Switches() {
       <Section
         title="Skills"
         count={page.data.skills.length}
-        footer="Off: Emberhut, its workers and its runner sessions don't see it. Your own sessions keep it."
+        footer="Off: OpenSecond, its workers and its runner sessions don't see it. Your own sessions keep it."
       >
         {page.data.skills.map((skill) => (
           <SkillRow
@@ -131,7 +131,7 @@ function McpRow({
           </View>
         </Pressable>
         {server.fixed ? (
-          <Icon name="lock-closed" size={16} color={colors.textTertiary} accessibilityLabel="Emberhut's own tools: always on" />
+          <Icon name="lock-closed" size={16} color={colors.textTertiary} accessibilityLabel="OpenSecond's own tools: always on" />
         ) : (
           <Toggle
             value={server.on}

@@ -3,9 +3,9 @@
 use base64::Engine as _;
 use sha2::{Digest as _, Sha256};
 
-/// The id Chrome gives Emberhut's browser extension when it is loaded unpacked: the first 128 bits
+/// The id Chrome gives OpenSecond's browser extension when it is loaded unpacked: the first 128 bits
 /// of the SHA-256 of the public key in its manifest's `key`, written with the letters `a` to
-/// `p`. It is the id emberhut-api names for the extension (`chrome::extension::ID`), and must stay
+/// `p`. It is the id opensecond-api names for the extension (`chrome::extension::ID`), and must stay
 /// equal to it.
 pub const EXTENSION_ID: &str = "omnhmmnnbibfdohdhcbcomdhbgpehfnj";
 
@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn the_fixed_id_is_the_server_s_and_the_extension_s_key_gives_it() {
-        assert_eq!(EXTENSION_ID, emberhut_api::chrome::extension::ID);
+        assert_eq!(EXTENSION_ID, opensecond_api::chrome::extension::ID);
         let manifest: serde_json::Value =
             serde_json::from_str(include_str!("../../../extension/manifest.json")).unwrap();
         let key = manifest["key"].as_str().unwrap();

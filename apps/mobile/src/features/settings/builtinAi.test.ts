@@ -15,7 +15,7 @@ import {
 describe("Built-in AI & Privacy's choices", () => {
   it("offers the four, Ember Lite first and tagged Default, in the card's words", () => {
     expect(builtinAiTitle).toBe("Built-in AI & Privacy");
-    expect(builtinAiSubtitle).toBe("Choose how Emberhut's built-in services (Focus, Memory, Guided Setup) run.");
+    expect(builtinAiSubtitle).toBe("Choose how OpenSecond's built-in services (Focus, Memory, Guided Setup) run.");
     expect(builtinAiChoices.map((c) => [c.mode, c.label])).toEqual([
       ["ember_lite", "Ember Lite"],
       ["local", "Local on this device"],

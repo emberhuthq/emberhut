@@ -7,33 +7,33 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/emberhuthq/emberhut"
-homepage = "https://emberhut.com"
+repository = "https://github.com/opensecond/opensecond"
+homepage = "https://opensecond.ai"
 authors = ["Symploc, LLC"]
 publish = false
 
 # Dependencies used by more than one crate are declared once here, with no features; each crate
 # turns on the features it needs. Add an entry when a crate starts using it.
 [workspace.dependencies]
-emberhut-acp = { path = "crates/emberhut-acp" }
-emberhut-api = { path = "crates/emberhut-api" }
-emberhut-client = { path = "crates/emberhut-client" }
-emberhut-core = { path = "crates/emberhut-core" }
-emberhut-db = { path = "crates/emberhut-db" }
-emberhut-identity = { path = "crates/emberhut-identity" }
-emberhut-plugin-beliefs = { path = "crates/emberhut-plugin-beliefs" }
-emberhut-plugin-briefings = { path = "crates/emberhut-plugin-briefings" }
-emberhut-plugin-compact = { path = "crates/emberhut-plugin-compact" }
-emberhut-plugin-dark = { path = "crates/emberhut-plugin-dark" }
-emberhut-plugin-focus = { path = "crates/emberhut-plugin-focus" }
-emberhut-plugin-health = { path = "crates/emberhut-plugin-health" }
-emberhut-plugin-jisr = { path = "crates/emberhut-plugin-jisr" }
-emberhut-plugin-memory = { path = "crates/emberhut-plugin-memory" }
-emberhut-plugin-perceive = { path = "crates/emberhut-plugin-perceive" }
-emberhut-plugin-sdk = { path = "crates/emberhut-plugin-sdk" }
-emberhut-plugin-wake = { path = "crates/emberhut-plugin-wake" }
-emberhut-sealed = { path = "crates/emberhut-sealed" }
-emberhut-server = { path = "crates/emberhut-server" }
+opensecond-acp = { path = "crates/opensecond-acp" }
+opensecond-api = { path = "crates/opensecond-api" }
+opensecond-client = { path = "crates/opensecond-client" }
+opensecond-core = { path = "crates/opensecond-core" }
+opensecond-db = { path = "crates/opensecond-db" }
+opensecond-identity = { path = "crates/opensecond-identity" }
+opensecond-plugin-beliefs = { path = "crates/opensecond-plugin-beliefs" }
+opensecond-plugin-briefings = { path = "crates/opensecond-plugin-briefings" }
+opensecond-plugin-compact = { path = "crates/opensecond-plugin-compact" }
+opensecond-plugin-dark = { path = "crates/opensecond-plugin-dark" }
+opensecond-plugin-focus = { path = "crates/opensecond-plugin-focus" }
+opensecond-plugin-health = { path = "crates/opensecond-plugin-health" }
+opensecond-plugin-jisr = { path = "crates/opensecond-plugin-jisr" }
+opensecond-plugin-memory = { path = "crates/opensecond-plugin-memory" }
+opensecond-plugin-perceive = { path = "crates/opensecond-plugin-perceive" }
+opensecond-plugin-sdk = { path = "crates/opensecond-plugin-sdk" }
+opensecond-plugin-wake = { path = "crates/opensecond-plugin-wake" }
+opensecond-sealed = { path = "crates/opensecond-sealed" }
+opensecond-server = { path = "crates/opensecond-server" }
 
 bunyan-ground = { git = "https://github.com/aboudzein/bunyan", rev = "ae536448c91bfb10a0c414143611bb63700a85a5", default-features = false }
 bunyan-revision = { git = "https://github.com/aboudzein/bunyan", rev = "ae536448c91bfb10a0c414143611bb63700a85a5", default-features = false }
@@ -106,13 +106,13 @@ utoipa = { version = "6", default-features = false }
 utoipa-axum = "0.3.0"
 webpki-roots = "1.0.12"
 yamux = "0.14.1"
-# The runner as a Windows service (crates/emberhut-runner).
+# The runner as a Windows service (crates/opensecond-runner).
 windows-registry = "0.6.1"
 windows-service = "0.8.1"
 zeroize = "1.9.2"
 # The Mac helper (apps/hands, ADR 0024): the extension's zip, read with deflate only.
 zip = { version = "9.8.2", default-features = false }
-# The relay's gateway (crates/emberhut-relay, ADR 0007 section 3): HTTP/1.1 upgrades on hyper,
+# The relay's gateway (crates/opensecond-relay, ADR 0007 section 3): HTTP/1.1 upgrades on hyper,
 # with yamux (above) over the machines' WebSockets.
 bytes = "1.12.2"
 hyper = { version = "1.13.0", default-features = false }
@@ -132,7 +132,7 @@ objc2-core-graphics = { version = "0.3", default-features = false }
 objc2-core-media = { version = "0.3", default-features = false }
 objc2-foundation = { version = "0.3", default-features = false }
 objc2-screen-capture-kit = { version = "0.3", default-features = false }
-# Sealed sessions through the relay (emberhut-client's Sealed<RelayDial>, ADR 0008): the
+# Sealed sessions through the relay (opensecond-client's Sealed<RelayDial>, ADR 0008): the
 # I/O thread's poll, the inner yamux and its futures, the relay's WebSocket, and HTTP/1.1
 # written and read without I/O.
 futures = { version = "0.3.34", default-features = false }

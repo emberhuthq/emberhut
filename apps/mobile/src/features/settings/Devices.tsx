@@ -24,7 +24,7 @@ export function Devices({ auth }: { auth: AuthInfo | null | undefined }) {
     const mine = device.id === self;
     Alert.alert(
       mine ? "Sign out this phone?" : `Sign out ${device.name ?? "this device"}?`,
-      mine ? "You'll need a new pairing code to sign in again." : "It will need to sign in again to use Emberhut.",
+      mine ? "You'll need a new pairing code to sign in again." : "It will need to sign in again to use OpenSecond.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -40,8 +40,8 @@ export function Devices({ auth }: { auth: AuthInfo | null | undefined }) {
       title="Devices"
       footer={
         auth.mode === "enforce"
-          ? "Emberhut lets in only signed-in devices."
-          : "Emberhut doesn't require sign-in yet: devices without it still get in."
+          ? "OpenSecond lets in only signed-in devices."
+          : "OpenSecond doesn't require sign-in yet: devices without it still get in."
       }
     >
       {auth.devices.map((device) => {
@@ -84,7 +84,7 @@ export function PairAnother() {
       footer={
         link
           ? "On the other device's sign-in screen, Scan a QR code and scan this one, or type the code. It works once, for 10 minutes."
-          : "Type the code in the other device's Emberhut app. It works once, for 10 minutes."
+          : "Type the code in the other device's OpenSecond app. It works once, for 10 minutes."
       }
     >
       <View key="pair" style={{ padding: spacing.lg, gap: spacing.md, backgroundColor: colors.surface }}>
@@ -116,7 +116,7 @@ export function PairAnother() {
         ) : null}
         {link ? (
           <View key="qr" style={{ alignItems: "center", gap: spacing.sm }}>
-            <QrCode value={link} size={220} label="Pairing QR code. Scan it with Emberhut on the other device." />
+            <QrCode value={link} size={220} label="Pairing QR code. Scan it with OpenSecond on the other device." />
             <Button
               label="Copy the pairing link"
               icon="copy-outline"

@@ -1,11 +1,11 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type {
   BuiltinAiTestResult,
   BuiltinAiUpdate,
   BuiltinAiView,
   EnvironmentsPage,
   FactsPage,
-  EmberhutState,
+  OpenSecondState,
   Reply,
   SettingsChange,
   SwitchAction,
@@ -15,7 +15,7 @@ import type {
 /** A test reads a sample message with the model: give it longer than the usual 15 s. */
 const builtinAiTestMs = 30_000;
 
-export function settingsEndpoints(http: EmberhutHttp) {
+export function settingsEndpoints(http: OpenSecondHttp) {
   return {
     /** GET /api/settings/builtin-ai: how the built-in services (Focus, Memory, Guided Setup) run, and what runs now. */
     builtinAi(signal?: AbortSignal): Promise<BuiltinAiView> {
@@ -30,8 +30,8 @@ export function settingsEndpoints(http: EmberhutHttp) {
       return http.post<BuiltinAiTestResult>("/api/settings/builtin-ai/test", update ?? {}, { timeoutMs: builtinAiTestMs });
     },
     /** POST /api/settings: answers the whole state of `change.room` (or Main). */
-    apply(change: SettingsChange): Promise<Reply & EmberhutState> {
-      return http.post<Reply & EmberhutState>("/api/settings", change, { timeoutMs: 30_000 });
+    apply(change: SettingsChange): Promise<Reply & OpenSecondState> {
+      return http.post<Reply & OpenSecondState>("/api/settings", change, { timeoutMs: 30_000 });
     },
     facts(): Promise<FactsPage> {
       return http.get<FactsPage>("/api/facts");

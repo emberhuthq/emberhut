@@ -25,7 +25,7 @@ await build({
   absWorkingDir: root,
   entryPoints: { index: "electron/main.ts" },
   outdir: "dist/main",
-  define: { __EMBERHUT_BUILD_ACCOUNT_ENV__: JSON.stringify(account.values) },
+  define: { __OPENSECOND_BUILD_ACCOUNT_ENV__: JSON.stringify(account.values) },
   bundle: true,
   platform: "node",
   target: "node22",

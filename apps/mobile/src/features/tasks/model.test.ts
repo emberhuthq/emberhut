@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSISTANT, taskKey, type AreaNode, type AreaTree, type Issue, type EmberhutState, type Project } from "@/api";
+import { ASSISTANT, taskKey, type AreaNode, type AreaTree, type Issue, type OpenSecondState, type Project } from "@/api";
 import { areaProgress, leaves, projectLanes, splitDone } from "./laneModel";
 import { flatTasks, fraction, rollupSummary, statusName, taskOverview, todayLists } from "./model";
 import { exchange, runStatus, standing, taskActions, timeline } from "./taskPage";
@@ -44,7 +44,7 @@ function area(id: number, pid: number, tree: AreaNode[], fields: Partial<AreaTre
 }
 
 describe("where a task stands", () => {
-  it("reads its live state, not the label Emberhut last set", () => {
+  it("reads its live state, not the label OpenSecond last set", () => {
     expect(statusName(issue(1, { status: "working" }))).toBe("Nothing running");
     expect(statusName(issue(1, { status: "working", live: { state: "running", alarm: false } }))).toBe("Running");
     expect(statusName(issue(1, { status: "working", live: { state: "stalled", alarm: false } }))).toBe("Stalled");
@@ -79,7 +79,7 @@ describe("the task list", () => {
         issue(16),
         issue(17, { pid: 1 }),
       ],
-    } as EmberhutState;
+    } as OpenSecondState;
     const overview = taskOverview(state, new Set([17]));
     expect(overview.today.map((t) => t.id)).toEqual([11]);
     expect(overview.groups.map((g) => [g.project.id, g.areas.map((a) => a.id), g.tasks.map((t) => t.id)])).toEqual([[1, [5], [11]]]);
@@ -102,7 +102,7 @@ describe("the task list with projects hidden", () => {
         issue(14, { pid: 1 }),
         issue(15, { pid: 3 }),
       ],
-    } as EmberhutState;
+    } as OpenSecondState;
     const flat = flatTasks(state, new Set());
     expect([flat.needs, flat.today, flat.rest].map((list) => list.map((t) => t.id))).toEqual([[12], [14], [11, 10, 13]]);
   });
@@ -119,7 +119,7 @@ describe("a project's work by area", () => {
         issue(42, { pid: 1, parent: 40, status: "done" }),
         issue(43, { pid: 2 }),
       ],
-    } as EmberhutState;
+    } as OpenSecondState;
     const lanes = projectLanes(state, 1);
     expect(lanes.map((l) => [l.key, l.title, l.items.map((i) => i.id)])).toEqual([
       ["a5", "Area 5", [21, 22, 23]],
@@ -134,7 +134,7 @@ describe("a project's work by area", () => {
   it("counts a parent's leaves at any depth", () => {
     const state = {
       areas: [area(5, 1, [node(1, "working", [node(2, "done"), node(3, "working", [node(4, "done"), node(5, "not_started")])])])],
-    } as EmberhutState;
+    } as OpenSecondState;
     expect(leaves(projectLanes(state, 1)[0]!.items[0]!)).toEqual({ done: 2, total: 3 });
     expect(areaProgress({ done: 8, working: 2, needsYou: 1, notStarted: 3 })).toBe(
       "8 of 14 done · 2 working · 1 needs you · 3 not started",
@@ -158,7 +158,7 @@ describe("a task's page", () => {
   });
 
   it("reads a STATUS line and what's left", () => {
-    expect(runStatus("All good. STATUS: needs Emberhut: pick the cluster")).toEqual({
+    expect(runStatus("All good. STATUS: needs OpenSecond: pick the cluster")).toEqual({
       kind: "needs",
       text: "Needs you: pick the cluster",
       rest: "pick the cluster",
@@ -198,7 +198,7 @@ describe("a task's page", () => {
       { at: "6", who: "owner", text: "Chose: Approve" },
     ];
     expect(exchange(history).map((m) => m.text)).toEqual(["Second", "On it", "Chose: Approve"]);
-    expect(exchange([{ at: "1", who: ASSISTANT, text: "Created by Emberhut" }])).toEqual([]);
+    expect(exchange([{ at: "1", who: ASSISTANT, text: "Created by OpenSecond" }])).toEqual([]);
   });
 
   it("plans the bar's buttons: the first answer, I did it, Mark done, Unarchive", () => {
@@ -232,11 +232,29 @@ describe("Today", () => {
     const state = {
       issues: [issue(1, { status: "waiting" }), issue(2), issue(3, { status: "done" }), issue(4, { status: "waiting" }), issue(5)],
       working: [
-        { id: "t1", kind: "task", task: 1, title: "Task 1", who: "Emberhut", state: "waiting", action: "Say yes", decideBy: "2026-11-24" },
-        { id: "t4", kind: "task", task: 4, title: "Task 4", who: "Emberhut", state: "waiting", action: "Say yes", decideBy: "2026-12-20" },
+        {
+          id: "t1",
+          kind: "task",
+          task: 1,
+          title: "Task 1",
+          who: "OpenSecond",
+          state: "waiting",
+          action: "Say yes",
+          decideBy: "2026-11-24",
+        },
+        {
+          id: "t4",
+          kind: "task",
+          task: 4,
+          title: "Task 4",
+          who: "OpenSecond",
+          state: "waiting",
+          action: "Say yes",
+          decideBy: "2026-12-20",
+        },
       ],
       today: [2, 3, 4, 5],
-    } as unknown as EmberhutState;
+    } as unknown as OpenSecondState;
     const lists = todayLists(state, new Set([5]), now);
     expect(lists.decide.map((t) => t.id)).toEqual([1]);
     expect(lists.ranked.map((t) => t.id)).toEqual([2]);

@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
-import type { EmberhutState, LinkKind, NodeCard, NodeLink } from "@/api";
+import type { OpenSecondState, LinkKind, NodeCard, NodeLink } from "@/api";
 import { inBackground } from "@/log";
 import { api } from "@/services";
 import { queryKeys } from "@/state/query";
@@ -13,7 +13,7 @@ export interface NodeDetailsSheetProps {
   visible: boolean;
   room: number;
   roomName: string;
-  data: EmberhutState | undefined;
+  data: OpenSecondState | undefined;
   onClose: () => void;
   onOpenRoom: (room: number) => void;
 }
@@ -57,7 +57,7 @@ function NodeDetailsBody({
   onOpenRoom,
 }: {
   room: number;
-  data: EmberhutState | undefined;
+  data: OpenSecondState | undefined;
   card: NodeCard | null;
   links: readonly NodeLink[];
   onClose: () => void;

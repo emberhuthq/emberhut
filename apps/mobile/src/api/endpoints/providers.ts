@@ -1,4 +1,4 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type {
   AcpRegistryPage,
   AcpRegistryQuery,
@@ -26,7 +26,7 @@ const onePool = (id: string) => `/api/pools/${encodeURIComponent(id)}`;
 
 const registryInstallMs = 120_000;
 
-export function providerEndpoints(http: EmberhutHttp) {
+export function providerEndpoints(http: OpenSecondHttp) {
   return {
     /** GET /api/providers: the drivers the server knows, every instance on every device, and the devices that didn't answer. */
     list(signal?: AbortSignal): Promise<ProvidersPage> {

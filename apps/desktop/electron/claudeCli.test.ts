@@ -39,7 +39,7 @@ describe("claudeCli shell PATH, directory discovery, and parsing", () => {
   it("extracts marked login-shell PATH cleanly even with profile banners", () => {
     const noisy = [
       "Welcome to shell",
-      "__EMBERHUT_PATH_START__/opt/homebrew/bin:/usr/local/bin:/usr/bin__EMBERHUT_PATH_END__",
+      "__OPENSECOND_PATH_START__/opt/homebrew/bin:/usr/local/bin:/usr/bin__OPENSECOND_PATH_END__",
       "trailing output",
     ].join("\n");
     expect(extractMarkedPath(noisy)).toBe("/opt/homebrew/bin:/usr/local/bin:/usr/bin");
@@ -52,7 +52,7 @@ describe("claudeCli shell PATH, directory discovery, and parsing", () => {
       calls.push(file);
       if (file === "/bin/broken-shell") throw new Error("timeout");
       if (file === "/bin/zsh") {
-        return "banner\n__EMBERHUT_PATH_START__/opt/homebrew/bin:/Users/example/.local/bin__EMBERHUT_PATH_END__\n";
+        return "banner\n__OPENSECOND_PATH_START__/opt/homebrew/bin:/Users/example/.local/bin__OPENSECOND_PATH_END__\n";
       }
       return "";
     });

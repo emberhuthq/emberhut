@@ -190,7 +190,7 @@ export async function exportHtmlToPdf(
   }
 
   const targetPath = path.resolve(picked.filePath);
-  const tempDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "emberhut-pdf-")));
+  const tempDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "opensecond-pdf-")));
   const tempHtmlPath = path.join(tempDir, "document.html");
   fs.writeFileSync(tempHtmlPath, prepareOfflinePdfHtml(req.html), "utf8");
 

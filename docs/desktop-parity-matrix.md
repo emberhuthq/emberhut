@@ -1,6 +1,6 @@
 # Desktop Parity Matrix (Electron Cutover)
 
-This matrix inventories every screen, store slice, keyboard shortcut, menu item, deep link, and native capability implemented in `apps/desktop` (`@emberhut/desktop`) across Phases 1–6.
+This matrix inventories every screen, store slice, keyboard shortcut, menu item, deep link, and native capability implemented in `apps/desktop` (`@opensecond/desktop`) across Phases 1–6.
 
 ## 1. Primary Views & Secondary Windows
 
@@ -78,7 +78,7 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `Cmd+,` | `Ctrl+,` | Open Settings | Phase 2 / Phase 4 |
 | `Cmd+[` | `Ctrl+[` | Go back in side column | Phase 2 |
 | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` | Expand / restore HTML report panel | Phase 2 |
-| `Cmd+Shift+L` | `Ctrl+Shift+L` | Lock Emberhut immediately (privacy cover + Touch ID / unlock) | Phase 6 |
+| `Cmd+Shift+L` | `Ctrl+Shift+L` | Lock OpenSecond immediately (privacy cover + Touch ID / unlock) | Phase 6 |
 | `Cmd+.` | `Ctrl+.` | Toggle Runtime Capsule popover (or Stop Turn in Sessions) | Phase 2 / Phase 3 |
 | `Esc` | `Esc` | Layered dismiss: popover/modal -> expanded report -> report panel -> side column | Phase 1–2 |
 | `Cmd+D` / `Cmd+L` / `Ctrl+Cmd+A` | `Ctrl+D` / `Ctrl+L` / `Ctrl+Alt+A` | Task primary action / Not now / Archive | Phase 3 |
@@ -90,22 +90,22 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `Up` / `Down` (sidebar focus) | `Up` / `Down` (sidebar focus) | Step through sidebar items | Phase 2 |
 
 Native macOS menu bar items (`apps/desktop/electron/main.ts`):
-- **Emberhut**: About, Check for Updates…, Settings…, Lock Emberhut (`Cmd+Shift+L`), Services, Hide, Hide Others, Show All, Quit.
+- **OpenSecond**: About, Check for Updates…, Settings…, Lock OpenSecond (`Cmd+Shift+L`), Services, Hide, Hide Others, Show All, Quit.
 - **File**: New Window (`Cmd+N` focuses/resets workspace in single-window architecture or opens route), Quick Note, Diary, Calendar, Close.
 - **Edit**: Undo, Redo, Cut, Copy, Paste, Delete, Select All.
 - **View**: Hide/Show Sidebar (`Ctrl+Cmd+S`), active Ember room (`Cmd+0`), Needs you, Tasks, Huts, Back, Search… (`Cmd+K`), Full Screen.
 - **Task**: Main Action, Not Now, Archive, Back.
 - **Window**: Minimize, Zoom, Bring All to Front, Your Tasks.
-- **Help**: Emberhut Help (`https://emberhut.com`), Use your ember from the terminal (`docs/cli.md`).
+- **Help**: OpenSecond Help (`https://opensecond.ai`), Use your ember from the terminal (`docs/cli.md`).
 
-## 5. Deep Links (`emberhut://`) & Native Capabilities
+## 5. Deep Links (`opensecond://`) & Native Capabilities
 
 - **Deep links (`apps/desktop/electron/main.ts`):**
-  - `emberhut://chat`, `emberhut://chat?room=N`, `emberhut://chat?text=...` (pre-fills composer up to `10_000` chars)
-  - `emberhut://task/N`, `emberhut://needs`, `emberhut://tasks`, `emberhut://machines`, `emberhut://settings`, `emberhut://scheduled`, `emberhut://approvals`, `emberhut://approval/N`
-  - `emberhut://browser`, `emberhut://calendar`, `emberhut://sessions`, `emberhut://dark` (opens Main chat; the Dark room is hidden), `emberhut://diary`, `emberhut://note`
+  - `opensecond://chat`, `opensecond://chat?room=N`, `opensecond://chat?text=...` (pre-fills composer up to `10_000` chars)
+  - `opensecond://task/N`, `opensecond://needs`, `opensecond://tasks`, `opensecond://machines`, `opensecond://settings`, `opensecond://scheduled`, `opensecond://approvals`, `opensecond://approval/N`
+  - `opensecond://browser`, `opensecond://calendar`, `opensecond://sessions`, `opensecond://dark` (opens Main chat; the Dark room is hidden), `opensecond://diary`, `opensecond://note`
 - **Native capabilities:**
-  - Local `emberhut-server` sidecar lifecycle (spawn, port scan `18990..19010`, `/api/connect/probe` verification, `pair --json`, `hut.json`, `SIGTERM` drain, launchd/systemd Keep Lit management).
+  - Local `opensecond-server` sidecar lifecycle (spawn, port scan `18990..19010`, `/api/connect/probe` verification, `pair --json`, `hut.json`, `SIGTERM` drain, launchd/systemd Keep Lit management).
   - Encrypted device & cloud account vaults via Electron `safeStorage` (owner-only `0600` backing files, multi-account OIDC PKCE & device-grant sign-in, directory lookup).
   - App Lock with macOS `systemPreferences.promptTouchID`, idle/hide/sleep locking, and full-window privacy cover (`electron/lock.ts`, `LockScreen.tsx`).
   - Owner-only (`0600`) atomic on-disk cold-start snapshot cache (`electron/snapshotCache.ts`, `src/state/offlineCache.ts`) with instant startup hydration, live `/api/state` reconciliation, and cache clearing on sign-out / hut switch.

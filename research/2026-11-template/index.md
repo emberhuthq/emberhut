@@ -2,8 +2,8 @@
 title: "A template for research pieces: how long does a tool call take?"
 date: 2026-11-28
 authors:
-  - name: Emberhut maintainers
-    url: https://github.com/emberhuthq/emberhut
+  - name: OpenSecond maintainers
+    url: https://github.com/opensecond/opensecond
 abstract: >-
   This piece is a template. It shows every part a research write-up on this site can use: an abstract, a method and
   data box, math, a diagram, a figure made by a script in the repository, footnotes and a reference list from a BibTeX
@@ -82,7 +82,7 @@ to ask whether that matters next to $T_\text{model}$.[^real]
 
 ## What a real piece adds
 
-A real piece says where its data came from and what was left out. Numbers from people's own use of Emberhut are
+A real piece says where its data came from and what was left out. Numbers from people's own use of OpenSecond are
 published only in aggregate, never one person's data; [About this research](../about.md) explains how.
 
 [^where]: A real study would say which version of the hut it measured, and on what kind of machine.

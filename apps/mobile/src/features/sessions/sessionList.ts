@@ -1,4 +1,4 @@
-import { taskKey, type AgentNow, type EmberhutState, type RunnerSession, type ExternalThread } from "@/api";
+import { taskKey, type AgentNow, type OpenSecondState, type RunnerSession, type ExternalThread } from "@/api";
 import type { MachineNames } from "@/features/machines/machineNames";
 import {
   agentFacts,
@@ -10,12 +10,12 @@ import {
   type SessionPicks,
 } from "./sessionFilters";
 
-// The Sessions tab's lists: your own sessions and Emberhut's, every room's, once each; the agents working on your tasks.
+// The Sessions tab's lists: your own sessions and OpenSecond's, every room's, once each; the agents working on your tasks.
 
 export const isRunning = (status: string): boolean => status === "running" || status === "queued";
 
-/** Your sessions and Emberhut's, once each (your own list knows what a waiting one asks). */
-export function allSessions(state: EmberhutState | undefined): RunnerSession[] {
+/** Your sessions and OpenSecond's, once each (your own list knows what a waiting one asks). */
+export function allSessions(state: OpenSecondState | undefined): RunnerSession[] {
   const mine = state?.mySessions ?? [];
   const ids = new Set(mine.map((s) => s.id));
   return [...mine, ...(state?.sessions ?? []).filter((s) => !ids.has(s.id))];
@@ -79,7 +79,7 @@ export function sessionsByTask(
  * Running ones (without those an agent row already shows), then the rest: waiting on you first, then the newest. The
  * filter (none: all) narrows every list; the picks count what each choice would show.
  */
-export function groupSessions(state: EmberhutState | undefined, filter: SessionFilter = {}, names?: MachineNames): SessionGroups {
+export function groupSessions(state: OpenSecondState | undefined, filter: SessionFilter = {}, names?: MachineNames): SessionGroups {
   const allAgents = state?.agentsNow ?? [];
   const leads = new Set(allAgents.flatMap((a) => (a.lead && a.viewer ? [a.viewer] : [])));
   // A running lead's session is its Working now row, whether the filter keeps that row or not.
@@ -108,7 +108,7 @@ export function agentsByTask(agents: readonly AgentNow[]): AgentNow[][] {
   return [...tasks.values()].map((group) => [...group].sort((a, b) => Number(b.lead) - Number(a.lead)));
 }
 
-export const shortTitle = (title: string): string => title.replace(/^Emberhut · /, "");
+export const shortTitle = (title: string): string => title.replace(/^OpenSecond · /, "");
 
 export function sessionStatusText(status: string): string {
   switch (status) {
@@ -152,7 +152,7 @@ export function sessionSummary(s: RunnerSession): string | null {
   return text.length >= 1400 && !whole && cut > 0 ? `${text.slice(0, cut)} …` : text;
 }
 
-/** A folder in a home folder as ~, on Linux or macOS: "~/Documents/emberhut". */
+/** A folder in a home folder as ~, on Linux or macOS: "~/Documents/opensecond". */
 export const shortPath = (p: string): string => p.replace(/^\/(home|Users)\/[^/]+\//, "~/");
 
 /** "0:42", "12:05", "1:02:13": how long since `since`, ticking every second. */

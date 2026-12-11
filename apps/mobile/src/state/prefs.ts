@@ -22,9 +22,9 @@ export type AgentsPlace = "below" | "above";
 export interface PrefsState {
   /** The appearance this phone kept for itself before the theme lived on the server: sent there once. */
   theme: ThemePreference;
-  /** The last theme Emberhut answered (or the change you made on top of it), so the app looks right offline. */
+  /** The last theme OpenSecond answered (or the change you made on top of it), so the app looks right offline. */
   themeCache: ThemePage | null;
-  /** A theme change made offline, sent when Emberhut answers again. */
+  /** A theme change made offline, sent when OpenSecond answers again. */
   themePending: ThemeChange | null;
   /** The local appearance above has been offered to the server (or the server already had a choice). */
   themeMigrated: boolean;
@@ -97,7 +97,7 @@ export function createPrefsStore(storage: StateStorage) {
         setHealthScopeExplained: () => set({ healthScopeExplained: true }),
       }),
       {
-        name: "emberhut.prefs",
+        name: "opensecond.prefs",
         // Version 2 invalidates cached v1 theme pages (paper default -> linear v2 default) while keeping user prefs intact.
         version: 2,
         migrate: (persisted, version) => {

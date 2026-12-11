@@ -25,8 +25,8 @@ import { loadQuietHours, saveQuietHours, type QuietHoursConfig } from "@/state/q
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 const EMPTY_FACTS_PAGE: FactsPage = { facts: [], lessons: [], trials: [] };
-const NIGHTLY_MEMORY_KEY = "emberhut.memoryNightly.v1";
-const CLOSE_TO_TRAY_KEY = "emberhut.closeToTray.v1";
+const NIGHTLY_MEMORY_KEY = "opensecond.memoryNightly.v1";
+const CLOSE_TO_TRAY_KEY = "opensecond.closeToTray.v1";
 
 function loadBoolPref(key: string, fallback: boolean): boolean {
   try {
@@ -173,7 +173,7 @@ export function SettingsAboutYouPane() {
       const client = store.getState().getClient();
       if (!client || connectionMode === "preview") {
         await bridge.files.saveFile({
-          name: "emberhut-memory-export.json",
+          name: "opensecond-memory-export.json",
           text: JSON.stringify(factsPage, null, 2),
           mimeType: "application/json",
           mode: "dialog",
@@ -184,7 +184,7 @@ export function SettingsAboutYouPane() {
       const bytes = await client.exportMemory();
       const dataUrl = bytesToBase64DataUrl(bytes, "application/zip");
       await bridge.files.saveFile({
-        name: "emberhut-memory-export.zip",
+        name: "opensecond-memory-export.zip",
         dataUrl,
         mimeType: "application/zip",
         mode: "dialog",
@@ -458,22 +458,22 @@ const AGENT_PERMISSION_OPTIONS: readonly PermissionModeOption[] = [
   {
     value: "full",
     title: "Full Access",
-    summary: "Allows WebSearch, WebFetch, Bash, file read/edit, and all Emberhut MCP tools without prompting.",
+    summary: "Allows WebSearch, WebFetch, Bash, file read/edit, and all OpenSecond MCP tools without prompting.",
     detail: "--permission-mode bypassPermissions",
     recommended: true,
     defaultMode: true,
   },
   {
     value: "web_and_tools",
-    title: "Web + Emberhut tools",
-    summary: "Allows WebSearch, WebFetch, and Emberhut MCP tools while blocking shell commands and local file edits.",
-    detail: "--permission-mode dontAsk · WebSearch, WebFetch, mcp__emberhut__*",
+    title: "Web + OpenSecond tools",
+    summary: "Allows WebSearch, WebFetch, and OpenSecond MCP tools while blocking shell commands and local file edits.",
+    detail: "--permission-mode dontAsk · WebSearch, WebFetch, mcp__opensecond__*",
   },
   {
     value: "strict",
-    title: "Strict (Emberhut-only)",
-    summary: "Allows only Emberhut MCP tools. Blocks web search, web fetch, shell commands, and local file edits.",
-    detail: "--permission-mode dontAsk · mcp__emberhut__*",
+    title: "Strict (OpenSecond-only)",
+    summary: "Allows only OpenSecond MCP tools. Blocks web search, web fetch, shell commands, and local file edits.",
+    detail: "--permission-mode dontAsk · mcp__opensecond__*",
   },
 ];
 
@@ -600,8 +600,9 @@ export function AgentPermissionsCard() {
             className="rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]"
           >
             An explicit server override (<span className="font-mono">{permissions.overrideMode}</span>) is active via{" "}
-            <span className="font-mono">--agent-permission-mode</span> or <span className="font-mono">EMBERHUT_AGENT_PERMISSION_MODE</span>.
-            Your saved selection below takes effect once the override is removed.
+            <span className="font-mono">--agent-permission-mode</span> or{" "}
+            <span className="font-mono">OPENSECOND_AGENT_PERMISSION_MODE</span>. Your saved selection below takes effect once the override
+            is removed.
           </div>
         )}
 
@@ -805,7 +806,7 @@ export function SettingsPrivacyPane() {
               size="sm"
               variant="secondary"
               onClick={() => {
-                bridge.shell.notify({ title: "Emberhut", body: "Desktop notifications are active." }).catch(() => undefined);
+                bridge.shell.notify({ title: "OpenSecond", body: "Desktop notifications are active." }).catch(() => undefined);
                 pushToast({ title: "Dispatched sample desktop notification", tone: "info" });
               }}
             >
@@ -840,7 +841,7 @@ export function SettingsPrivacyPane() {
               checked={closeToTray}
               onCheckedChange={toggleCloseToTray}
               label="Keep window in system tray when closed"
-              description="Closing the main window hides Emberhut to the menu bar or system tray while notifications stay active."
+              description="Closing the main window hides OpenSecond to the menu bar or system tray while notifications stay active."
             />
           </div>
         </CardBody>
@@ -978,7 +979,7 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
       { category: "Views", combo: `${mod}+Shift+T`, action: "Open Tasks" },
       { category: "Chat & Panels", combo: `${mod}.`, action: "Toggle Runtime (Model/Machine/Account) popover" },
       { category: "Chat & Panels", combo: `${mod}+Shift+Enter`, action: "Expand or restore HTML Report pane" },
-      { category: "Chat & Panels", combo: `${mod}+Shift+L`, action: "Lock Emberhut" },
+      { category: "Chat & Panels", combo: `${mod}+Shift+L`, action: "Lock OpenSecond" },
       { category: "Chat & Panels", combo: "Esc", action: "Dismiss overlay, File Viewer, Quick Note, or Report" },
     ],
     [isMac, mod],

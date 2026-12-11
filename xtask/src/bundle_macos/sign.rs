@@ -50,7 +50,7 @@ pub(crate) fn sign(signing: &Signing, bundle: &Path, seal: Seal<'_>) -> anyhow::
     match signing {
         Signing::AdHoc => {
             say(
-                "Signing ad hoc (no --sign or EMBERHUT_SIGN_IDENTITY): the app runs on this Mac only",
+                "Signing ad hoc (no --sign or OPENSECOND_SIGN_IDENTITY): the app runs on this Mac only",
             );
         }
         Signing::Identity(identity) => say(&format!("Signing as {identity}")),
@@ -201,21 +201,25 @@ mod tests {
 
     #[test]
     fn ad_hoc_signing_has_no_timestamp() {
-        let command = codesign_command(&Signing::AdHoc, Path::new("Emberhut.app"), Seal::default());
+        let command = codesign_command(
+            &Signing::AdHoc,
+            Path::new("OpenSecond.app"),
+            Seal::default(),
+        );
         assert_eq!(
             describe(&command),
-            "/usr/bin/codesign --force --options runtime --sign - Emberhut.app"
+            "/usr/bin/codesign --force --options runtime --sign - OpenSecond.app"
         );
     }
 
     #[test]
     fn identity_signing_is_timestamped() {
         let signing = Signing::Identity("Developer ID Application: Example".into());
-        let command = codesign_command(&signing, Path::new("Emberhut.app"), Seal::default());
+        let command = codesign_command(&signing, Path::new("OpenSecond.app"), Seal::default());
         assert_eq!(
             describe(&command),
             "/usr/bin/codesign --force --options runtime --timestamp \
-             --sign 'Developer ID Application: Example' Emberhut.app"
+             --sign 'Developer ID Application: Example' OpenSecond.app"
         );
     }
 
@@ -223,7 +227,7 @@ mod tests {
     fn entitlements_are_signed_in_when_given() {
         let command = codesign_command(
             &Signing::AdHoc,
-            Path::new("Emberhut Hands.app"),
+            Path::new("OpenSecond Hands.app"),
             Seal {
                 entitlements: Some(Path::new("hands.entitlements")),
             },
@@ -231,18 +235,18 @@ mod tests {
         assert_eq!(
             describe(&command),
             "/usr/bin/codesign --force --options runtime --entitlements hands.entitlements \
-             --sign - 'Emberhut Hands.app'"
+             --sign - 'OpenSecond Hands.app'"
         );
     }
 
     #[test]
     fn notarytool_gets_a_profile_or_the_api_key_in_place() {
         let profile = Notarization::Profile {
-            keychain_profile: "emberhut-notary".into(),
+            keychain_profile: "opensecond-notary".into(),
         };
         assert_eq!(
             describe(&notary_submit_command(Path::new("a.dmg"), &profile)),
-            "/usr/bin/xcrun notarytool submit a.dmg --keychain-profile emberhut-notary --wait"
+            "/usr/bin/xcrun notarytool submit a.dmg --keychain-profile opensecond-notary --wait"
         );
         let key = Notarization::ApiKey {
             key: "/keys/AuthKey_ABC123.p8".into(),
@@ -269,13 +273,13 @@ mod tests {
     #[test]
     fn dmg_identity_signing_uses_timestamp_without_hardened_runtime() {
         let signing = Signing::Identity("Developer ID Application: Example (ABCDE12345)".into());
-        let command = sign_dmg_command(&signing, Path::new("Emberhut-0.1.0-macos-arm64.dmg"));
+        let command = sign_dmg_command(&signing, Path::new("OpenSecond-0.1.0-macos-arm64.dmg"));
         let line = describe(&command);
         assert_eq!(
             line,
             "/usr/bin/codesign --force --timestamp \
              --sign 'Developer ID Application: Example (ABCDE12345)' \
-             Emberhut-0.1.0-macos-arm64.dmg"
+             OpenSecond-0.1.0-macos-arm64.dmg"
         );
         assert!(!line.contains("--options"));
         assert!(!line.contains("runtime"));
@@ -283,12 +287,14 @@ mod tests {
 
     #[test]
     fn dmg_ad_hoc_signing_omits_timestamp_and_hardened_runtime() {
-        let command =
-            sign_dmg_command(&Signing::AdHoc, Path::new("Emberhut-0.1.0-macos-arm64.dmg"));
+        let command = sign_dmg_command(
+            &Signing::AdHoc,
+            Path::new("OpenSecond-0.1.0-macos-arm64.dmg"),
+        );
         let line = describe(&command);
         assert_eq!(
             line,
-            "/usr/bin/codesign --force --sign - Emberhut-0.1.0-macos-arm64.dmg"
+            "/usr/bin/codesign --force --sign - OpenSecond-0.1.0-macos-arm64.dmg"
         );
         assert!(!line.contains("--timestamp"));
         assert!(!line.contains("--options"));

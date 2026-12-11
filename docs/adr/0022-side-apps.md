@@ -2,8 +2,8 @@
 
 - Status: Proposed
 - Date: 2026-11-26
-- Specified in: the routes' documents in `crates/emberhut-server/openapi.json` (`parties`, `dark`
-  and `family` tags) and the types in `emberhut-api`'s `parties`, `dark` and `family` modules.
+- Specified in: the routes' documents in `crates/opensecond-server/openapi.json` (`parties`, `dark`
+  and `family` tags) and the types in `opensecond-api`'s `parties`, `dark` and `family` modules.
 
 ## Context
 
@@ -27,14 +27,14 @@ Besides the rooms and the assistant, the server has a few apps of their own:
 
 ### Parties
 
-- **The rules are in `emberhut-core::party`**: what a new party is made of (2 to 5 personas with
+- **The rules are in `opensecond-core::party`**: what a new party is made of (2 to 5 personas with
   names of their own, ids `p1`…, colours, caps clamped to their bounds, a
   title from the topic), who speaks next (the persona the person's latest words name; else
   the first round in cast order; else a supervisor's pick among those who didn't just speak,
   which may end the talk after two rounds and never right after the person spoke; with one
   other persona and no end possible, they simply speak), the prompts, list prices and the
   caps a resumed party gets (10 more turns, half its token cap again).
-- **The talk goes through a `ChatModel`** (emberhut-server `services::chat_model`): a system
+- **The talk goes through a `ChatModel`** (opensecond-server `services::chat_model`): a system
   prompt and a conversation in, the answer streamed piece by piece, its text and token counts
   out, cancellable. The server's implementation, `OpenAiChat`, speaks the OpenAI-style chat
   completions API with server-sent events over the server's rustls client (no new crate), so
@@ -42,7 +42,7 @@ Besides the rooms and the assistant, the server has a few apps of their own:
   compatibility endpoint, rather than one cloud provider's SDK: a self-hosted server should not
   be tied to one provider. The persona's model id is sent as it
   is (`claude-opus-5-5`, ...): the endpoint maps it. Configured with `--party-model-url`
-  (`EMBERHUT_PARTY_MODEL_URL`) and an optional key file `party-model-key` in the secrets directory,
+  (`OPENSECOND_PARTY_MODEL_URL`) and an optional key file `party-model-key` in the secrets directory,
   read at every call. Without an endpoint a party starts and pauses at once, saying no model
   is set up.
 - **One talk at a time per party, on its own task**; each streamed piece updates the party's
@@ -50,7 +50,7 @@ Besides the rooms and the assistant, the server has a few apps of their own:
   behind gets a fresh one), and a turn is stored once it ends. Pausing lets the turn finish;
   stopping cuts it, keeping what was said. At start-up a party left running is paused, so
   nothing runs a bill up on its own after a restart, and a shutdown cuts the turn in flight.
-- **Wire values**: the person's lines carry `who: "owner"` (`emberhut_core::party::HOST`).
+- **Wire values**: the person's lines carry `who: "owner"` (`opensecond_core::party::HOST`).
   Prompts and the transcript call the person "the host".
 - `parties` and `party_messages` are tables in the server's database; a persona list is kept
   as JSON in its party's row.
@@ -58,11 +58,11 @@ Besides the rooms and the assistant, the server has a few apps of their own:
 ### The off-the-record room
 
 - **Its own database file**, `dark.db` beside the server's, with one table, `dark_messages`,
-  made by a migrator of its own (`emberhut-db`'s `DarkStore`), never by the server's. The backup
+  made by a migrator of its own (`opensecond-db`'s `DarkStore`), never by the server's. The backup
   copies the server's database and its data folders, so the room is left out without a rule
   of its own. The file keeps no write-ahead log and deletes securely (SQLite's
   `secure_delete`), and clearing the room ends with a `VACUUM`; that `VACUUM` is the one
-  statement in `emberhut-db` outside `SeaORM`'s builders besides the backup's `VACUUM INTO`, and
+  statement in `opensecond-db` outside `SeaORM`'s builders besides the backup's `VACUUM INTO`, and
   this ADR allows it. The file is opened the first time the room is used.
 - **The models are `ChatModel`s too**: a cloud one (`--dark-model-url`, `--dark-model`,
   `--dark-model-label`; key file `dark-model-key`) and an optional local one tried first
@@ -92,7 +92,7 @@ Besides the rooms and the assistant, the server has a few apps of their own:
   routes' behaviour are ignored until then.
 - **Who a key belongs to is a `FamilyDirectory`'s answer.** `HttpFamilyDirectory` asks the
   household server's `GET /api/whoami` with the key as the bearer
-  (`--family-directory-url`, `EMBERHUT_FAMILY_DIRECTORY_URL`, `http://` only, as the household
+  (`--family-directory-url`, `OPENSECOND_FAMILY_DIRECTORY_URL`, `http://` only, as the household
   server is on this machine) and keeps the answer a minute, by the key's SHA-256; only role
   `family` with a lowercase name gets in, and a household server that is down refuses without
   being remembered. Without one configured, no one gets in.

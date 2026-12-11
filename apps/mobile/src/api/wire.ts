@@ -3,7 +3,7 @@
 // imports, so app.config.ts reads it too.
 
 /**
- * How the server names the person Emberhut works for: a task's owner, a history line's or a session step's author, who
+ * How the server names the person OpenSecond works for: a task's owner, a history line's or a session step's author, who
  * controls the browser.
  */
 export const OWNER = "owner";
@@ -12,16 +12,16 @@ export const OWNER = "owner";
 export const ASSISTANT = "assistant";
 
 /** The request header that tells the server which room is on screen (GET /api/state). */
-export const LOOKING_HEADER = "X-Emberhut-Looking";
+export const LOOKING_HEADER = "X-OpenSecond-Looking";
 
 /** The request header a message (POST /api/talk) carries the account's sign-in token for Ember Lite in. */
 export const LITE_TOKEN_HEADER = "X-Ember-Lite-Token";
 
 /** The Android notification channel the server's pushes name. */
-export const PUSH_CHANNEL = "emberhut";
+export const PUSH_CHANNEL = "opensecond";
 
 /** The app's link scheme: the links pushes and messages carry (a task, a room, a session). */
-export const LINK_SCHEME = "emberhut://";
+export const LINK_SCHEME = "opensecond://";
 
 /** How the API contract's task keys start: task 12's key is this followed by 12. */
 export const CONTRACT_TASK_KEY_PREFIX = "T-";
@@ -33,7 +33,7 @@ export const CONTRACT_TASK_KEY_PREFIX = "T-";
 const KEY_PREFIX = /^[A-Za-z][A-Za-z0-9]*-$/;
 
 /**
- * The task-key prefix a build shows, from EXPO_PUBLIC_EMBERHUT_TASK_KEY_PREFIX: unset or blank is the contract's. Keys
+ * The task-key prefix a build shows, from EXPO_PUBLIC_OPENSECOND_TASK_KEY_PREFIX: unset or blank is the contract's. Keys
  * are read into it from every server and written back in the server's own spelling (src/api/dialect.ts). Anything that
  * isn't a prefix throws, which stops the build when app.config.ts reads it.
  */
@@ -48,7 +48,7 @@ export function taskKeyPrefixFrom(value: string | undefined): string {
  * How the app writes task keys: task 12's key is this followed by 12. Holds no regex metacharacters. Read as
  * `process.env.EXPO_PUBLIC_…` literally, which Metro inlines when it bundles.
  */
-export const TASK_KEY_PREFIX = taskKeyPrefixFrom(process.env.EXPO_PUBLIC_EMBERHUT_TASK_KEY_PREFIX);
+export const TASK_KEY_PREFIX = taskKeyPrefixFrom(process.env.EXPO_PUBLIC_OPENSECOND_TASK_KEY_PREFIX);
 
 /** A task's key as the app writes it, from its number. */
 export const taskKey = (id: number | string): string => `${TASK_KEY_PREFIX}${id}`;

@@ -3,7 +3,7 @@
 use super::app::{BUNDLE_ID, DISPLAY_NAME, EXECUTABLE, ICON_NAME, LABEL};
 use crate::bundle_macos::plist::{Value, document};
 
-/// The `Info.plist` of `Emberhut Hands.app` at `version`: its own name and icon in System Settings'
+/// The `Info.plist` of `OpenSecond Hands.app` at `version`: its own name and icon in System Settings'
 /// privacy lists, no Dock icon, and why it asks for the microphone.
 #[must_use]
 pub(crate) fn info_plist(version: &str) -> String {
@@ -24,7 +24,7 @@ pub(crate) fn info_plist(version: &str) -> String {
         // The server may be reached over plain http on a local or private network (ADR 0012),
         // which App Transport Security blocks by default. NSAllowsLocalNetworking lets `.local`
         // names and IP addresses through; the helper itself takes plain http only to loopback,
-        // private and `.local` addresses (`emberhut_hands::network`), never NSAllowsArbitraryLoads.
+        // private and `.local` addresses (`opensecond_hands::network`), never NSAllowsArbitraryLoads.
         (
             "NSAppTransportSecurity",
             Value::Dict(vec![("NSAllowsLocalNetworking", Value::True)]),
@@ -32,7 +32,7 @@ pub(crate) fn info_plist(version: &str) -> String {
         (
             "NSMicrophoneUsageDescription",
             Value::String(
-                "Emberhut Hands records your side of a call when you ask, as its own track, to \
+                "OpenSecond Hands records your side of a call when you ask, as its own track, to \
                  transcribe it on your server.",
             ),
         ),
@@ -85,9 +85,9 @@ mod tests {
     #[test]
     fn the_helper_is_its_own_bundle_without_a_dock_icon() {
         let xml = info_plist("0.1.0");
-        assert!(xml.contains("<key>CFBundleIdentifier</key><string>com.emberhut.hands</string>"));
-        assert!(xml.contains("<key>CFBundleName</key><string>Emberhut Hands</string>"));
-        assert!(xml.contains("<key>CFBundleExecutable</key><string>emberhut-hands</string>"));
+        assert!(xml.contains("<key>CFBundleIdentifier</key><string>ai.opensecond.hands</string>"));
+        assert!(xml.contains("<key>CFBundleName</key><string>OpenSecond Hands</string>"));
+        assert!(xml.contains("<key>CFBundleExecutable</key><string>opensecond-hands</string>"));
         assert!(xml.contains("<key>CFBundleIconFile</key><string>AppIcon</string>"));
         assert!(xml.contains("<key>LSUIElement</key><true/>"));
         assert!(xml.contains("<key>NSMicrophoneUsageDescription</key>"));
@@ -105,16 +105,16 @@ mod tests {
     #[test]
     fn the_launch_agent_runs_the_helper_with_its_settings() {
         let xml = launch_agent(
-            "/Users/example/Applications/Emberhut Hands.app/Contents/MacOS/emberhut-hands",
-            "/Users/example/Library/Logs/Emberhut Hands.log",
-            &[("EMBERHUT_HANDS_LISTEN", "10.0.0.5")],
+            "/Users/example/Applications/OpenSecond Hands.app/Contents/MacOS/opensecond-hands",
+            "/Users/example/Library/Logs/OpenSecond Hands.log",
+            &[("OPENSECOND_HANDS_LISTEN", "10.0.0.5")],
         );
-        assert!(xml.contains("<key>Label</key><string>com.emberhut.hands</string>"));
+        assert!(xml.contains("<key>Label</key><string>ai.opensecond.hands</string>"));
         assert!(xml.contains(
-            "<string>/Users/example/Applications/Emberhut Hands.app/Contents/MacOS/emberhut-hands</string>"
+            "<string>/Users/example/Applications/OpenSecond Hands.app/Contents/MacOS/opensecond-hands</string>"
         ));
         assert!(xml.contains("<key>KeepAlive</key><true/>"));
-        assert!(xml.contains("<key>EMBERHUT_HANDS_LISTEN</key><string>10.0.0.5</string>"));
+        assert!(xml.contains("<key>OPENSECOND_HANDS_LISTEN</key><string>10.0.0.5</string>"));
         assert!(!launch_agent("/p", "/l", &[]).contains("EnvironmentVariables"));
     }
 }

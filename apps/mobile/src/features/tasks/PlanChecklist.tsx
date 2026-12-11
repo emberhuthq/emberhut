@@ -203,7 +203,7 @@ function NoPlan({ plan }: { plan: Plan }) {
       <SectionHeading>Plan</SectionHeading>
       <View
         accessible
-        accessibilityLabel={["No plan yet. Emberhut writes the steps when it starts.", quiet].filter(Boolean).join(" ")}
+        accessibilityLabel={["No plan yet. OpenSecond writes the steps when it starts.", quiet].filter(Boolean).join(" ")}
         style={{
           borderWidth: 1.5,
           borderStyle: "dashed",
@@ -222,7 +222,7 @@ function NoPlan({ plan }: { plan: Plan }) {
         <View style={{ gap: spacing.xs, alignItems: "center", paddingTop: spacing.sm }}>
           <Text variant="headline">No plan yet</Text>
           <Text variant="footnote" tone="secondary" align="center">
-            Emberhut writes the steps when it starts.
+            OpenSecond writes the steps when it starts.
           </Text>
           {quiet ? (
             <Text variant="footnote" tone="tertiary" align="center">

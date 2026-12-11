@@ -2,7 +2,7 @@ import { accountConfig } from "@/config/account";
 import { savedLine } from "@/features/ember/credentials";
 import { customEmberName } from "@/features/ember/name";
 import { usePrefs, useSession } from "@/state/hooks";
-import { useAgentProvider, useEmberhutState, useEnvironments, useFacts, usePools, useProviders, useSwitches } from "@/state/queries";
+import { useAgentProvider, useOpenSecondState, useEnvironments, useFacts, usePools, useProviders, useSwitches } from "@/state/queries";
 import { currentTheme } from "@/state/theme";
 import { useTheme } from "@/theme";
 import type { Now } from "./entries";
@@ -11,7 +11,7 @@ import type { Now } from "./entries";
 export function useSettingsNow(): Now {
   const signedIn = useSession((s) => s.status === "signedIn");
   const self = useSession((s) => s.device);
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const provider = useAgentProvider(signedIn);
   const providers = useProviders(signedIn);
   const pools = usePools(signedIn);

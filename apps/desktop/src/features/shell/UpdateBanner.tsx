@@ -40,7 +40,7 @@ export function UpdateBanner({ onOpenUpdatesPane }: { onOpenUpdatesPane: () => v
       <div className="flex min-w-0 items-center gap-2">
         <Icon name="sparkles" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
         <span className="truncate font-medium">
-          Emberhut {status.availableVersion}
+          OpenSecond {status.availableVersion}
           {status.staged
             ? " is verified and ready to install."
             : status.downloading

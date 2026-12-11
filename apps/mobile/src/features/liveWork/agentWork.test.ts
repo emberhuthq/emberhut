@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSISTANT, taskKey, type EmberhutState, type Execution, type Issue, type RoomRow, type RunnerSession } from "@/api";
+import { ASSISTANT, taskKey, type OpenSecondState, type Execution, type Issue, type RoomRow, type RunnerSession } from "@/api";
 import { liveKeys, roomThreadStep, roomThreads } from "@/features/chat/roomThreads";
 import { agentWork } from "./agentWork";
 import { liveWork } from "./liveWork";
@@ -75,7 +75,7 @@ describe("one list of agent work (ADR 0044)", () => {
       },
       { id: "task:503", policy: "guarded", state: "waiting", task: 503, room: 14, title: "Asks you", updated },
     ];
-    const state = { rooms, issues: [issue(501), issue(502), issue(503, { status: "waiting" })], executions } as EmberhutState;
+    const state = { rooms, issues: [issue(501), issue(502), issue(503, { status: "waiting" })], executions } as OpenSecondState;
     expect(liveWork(state).map((i) => i.key)).toEqual(["task:501", "task:502", "session:r-9"]);
     const island = roomThreads(state, 14, now);
     expect(island.map((t) => t.id)).toEqual(["task:501", "task:502", "session:r-9", "task:503"]);
@@ -96,7 +96,7 @@ describe("one list of agent work (ADR 0044)", () => {
       ],
       sessions: [session("r-a", { tasks: [701] }), session("r-b", { status: "completed" })],
       mySessions: [session("r-me", { direct: true, room: 14, place: "MacBook Pro", doing: "Editing" })],
-    } as EmberhutState;
+    } as OpenSecondState;
     const work = agentWork(state, now);
     expect(work.map((w) => w.id).sort()).toEqual(["session:r-me", "task:701"]);
     expect(work.find((w) => w.id === "task:701")).toMatchObject({

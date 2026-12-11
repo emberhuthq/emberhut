@@ -24,7 +24,7 @@ export interface LiteMessageInput {
 }
 
 export const EMBER_LITE_SYSTEM_PROMPT =
-  "You are Ember Lite, Emberhut's fast mobile assistant. Your user's Home computer is offline or not linked yet, " +
+  "You are Ember Lite, OpenSecond's fast mobile assistant. Your user's Home computer is offline or not linked yet, " +
   "so you have no access to local files, tools, calendar, email, or background tasks right now. Be concise, helpful, " +
   "and honest about that limit, and remind them they can capture notes or tasks to sync when Home is online.";
 
@@ -85,13 +85,13 @@ function errorDetail(body: unknown): string | undefined {
   return undefined;
 }
 
-/** Creates a stateless chat-completions client targeting `EMBERHUT_LITE_URL` with Clerk Bearer JWT auth. */
+/** Creates a stateless chat-completions client targeting `OPENSECOND_LITE_URL` with Clerk Bearer JWT auth. */
 export function createLiteClient({ url, fetch, getToken, timeoutMs = 30_000 }: LiteClientDeps): LiteClient {
   return {
     async complete(history, outerSignal) {
       const token = await getToken();
       if (!token || token.trim() === "") {
-        throw new LiteError("auth", "Sign in to your emberhut.com account to chat with Ember Lite.");
+        throw new LiteError("auth", "Sign in to your opensecond.ai account to chat with Ember Lite.");
       }
 
       const recent = history
@@ -126,7 +126,7 @@ export function createLiteClient({ url, fetch, getToken, timeoutMs = 30_000 }: L
       if (!response.ok) {
         const detail = errorDetail(body);
         if (response.status === 401 || response.status === 403) {
-          throw new LiteError("auth", detail ?? "Sign in to your emberhut.com account to use Ember Lite.", response.status);
+          throw new LiteError("auth", detail ?? "Sign in to your opensecond.ai account to use Ember Lite.", response.status);
         }
         if (response.status === 429) {
           throw new LiteError("rateLimit", detail ?? "Ember Lite is busy right now. Try again in a moment.", response.status);

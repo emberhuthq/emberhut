@@ -20,7 +20,7 @@ export function normalizeServerKey(serverUrl: string): string {
   const trimmed = serverUrl.trim();
   const parsed = new URL(trimmed);
   const cleanPath = parsed.pathname.replace(/\/+$/, "");
-  // A sealed Home's address (`emberhut-home://<machine id>`) has no web origin: its scheme and host name it.
+  // A sealed Home's address (`opensecond-home://<machine id>`) has no web origin: its scheme and host name it.
   const origin = parsed.origin === "null" ? `${parsed.protocol}//${parsed.host}` : parsed.origin;
   return `${origin}${cleanPath}`;
 }

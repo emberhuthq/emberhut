@@ -12,7 +12,7 @@ interface Cases {
   documents: Record<"read" | "write", [unknown, unknown][]>;
 }
 const cases = JSON.parse(
-  readFileSync(fileURLToPath(new URL("../../../crates/emberhut-client/tests/fixtures/dialect.json", import.meta.url)), "utf8"),
+  readFileSync(fileURLToPath(new URL("../../../crates/opensecond-client/tests/fixtures/dialect.json", import.meta.url)), "utf8"),
 ) as Cases;
 
 // A made-up server dialect: it names its messages "other.*", calls the assistant "helper" and starts task keys with "K-".
@@ -21,7 +21,7 @@ const other = createDialect(
     JSON.stringify({
       words: [["helper", "assistant"]],
       prefixes: [
-        ["other.", "emberhut."],
+        ["other.", "opensecond."],
         ["K-", "T-"],
       ],
     }),

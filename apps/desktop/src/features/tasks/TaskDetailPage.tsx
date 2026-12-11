@@ -359,10 +359,10 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
       else if (detail?.kind === "taskArchive") fireAndForget(handleArchive());
     };
     window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("emberhut:task-shortcut", onMenuTaskShortcut);
+    window.addEventListener("opensecond:task-shortcut", onMenuTaskShortcut);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("emberhut:task-shortcut", onMenuTaskShortcut);
+      window.removeEventListener("opensecond:task-shortcut", onMenuTaskShortcut);
     };
   });
 

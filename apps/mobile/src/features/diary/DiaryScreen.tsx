@@ -9,7 +9,7 @@ import { headerItems } from "@/navigation/headerButtons";
 import type { RootScreenProps } from "@/navigation/types";
 import { diaryStore } from "@/services";
 import { useDiary } from "@/state/hooks";
-import { useEmberhutState, useNotes } from "@/state/queries";
+import { useOpenSecondState, useNotes } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { ActionSheet, Button, EmptyState, Face, Icon, Loading, Text, usePullRefresh } from "@/ui";
 import { isRightToLeft } from "@/ui/markdownParse";
@@ -44,7 +44,7 @@ export function DiaryScreen({ navigation }: RootScreenProps<"Diary">) {
   const book = useDiary((s) => s.book);
   const problem = useDiary((s) => s.problem);
   const older = useDiary((s) => s.older) || isOlderServer(notes.error);
-  const ember = emberName(useEmberhutState().data);
+  const ember = emberName(useOpenSecondState().data);
   const [menu, setMenu] = useState<Note | null>(null);
   const now = new Date();
   const groups: Group[] = days(book).map((d) => ({ key: d.day, title: dayTitle(d.day, now), data: d.notes }));

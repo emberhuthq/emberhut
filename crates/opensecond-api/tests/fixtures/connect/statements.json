@@ -1,0 +1,225 @@
+{
+  "description": "statement(prefix, fields): the ASCII prefix and a 0x00 byte, then each field as a 4-byte big-endian length and its bytes. A time is 8 bytes of big-endian milliseconds; a key or nonce its raw bytes; text its UTF-8 bytes in normal form (the machine id as its 32 characters). Signatures are Ed25519 (RFC 8032) over the bytes, by the named key of keys.json. `unsigned` are encodings in the same form that are hashed or keyed, never signed (the sealed prologue, CPace's channel identifier, a pairing slot's confirmation input).",
+  "statements": [
+    {
+      "name": "probe, direct on the local network",
+      "prefix": "opensecond probe v1",
+      "inputs": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "kind": "lan",
+        "via": "direct",
+        "local": "192.0.2.10:18990",
+        "host": "192.0.2.10:18990"
+      },
+      "signer": "machine",
+      "bytes": "6f70656e7365636f6e642070726f626520763100000000208d523b7c024a2493466121582d05dd2c3a618ff3843e1647d38b043e2660efcf0000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f000000036c616e00000006646972656374000000103139322e302e322e31303a3138393930000000103139322e302e322e31303a3138393930",
+      "signature": "3Ghlv3qwoIe3-FFfs1KOD8SsqBGCK3dA9ktd1OmNjVomRUTJ_nIuYgcob2PWoBqfMcd3mUXyvUL8CKMX0ojiDA"
+    },
+    {
+      "name": "probe, relayed",
+      "prefix": "opensecond probe v1",
+      "inputs": {
+        "nonce": "jVI7fAJKJJNGYSFYLQXdLDphj_OEPhZH04sEPiZg788",
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "kind": "relay",
+        "via": "relayed",
+        "local": "",
+        "host": "relay.example"
+      },
+      "signer": "machine",
+      "bytes": "6f70656e7365636f6e642070726f626520763100000000208d523b7c024a2493466121582d05dd2c3a618ff3843e1647d38b043e2660efcf0000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000572656c61790000000772656c61796564000000000000000d72656c61792e6578616d706c65",
+      "signature": "DK9j7Vh1IgQOJD7nwoPr2LUAXuzZm-W_rb6p8nyCGbmwVg2JQAeeK7G27N-oylVyknN7DVjVyD7_JWe86Wd6AA"
+    },
+    {
+      "name": "probe, direct over IPv6",
+      "prefix": "opensecond probe v1",
+      "inputs": {
+        "nonce": "0v_N17QeFy3S_XdsUheTPbn2hBdiNT2zi3_l48m6v0Y",
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "kind": "vpn",
+        "via": "direct",
+        "local": "[2001:db8::10]:18990",
+        "host": "[2001:db8::10]:18990"
+      },
+      "signer": "machine",
+      "bytes": "6f70656e7365636f6e642070726f62652076310000000020d2ffcdd7b41e172dd2fd776c5217933db9f6841762353db38b7fe5e3c9babf460000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000376706e00000006646972656374000000145b323030313a6462383a3a31305d3a3138393930000000145b323030313a6462383a3a31305d3a3138393930",
+      "signature": "p7l6G0zhC0OdpxUdxx3vPqZM0UwQN9dpUjgr_FKUl-Z1ibKQYOcOKViaHpU9XqF99iUQSXW7uw09GQQyCDvCBA"
+    },
+    {
+      "name": "relay auth",
+      "prefix": "opensecond relay auth v1",
+      "inputs": {
+        "relayDomain": "relay.example",
+        "nonce": "vdzYhZlKQH0J12EbArF_r0h-HNNh6zjmDbzzuKCSbFU",
+        "name": "Main computer",
+        "time": 1795561073000
+      },
+      "signer": "machine",
+      "bytes": "6f70656e7365636f6e642072656c61792061757468207631000000000d72656c61792e6578616d706c6500000020bddcd885994a407d09d7611b02b17faf487e1cd361eb38e60dbcf3b8a0926c550000000d4d61696e20636f6d707574657200000008000001a20fc7a968",
+      "signature": "kdC4HgnFlSJqQr6KmX8QioJnCLpFEKZcP6tUbRKSwrLFLczs_fDX6kn5PfkXNlHSYb-glSiH7TSZ-42jxwLJBQ"
+    },
+    {
+      "name": "link",
+      "prefix": "opensecond link v1",
+      "inputs": {
+        "account": "user_2example0account",
+        "relayDomain": "relay.example",
+        "name": "Main computer",
+        "time": 1795561073000
+      },
+      "signer": "machine",
+      "bytes": "6f70656e7365636f6e64206c696e6b2076310000000015757365725f326578616d706c65306163636f756e740000000d72656c61792e6578616d706c650000000d4d61696e20636f6d707574657200000008000001a20fc7a968",
+      "signature": "MJx76y7_XmXc7q22aUYwds6JN6C-jSqZydzf-EiLmUPHBzTD0UulxirL8hkCax9RKMMuLkXym9CXESFeKoaRBA"
+    },
+    {
+      "name": "unlink",
+      "prefix": "opensecond unlink v1",
+      "inputs": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "relayDomain": "relay.example",
+        "time": 1795561073000
+      },
+      "signer": "machine",
+      "bytes": "6f70656e7365636f6e6420756e6c696e6b207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000d72656c61792e6578616d706c6500000008000001a20fc7a968",
+      "signature": "ZlAiyaeyRkM7KjByQyyASOY8N0EzmfOtr1CEbrgRgFQyQEa-4fWiViOY8bcHnc9z07fIYKIS2naW526Nu759BQ"
+    },
+    {
+      "name": "link, by the RFC 8032 key, with a name beyond ASCII",
+      "prefix": "opensecond link v1",
+      "inputs": {
+        "account": "user_x",
+        "relayDomain": "relay.example",
+        "name": "Café 🖥",
+        "time": 0
+      },
+      "signer": "rfc8032-test-1",
+      "bytes": "6f70656e7365636f6e64206c696e6b2076310000000006757365725f780000000d72656c61792e6578616d706c650000000a436166c3a920f09f96a5000000080000000000000000",
+      "signature": "qjW2uQhhS8eCWu1GMMAAXzbxSlHf6WIdRmZNuwE5_9QDmrsfeO2E1ECEzUCsr4NPv0PlNddPYUVdOsnNprRRCA"
+    },
+    {
+      "name": "relay ticket",
+      "prefix": "opensecond relay ticket v1",
+      "inputs": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "relayDomain": "relay.example",
+        "ticketId": "xP2AuxNCD0UsBoKrxeRQRw",
+        "expires": 1795647473000
+      },
+      "signer": "machine",
+      "bytes": "6f70656e7365636f6e642072656c6179207469636b6574207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000d72656c61792e6578616d706c6500000010c4fd80bb13420f452c0682abc5e4504700000008000001a214ee0568",
+      "signature": "4kVjSaX1d1bt7GvmfStn-X5vKdfzTa6Ri6txriLPsKF8GCvfUrWeWRbP2fyAW_63535mAQMEzFWYz5-L5bN1AA"
+    },
+    {
+      "name": "device key",
+      "prefix": "opensecond device key v1",
+      "inputs": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "code": "ABCD-EFGH",
+        "codeHash": "9ac2197d9258257b1ae8463e4214e4cd0a578bc1517f2415928b91be4283fc48"
+      },
+      "signer": "device",
+      "bytes": "6f70656e7365636f6e6420646576696365206b6579207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f000000209ac2197d9258257b1ae8463e4214e4cd0a578bc1517f2415928b91be4283fc48",
+      "signature": "FKLp7wIMPVTFf-tQz3fULIhhqELGX-u3LxAqbbdSctvDVezPz5KLdAVh6pJ3r742BhauZsgnBvVGuV2myMIvDw"
+    },
+    {
+      "name": "key handover, of a device's key",
+      "prefix": "opensecond key handover v1",
+      "inputs": {
+        "role": "device",
+        "old": "lzvvdEq-x2TrMNuRAtDM7kWuLFzjZ3-55pnIk5dXN-E",
+        "new": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+        "time": 1795561073000
+      },
+      "signer": "device",
+      "bytes": "6f70656e7365636f6e64206b65792068616e646f766572207631000000000664657669636500000020973bef744abec764eb30db9102d0ccee45ae2c5ce3677fb9e699c893975737e100000020d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a00000008000001a20fc7a968",
+      "signature": "5c0DlEUaGhoxki20yunjnaIHwamfffVdILks70uvGr5MzrSHfZhJdwnCPxdLLpfO1omSszozsm6uSaKkul2IAg"
+    },
+    {
+      "name": "sealed static, of the machine",
+      "prefix": "opensecond sealed static v1",
+      "inputs": {
+        "role": "machine",
+        "static": "fefdc33a31c16131e71cc4de27b24fe490079555494f1eb8b708415396dd11e2",
+        "expires": 1795733873000
+      },
+      "signer": "machine",
+      "bytes": "6f70656e7365636f6e64207365616c65642073746174696320763100000000076d616368696e6500000020fefdc33a31c16131e71cc4de27b24fe490079555494f1eb8b708415396dd11e200000008000001a21a146168",
+      "signature": "7T6_J3ov82S8MTzb7kkmMqjAKGD0hMtsA6OFP7vRUNuz6gDKXlJQ4W5-tF1qVeZkiqNzZJ_mzvxVjaHSv_MSDA"
+    },
+    {
+      "name": "sealed static, of the device",
+      "prefix": "opensecond sealed static v1",
+      "inputs": {
+        "role": "device",
+        "static": "6b06ea8709be2011d131c47a58a351835e47d57c573db3c55cd05a04dcbcc23e",
+        "expires": 1795733873000
+      },
+      "signer": "device",
+      "bytes": "6f70656e7365636f6e64207365616c6564207374617469632076310000000006646576696365000000206b06ea8709be2011d131c47a58a351835e47d57c573db3c55cd05a04dcbcc23e00000008000001a21a146168",
+      "signature": "HBCyJBzx272MfyZ8SWG8zssEFpczJftYUwL0K53CyUMWTmc1xwSznhLY4Lb3RdiwjFQt62aWWC82Zh6DMMKZBA"
+    },
+    {
+      "name": "sealed static, sealed.md's example",
+      "prefix": "opensecond sealed static v1",
+      "inputs": {
+        "role": "machine",
+        "static": "1111111111111111111111111111111111111111111111111111111111111111",
+        "expires": 1795561073000
+      },
+      "signer": "machine",
+      "bytes": "6f70656e7365636f6e64207365616c65642073746174696320763100000000076d616368696e6500000020111111111111111111111111111111111111111111111111111111111111111100000008000001a20fc7a968",
+      "signature": "GLJa7aWhUnmF_AJWRe7ykZelxk8w42QvSZ7oZiZaxVsuPWZ83n1iMgjs7AHkGP0904_aUOQ0JK_uAJZTkaVeBw"
+    }
+  ],
+  "unsigned": [
+    {
+      "name": "sealed prologue, sealed.md's example",
+      "prefix": "opensecond sealed prologue v1",
+      "inputs": {
+        "machineId": "aaaabbbbccccddddeeeeffffgggghhhh",
+        "kind": "relay",
+        "host": "relay.example.org"
+      },
+      "bytes": "6f70656e7365636f6e64207365616c65642070726f6c6f677565207631000000002061616161626262626363636364646464656565656666666667676767686868680000000572656c61790000001172656c61792e6578616d706c652e6f7267"
+    },
+    {
+      "name": "sealed prologue",
+      "prefix": "opensecond sealed prologue v1",
+      "inputs": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "kind": "relay",
+        "host": "relay.example"
+      },
+      "bytes": "6f70656e7365636f6e64207365616c65642070726f6c6f677565207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000572656c61790000000d72656c61792e6578616d706c65"
+    },
+    {
+      "name": "sealed pair channel",
+      "prefix": "opensecond sealed pair v1",
+      "inputs": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o"
+      },
+      "bytes": "6f70656e7365636f6e64207365616c65642070616972207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f"
+    },
+    {
+      "name": "sealed confirm, the machine's, slot 2",
+      "prefix": "opensecond sealed confirm v1",
+      "inputs": {
+        "role": "machine",
+        "slot": 2,
+        "handshakeHash": "c6fb764f680310c842678186213d9f82004061c73195f8d0da8c81018a1cb507"
+      },
+      "bytes": "6f70656e7365636f6e64207365616c656420636f6e6669726d20763100000000076d616368696e65000000010200000020c6fb764f680310c842678186213d9f82004061c73195f8d0da8c81018a1cb507"
+    },
+    {
+      "name": "sealed confirm, the device's, slot 2",
+      "prefix": "opensecond sealed confirm v1",
+      "inputs": {
+        "role": "device",
+        "slot": 2,
+        "handshakeHash": "c6fb764f680310c842678186213d9f82004061c73195f8d0da8c81018a1cb507"
+      },
+      "bytes": "6f70656e7365636f6e64207365616c656420636f6e6669726d2076310000000006646576696365000000010200000020c6fb764f680310c842678186213d9f82004061c73195f8d0da8c81018a1cb507"
+    }
+  ]
+}

@@ -7,7 +7,7 @@ type HealthEvents = {
   onChange: () => void;
 };
 
-declare class EmberhutHealth extends NativeModule<HealthEvents> {
+declare class OpenSecondHealth extends NativeModule<HealthEvents> {
   /** Whether this device has Health's data (not an iPad without Health). */
   isAvailable(): boolean;
   /** Health's permission sheet, for the types never asked about; resolves once it's answered. */
@@ -22,4 +22,4 @@ declare class EmberhutHealth extends NativeModule<HealthEvents> {
   handled(): void;
 }
 
-export const healthModule = requireOptionalNativeModule<EmberhutHealth>("EmberhutHealth");
+export const healthModule = requireOptionalNativeModule<OpenSecondHealth>("OpenSecondHealth");

@@ -4,7 +4,7 @@ import type { SessionHead } from "@/api";
 import { openRoom, openTask, resolveThreadRoom } from "@/navigation/openTask";
 import { prefsStore } from "@/services";
 import { modelNames, reasoningChoices } from "@/features/ember/picker";
-import { useEmberhutState, usePicker } from "@/state/queries";
+import { useOpenSecondState, usePicker } from "@/state/queries";
 import { usePrefs } from "@/state/hooks";
 import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
@@ -47,7 +47,7 @@ export function SessionHeader({
 }: SessionHeaderProps) {
   const { colors, radius, spacing } = useTheme();
   const navigation = useNavigation();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   // Names come from the open room's picker: the app keeps no model or effort list of its own.
   const room = usePrefs((s) => s.room);
   const picker = usePicker(room, direct);

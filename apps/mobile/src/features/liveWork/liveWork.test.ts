@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSISTANT, OWNER, taskKey, type EmberhutState, type Issue, type RoomRow, type RunnerSession } from "@/api";
+import { ASSISTANT, OWNER, taskKey, type OpenSecondState, type Issue, type RoomRow, type RunnerSession } from "@/api";
 import { liveWork, liveWorkLabel, liveWorkLine, truncate } from "./liveWork";
 
 function issue(id: number, fields: Partial<Issue> = {}): Issue {
@@ -52,10 +52,13 @@ const running = { state: "running", alarm: false, since: "2026-12-09T09:30:00Z" 
 
 describe("live agent work", () => {
   it("is empty at rest, so the pill hides", () => {
-    const state = { issues: [issue(1, { status: "todo" }), issue(2, { owner: OWNER, status: "todo" })], rooms: [room(1)] } as EmberhutState;
+    const state = {
+      issues: [issue(1, { status: "todo" }), issue(2, { owner: OWNER, status: "todo" })],
+      rooms: [room(1)],
+    } as OpenSecondState;
     expect(liveWork(state)).toEqual([]);
     // Your own task with a session at work on it is work going on, like any other.
-    const yours = { ...state, issues: [issue(2, { owner: OWNER, live: running })] } as EmberhutState;
+    const yours = { ...state, issues: [issue(2, { owner: OWNER, live: running })] } as OpenSecondState;
     expect(liveWork(yours).map((i) => i.key)).toEqual(["task:2"]);
     expect(liveWorkLabel(liveWork(state))).toBeNull();
     expect(liveWork(undefined)).toEqual([]);
@@ -80,7 +83,7 @@ describe("live agent work", () => {
         session("r-c", { status: "done" }),
       ],
       mySessions: [session("r-b")],
-    } as EmberhutState;
+    } as OpenSecondState;
     // Newest first; r-a works on task 10, so it shows once, as that task.
     const items = liveWork(state);
     expect(items.map((i) => i.key)).toEqual(["session:r-b", "task:10", "task:11"]);
@@ -101,7 +104,7 @@ describe("live agent work", () => {
           plan: { done: 1, total: 4, current: { id: 2, title: "Reading the codebase carefully", state: "doing" } },
         }),
       ],
-    } as EmberhutState;
+    } as OpenSecondState;
     expect(liveWorkLabel(liveWork(state), 12)).toBe("1 working · Reading the…");
     expect(liveWorkLabel([{ ...liveWork(state)[0]!, step: null }])).toBe("1 working");
     const one = (step: string) => liveWorkLabel([{ ...liveWork(state)[0]!, step }], 16);

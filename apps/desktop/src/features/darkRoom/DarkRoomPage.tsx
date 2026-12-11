@@ -230,7 +230,7 @@ export function DarkRoomPage() {
               </div>
               <h2 className="text-section-title font-semibold text-[var(--eh-text)]">Off the record</h2>
               <p className="max-w-[460px] text-list leading-relaxed text-[var(--eh-text-muted)]">
-                Emberhut can’t see this room, and the model here has none of your data or tools. What you write goes to{" "}
+                OpenSecond can’t see this room, and the model here has none of your data or tools. What you write goes to{" "}
                 {room.where?.trim() || room.model?.trim() || "the private model"} and stays only until you clear it.
               </p>
             </div>

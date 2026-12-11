@@ -19,6 +19,6 @@ export const androidTabIcon = (tab: IconTab, focused: boolean): ImageSourcePropT
 
 /**
  * Your ember's tab icon on both platforms: the ember in `tint` (ui/emberFaces.ts), and for off duty the same in grey at
- * half opacity (emberhut-face-off.png, 128 px: the bar draws it at its icon size, about 26 points).
+ * half opacity (opensecond-face-off.png, 128 px: the bar draws it at its icon size, about 26 points).
  */
 export const emberFacesIn = (tint: string): EmberFaces<ImageSourcePropType> => tintedFaces(tint, emberFaceImages, emberFaceOff);

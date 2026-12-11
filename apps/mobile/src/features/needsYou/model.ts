@@ -5,7 +5,7 @@ import {
   type Decision,
   type Issue,
   type NeedKind,
-  type EmberhutState,
+  type OpenSecondState,
   type Project,
   type WorkRow,
 } from "@/api";
@@ -52,7 +52,7 @@ const isWaiting = (row: WorkRow): boolean => row.state === "waiting";
 
 const staleMs = 12 * 3_600_000;
 
-/** Not re-checked in 12 hours: it may be outdated (Emberhut re-checks it on its own). */
+/** Not re-checked in 12 hours: it may be outdated (OpenSecond re-checks it on its own). */
 export function isStale(row: WorkRow, now: Date = new Date()): boolean {
   const checked = parseInstant(row.checked ?? row.at);
   return isWaiting(row) && checked !== null && now.getTime() - checked.getTime() > staleMs;
@@ -95,7 +95,7 @@ function isCopy(row: WorkRow, rows: readonly WorkRow[], issues: readonly Issue[]
 }
 
 /** What waits on you, Later included, copies left out. */
-export function needsRows(state: EmberhutState | undefined, gone: ReadonlySet<number>): WorkRow[] {
+export function needsRows(state: OpenSecondState | undefined, gone: ReadonlySet<number>): WorkRow[] {
   const issues = state?.issues ?? [];
   const rows = (state?.working ?? []).filter((r) => isWaiting(r) && waitsOnHim(r.task, issues, gone));
   return rows.filter((r) => !isCopy(r, rows, issues));
@@ -105,7 +105,7 @@ export function needsRows(state: EmberhutState | undefined, gone: ReadonlySet<nu
  * The tab's badge: the Needs you page's sections without Later, counted from the same groups (as the reference client
  * counts), and the approval requests waiting on you (the page's Approvals row).
  */
-export function needsCount(state: EmberhutState | undefined, gone: ReadonlySet<number>, now: Date = new Date()): number {
+export function needsCount(state: OpenSecondState | undefined, gone: ReadonlySet<number>, now: Date = new Date()): number {
   const asks = needsGroups(needsRows(state, gone), now)
     .filter((g) => g.when !== "later")
     .reduce((n, g) => n + g.rows.length, 0);
@@ -125,7 +125,7 @@ export interface NeedsSummary {
  * rooms say the same number; less the asks you just answered here, which the server still counts until its next state.
  * An older server: counted here, as the Needs you page counts (`needsCount`).
  */
-export function needsSummary(state: EmberhutState | undefined, gone: ReadonlySet<number>, now: Date = new Date()): NeedsSummary {
+export function needsSummary(state: OpenSecondState | undefined, gone: ReadonlySet<number>, now: Date = new Date()): NeedsSummary {
   const later = (rows: readonly WorkRow[]) => rows.filter((r) => rowWhen(r, now) === "later").length;
   const server = state?.needs;
   if (!server) {
@@ -235,7 +235,7 @@ export function cardAction(row: WorkRow, issues: readonly Issue[]): string {
   const issue = issues.find((i) => i.id === row.task);
   const target = issue ? askOf(issue, issues) : null;
   const other = target && target.id !== row.task ? (target.action ?? (target.decision ? askText(target.decision).summary : null)) : null;
-  return other ?? row.action ?? row.line ?? "Open it to see what Emberhut needs";
+  return other ?? row.action ?? row.line ?? "Open it to see what OpenSecond needs";
 }
 
 export interface CardAnswers {
@@ -263,7 +263,7 @@ export function cardAnswers(row: WorkRow, issues: readonly Issue[], now: Date = 
   return { task, options, decision };
 }
 
-/** The message an answer starting "Send" puts on the clipboard: the draft Emberhut prepared, when the ask has one. */
+/** The message an answer starting "Send" puts on the clipboard: the draft OpenSecond prepared, when the ask has one. */
 export function draftToCopy(choice: string, decision: Decision | null): string | null {
   if (!decision || !choice.trim().toLowerCase().startsWith("send")) return null;
   return askText(decision).draft;
@@ -274,7 +274,7 @@ export function answerLabel(option: string): string {
   return option.trim().toLowerCase() === "done" ? "I did it" : option;
 }
 
-/** Emberhut's question split for reading: what it is about, the draft it prepared (the quoted message), anything after. */
+/** OpenSecond's question split for reading: what it is about, the draft it prepared (the quoted message), anything after. */
 export interface AskText {
   summary: string;
   draftLabel: string | null;
@@ -498,10 +498,10 @@ function itemUrgencyCompare(a: NeedsItem, b: NeedsItem, now: Date): number {
 }
 
 /**
- * Builds unified typed `NeedsItem` lists from real server `EmberhutState` (`working`, `issues`, `projects`,
+ * Builds unified typed `NeedsItem` lists from real server `OpenSecondState` (`working`, `issues`, `projects`,
  * `approvals`) minus optimistically answered `gone` tasks. `active.length` matches `needsCount(state, gone, now)`.
  */
-export function buildNeedsItems(state: EmberhutState | undefined, gone: ReadonlySet<number>, now: Date = new Date()): BuiltNeedsItems {
+export function buildNeedsItems(state: OpenSecondState | undefined, gone: ReadonlySet<number>, now: Date = new Date()): BuiltNeedsItems {
   const issues = state?.issues ?? [];
   const projects = state?.projects ?? [];
   const agents = state?.agents ?? [];

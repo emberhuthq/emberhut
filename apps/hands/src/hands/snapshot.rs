@@ -152,7 +152,7 @@ impl<D: Desktop> Hands<D> {
                 image = self.picture(target.pid, title.as_deref());
             } else {
                 text.push_str(
-                    "\n(no picture: Emberhut Hands has no Screen Recording permission yet)",
+                    "\n(no picture: OpenSecond Hands has no Screen Recording permission yet)",
                 );
             }
         }

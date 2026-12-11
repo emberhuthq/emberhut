@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import type { Issue } from "@/api";
 import { openTask, resolveThreadRoom } from "@/navigation/openTask";
 import { actionsStore, prefsStore } from "@/services";
-import { useEmberhutState } from "@/state/queries";
+import { useOpenSecondState } from "@/state/queries";
 import { minTap, radius, useTheme } from "@/theme";
 import { ActionSheet, Icon, ProgressBar, Text, type SheetAction } from "@/ui";
 import { DeadlineChip } from "./DeadlineChip";
@@ -31,7 +31,7 @@ export interface TaskRowProps {
 export function TaskRow({ task, project, subtasks = [], indent = false, plans = false, agentName }: TaskRowProps) {
   const { colors, spacing } = useTheme();
   const navigation = useNavigation();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const actions = actionsStore.getState();
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);

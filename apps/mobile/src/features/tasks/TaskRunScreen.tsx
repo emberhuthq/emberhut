@@ -1,7 +1,7 @@
 import { useLayoutEffect } from "react";
 import { View } from "react-native";
 import type { RootScreenProps } from "@/navigation/types";
-import { useEmberhutState, useTask } from "@/state/queries";
+import { useOpenSecondState, useTask } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Card, EmptyState, Loading, Markdown, Screen, SectionHeading, Text } from "@/ui";
 import { runSheet } from "./runList";
@@ -14,7 +14,7 @@ import { timeline } from "./taskPage";
 export function TaskRunScreen({ route, navigation }: RootScreenProps<"TaskRun">) {
   const { task: id, run: runId } = route.params;
   const { spacing } = useTheme();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const page = useTask(id);
   const task = state.data?.issues?.find((t) => t.id === id) ?? page.data;
   const run = page.data ? timeline(page.data).find((r) => r.id === runId) : undefined;

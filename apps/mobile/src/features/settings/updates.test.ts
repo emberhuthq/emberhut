@@ -13,8 +13,8 @@ describe("where the phone's updates come from", () => {
   it("opens the app's Play listing on Android", () => {
     const link = storeLink("android");
     expect(link.title).toBe("Updates come through Google Play");
-    expect(link.url).toBe("market://details?id=com.emberhut.mobile");
-    expect(link.fallback).toBe("https://play.google.com/store/apps/details?id=com.emberhut.mobile");
+    expect(link.url).toBe("market://details?id=ai.opensecond.mobile");
+    expect(link.fallback).toBe("https://play.google.com/store/apps/details?id=ai.opensecond.mobile");
   });
 
   it("says the version with the product's stage, and the build", () => {

@@ -26,7 +26,7 @@ function list(messages: ChatMsg[], onQuickReply = vi.fn(), failed = 0) {
         <WorkspaceStoreProvider value={store}>
           <MessageList
             roomId={1}
-            roomName="Emberhut"
+            roomName="OpenSecond"
             authorLabel="Ember"
             messages={messages}
             pinnedIds={new Set()}

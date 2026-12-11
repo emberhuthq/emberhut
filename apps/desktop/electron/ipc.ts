@@ -135,7 +135,7 @@ export function normalizeExternalUrl(raw: string): string | null {
 
 /** What the IPC handlers ask of the sealed Homes (the main process loads them on first use). */
 export interface SealedHomesApi {
-  /** Pairs by code over the Home's sealed relay; the session it gives, at the Home's `emberhut-home://` address. */
+  /** Pairs by code over the Home's sealed relay; the session it gives, at the Home's `opensecond-home://` address. */
   pairSession(request: HomePairRequest): Promise<SessionTokens>;
 }
 
@@ -190,8 +190,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       isElectron: true,
       appVersion: deps.appVersion,
       isMaximized: win?.isMaximized() ?? false,
-      devToolsEnabled: process.env.EMBERHUT_DEV_TOOLS === "1",
-      liteUrl: process.env.EMBERHUT_LITE_URL?.trim() || null,
+      devToolsEnabled: process.env.OPENSECOND_DEV_TOOLS === "1",
+      liteUrl: process.env.OPENSECOND_LITE_URL?.trim() || null,
     };
   });
 
@@ -448,7 +448,9 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     if (!candidate || typeof candidate.title !== "string" || !candidate.title.trim()) return;
     if (!Notification.isSupported()) return;
     const deepLink =
-      typeof candidate.deepLink === "string" && candidate.deepLink.toLowerCase().startsWith("emberhut://") ? candidate.deepLink : undefined;
+      typeof candidate.deepLink === "string" && candidate.deepLink.toLowerCase().startsWith("opensecond://")
+        ? candidate.deepLink
+        : undefined;
     const notification = new Notification(buildElectronNotificationOptions(candidate));
     notification.on("click", () => {
       deps.onNotificationClick?.(deepLink);

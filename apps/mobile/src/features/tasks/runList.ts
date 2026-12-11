@@ -58,9 +58,9 @@ export function runOpens(run: RunInfo, sessions: readonly RunnerSession[]): RunO
 
 const isWorkerRun = (run: RunInfo): boolean => run.kind === "worker" || (run.session?.startsWith("w-") ?? false);
 
-/** Who ran it: Emberhut's worker, else its session's (or thread's) title. */
+/** Who ran it: OpenSecond's worker, else its session's (or thread's) title. */
 export function runWho(run: RunInfo, sessions: readonly RunnerSession[]): string {
-  if (isWorkerRun(run)) return "Emberhut's worker";
+  if (isWorkerRun(run)) return "OpenSecond's worker";
   const listed = run.thread ? sessions.find((s) => s.id === run.thread) : undefined;
   if (listed) return listed.place ? `${shortTitle(listed.title)} on ${listed.place}` : shortTitle(listed.title);
   return run.title?.trim() ? shortTitle(run.title) : "A turn of work";
@@ -137,7 +137,7 @@ export function workerAtWork(task: Issue, runs: readonly RunInfo[], now: Date = 
   const session = fromPage?.session ?? open?.session;
   if (!session) return null;
   const started = parseInstant(fromPage ? fromPage.started : open?.started);
-  return { session, line: ["Emberhut's worker", started ? `started ${relative(started, now)}` : null].filter(Boolean).join(" · ") };
+  return { session, line: ["OpenSecond's worker", started ? `started ${relative(started, now)}` : null].filter(Boolean).join(" · ") };
 }
 
 /** An open task with nothing behind it: "No one is on it", with Start it. */

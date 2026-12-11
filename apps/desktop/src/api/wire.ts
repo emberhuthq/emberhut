@@ -1,8 +1,8 @@
-/** Wire constants matching `crates/emberhut-api` and OpenAPI contract. */
+/** Wire constants matching `crates/opensecond-api` and OpenAPI contract. */
 export const OWNER = "owner";
 export const ASSISTANT = "assistant";
-export const LOOKING_HEADER = "X-Emberhut-Looking";
-export const LINK_SCHEME = "emberhut://";
+export const LOOKING_HEADER = "X-OpenSecond-Looking";
+export const LINK_SCHEME = "opensecond://";
 export const LIVE_STREAM_V3 = 3;
 export const HISTORY_PAGE_SIZE = 60;
 export const REPLY_QUOTE_MAX = 1000;

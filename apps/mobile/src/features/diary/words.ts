@@ -81,7 +81,7 @@ export const notSaved = (why: string) => `A note wasn't saved: ${why}`;
 export const refusedMark = (why: string) => `Not saved: ${why}. Change it to try again.`;
 
 /** Said when the server is on older code, without the diary: nothing written is lost. */
-export const olderServerText = "Emberhut's server is on older code: the diary comes with its next update. Your notes wait on this phone.";
+export const olderServerText = "OpenSecond's server is on older code: the diary comes with its next update. Your notes wait on this phone.";
 
 /** The diary with no notes, as the desktop app says it; `ember` is what the assistant is called. */
 export const emptyText = (ember: string) =>

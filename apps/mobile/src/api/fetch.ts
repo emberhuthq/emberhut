@@ -17,7 +17,7 @@ export type UploadFile = (
 ) => Promise<Response>;
 
 /**
- * A path on Emberhut's own server ("/api/…", "/uploads/…"): never "//host/…" or "/\\host/…", which a URL reads as another
+ * A path on OpenSecond's own server ("/api/…", "/uploads/…"): never "//host/…" or "/\\host/…", which a URL reads as another
  * server, and no tab or line break anywhere, which a URL drops ("/\t/host" is "//host"). buildUrl refuses the same.
  */
 export const isServerPath = (path: string): boolean => /^\/(?![/\\])/.test(path) && !/[\t\n\r]/.test(path);
@@ -29,7 +29,7 @@ export const isServerPath = (path: string): boolean => /^\/(?![/\\])/.test(path)
 export function buildUrl(baseUrl: string, path: string, query?: Query): string {
   const base = new URL(baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
   const url = new URL(path, base);
-  if (!isServerPath(path) || url.origin !== base.origin) throw new Error(`Not a path on Emberhut's server: ${path}`);
+  if (!isServerPath(path) || url.origin !== base.origin) throw new Error(`Not a path on OpenSecond's server: ${path}`);
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
   }

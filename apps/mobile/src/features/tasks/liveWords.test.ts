@@ -29,10 +29,10 @@ const issue = (live: Issue["live"]): Issue => ({
 
 describe("which one runs", () => {
   it("names the session, or the worker, and where", () => {
-    const run = { machine: "runner-pc", place: "the Linux PC", thread: "r-1", title: "Emberhut · Fix the build", worker: false };
+    const run = { machine: "runner-pc", place: "the Linux PC", thread: "r-1", title: "OpenSecond · Fix the build", worker: false };
     expect(runningLine(issue({ state: "running", alarm: false, run }))).toBe("Running · Fix the build on the Linux PC");
     expect(runningLine(issue({ state: "running", alarm: false, run: { ...run, worker: true, place: null } }))).toBe(
-      "Running · Emberhut's worker on runner-pc",
+      "Running · OpenSecond's worker on runner-pc",
     );
     expect(runWho({ title: null, worker: false })).toBe("a session");
   });
@@ -54,7 +54,7 @@ describe("spans", () => {
 });
 
 const sessions = [
-  { id: "r-1", title: "Emberhut · Fix the build", status: "completed", updatedAt: "2026-11-25T10:00:00Z", tasks: [1] },
+  { id: "r-1", title: "OpenSecond · Fix the build", status: "completed", updatedAt: "2026-11-25T10:00:00Z", tasks: [1] },
   { id: "r-0", title: "Older one", status: "completed", updatedAt: "2026-11-25T08:00:00Z", tasks: [1] },
   { id: "r-2", title: "Elsewhere", status: "completed", updatedAt: "2026-11-25T11:00:00Z", tasks: [2] },
 ] as unknown as RunnerSession[];

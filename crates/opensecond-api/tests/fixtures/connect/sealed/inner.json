@@ -1,0 +1,19 @@
+{
+  "config": {
+    "keys": "keys.json",
+    "now": 1795561073000,
+    "relayDomain": "relay.example",
+    "staticExpires": 1795733873000
+  },
+  "description": "An inner yamux stream (version 0, the device the client: odd ids) carrying one GET /api/state with Connection: close and its answer, as data records after handshake.json's accept. yamux frames are a 12-byte header (version, type 0 data, flags SYN 1 / ACK 2 / FIN 4, stream id, length) and the body. `inner` is the inner stream's bytes; `stream` the records carrying them.",
+  "device": {
+    "inner": "000000010000000100000084474554202f6170692f737461746520485454502f312e310d0a486f73743a2037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0d0a417574686f72697a6174696f6e3a20426561726572206163636573732d746f6b656e2d666f722d74657374730d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a000000040000000100000000",
+    "request": "GET /api/state HTTP/1.1\r\nHost: 7ap25vy2kzsc4mt4wbb7tq6kdenky67o\r\nAuthorization: Bearer access-token-for-tests\r\nConnection: close\r\n\r\n",
+    "stream": "00af9bd30d792b8e99ba41c07835b4f4e1be4f22065d680f6c8a90ca32afbdecf00fcc5dcdd4cff7201b7451ba13ec61d74568d8f2a5601e361bfa77c667ddda411e5fce3f0f18e8d6ac20682a8ff8454ff52a9d6e59879013ab9d3884f7e5dbc3d4b83f952643cdaefe01f418ceb6e3da2d768544954b380fdf12dc480fa9a9745b251cf43e9bef2943cb3d3a0b89892a36d73a4a364cf25ef37c45212ed6939d70691c1c45263030319cd9cb3a452c23"
+  },
+  "machine": {
+    "answer": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+    "inner": "00000002000000010000005b485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a206170706c69636174696f6e2f6a736f6e0d0a436f6e74656e742d4c656e6774683a20320d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a7b7d000000040000000100000000",
+    "stream": "0086a1c66afb4dbb1dbccb971b891b1336ffe0f35d675c5d8d064f94a10447f7d5acf7fe3c6905a3cdb6363ffcf55a042f2b73bb5da86d5e9ad3c68ad7113dcb3a8da767bface12851e1d010586e24ebd05d6416c1431652478b19827ca11b30f086c49131403f997006e9f7d99234f3e81777284c574ddb41ce03e57403d11ae3a56430462a00f6"
+  }
+}

@@ -6,7 +6,7 @@ import type { MessageRef, TaskStatus } from "@/api";
 import { inBackground } from "@/log";
 import { openRoom, openTask, resolveThreadRoom } from "@/navigation/openTask";
 import { prefsStore } from "@/services";
-import { useEmberhutState } from "@/state/queries";
+import { useOpenSecondState } from "@/state/queries";
 import { useTheme, type Palette } from "@/theme";
 import { ActionSheet, Icon, Text, type IconName, type SheetAction } from "@/ui";
 import { refTarget, refText, shownRefs } from "./refs";
@@ -21,7 +21,7 @@ const icons: Record<MessageRef["kind"], IconName> = {
   thread: "git-branch-outline",
 };
 
-/** What one of Emberhut's answers is about: small chips under it. A task's opens its page, a report the viewer, a PR its link. */
+/** What one of OpenSecond's answers is about: small chips under it. A task's opens its page, a report the viewer, a PR its link. */
 export function RefChips({ refs, taskStatus }: { refs: readonly MessageRef[]; taskStatus: (id: number) => TaskStatus | undefined }) {
   const { colors, radius, spacing } = useTheme();
   const [expanded, setExpanded] = useState(false);
@@ -74,7 +74,7 @@ function tint(colors: Palette, status: TaskStatus | undefined): string {
 function RefChip({ item: ref, status }: { item: MessageRef; status: TaskStatus | undefined }) {
   const { colors, radius, spacing } = useTheme();
   const navigation = useNavigation();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const [menu, setMenu] = useState(false);
   const target = refTarget(ref);
   const open = () => {

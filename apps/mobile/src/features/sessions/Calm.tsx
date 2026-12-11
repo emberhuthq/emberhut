@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
-import { callInput, detailText } from "@emberhut/tool-lines";
+import { callInput, detailText } from "@opensecond/tool-lines";
 import { ASSISTANT, OWNER, type SessionStep } from "@/api";
 import { Attachments } from "@/features/chat/Attachments";
 import { useEmberTint } from "@/features/ember/useEmberTint";
@@ -17,7 +17,7 @@ import { brief, tokenCount, whoSaid, type ToolCall } from "./transcript";
 // line at the end, and the checklist pinned at the top. The agent's own words are LongText (Blocks.tsx).
 
 /**
- * A message to the session. Yours on the right in your bubble; Emberhut's (or another session's) on the left under who
+ * A message to the session. Yours on the right in your bubble; OpenSecond's (or another session's) on the left under who
  * sent it; a queued one dashed, with what happens to it and a way to send it now.
  */
 export function Said({ step, queued, onSendNow }: { step: SessionStep; queued: boolean; onSendNow?: () => void }) {

@@ -1,7 +1,7 @@
 import type { AuthSession } from "./auth";
 import { contractWords, type Dialect } from "./dialect";
 import type { Fetch, UploadFile } from "./fetch";
-import { EmberhutHttp } from "./http";
+import { OpenSecondHttp } from "./http";
 import type { ServerAddress, Slot } from "./server";
 
 /** One server's place on this phone: its address and its session. */
@@ -32,7 +32,7 @@ const wordsFor = (address: ServerAddress, dialect: Dialect): Dialect => (address
  */
 export function createServerHttp({ places, using, fetch, uploadFile, dialect }: ServerHttpOptions) {
   const place = () => places[using()];
-  const inUse = new EmberhutHttp({
+  const inUse = new OpenSecondHttp({
     baseUrl: () => place().address.url ?? nowhere,
     fetch,
     auth: {
@@ -44,7 +44,7 @@ export function createServerHttp({ places, using, fetch, uploadFile, dialect }: 
     dialect: () => wordsFor(place().address, dialect),
   });
   const own = (slot: Slot) =>
-    new EmberhutHttp({
+    new OpenSecondHttp({
       baseUrl: () => places[slot].address.url ?? nowhere,
       fetch,
       auth: places[slot].auth,

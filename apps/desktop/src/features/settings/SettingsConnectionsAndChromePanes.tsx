@@ -475,9 +475,9 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
         server: hubBaseUrl,
         reachable: true,
         install: {
-          command: `emberhut-runner pair --server ${hubBaseUrl} --code PAIR-9241`,
-          shell: "curl -fsSL https://emberhut.com/install.sh | sh && emberhut-runner pair --code PAIR-9241",
-          powershell: "irm https://emberhut.com/install.ps1 | iex; emberhut-runner pair --code PAIR-9241",
+          command: `opensecond-runner pair --server ${hubBaseUrl} --code PAIR-9241`,
+          shell: "curl -fsSL https://opensecond.ai/install.sh | sh && opensecond-runner pair --code PAIR-9241",
+          powershell: "irm https://opensecond.ai/install.ps1 | iex; opensecond-runner pair --code PAIR-9241",
         },
       });
       return;
@@ -662,7 +662,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
         return (
           <div className="flex flex-col gap-3">
             <p className="text-caption text-[var(--eh-text-muted)]">
-              Calendar syncs macOS Calendars &amp; Reminders via Emberhut Hands alongside your workspace deadlines and check-ins.
+              Calendar syncs macOS Calendars &amp; Reminders via OpenSecond Hands alongside your workspace deadlines and check-ins.
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -771,7 +771,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
                 variant="ghost"
                 iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
                 onClick={() => {
-                  bridge.shell.openExternal(`${hubBaseUrl}/chrome/emberhut-extension.zip`).catch(() => undefined);
+                  bridge.shell.openExternal(`${hubBaseUrl}/chrome/opensecond-extension.zip`).catch(() => undefined);
                 }}
               >
                 Download extension zip
@@ -816,13 +816,13 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
             ) : (
               <>
                 <p className="text-caption text-[var(--eh-text-muted)]">
-                  Install <strong>Emberhut Hands</strong> on your Mac, grant Accessibility &amp; Screen Recording permissions in macOS
+                  Install <strong>OpenSecond Hands</strong> on your Mac, grant Accessibility &amp; Screen Recording permissions in macOS
                   System Settings, and configure your Central Hut with the helper URL and bearer token:
                 </p>
                 <CopyableCommand label="1. Bundle Mac Helper from repository" value="cargo xtask bundle-hands" />
                 <CopyableCommand
                   label="2. Point Central Hut at your Mac Helper"
-                  value="EMBERHUT_MAC_HELPER_URL=http://127.0.0.1:18992 EMBERHUT_MAC_HELPER_TOKEN_FILE=~/.config/emberhut/hands-token"
+                  value="OPENSECOND_MAC_HELPER_URL=http://127.0.0.1:18992 OPENSECOND_MAC_HELPER_TOKEN_FILE=~/.config/opensecond/hands-token"
                 />
                 <div>
                   <Button

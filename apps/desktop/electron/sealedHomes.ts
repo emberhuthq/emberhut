@@ -16,7 +16,7 @@ import {
   type RelayStore,
   type SealedResponse,
   type WebSocketFactory,
-} from "@emberhut/connect";
+} from "@opensecond/connect";
 import type { HomePairRequest as AppHomePairRequest, SessionTokens } from "../src/shared/ipc.ts";
 import { sealedHomeUrl } from "../src/shared/sealedHome.ts";
 
@@ -91,7 +91,7 @@ export const HOME_CORS_HEADERS: readonly [string, string][] = [
   ["access-control-max-age", "600"],
 ];
 
-/** The session a Home's sealed pairing answer gives, at the Home's `emberhut-home://` address. */
+/** The session a Home's sealed pairing answer gives, at the Home's `opensecond-home://` address. */
 export function sealedPairSession(machineId: string, tokens: Record<string, unknown>, now: Date = new Date()): SessionTokens {
   const access = tokens.access;
   if (typeof access !== "string" || !access) {
@@ -198,7 +198,7 @@ export class SealedHomes {
       relayUrl: request.relayUrl,
       code: request.code,
       directUrls,
-      name: "Emberhut Desktop",
+      name: "OpenSecond Desktop",
       model: "desktop",
     });
     return sealedPairSession(result.machineId, result.tokens, new Date(this.now()));
@@ -375,7 +375,7 @@ export class SealedHomes {
   }
 }
 
-/** Serves one app-window request for `emberhut-home://<machine id>/<path>` from `homes`. */
+/** Serves one app-window request for `opensecond-home://<machine id>/<path>` from `homes`. */
 export async function handleHomeRequest(homes: SealedHomes, request: Request): Promise<Response> {
   if (request.method === "OPTIONS") return homeResponse(204, "No Content", [], null);
   let url: URL;

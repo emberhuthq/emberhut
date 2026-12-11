@@ -1,4 +1,4 @@
-import { ASSISTANT, type EmberhutState, type Execution, type Issue, type RoomRow, type RunnerSession } from "@/api";
+import { ASSISTANT, type OpenSecondState, type Execution, type Issue, type RoomRow, type RunnerSession } from "@/api";
 import { parseInstant } from "@/format/time";
 import { planComplete, threadState } from "@/features/tasks/threadState";
 
@@ -55,14 +55,14 @@ function mainRoom(rooms: readonly RoomRow[]): number {
 }
 
 /** The thread room of a task, when the state names one. */
-export function threadRoomOf(task: Issue, state: EmberhutState): number | null {
+export function threadRoomOf(task: Issue, state: OpenSecondState): number | null {
   return (
     task.threadRoom ?? state.taskThreads?.find((t) => t.task === task.id)?.room ?? state.rooms?.find((r) => r.task === task.id)?.id ?? null
   );
 }
 
 /** The room a task's work belongs to: the room its thread sits in, else its project's room, else the main room. */
-export function taskRoom(task: Issue, state: EmberhutState): number {
+export function taskRoom(task: Issue, state: OpenSecondState): number {
   const rooms = state.rooms ?? [];
   const byId = new Map(rooms.map((r) => [r.id, r]));
   const thread = threadRoomOf(task, state);
@@ -95,7 +95,7 @@ function sessionState(s: RunnerSession): WorkState | null {
 }
 
 /** The list built here, by the server's rules, for a server that sends none. */
-function build(state: EmberhutState, now: Date): AgentWork[] {
+function build(state: OpenSecondState, now: Date): AgentWork[] {
   const rooms = state.rooms ?? [];
   const byId = new Map(rooms.map((r) => [r.id, r]));
   const live = new Map<string, RunnerSession>();
@@ -178,7 +178,7 @@ function build(state: EmberhutState, now: Date): AgentWork[] {
   return [...kept.filter((t) => t.shown).map((t) => t.item), ...extra];
 }
 
-function fromServer(state: EmberhutState, executions: readonly Execution[]): AgentWork[] {
+function fromServer(state: OpenSecondState, executions: readonly Execution[]): AgentWork[] {
   const issues = new Map((state.issues ?? []).map((t) => [t.id, t]));
   return executions.map((e) => {
     const task = e.task != null ? issues.get(e.task) : undefined;
@@ -202,7 +202,7 @@ function fromServer(state: EmberhutState, executions: readonly Execution[]): Age
 }
 
 /** Every piece of agent work going on, waiting on you or just finished: under way first, then waiting, then finished. */
-export function agentWork(state: EmberhutState | undefined, now: Date = new Date()): AgentWork[] {
+export function agentWork(state: OpenSecondState | undefined, now: Date = new Date()): AgentWork[] {
   if (!state) return [];
   const items = state.executions ? fromServer(state, state.executions) : build(state, now);
   return items.sort((a, b) => RANK[a.state] - RANK[b.state] || (b.updated?.getTime() ?? 0) - (a.updated?.getTime() ?? 0));

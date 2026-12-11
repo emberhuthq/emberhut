@@ -38,7 +38,7 @@ describe("the account's build-time switch", () => {
   });
 
   it("stops the build when the settings are wrong", () => {
-    expect(() => checkAccountSettings({ EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY: key })).toThrow(/or neither/);
+    expect(() => checkAccountSettings({ EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY: key })).toThrow(/or neither/);
     expect(() => checkAccountSettings({})).not.toThrow();
   });
 });

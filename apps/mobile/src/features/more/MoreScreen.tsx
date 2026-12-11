@@ -6,22 +6,22 @@ import { useBrowserDevice } from "@/features/browser/browserDevice";
 import { todayLists } from "@/features/tasks/model";
 import type { TabScreenProps } from "@/navigation/types";
 import { useActions } from "@/state/hooks";
-import { useEmberhutState } from "@/state/queries";
+import { useOpenSecondState } from "@/state/queries";
 import { ListRow, Screen, Section } from "@/ui";
 
 /**
- * The daily tools without a tab of their own: Today, your diary, Emberhut's browser and the rooms, then Settings (where devices, connections,
- * agents and approvals, and what your ember knows about you live) and the emberhut.com account in builds that have it.
+ * The daily tools without a tab of their own: Today, your diary, OpenSecond's browser and the rooms, then Settings (where devices, connections,
+ * agents and approvals, and what your ember knows about you live) and the opensecond.ai account in builds that have it.
  */
 export function MoreScreen({ navigation }: TabScreenProps<"More">) {
   const accountAuth = useAccountAuth();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const gone = useActions((s) => s.gone);
   // What the Today page lists, each list counted under its own name.
   const lists = todayLists(state.data, gone);
   const todayLine =
     lists.decide.length + lists.ranked.length === 0
-      ? "What to decide today, then Emberhut's ranked list"
+      ? "What to decide today, then OpenSecond's ranked list"
       : `${lists.decide.length} to decide today · ${lists.ranked.length} ranked`;
   const device = useBrowserDevice();
   const browser = state.data?.browser;
@@ -30,7 +30,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
     browser?.control === OWNER
       ? statusText(browser, device)
       : browser?.driver != null
-        ? "Emberhut is using it now"
+        ? "OpenSecond is using it now"
         : "Watch it, or take it over";
   return (
     <Screen scroll>
@@ -57,7 +57,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
           key="browser"
           icon="globe-outline"
           iconWeight="duotone"
-          title="Emberhut's browser"
+          title="OpenSecond's browser"
           subtitle={browserLine}
           onPress={() => navigation.navigate("Browser")}
         />
@@ -87,7 +87,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
             title="Account"
             subtitle={
               accountAuth.isSignedIn
-                ? "Your emberhut.com account and the devices it finds"
+                ? "Your opensecond.ai account and the devices it finds"
                 : "Sign in to start with Ember Lite or find your devices"
             }
             onPress={() => navigation.navigate("Account")}

@@ -6,7 +6,7 @@ import { customEmberName } from "@/features/ember/name";
 import { PushRow } from "@/features/settings/PushRow";
 import type { RootScreenProps } from "@/navigation/types";
 import { usePrefs, useRoomNotificationsStore } from "@/state/hooks";
-import { useEmberhutState } from "@/state/queries";
+import { useOpenSecondState } from "@/state/queries";
 import { selectRoomNotificationPrefs } from "@/state/roomNotifications";
 import { minTap, useTheme } from "@/theme";
 import { Chip, Icon, Loading, Screen, Section, Text, usePullRefresh } from "@/ui";
@@ -16,7 +16,7 @@ import { RoomIconBadge } from "./RoomIconBadge";
 /** Settings > Notifications: phone push status plus every room with its badge, current mode, and one-tap edit. */
 export function NotificationsSettingsScreen({ navigation }: RootScreenProps<"Notifications">) {
   const { colors, spacing } = useTheme();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const pull = usePullRefresh(state.refetch);
   const showAgents = usePrefs((s) => s.showAgents);
   const storeState = useRoomNotificationsStore((s) => s);

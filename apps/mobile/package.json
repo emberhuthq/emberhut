@@ -1,8 +1,8 @@
 {
-  "name": "@emberhut/mobile",
+  "name": "@opensecond/mobile",
   "version": "0.1.0",
   "private": true,
-  "description": "Emberhut for iPhone and Android: React Native on Expo",
+  "description": "OpenSecond for iPhone and Android: React Native on Expo",
   "license": "MIT OR Apache-2.0",
   "main": "index.ts",
   "engines": {
@@ -28,8 +28,8 @@
     "@bottom-tabs/react-navigation": "1.5.0",
     "@clerk/expo": "~4.17.6",
     "@clerk/expo-passkeys": "~2.2.8",
-    "@emberhut/connect": "workspace:*",
-    "@emberhut/tool-lines": "workspace:*",
+    "@opensecond/connect": "workspace:*",
+    "@opensecond/tool-lines": "workspace:*",
     "@expo/vector-icons": "^15.0.2",
     "@noble/curves": "^2.4.0",
     "@noble/hashes": "^2.4.0",

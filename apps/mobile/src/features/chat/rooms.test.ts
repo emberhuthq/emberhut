@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSISTANT, OWNER, type AgentRow, type Approval, type EmberhutState, type RoomRow, type WorkRow } from "@/api";
+import { ASSISTANT, OWNER, type AgentRow, type Approval, type OpenSecondState, type RoomRow, type WorkRow } from "@/api";
 import { needsCount, needsRows } from "@/features/needsYou/model";
 import { goalColors } from "@/theme/goalColors";
 import {
@@ -15,7 +15,7 @@ import {
   shortAgo,
   splitAgentRooms,
 } from "./rooms";
-import { emberhutStatus } from "./status";
+import { opensecondStatus } from "./status";
 
 const room = (id: number, extra: Partial<RoomRow> = {}): RoomRow => ({
   id,
@@ -60,7 +60,7 @@ describe("rooms", () => {
       ask("task:5", { task: 5, pid: 30, paused: true }),
       ask("task:6", { task: 6, pid: 20, decideBy: "2027-03-01" }),
     ];
-    const state = { working: rows, issues: [] } as unknown as EmberhutState;
+    const state = { working: rows, issues: [] } as unknown as OpenSecondState;
     const counts = roomNeeds(rooms, needsRows(state, new Set()), now);
     expect(Object.fromEntries(counts)).toEqual({ 1: 3, 2: 2 });
     const badge = needsCount(state, new Set(), now);
@@ -70,7 +70,7 @@ describe("rooms", () => {
   it("lists each agent's room apart, under the agent's name, never as Main; the default agent stays Main", () => {
     const rooms = [room(1, { project: null }), room(2), room(9, { project: null, name: "client-a", unread: 2 })];
     const agents: AgentRow[] = [
-      { id: "main", name: "Emberhut", principal: "the owner", room: 1, enabled: true, pendingApprovals: 0 },
+      { id: "main", name: "OpenSecond", principal: "the owner", room: 1, enabled: true, pendingApprovals: 0 },
       { id: "client-a", name: "Example helper", principal: "Example Ltd", room: 9, enabled: true, pendingApprovals: 1 },
       // Its room isn't in the state's rooms (yet): it's listed all the same, as off.
       { id: "client-b", name: "Other helper", principal: "Example Co", room: 12, enabled: false, pendingApprovals: 0 },
@@ -90,7 +90,7 @@ describe("rooms", () => {
     const now = new Date("2026-11-24T12:00:00");
     const rooms = [room(1, { project: null }), room(2, { project: 20 }), room(9, { project: null })];
     const agents: AgentRow[] = [
-      { id: "main", name: "Emberhut", principal: "the owner", room: 1, enabled: true, pendingApprovals: 1 },
+      { id: "main", name: "OpenSecond", principal: "the owner", room: 1, enabled: true, pendingApprovals: 1 },
       { id: "client-a", name: "Example helper", principal: "Example Ltd", room: 9, enabled: true, pendingApprovals: 3 },
     ];
     const pending = (id: number, agent: string, waitsOnOwner = true): Approval => ({
@@ -107,7 +107,7 @@ describe("rooms", () => {
     });
     const approvals = [pending(1, "client-a"), pending(2, "client-a"), pending(3, "client-a", false), pending(4, "main")];
     const rows = [ask("task:1", { task: 1, pid: 20 })];
-    const state = { working: rows, issues: [], approvals, agents } as unknown as EmberhutState;
+    const state = { working: rows, issues: [], approvals, agents } as unknown as OpenSecondState;
     const counts = roomNeeds(rooms, needsRows(state, new Set()), now, approvals, agents);
     expect(Object.fromEntries(counts)).toEqual({ 1: 1, 2: 1, 9: 2 });
     expect([...counts.values()].reduce((a, b) => a + b, 0)).toBe(needsCount(state, new Set(), now));
@@ -154,26 +154,26 @@ describe("roomsSections", () => {
   });
 });
 
-describe("emberhutStatus", () => {
-  const state = (extra: Partial<EmberhutState> = {}) => ({ on: true, tasks: [], ...extra }) as EmberhutState;
+describe("opensecondStatus", () => {
+  const state = (extra: Partial<OpenSecondState> = {}) => ({ on: true, tasks: [], ...extra }) as OpenSecondState;
 
-  it("says what Emberhut is doing", () => {
-    expect(emberhutStatus(undefined, false, false).text).toBe("Connecting…");
-    expect(emberhutStatus(state(), false, true)).toEqual({ text: "Offline", tone: "warning" });
-    expect(emberhutStatus(state(), false, false).text).toBe("Ready");
-    expect(emberhutStatus(state({ on: false }), false, false).text).toBe("Paused");
+  it("says what OpenSecond is doing", () => {
+    expect(opensecondStatus(undefined, false, false).text).toBe("Connecting…");
+    expect(opensecondStatus(state(), false, true)).toEqual({ text: "Offline", tone: "warning" });
+    expect(opensecondStatus(state(), false, false).text).toBe("Ready");
+    expect(opensecondStatus(state({ on: false }), false, false).text).toBe("Paused");
     const jobs = [{ id: "a", description: "", type: "", status: "running", startedAt: "" }];
-    expect(emberhutStatus(state({ tasks: jobs }), true, false).text).toBe("Working… · 1 job");
+    expect(opensecondStatus(state({ tasks: jobs }), true, false).text).toBe("Working… · 1 job");
   });
 
   it("warns as the quota runs low, red when it's out", () => {
     const now = Date.parse("2026-11-24T12:00:00Z");
-    expect(emberhutStatus(state({ account: { used5h: 0.85, used7d: 0.9 } }), false, false, undefined, now)).toEqual({
+    expect(opensecondStatus(state({ account: { used5h: 0.85, used7d: 0.9 } }), false, false, undefined, now)).toEqual({
       text: "Ready · 90% of weekly used",
       tone: "warning",
     });
-    expect(emberhutStatus(state({ account: { used5h: 0.97 } }), false, false, undefined, now).tone).toBe("danger");
-    expect(emberhutStatus(state({ account: { limitedUntil: "2026-11-24T14:00:00Z" } }), false, false, undefined, now).text).toMatch(
+    expect(opensecondStatus(state({ account: { used5h: 0.97 } }), false, false, undefined, now).tone).toBe("danger");
+    expect(opensecondStatus(state({ account: { limitedUntil: "2026-11-24T14:00:00Z" } }), false, false, undefined, now).text).toMatch(
       /^Out of quota until/,
     );
   });
@@ -182,12 +182,12 @@ describe("emberhutStatus", () => {
     const now = Date.parse("2026-11-24T12:00:00Z");
     const runtime = (driver: "claude" | "acp") => ({ driver });
     const out = state({ account: { used5h: 0.97, limitedUntil: "2026-11-24T14:00:00Z" } });
-    expect(emberhutStatus(out, false, false, runtime("acp"), now)).toEqual({ text: "Ready", tone: "secondary" });
+    expect(opensecondStatus(out, false, false, runtime("acp"), now)).toEqual({ text: "Ready", tone: "secondary" });
     const jobs = [{ id: "a", description: "", type: "", status: "running", startedAt: "" }];
     const low = state({ tasks: jobs, account: { used5h: 0.9 } });
-    expect(emberhutStatus(low, true, false, runtime("acp"), now).text).toBe("Working… · 1 job");
-    expect(emberhutStatus(low, true, false, { driver: "claude", used5h: 90 }, now).text).toBe("Working… · 1 job · 90% of 5-hour used");
-    expect(emberhutStatus(out, false, false, null, now).text).toMatch(/^Out of quota until/);
+    expect(opensecondStatus(low, true, false, runtime("acp"), now).text).toBe("Working… · 1 job");
+    expect(opensecondStatus(low, true, false, { driver: "claude", used5h: 90 }, now).text).toBe("Working… · 1 job · 90% of 5-hour used");
+    expect(opensecondStatus(out, false, false, null, now).text).toMatch(/^Out of quota until/);
   });
 });
 
@@ -237,7 +237,7 @@ describe("the rooms' counts against the server's one count", () => {
   it("finds Main's room: not an agent's", () => {
     const rooms = [room(1, { project: null }), room(9, { project: null, name: "client-a" })];
     const agents: AgentRow[] = [
-      { id: "main", name: "Emberhut", principal: "the owner", room: 1, enabled: true, pendingApprovals: 0 },
+      { id: "main", name: "OpenSecond", principal: "the owner", room: 1, enabled: true, pendingApprovals: 0 },
       { id: "client-a", name: "Example helper", principal: "Example Ltd", room: 9, enabled: true, pendingApprovals: 0 },
     ];
     const reversed = [room(9, { project: null, name: "client-a" }), room(1, { project: null })];

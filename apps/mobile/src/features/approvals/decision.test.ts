@@ -57,7 +57,7 @@ describe("after an answer", () => {
   });
 
   it("reads it again when the answer may have been lost on the way", () => {
-    expect(afterAnswer(7, { error: new ApiError(0, "Can't reach Emberhut") }).invalidate).toContainEqual(queryKeys.approval(7));
+    expect(afterAnswer(7, { error: new ApiError(0, "Can't reach OpenSecond") }).invalidate).toContainEqual(queryKeys.approval(7));
   });
 
   it("lets go of a request the server doesn't have, so its page says it's gone", () => {

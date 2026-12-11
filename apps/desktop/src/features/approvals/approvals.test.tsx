@@ -35,8 +35,8 @@ describe("ApprovalDetailPanel & ApprovalsPage", () => {
 
     const { rerender } = renderWithProviders(<ApprovalDetailPanel approval={sendApproval} onDecide={onDecide} onWithdraw={onWithdraw} />);
 
-    expect(screen.getByTestId("approval-verbatim-text")).toHaveTextContent("Emberhut Desktop Electron v0.2.0");
-    expect(screen.getByTestId("approval-file-0")).toHaveTextContent("emberhut-desktop-0.2.0-arm64.dmg");
+    expect(screen.getByTestId("approval-verbatim-text")).toHaveTextContent("OpenSecond Desktop Electron v0.2.0");
+    expect(screen.getByTestId("approval-file-0")).toHaveTextContent("opensecond-desktop-0.2.0-arm64.dmg");
     expect(screen.getByTestId("approval-file-0")).toHaveTextContent("sha256:");
 
     fireEvent.click(screen.getByRole("button", { name: /Approve payload/i }));

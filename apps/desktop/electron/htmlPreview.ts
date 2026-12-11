@@ -8,7 +8,7 @@ export const MAX_HTML_PREVIEW_BYTES = 20 * 1024 * 1024;
 export const MAX_HTML_PREVIEW_ENTRIES = 16;
 /** Aggregate memory cap across all active HTML preview entries (48 MiB). */
 export const MAX_HTML_PREVIEW_TOTAL_BYTES = 48 * 1024 * 1024;
-/** Canonical path served on each ephemeral `emberhut-preview://<token>` origin. */
+/** Canonical path served on each ephemeral `opensecond-preview://<token>` origin. */
 export const HTML_PREVIEW_INDEX_PATH = "/index.html";
 
 const PREVIEW_TOKEN_RE = /^[0-9a-f]{16,64}$/;
@@ -103,7 +103,7 @@ export class HtmlPreviewStore {
   }
 }
 
-/** Validates and extracts the opaque preview token from an `emberhut-preview://<token>/index.html` URL. */
+/** Validates and extracts the opaque preview token from an `opensecond-preview://<token>/index.html` URL. */
 export function extractPreviewTokenFromUrl(rawUrl: string): string | null {
   let parsed: URL;
   try {

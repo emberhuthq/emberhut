@@ -66,13 +66,13 @@ export function deleteConfirmationSteps({
   directoryUnreachable?: boolean;
 }): DeleteConfirmationSteps {
   const baseWarning =
-    "Deleting your emberhut.com account unlinks all connected devices from the directory and permanently deletes the account. Local data on your self-hosted devices stays on your computers.";
+    "Deleting your opensecond.ai account unlinks all connected devices from the directory and permanently deletes the account. Local data on your self-hosted devices stays on your computers.";
   const firstMessage = directoryUnreachable
     ? `${baseWarning} The directory can't be reached right now, so devices may not be unlinked automatically, but your account will still be deleted.`
     : baseWarning;
   const secondMessage = email
     ? `This will permanently delete ${email} and cannot be undone. Local data on your self-hosted devices stays on your computers.`
-    : "This will permanently delete your emberhut.com account and cannot be undone. Local data on your self-hosted devices stays on your computers.";
+    : "This will permanently delete your opensecond.ai account and cannot be undone. Local data on your self-hosted devices stays on your computers.";
 
   return {
     first: {
@@ -89,7 +89,7 @@ export function deleteConfirmationSteps({
 }
 
 /**
- * Deletes the signed-in emberhut.com account: best-effort unlinks every connected hut from the directory (never letting
+ * Deletes the signed-in opensecond.ai account: best-effort unlinks every connected hut from the directory (never letting
  * a 404 or unreachable directory block deletion), calls Clerk's `user.delete()`, clears local caches/state, and signs
  * out cleanly.
  */

@@ -1,4 +1,4 @@
-import { EmberhutApiClient } from "./client.ts";
+import { OpenSecondApiClient } from "./client.ts";
 import type { AuthHandler } from "./sessionKeeper.ts";
 
 export type FailoverRole = "primary" | "fallback";
@@ -38,8 +38,8 @@ export interface FailoverOptions {
  * so work is never split silently between two servers.
  */
 export class FailoverController {
-  private readonly primaryClient: EmberhutApiClient;
-  private readonly fallbackClient: EmberhutApiClient | null;
+  private readonly primaryClient: OpenSecondApiClient;
+  private readonly fallbackClient: OpenSecondApiClient | null;
   private readonly everyMs: number;
   private readonly failureThreshold: number;
   private readonly onChange?: (snapshot: FailoverSnapshot) => void;
@@ -53,14 +53,14 @@ export class FailoverController {
   private stopped = false;
 
   constructor(options: FailoverOptions) {
-    this.primaryClient = new EmberhutApiClient({
+    this.primaryClient = new OpenSecondApiClient({
       baseUrl: options.primary.baseUrl,
       accessToken: options.primary.accessToken,
       auth: options.primary.auth,
       fetchImpl: options.fetchImpl,
     });
     this.fallbackClient = options.fallback
-      ? new EmberhutApiClient({
+      ? new OpenSecondApiClient({
           baseUrl: options.fallback.baseUrl,
           accessToken: options.fallback.accessToken,
           auth: options.fallback.auth,
@@ -73,11 +73,11 @@ export class FailoverController {
     this.onChange = options.onChange;
   }
 
-  getActiveClient(): EmberhutApiClient {
+  getActiveClient(): OpenSecondApiClient {
     return this.role === "fallback" && this.fallbackClient ? this.fallbackClient : this.primaryClient;
   }
 
-  getPrimaryClient(): EmberhutApiClient {
+  getPrimaryClient(): OpenSecondApiClient {
     return this.primaryClient;
   }
 

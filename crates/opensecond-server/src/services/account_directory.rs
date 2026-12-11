@@ -1,0 +1,190 @@
+//! The account directory, as a Home asks it whether a computer may join it as a Device
+//! (`POST /api/auth/pair/sealed/account`; `docs/directory.md`).
+//!
+//! The computer that joins sends its account token inside the sealed session. The Home lists
+//! the token's machines (`GET /v1/machines`) and takes the join only when both are there: the
+//! Home itself as a Home, and the joining device (the id of the session's identity key) as a
+//! Device that joined this Home. The directory checks the token; the Home keeps none of it,
+//! and logs neither the token nor the account.
+
+use std::time::Duration;
+
+use opensecond_api::directory::{self, MachineList, MachineRole};
+use opensecond_identity::MachineId;
+use reqwest::{Client, StatusCode};
+use url::Url;
+
+use crate::http::read_body;
+
+/// How long the directory may take to answer.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+/// The most of its answer read: a list of a few machines.
+const ANSWER_LIMIT: usize = 256 * 1024;
+
+/// Why a join wasn't taken.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum JoinRefusal {
+    /// The directory refused the token: the computer signs in to the account again.
+    #[error("the account directory refused the token")]
+    SignIn,
+    /// This machine isn't a Home of the token's account (another account's, or not linked).
+    #[error("this machine isn't a Home of the token's account")]
+    NotThisAccount,
+    /// The joining device isn't linked as a Device of this Home.
+    #[error("the device isn't linked as a Device of this Home")]
+    NotJoined,
+    /// The directory couldn't be asked, or answered something else: try again later.
+    #[error("the account directory can't be asked now: {0}")]
+    Unavailable(String),
+}
+
+/// The account directory a Home asks: its address, before its `/v1`.
+#[derive(Clone, Debug)]
+pub struct AccountDirectory {
+    base: Url,
+    http: Client,
+}
+
+impl AccountDirectory {
+    /// The directory at `base` (`https://<relay domain>`), asked with `http`.
+    #[must_use]
+    pub fn new(base: Url, http: Client) -> Self {
+        Self { base, http }
+    }
+
+    /// The directory at `base`, asked with the server's own HTTP client.
+    ///
+    /// # Errors
+    ///
+    /// When the client can't be set up.
+    pub fn at(base: Url) -> Result<Self, crate::HttpSetupError> {
+        Ok(Self::new(base, crate::http::shared_client()?))
+    }
+
+    /// The directory's address.
+    #[must_use]
+    pub fn base(&self) -> &Url {
+        &self.base
+    }
+
+    /// Whether the account `token` is for has `home` as a Home and `device` as a Device that
+    /// joined it.
+    ///
+    /// # Errors
+    ///
+    /// A [`JoinRefusal`] saying which check failed.
+    pub async fn check_join(
+        &self,
+        token: &str,
+        home: &MachineId,
+        device: &MachineId,
+    ) -> Result<(), JoinRefusal> {
+        let list = self.machines(token).await?;
+        verdict(&list, home, device)
+    }
+
+    /// The token's machines.
+    async fn machines(&self, token: &str) -> Result<MachineList, JoinRefusal> {
+        let url = self
+            .base
+            .join(directory::MACHINES)
+            .map_err(|_| JoinRefusal::Unavailable("the directory's address".to_owned()))?;
+        let response = self
+            .http
+            .get(url)
+            .bearer_auth(token)
+            .header("accept", "application/json")
+            .timeout(REQUEST_TIMEOUT)
+            .send()
+            .await
+            .map_err(|error| JoinRefusal::Unavailable(error.without_url().to_string()))?;
+        let status = response.status();
+        let body = read_body(response, ANSWER_LIMIT)
+            .await
+            .map_err(|error| JoinRefusal::Unavailable(error.without_url().to_string()))?;
+        match status {
+            StatusCode::OK => serde_json::from_slice(&body.bytes)
+                .map_err(|_| JoinRefusal::Unavailable("an answer that isn't a list".to_owned())),
+            StatusCode::UNAUTHORIZED => Err(JoinRefusal::SignIn),
+            other => Err(JoinRefusal::Unavailable(format!("it answered {other}"))),
+        }
+    }
+}
+
+/// The checks of [`AccountDirectory::check_join`] on the account's list.
+fn verdict(list: &MachineList, home: &MachineId, device: &MachineId) -> Result<(), JoinRefusal> {
+    let listed = |id: &MachineId| {
+        list.machines
+            .iter()
+            .find(|machine| machine.machine.id() == id)
+    };
+    match listed(home) {
+        Some(machine) if machine.role == MachineRole::Home => {}
+        _ => return Err(JoinRefusal::NotThisAccount),
+    }
+    match listed(device) {
+        Some(machine)
+            if machine.role == MachineRole::Device
+                && machine.home_machine_id.as_ref() == Some(home) =>
+        {
+            Ok(())
+        }
+        _ => Err(JoinRefusal::NotJoined),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use opensecond_api::connect::MachineIdentity;
+    use opensecond_api::directory::LinkedMachine;
+    use opensecond_identity::{SecretKey, UnixMillis};
+
+    use super::*;
+
+    fn listed(seed: u8, role: MachineRole, home: Option<u8>) -> LinkedMachine {
+        let key = SecretKey::from_bytes(&[seed; 32]);
+        LinkedMachine {
+            machine: MachineIdentity::of(key.public_key()),
+            name: "Machine".parse().unwrap(),
+            relay_url: String::new(),
+            connected: false,
+            last_seen: None,
+            linked_at: UnixMillis::new(1).unwrap(),
+            role,
+            home_machine_id: home.map(id),
+        }
+    }
+
+    fn id(seed: u8) -> MachineId {
+        SecretKey::from_bytes(&[seed; 32]).machine_id()
+    }
+
+    #[test]
+    fn a_join_needs_this_home_and_a_device_that_joined_it() {
+        let list = MachineList {
+            machines: vec![
+                listed(1, MachineRole::Home, None),
+                listed(2, MachineRole::Device, Some(1)),
+                listed(3, MachineRole::Home, None),
+                listed(4, MachineRole::Device, Some(3)),
+                listed(5, MachineRole::Device, None),
+            ],
+        };
+        assert_eq!(verdict(&list, &id(1), &id(2)), Ok(()));
+        // A Device of another Home, of none, or not a Device at all.
+        assert_eq!(verdict(&list, &id(1), &id(4)), Err(JoinRefusal::NotJoined));
+        assert_eq!(verdict(&list, &id(1), &id(5)), Err(JoinRefusal::NotJoined));
+        assert_eq!(verdict(&list, &id(1), &id(3)), Err(JoinRefusal::NotJoined));
+        assert_eq!(verdict(&list, &id(1), &id(9)), Err(JoinRefusal::NotJoined));
+        // This machine isn't in the token's account, or isn't a Home there.
+        assert_eq!(
+            verdict(&list, &id(9), &id(2)),
+            Err(JoinRefusal::NotThisAccount)
+        );
+        assert_eq!(
+            verdict(&list, &id(2), &id(2)),
+            Err(JoinRefusal::NotThisAccount)
+        );
+    }
+}

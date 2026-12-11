@@ -1,11 +1,11 @@
 // A wire dialect: for building the app for a server that spells some wire words differently. The build carries the
-// dialect's JSON in EXPO_PUBLIC_EMBERHUT_WIRE_DIALECT; the API client reads every answer through it (into the app's own
+// dialect's JSON in EXPO_PUBLIC_OPENSECOND_WIRE_DIALECT; the API client reads every answer through it (into the app's own
 // words, src/api/wire.ts) and writes every request through it (back into the server's). Unset or empty, nothing is
 // rewritten. It imports only the dependency-free wire.ts, so app.config.ts reads it too.
 //
 // The JSON: { "words": [[server, app], ...], "keys": [...], "headers": [...], "prefixes": [...] }, every pair the server's
-// spelling first. The rules are the same as the desktop client's (crates/emberhut-client/src/dialect.rs) and the browser
-// extension's, and crates/emberhut-client/tests/fixtures/dialect.json holds the cases all three answer alike:
+// spelling first. The rules are the same as the desktop client's (crates/opensecond-client/src/dialect.rs) and the browser
+// extension's, and crates/opensecond-client/tests/fixtures/dialect.json holds the cases all three answer alike:
 // - words: a whole string value that is exactly one of them, both ways. Reading, an object key that is one is renamed too
 //   (after keys); writing, object keys and query names are renamed by keys only, since the app's words are field names
 //   too ("owner");
@@ -200,9 +200,9 @@ export function withTaskKeyPrefix(table: DialectTable, contract: string, own: st
   return { ...table, prefixes: ownSpelling ? prefixes : [...prefixes, [contract, own]] };
 }
 
-const wireTable = parseDialect(process.env.EXPO_PUBLIC_EMBERHUT_WIRE_DIALECT);
+const wireTable = parseDialect(process.env.EXPO_PUBLIC_OPENSECOND_WIRE_DIALECT);
 
-/** The build has a wire dialect (EXPO_PUBLIC_EMBERHUT_WIRE_DIALECT): a server may speak it or not. */
+/** The build has a wire dialect (EXPO_PUBLIC_OPENSECOND_WIRE_DIALECT): a server may speak it or not. */
 export const hasWireDialect = !createDialect(wireTable).identity;
 
 /**
