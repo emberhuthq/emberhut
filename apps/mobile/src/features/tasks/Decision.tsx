@@ -52,8 +52,8 @@ export function DecisionPanel({
 }
 
 /**
- * Laid out to decide at a glance: what you need to know (Emberhut's bullets, or the question), when it was asked and checked,
- * the draft to send, then each answer with what it does and the recommended one, as cards when Emberhut made them.
+ * Laid out to decide at a glance: what you need to know (OpenSecond's bullets, or the question), when it was asked and checked,
+ * the draft to send, then each answer with what it does and the recommended one, as cards when OpenSecond made them.
  */
 export function DecisionBlock({
   decision,
@@ -100,12 +100,12 @@ export function DecisionBlock({
           ) : null}
           {checked && decision.checked && decision.checked !== decision.asked ? (
             <Text variant="footnote" tone="secondary">
-              Emberhut re-checked it {relative(checked)}
+              OpenSecond re-checked it {relative(checked)}
             </Text>
           ) : null}
           {stale ? (
             <Text variant="footnote" tone="warning">
-              Not re-checked in over 12 hours, so it may be outdated. Emberhut re-checks it on its own.
+              Not re-checked in over 12 hours, so it may be outdated. OpenSecond re-checks it on its own.
             </Text>
           ) : null}
         </View>

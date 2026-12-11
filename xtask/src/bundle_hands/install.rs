@@ -1,6 +1,6 @@
-//! Installing the helper for the owner: the running agent is stopped, `~/Applications/Emberhut
+//! Installing the helper for the owner: the running agent is stopped, `~/Applications/OpenSecond
 //! Hands.app` replaced (only when it is this helper; the new copy put in place by renames on
-//! the same volume), its launch agent `~/Library/LaunchAgents/com.emberhut.hands.plist` written,
+//! the same volume), its launch agent `~/Library/LaunchAgents/ai.opensecond.hands.plist` written,
 //! and the agent started again with `launchctl`.
 //! Nothing of any other helper is touched.
 
@@ -29,11 +29,11 @@ const BOOTSTRAP_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 /// What the launch agent sets for the helper.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Agent {
-    /// `EMBERHUT_HANDS_LISTEN`.
+    /// `OPENSECOND_HANDS_LISTEN`.
     pub(crate) listen: Option<String>,
-    /// `EMBERHUT_HANDS_SERVER_URL`.
+    /// `OPENSECOND_HANDS_SERVER_URL`.
     pub(crate) server_url: Option<String>,
-    /// `EMBERHUT_HANDS_SERVER_TOKEN_FILE`.
+    /// `OPENSECOND_HANDS_SERVER_TOKEN_FILE`.
     pub(crate) server_token_file: Option<PathBuf>,
 }
 
@@ -46,9 +46,9 @@ impl Agent {
             .as_ref()
             .map(|file| file.to_string_lossy().into_owned());
         [
-            ("EMBERHUT_HANDS_LISTEN", self.listen.clone()),
-            ("EMBERHUT_HANDS_SERVER_URL", self.server_url.clone()),
-            ("EMBERHUT_HANDS_SERVER_TOKEN_FILE", file),
+            ("OPENSECOND_HANDS_LISTEN", self.listen.clone()),
+            ("OPENSECOND_HANDS_SERVER_URL", self.server_url.clone()),
+            ("OPENSECOND_HANDS_SERVER_TOKEN_FILE", file),
         ]
         .into_iter()
         .filter_map(|(name, value)| value.map(|value| (name, value)))
@@ -59,15 +59,15 @@ impl Agent {
 /// Where an install writes, under the owner's home.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Places {
-    /// `~/Applications/Emberhut Hands.app`.
+    /// `~/Applications/OpenSecond Hands.app`.
     pub(crate) app: PathBuf,
-    /// The new copy, written first: `~/Applications/.Emberhut Hands.app.new`.
+    /// The new copy, written first: `~/Applications/.OpenSecond Hands.app.new`.
     pub(crate) new: PathBuf,
-    /// The old copy while the new one goes in: `~/Applications/.Emberhut Hands.app.old`.
+    /// The old copy while the new one goes in: `~/Applications/.OpenSecond Hands.app.old`.
     pub(crate) old: PathBuf,
-    /// `~/Library/LaunchAgents/com.emberhut.hands.plist`.
+    /// `~/Library/LaunchAgents/ai.opensecond.hands.plist`.
     pub(crate) agent: PathBuf,
-    /// `~/Library/Logs/Emberhut Hands.log`.
+    /// `~/Library/Logs/OpenSecond Hands.log`.
     pub(crate) log: PathBuf,
 }
 
@@ -84,7 +84,10 @@ impl Places {
                 .join("Library")
                 .join("LaunchAgents")
                 .join(format!("{LABEL}.plist")),
-            log: home.join("Library").join("Logs").join("Emberhut Hands.log"),
+            log: home
+                .join("Library")
+                .join("Logs")
+                .join("OpenSecond Hands.log"),
         }
     }
 
@@ -122,7 +125,7 @@ pub(crate) fn install(bundle: &Path, agent: &Agent) -> anyhow::Result<PathBuf> {
         let id = read_identifier(&info)?;
         if id.as_deref().map(str::trim) != Some(BUNDLE_ID) {
             bail!(
-                "{} is not Emberhut Hands ({BUNDLE_ID}): it is left alone",
+                "{} is not OpenSecond Hands ({BUNDLE_ID}): it is left alone",
                 places.app.display()
             );
         }
@@ -221,34 +224,34 @@ mod tests {
         let places = Places::under(Path::new("/Users/example"));
         assert_eq!(
             places.app,
-            Path::new("/Users/example/Applications/Emberhut Hands.app")
+            Path::new("/Users/example/Applications/OpenSecond Hands.app")
         );
         assert_eq!(
             places.new,
-            Path::new("/Users/example/Applications/.Emberhut Hands.app.new")
+            Path::new("/Users/example/Applications/.OpenSecond Hands.app.new")
         );
         assert_eq!(
             places.agent,
-            Path::new("/Users/example/Library/LaunchAgents/com.emberhut.hands.plist")
+            Path::new("/Users/example/Library/LaunchAgents/ai.opensecond.hands.plist")
         );
         assert_eq!(
             places.program(),
             Path::new(
-                "/Users/example/Applications/Emberhut Hands.app/Contents/MacOS/emberhut-hands"
+                "/Users/example/Applications/OpenSecond Hands.app/Contents/MacOS/opensecond-hands"
             )
         );
     }
 
     #[test]
     fn the_agent_is_restarted_by_its_own_label() {
-        let (stop, start) = launchctl("501", Path::new("/a/com.emberhut.hands.plist"));
+        let (stop, start) = launchctl("501", Path::new("/a/ai.opensecond.hands.plist"));
         assert_eq!(
             describe(&stop),
-            "/bin/launchctl bootout gui/501/com.emberhut.hands"
+            "/bin/launchctl bootout gui/501/ai.opensecond.hands"
         );
         assert_eq!(
             describe(&start),
-            "/bin/launchctl bootstrap gui/501 /a/com.emberhut.hands.plist"
+            "/bin/launchctl bootstrap gui/501 /a/ai.opensecond.hands.plist"
         );
     }
 
@@ -261,7 +264,7 @@ mod tests {
         };
         assert_eq!(
             agent.environment(),
-            [("EMBERHUT_HANDS_LISTEN", "10.0.0.5".to_owned())]
+            [("OPENSECOND_HANDS_LISTEN", "10.0.0.5".to_owned())]
         );
     }
 }

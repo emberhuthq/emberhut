@@ -1,30 +1,30 @@
-# The emberhut account directory, version 1
+# The OpenSecond account directory, version 1
 
 The directory lists an account's machines and tells the relay which machines may connect. The
 decisions and their reasons are in [ADR 0007](adr/0007-connectivity.md), section 5. It runs
-inside `emberhut-relay`, at `https://<relay domain>/v1`, on the relay's one host name (relay.md).
+inside `opensecond-relay`, at `https://<relay domain>/v1`, on the relay's one host name (relay.md).
 A change that breaks a client is version 2, at `/v2`, and the directory serves every version it
 has served unless a later ADR retires one.
 
 The statements and encodings (base64url without padding, times as JSON numbers of
 milliseconds) are in [api.md's "Connect" section](api.md#connect). The types are in
-`emberhut_api::directory`, and the test vectors beside the others, in
-`crates/emberhut-api/tests/fixtures/connect/`.
+`opensecond_api::directory`, and the test vectors beside the others, in
+`crates/opensecond-api/tests/fixtures/connect/`.
 
 ## Requests
 
 - **Authentication.** Every route except the machine's own unlink takes a Clerk token as
-  `Authorization: Bearer <token>`: a session token with the `emberhut-directory` template from the
+  `Authorization: Bearer <token>`: a session token with the `opensecond-directory` template from the
   phone, or an OAuth access token from the desktop and the CLI, or from the web app, which is
   an OAuth application of its own (ADR 0008, section 6). ADR 0007 lists the checks; an access
   token issued to either application passes them.
 - **Which token is which.** A token is an OAuth access token when its header's `typ` is
   `at+jwt` (RFC 9068), or else when it carries a claim that only access tokens carry
-  (`client_id` unless `EMBERHUT_RELAY_CLERK_ACCESS_TOKEN_CLAIM` names another). Its client id is
+  (`client_id` unless `OPENSECOND_RELAY_CLERK_ACCESS_TOKEN_CLAIM` names another). Its client id is
   `client_id`, or `azp` when there is no `client_id`, and must be the native or the web
   application's. Every other token is a session token: its `aud` must name the template's
   audience, and its `azp`, which Clerk sets only for a browser's origin, one of
-  `EMBERHUT_RELAY_CLERK_ALLOWED_ORIGINS`. An ID token has a client id as its `aud`, so it fails
+  `OPENSECOND_RELAY_CLERK_ALLOWED_ORIGINS`. An ID token has a client id as its `aud`, so it fails
   there. `exp` and `nbf` have 30 s of leeway against the directory's clock.
 - **Keys.** A token whose key is cached is checked at once. When the hourly refresh is due, it
   runs in the background, so no request waits on Clerk.
@@ -35,7 +35,7 @@ milliseconds) are in [api.md's "Connect" section](api.md#connect). The types are
 - **Bodies** are JSON (`Content-Type: application/json`, which is required), at most 16 KiB,
   and readers ignore fields they don't know.
 - **CORS.** Native apps need none. Answers carry `Access-Control-Allow-Origin` for
-  `https://app.emberhut.com` only, the web app's origin (ADR 0008, section 6), with
+  `https://app.opensecond.ai` only, the web app's origin (ADR 0008, section 6), with
   `Authorization` and `Content-Type` allowed and no credentials (no cookies are used). An answer
   to another origin carries no `Access-Control-Allow-Origin`. `Retry-After` is exposed, so the
   web app can read it.
@@ -104,7 +104,7 @@ Home, and a reader that finds no `role` reads `home`.
 ## POST /v1/machines
 
 Links a machine to the token's account. The body is the machine's `SignedLink`, as
-`POST /api/connect/link-statement` gives it or `emberhut-server link` makes it:
+`POST /api/connect/link-statement` gives it or `opensecond-server link` makes it:
 
 ```json
 {
@@ -119,7 +119,7 @@ Links a machine to the token's account. The body is the machine's `SignedLink`, 
 }
 ```
 
-The signature covers `emberhut link v1` over `account`, `relayDomain`, `name` and `time`.
+The signature covers `opensecond link v1` over `account`, `relayDomain`, `name` and `time`.
 `role` and `homeMachineId` are optional and not signed: they are the account's choice, which
 its token stands for, and the app sets them on the machine's statement. Left out, the machine
 is a Home. The directory derives the id from `publicKey`, and checks:
@@ -150,7 +150,7 @@ uplink with 4403.
 
 ## POST /v1/machines/{id}/unlink
 
-The machine leaves its account by itself, with no account token (`emberhut-server unlink`):
+The machine leaves its account by itself, with no account token (`opensecond-server unlink`):
 
 ```json
 {
@@ -161,43 +161,43 @@ The machine leaves its account by itself, with no account token (`emberhut-serve
 }
 ```
 
-The signature covers `emberhut unlink v1` over the id, `relayDomain` and `time`. The id in the path
+The signature covers `opensecond unlink v1` over the id, `relayDomain` and `time`. The id in the path
 must be the one `publicKey` gives, and `relayDomain` the directory's own (400 `bad-request`
 otherwise). 204, and the uplink is closed with 4403.
 
 ## Between gateways and the directory
 
 Gateways look ids up and receive unlinks over an internal interface. It listens only on a
-private address (`EMBERHUT_RELAY_INTERNAL_LISTEN`, for `--role directory`), or is an in-process
+private address (`OPENSECOND_RELAY_INTERNAL_LISTEN`, for `--role directory`), or is an in-process
 channel when both run in one process (`--role all`). It is not part of this API and can change
 with the relay's own version.
 
 ## Running the directory
 
-`emberhut-relay serve --role all` (the default) serves the directory and the relay's gateway in
+`opensecond-relay serve --role all` (the default) serves the directory and the relay's gateway in
 one process; `--role directory` serves the directory alone. The listener, TLS and the gateway's
 settings are relay.md's ("Running the relay"); these are the directory's. Every setting is a
 flag with a variable:
 
 | Variable | Default | What |
 | --- | --- | --- |
-| `EMBERHUT_RELAY_ROLE` | `all` | what the process runs: `all`, `gateway` or `directory` |
-| `EMBERHUT_RELAY_DOMAIN` | (required) | the relay domain statements must name |
-| `EMBERHUT_RELAY_LISTEN` | `[::]:443` with TLS, `127.0.0.1:18980` without | the address to serve on |
-| `EMBERHUT_RELAY_INTERNAL_LISTEN` | none | `--role directory`: the private address of its interface for gateways |
-| `EMBERHUT_RELAY_DATABASE` | `directory.db` | the directory's SQLite file |
-| `EMBERHUT_RELAY_ACCOUNT_CAP` | `5` | machines an account may link |
-| `EMBERHUT_RELAY_CLERK_ISSUER` | (required) | Clerk's issuer, exactly as `iss` carries it |
-| `EMBERHUT_RELAY_CLERK_JWKS_URL` | (required) | Clerk's keys, `https://<Clerk frontend API>/.well-known/jwks.json` |
-| `EMBERHUT_RELAY_CLERK_AUDIENCE` | `emberhut-directory` | the session template's audience |
-| `EMBERHUT_RELAY_CLERK_NATIVE_CLIENT_ID` | none | the native OAuth application's client id |
-| `EMBERHUT_RELAY_CLERK_WEB_CLIENT_ID` | none | the web app's OAuth application's client id |
-| `EMBERHUT_RELAY_CLERK_ALLOWED_ORIGINS` | none | origins a session token's `azp` may name, comma-separated |
-| `EMBERHUT_RELAY_CLERK_ACCESS_TOKEN_CLAIM` | `client_id` | the claim that marks an access token without `typ: at+jwt` |
-| `EMBERHUT_RELAY_LOG` | `info` | which log lines to write |
+| `OPENSECOND_RELAY_ROLE` | `all` | what the process runs: `all`, `gateway` or `directory` |
+| `OPENSECOND_RELAY_DOMAIN` | (required) | the relay domain statements must name |
+| `OPENSECOND_RELAY_LISTEN` | `[::]:443` with TLS, `127.0.0.1:18980` without | the address to serve on |
+| `OPENSECOND_RELAY_INTERNAL_LISTEN` | none | `--role directory`: the private address of its interface for gateways |
+| `OPENSECOND_RELAY_DATABASE` | `directory.db` | the directory's SQLite file |
+| `OPENSECOND_RELAY_ACCOUNT_CAP` | `5` | machines an account may link |
+| `OPENSECOND_RELAY_CLERK_ISSUER` | (required) | Clerk's issuer, exactly as `iss` carries it |
+| `OPENSECOND_RELAY_CLERK_JWKS_URL` | (required) | Clerk's keys, `https://<Clerk frontend API>/.well-known/jwks.json` |
+| `OPENSECOND_RELAY_CLERK_AUDIENCE` | `opensecond-directory` | the session template's audience |
+| `OPENSECOND_RELAY_CLERK_NATIVE_CLIENT_ID` | none | the native OAuth application's client id |
+| `OPENSECOND_RELAY_CLERK_WEB_CLIENT_ID` | none | the web app's OAuth application's client id |
+| `OPENSECOND_RELAY_CLERK_ALLOWED_ORIGINS` | none | origins a session token's `azp` may name, comma-separated |
+| `OPENSECOND_RELAY_CLERK_ACCESS_TOKEN_CLAIM` | `client_id` | the claim that marks an access token without `typ: at+jwt` |
+| `OPENSECOND_RELAY_LOG` | `info` | which log lines to write |
 
-`EMBERHUT_RELAY_LISTEN` is `[::]:443` (ADR 0007, section 7) when the relay ends TLS itself
-(`EMBERHUT_RELAY_CERT`, `EMBERHUT_RELAY_KEY`), and a loopback address for plain HTTP behind a
+`OPENSECOND_RELAY_LISTEN` is `[::]:443` (ADR 0007, section 7) when the relay ends TLS itself
+(`OPENSECOND_RELAY_CERT`, `OPENSECOND_RELAY_KEY`), and a loopback address for plain HTTP behind a
 reverse proxy otherwise. The directory refuses to start with settings that would let one kind of
 token pass as another: an audience equal to either client id, or an access-token claim that ID
 or session tokens carry too (`azp`, `aud`, `sub`, `iss`, `sid`, `exp`, `iat`, `nbf`, `jti` and

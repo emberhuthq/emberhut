@@ -1,1 +1,1 @@
-export { decodeUtf8Lossy, parseForm } from "@emberhut/connect";
+export { decodeUtf8Lossy, parseForm } from "@opensecond/connect";

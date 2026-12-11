@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
-import { OWNER, taskKey, type Issue, type EmberhutState, type TaskMoment } from "@/api";
+import { OWNER, taskKey, type Issue, type OpenSecondState, type TaskMoment } from "@/api";
 import { parseDay, parseInstant, shortDate } from "@/format/time";
 import { openTask, resolveThreadRoom } from "@/navigation/openTask";
 import type { RootScreenProps } from "@/navigation/types";
@@ -98,7 +98,7 @@ export function SinceAsked({ history, asked, question }: { history: TaskMoment[]
   if (since.length === 0) return null;
   return (
     <Section>
-      <FoldRow key="fold" title={`Since Emberhut asked · ${since.length}`} open={open} onToggle={() => setOpen(!open)} />
+      <FoldRow key="fold" title={`Since OpenSecond asked · ${since.length}`} open={open} onToggle={() => setOpen(!open)} />
       {open ? <MomentList key="list" moments={since.slice(-4)} /> : null}
     </Section>
   );
@@ -115,7 +115,7 @@ export function Details({
 }: {
   task: Issue;
   full: Issue | undefined;
-  state: EmberhutState | undefined;
+  state: OpenSecondState | undefined;
   navigate: RootScreenProps<"Task">["navigation"];
 }) {
   const [open, setOpen] = useState(false);
@@ -141,7 +141,7 @@ export function Details({
         />
       ) : null}
       {open && count ? <ListRow key="count" title="Progress" subtitle={count} /> : null}
-      {open ? <ListRow key="owner" title="Owner" subtitle={isMine(task) ? "You" : "Emberhut"} /> : null}
+      {open ? <ListRow key="owner" title="Owner" subtitle={isMine(task) ? "You" : "OpenSecond"} /> : null}
       {open && project ? (
         <ListRow key="project" title="Project" subtitle={project.name} onPress={() => navigate.navigate("Project", { id: project.id })} />
       ) : null}

@@ -1,5 +1,5 @@
 # One binary of the workspace, built from this checkout with the toolchain rust-toolchain.toml
-# names. flake.nix calls it once for each of `emberhut`, `emberhut-server` and `emberhut-runner`.
+# names. flake.nix calls it once for each of `opensecond`, `opensecond-server` and `opensecond-runner`.
 {
   lib,
   rustPlatform,
@@ -46,7 +46,7 @@ rustPlatform.buildRustPackage {
 
   meta = {
     inherit description;
-    homepage = "https://emberhut.com";
+    homepage = "https://opensecond.ai";
     license = with lib.licenses; [
       mit
       asl20

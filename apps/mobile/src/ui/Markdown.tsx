@@ -13,7 +13,7 @@ export interface MarkdownProps {
   variant?: TypeVariant;
   /** The words' color (your own bubble's text); the theme's text by default. */
   color?: string;
-  /** Two sentences a paragraph (Emberhut's answers in the chat). */
+  /** Two sentences a paragraph (OpenSecond's answers in the chat). */
   split?: boolean;
   /** A paragraph's lines stay on their own lines, as typed (your own messages). */
   breaks?: boolean;

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { callFailed, callInput, callStatus, detailText, shortText, toolLine, type CallStatus } from "@emberhut/tool-lines";
+import { callFailed, callInput, callStatus, detailText, shortText, toolLine, type CallStatus } from "@opensecond/tool-lines";
 import type { ChatFile, TodoItem } from "@/api/types.ts";
 import { ActivityGlyph, Chip, Icon, cn } from "@/design-system/index.ts";
 import { callsLabel, type ToolCallItem } from "./transcriptItems.ts";

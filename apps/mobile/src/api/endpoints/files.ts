@@ -1,8 +1,8 @@
 import { ApiError } from "../errors";
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { ChatFile } from "../types";
 
-export function fileEndpoints(http: EmberhutHttp) {
+export function fileEndpoints(http: OpenSecondHttp) {
   return {
     /** POST /api/uploads: the file on the device (its URI) as the raw body, the name in the address; `onProgress`, how much has gone up. */
     async upload(file: string, name: string, onProgress?: (fraction: number) => void): Promise<ChatFile> {

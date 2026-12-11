@@ -10,7 +10,7 @@ function modules(path: string): Set<string> {
 }
 
 describe("the QR code's path", () => {
-  const link = "https://emberhut.com/pair#id=3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c&code=ABCD-EFGH&route=https%3A%2F%2Femberhut.example";
+  const link = "https://opensecond.ai/pair#id=7ap25vy2kzsc4mt4wbb7tq6kdenky67o&code=ABCD-EFGH&route=https%3A%2F%2Fopensecond.example";
 
   it("draws a version that fits the link, with its three finder patterns", () => {
     const qr = qrPath(link);
@@ -35,11 +35,11 @@ describe("the QR code's path", () => {
   });
 
   it("holds the longest link the contract allows", () => {
-    expect(qrPath(`https://emberhut.com/pair#${"a".repeat(2_000 - 22)}`)?.size).toBeLessThanOrEqual(177);
+    expect(qrPath(`https://opensecond.ai/pair#${"a".repeat(2_000 - 22)}`)?.size).toBeLessThanOrEqual(177);
   });
 
   it("draws nothing for empty text or text past ASCII", () => {
     expect(qrPath("")).toBeNull();
-    expect(qrPath("https://emberhut.com/pair#code=é")).toBeNull();
+    expect(qrPath("https://opensecond.ai/pair#code=é")).toBeNull();
   });
 });

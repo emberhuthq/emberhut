@@ -10,7 +10,7 @@ import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
 import { api } from "@/services";
 import { usePrefs } from "@/state/hooks";
-import { useMachineSummary, useEmberhutState, usePicker, useProviderPreferences } from "@/state/queries";
+import { useMachineSummary, useOpenSecondState, usePicker, useProviderPreferences } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { useTheme } from "@/theme";
 import {
@@ -47,7 +47,7 @@ export function RunOnDeviceScreen({ navigation, route }: RootScreenProps<"RunOnD
   const taskTitle = route.params?.title;
   const { spacing } = useTheme();
   const room = usePrefs((s) => s.room);
-  const state = useEmberhutState(room);
+  const state = useOpenSecondState(room);
   // The machines are the server's (GET /api/machines), those it places work on, named as it names them.
   const machines = useMachineSummary(0);
   const offered = placeableMachines(machines.data);
@@ -294,4 +294,4 @@ export function RunOnDeviceScreen({ navigation, route }: RootScreenProps<"RunOnD
 const noMachineText = (listed: boolean): string =>
   listed
     ? "None of your devices takes new runs now. The Devices page says why."
-    : "Emberhut's server is on older code: it doesn't list its devices, so a run can't be started here yet.";
+    : "OpenSecond's server is on older code: it doesn't list its devices, so a run can't be started here yet.";

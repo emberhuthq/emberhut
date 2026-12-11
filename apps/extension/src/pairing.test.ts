@@ -9,25 +9,25 @@ describe("pairing", () => {
   });
 
   it("keeps a server's address without its final slash, http or https only", () => {
-    expect(serverOf("https://emberhut.example.com/")).toBe("https://emberhut.example.com");
-    expect(serverOf("http://emberhut.example:18990")).toBe("http://emberhut.example:18990");
-    expect(serverOf("https://example.com/emberhut/")).toBe("https://example.com/emberhut");
+    expect(serverOf("https://opensecond.example.com/")).toBe("https://opensecond.example.com");
+    expect(serverOf("http://opensecond.example:18990")).toBe("http://opensecond.example:18990");
+    expect(serverOf("https://example.com/opensecond/")).toBe("https://example.com/opensecond");
     expect(serverOf("ftp://example.com")).toBeNull();
     expect(serverOf("https://user:pw@example.com")).toBeNull();
     expect(serverOf("nope")).toBeNull();
   });
 
   it("reads a pairing link, under a path too", () => {
-    expect(linkOf("https://emberhut.example.com/chrome/pair#ABCD-EFGH")).toEqual({
-      server: "https://emberhut.example.com",
+    expect(linkOf("https://opensecond.example.com/chrome/pair#ABCD-EFGH")).toEqual({
+      server: "https://opensecond.example.com",
       code: "ABCD-EFGH",
     });
-    expect(linkOf("https://example.com/emberhut/chrome/pair#abcdefgh")).toEqual({
-      server: "https://example.com/emberhut",
+    expect(linkOf("https://example.com/opensecond/chrome/pair#abcdefgh")).toEqual({
+      server: "https://example.com/opensecond",
       code: "ABCD-EFGH",
     });
-    expect(linkOf("https://emberhut.example.com/chrome/pair")).toBeNull();
-    expect(linkOf("https://emberhut.example.com/other#ABCD-EFGH")).toBeNull();
+    expect(linkOf("https://opensecond.example.com/chrome/pair")).toBeNull();
+    expect(linkOf("https://opensecond.example.com/other#ABCD-EFGH")).toBeNull();
     expect(linkOf("chrome://newtab")).toBeNull();
   });
 

@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { ASSISTANT, OWNER, taskKey, type EmberhutState, type Issue } from "@/api";
+import { ASSISTANT, OWNER, taskKey, type OpenSecondState, type Issue } from "@/api";
 import { IslandRestoreRing, RoomIsland } from "@/features/chat/RoomIsland";
 import type { RoomThread } from "@/features/chat/roomThreads";
 import { liveWork } from "@/features/liveWork/liveWork";
@@ -152,7 +152,7 @@ describe("the live pill", () => {
         issue(1, { owner: ASSISTANT, status: "working", live: { state: "running", alarm: false } }),
         issue(2, { owner: ASSISTANT, status: "working", section: "running" }),
       ],
-    } as EmberhutState;
+    } as OpenSecondState;
     const html = renderToStaticMarkup(<LiveWorkPill items={liveWork(state)} onPress={noop} />);
     expect(html).toContain('data-testid="live-work-pill"');
     expect(html).toContain('data-dot="live"');

@@ -2,8 +2,8 @@ import type { Note } from "@/api/types.ts";
 import { PREVIEW_NOTES } from "@/features/phase4PreviewData.ts";
 
 export const MAX_NOTE_LEN = 20_000;
-const PREVIEW_STORAGE_KEY = "emberhut.diary.preview.v1";
-const LIVE_STORAGE_KEY = "emberhut.diary.live.v1";
+const PREVIEW_STORAGE_KEY = "opensecond.diary.preview.v1";
+const LIVE_STORAGE_KEY = "opensecond.diary.live.v1";
 
 function keyForMode(isPreview: boolean): string {
   return isPreview ? PREVIEW_STORAGE_KEY : LIVE_STORAGE_KEY;

@@ -1,7 +1,7 @@
-# The emberhut HTTP/SSE API
+# The OpenSecond HTTP/SSE API
 
-This is the contract between the server and its apps. The types are in `crates/emberhut-api`;
-`crates/emberhut-client` is a client of them. A route marked **partly covered** reads more than
+This is the contract between the server and its apps. The types are in `crates/opensecond-api`;
+`crates/opensecond-client` is a client of them. A route marked **partly covered** reads more than
 the contract models so far.
 
 ## Conventions
@@ -37,7 +37,7 @@ the contract models so far.
 | 500 | `{ "error": "<the exception's message>" }` | the server failed |
 
 Pairing and renewal answer with their own shape (`AuthReply`, below) for every status. A client
-tells "sign in" from "not let in" by `signIn` on a 401 (`emberhut_api::error::ErrorBody`).
+tells "sign in" from "not let in" by `signIn` on a 401 (`opensecond_api::error::ErrorBody`).
 
 ## Authentication
 
@@ -59,7 +59,7 @@ signed out in Settings, or after 14 days unseen. A client must run **one renewal
 when a renewal is refused, sign out only if the refresh token it holds is still the refused one
 (overlapping renewals from the poll, the live stream and a post would send a used token, get
 401, and wipe the session). A renewal's answer applies only to the session it renewed: a
-sign-out or a new pairing made meanwhile stands. `emberhut-client` renews when under a minute is left.
+sign-out or a new pairing made meanwhile stands. `opensecond-client` renews when under a minute is left.
 
 ### POST /api/auth/pair/new
 
@@ -77,7 +77,7 @@ key. No body.
 ### POST /api/auth/pair
 
 ```json
-{ "code": "ABCD-EFGH", "install": "zr-…", "name": "Emberhut on a laptop", "model": "linux" }
+{ "code": "ABCD-EFGH", "install": "zr-…", "name": "OpenSecond on a laptop", "model": "linux" }
 ```
 
 `PairRequest`. `code` is read without case, spaces or dashes (`abcd efgh` works). `name` is kept to
@@ -132,7 +132,7 @@ Behind the session gate (`SetupPage`). Every item once, in the order the apps sh
   "items": [
     { "id": "agent", "state": "ready", "detail": "The assistant and its workers run on the agent CLI." },
     { "id": "devices", "state": "ready", "detail": "2 devices signed in." },
-    { "id": "mac", "state": "off", "detail": "No Mac helper is set up (EMBERHUT_MAC_HELPER_URL)." }
+    { "id": "mac", "state": "off", "detail": "No Mac helper is set up (OPENSECOND_MAC_HELPER_URL)." }
   ]
 }
 ```
@@ -149,17 +149,17 @@ Behind the session gate (`SetupPage`). Every item once, in the order the apps sh
 
 | `id` | `ready` | otherwise |
 |---|---|---|
-| `agent` | `EMBERHUT_AGENT_COMMAND` is set | `off` |
+| `agent` | `OPENSECOND_AGENT_COMMAND` is set | `off` |
 | `provider` | the agent runs on configured accounts, on a saved provider it can run on (below; `openai`/`openai-compatible` through the OpenAI bridge), or on the CLI's own login once a turn answered on it | `off` without an agent CLI, or for `openai`/`openai-compatible` on a server without the OpenAI bridge; `missing` with nothing saved, with `claude` saved and no account (only the CLI can tell whether it is signed in), when the saved key's file is gone, for `openai`/`openai-compatible` saved without a model, or when a turn's CLI answered that it isn't logged in (`detail`: "The agent CLI answered that it isn't logged in: choose a model provider, or sign the CLI in on the server.") until a provider is saved or removed, or a turn answers |
 | `accounts` | a runner reports an enabled account that is logged in | `off` without a runner; `missing` with no account, or none logged in |
 | `devices` | a device is signed in | `missing` |
 | `push` | APNs or FCM is ready | `off` |
-| `public-url` | `EMBERHUT_PUBLIC_URL` is set (`detail` is it) | `off` |
+| `public-url` | `OPENSECOND_PUBLIC_URL` is set (`detail` is it) | `off` |
 | `mac` | the Mac helper answers its health, within 5 s | `off` without a helper; `error` when it doesn't answer or refuses |
 | `chrome` | a Chrome profile is paired (`detail` says how many are online) | `missing` |
 | `gmail` | the server's Google OAuth client is saved and an account is signed in | `missing` without either; `error` when an account's last look failed |
 | `slack` | a user token is saved for a workspace | `missing` |
-| `whatsapp` | the daemon says the number is connected (`open`) | `off` without a daemon (`EMBERHUT_WHATSAPP_URL`); `error` when it reports an error; `missing` otherwise (not linked) |
+| `whatsapp` | the daemon says the number is connected (`open`) | `off` without a daemon (`OPENSECOND_WHATSAPP_URL`); `error` when it reports an error; `missing` otherwise (not linked) |
 
 Nothing is started to answer: no CLI is run, and only the Mac helper is asked anything. What the
 server can't know isn't an item: whether the machine is linked to an account is the account
@@ -197,7 +197,7 @@ signed-in device, in either auth mode (401 `signIn` otherwise), and no answer ca
   it: `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`,
   `ANTHROPIC_DEFAULT_FABLE_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL` to `model`;
   `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL` to `fastModel` (or `model`).
-  The launch's `--model` (`EMBERHUT_AGENT_MODEL`, a task's model) is dropped then. Without one,
+  The launch's `--model` (`OPENSECOND_AGENT_MODEL`, a task's model) is dropped then. Without one,
   `claude` and `anthropic` keep the configured model.
 - **The OpenAI bridge.** `openai` and `openai-compatible` run through a bridge the server serves
   on loopback only (ADR 0029): it speaks Anthropic's Messages API to the CLI and sends each
@@ -211,7 +211,7 @@ signed-in device, in either auth mode (401 `signIn` otherwise), and no answer ca
   (nor `CLAUDE_CODE_OAUTH_TOKEN`, but for `claude`). With nothing saved the environment is left
   as it is. A session started on another provider is restarted on the new one at its next turn,
   on the same conversation.
-- **Accounts first.** While `EMBERHUT_AGENT_ACCOUNTS` configures accounts (each a CLI login, with
+- **Accounts first.** While `OPENSECOND_AGENT_ACCOUNTS` configures accounts (each a CLI login, with
   failover between them), the saved provider isn't used: `inUse` is `false`.
 - **Errors elsewhere.** On another endpoint than Anthropic's, a turn's error fails the turn; it is
   never read as a Claude account's usage limit.
@@ -260,7 +260,7 @@ a model, and for finding a local Ollama. 200 is `ProviderTest`:
 
 | `provider` | asked |
 |---|---|
-| `anthropic` | `GET <EMBERHUT_ANTHROPIC_URL>/v1/models` with `x-api-key` and `anthropic-version: 2023-06-01` |
+| `anthropic` | `GET <OPENSECOND_ANTHROPIC_URL>/v1/models` with `x-api-key` and `anthropic-version: 2023-06-01` |
 | `anthropic-compatible` | `GET <base>/v1/models` with the key as bearer (a 404: no list, nothing refused) |
 | `deepseek`, `openai`, `openai-compatible` | `GET <base>/models` with the key as bearer |
 | `openrouter` | `GET <base>/v1/key` with the key as bearer, then `GET <base>/v1/models` |
@@ -326,7 +326,7 @@ from the label (lower case, other characters `-`, trimmed; `_2`, `_3`… when ta
 secret field's text and a sensitive variable's value go to the runner's secret store (one
 owner-only file each) and are never answered with. 201 with the instance; 400 for a write its
 driver doesn't take (a field, a required field missing, a variable name the rules refuse such as
-`LD_*`, `DYLD_*`, `PATH` or `EMBERHUT_*`, a mode); 404 for an unknown device; 409 for the server
+`LD_*`, `DYLD_*`, `PATH` or `OPENSECOND_*`, a mode); 404 for an unknown device; 409 for the server
 itself or an id taken there; 502 when the runner can't be reached.
 
 ```json
@@ -455,7 +455,7 @@ request and fingerprints it:
 
 - The answer has `ETag: "<base64url SHA-1 of the body>"`. A request with `If-None-Match` equal to
   it gets **304** with the `ETag` and no body. An `ETag` is only good for the same room.
-- **`x-emberhut-looking: <room id>`**: send it while that room is on screen and the person is in
+- **`x-opensecond-looking: <room id>`**: send it while that room is on screen and the person is in
   front of the device (a phone app in the foreground; a desktop app frontmost with input in the last
   few minutes). The server marks the room looked at; for the next 10 seconds that room's replies
   don't push to the phone, since they are being read. It changes nothing in the answer.
@@ -514,7 +514,7 @@ request and fingerprints it:
 | `nodeCard` | `NodeCard?` | distilled card summary (`<= 1 500` chars) for `room`, if written |
 | `nodeLinks` | `NodeLink[]` | sideways links (`depends_on`, `informs`, `relates_to`) connected to `room` |
 
-**Rows** (each type's docs in `emberhut-api` list every field):
+**Rows** (each type's docs in `opensecond-api` list every field):
 
 - `RoomRow`: `id`, `name`, `project` (null for Main), `goal`, `active`, `status` (`active`,
   `paused`, `archived`, `done`; Main `active`), `pausedUntil`, `unread` (0 while paused or
@@ -522,7 +522,7 @@ request and fingerprints it:
   alone), `lastAt`, `lastMine`, and optional conversation-tree fields `parent`, `task`, `anchor`
   (omitted on top-level rooms). The switcher shows Main and the active rooms, folds the paused and
   done ones, lists archived ones apart, and skips task threads (`task` set,
-  `emberhut_api::rooms::Switcher`).
+  `opensecond_api::rooms::Switcher`).
 - `ChatMessage`: `id`, `mine`, `event` (only when true: the server's own line), `text` (Markdown),
   `time`, `at`, `files` (always an array), `reply` (only on a reply: `{ id, mine, at, text, file }`,
   the text cut to ~160 characters, `file` its first non-`file` attachment or null), `refs` (only
@@ -545,9 +545,9 @@ request and fingerprints it:
 - `WorkRow`: `state` `waiting`, `running`, `stuck`, `limit`, `stopped`, `queued`, `stalled`,
   `scheduled`. A waiting row adds `need` (`approve`, `choose`, `do`), `asked`, `checked` (written
   together, `null` included), and on a task row `decideBy` (may be null) and `hardBy`; `paused`
-  only when true; `area` only when set (`emberhut_api::work::Waiting`). A task row also has `thumb`
+  only when true; `area` only when set (`opensecond_api::work::Waiting`). A task row also has `thumb`
   (its newest picture's thumbnail) and `reply` (an `x_reply` artifact whose `x` is an X post with
-  the replies drafted for it, `emberhut_api::x_reply`), each `null` when it has none.
+  the replies drafted for it, `opensecond_api::x_reply`), each `null` when it has none.
 - `BackgroundTask`: `id` (a string, as the assistant's tools gave it), `description` (one line),
   `type` (its kind as the tools name it: a shell command, an agent), `status`,
   `startedAt`, `endedAt` and `summary` (each may be null), and `room` (the room it was started
@@ -563,7 +563,7 @@ A page of a room's chat, `{ "chat": ChatMessage[] }`, oldest first, at most 60: 
 of the range. `before=<message id>`: older than that message (for "Show earlier"; fewer than 60
 means the start). `after=<message id>`: newer than it (to catch up). Neither: the newest page. A
 full page after `after` may leave a gap behind it, so a client joins pages into what it holds by
-the rule in `emberhut_api::chat::join`.
+the rule in `opensecond_api::chat::join`.
 
 ### GET /api/messages/{id}/trace
 
@@ -600,7 +600,7 @@ data: null
 - `data: null` (`LiveEvent::Idle`): nothing is being written. Its turn has ended and the answer is
   in the chat: fetch the state.
 - `: ping` every 15 s keeps proxies from closing a quiet stream. A client's read timeout should be
-  longer than that (`emberhut-client`: 40 s).
+  longer than that (`opensecond-client`: 40 s).
 
 Only that room's changes are sent. Auth is the session gate's, like any route.
 
@@ -636,7 +636,7 @@ A client uploads each file as it is attached, then sends the answers' `file`s wi
   ASCII letters and digits, `_ . -` and spaces has become one `_` (`file` when nothing is left); `kind` from the extension (`png jpg jpeg gif heic webp`: `image`;
   `mov mp4 m4v`: `video`; anything else `file`); `path` where it is on the server.
 - 400 `{ "ok": false, "error": "file is larger than 500 MB" }` when `Content-Length` is over
-  500 MiB (`emberhut_api::uploads::MAX_SIZE`, 524 288 000 bytes); the body isn't read then. Any other
+  500 MiB (`opensecond_api::uploads::MAX_SIZE`, 524 288 000 bytes); the body isn't read then. Any other
   failure to store it is 400 with its message too.
 
 ### GET /uploads/<stored name>
@@ -645,7 +645,7 @@ The stored file, behind the same sign-in (`?token=` works for players), `Content
 extension (`application/octet-stream` for one the server doesn't know), with byte ranges
 (`Range: bytes=…`: 206, or 416 past the end). An HTML file comes with a sandboxing
 `Content-Security-Policy`. A name with `..`, or no such file: 404 with no body. Clients fetch it
-by the `url` of a `ChatFile` (`emberhut_client::Client::file`).
+by the `url` of a `ChatFile` (`opensecond_client::Client::file`).
 
 ### POST /api/seen
 
@@ -655,7 +655,7 @@ by the `url` of a `ChatFile` (`emberhut_client::Client::file`).
 
 Every small change the user makes, one route for all of them: the body is one object of
 optional keys and the server does each action whose key it finds. A client sends one action at
-a time (`emberhut_api::settings::SettingsAction`, written as the wire's `SettingsRequest`):
+a time (`opensecond_api::settings::SettingsAction`, written as the wire's `SettingsRequest`):
 
 | Keys | Action |
 | --- | --- |
@@ -854,7 +854,7 @@ A value of another kind changes nothing. 200 `{ "ok": true, ...the state }`.
 
 A program (a script when a long job ends, a webhook) tells the assistant something with a paired
 device's token or, from the server's machine, the server's program key as the bearer
-(`EMBERHUT_PROGRAM_KEY_FILE`), in either auth mode (`EventRequest`). It waits in the room `project`
+(`OPENSECOND_PROGRAM_KEY_FILE`), in either auth mode (`EventRequest`). It waits in the room `project`
 names until the wake rule wakes that room: a room's name (`"Atlas"`), or a number (`4` or `"4"`):
 the room of the project with that id, else the room with that id; Main when none is given or none
 matches (a family member's room never does). The wake rule wakes it at once for the assistant's own
@@ -904,11 +904,11 @@ it. 200 `{ "ok": true }`; 400 `{ "error": "not a device token" }` or
 registered it: signing that device out (`authRevoke`) forgets it.
 
 Each of the assistant's replies then reaches every registered phone, unless its room was on screen
-within the last 10 s (`x-emberhut-looking` on `GET /api/state`). The alert is titled `Emberhut`
-(`Emberhut · <room>` outside Main), its text the reply as one plain line, at most 240 UTF-16 units;
-a tap opens `emberhut://chat?room=<id>`. iPhones get `link` and `room` beside `aps` (whose
-`thread-id` is `emberhut-<id>`); Android phones get `link`, `thread` and `room` (strings) in `data`,
-on the notification channel `emberhut`. The state's `push` is `true` when the server has the keys of
+within the last 10 s (`x-opensecond-looking` on `GET /api/state`). The alert is titled `OpenSecond`
+(`OpenSecond · <room>` outside Main), its text the reply as one plain line, at most 240 UTF-16 units;
+a tap opens `opensecond://chat?room=<id>`. iPhones get `link` and `room` beside `aps` (whose
+`thread-id` is `opensecond-<id>`); Android phones get `link`, `thread` and `room` (strings) in `data`,
+on the notification channel `opensecond`. The state's `push` is `true` when the server has the keys of
 APNs, FCM or both.
 
 ## Secret links
@@ -957,7 +957,7 @@ either auth mode). The body may be empty, or name the server's address as the ap
 when it knows one another machine can reach (`NewRunnerCode`):
 
 ```json
-{ "server": "https://emberhut.example.com" }
+{ "server": "https://opensecond.example.com" }
 ```
 
 200 (`RunnerCode`):
@@ -966,12 +966,12 @@ when it knows one another machine can reach (`NewRunnerCode`):
 {
   "code": "ABCD-EFGH",
   "expiresAt": "<instant>",
-  "server": "https://emberhut.example.com",
+  "server": "https://opensecond.example.com",
   "reachable": true,
   "install": {
-    "command": "emberhut-runner install --server https://emberhut.example.com --pair ABCD-EFGH",
-    "shell": "curl -fsSL https://github.com/emberhuthq/emberhut/releases/download/v<version>/install-runner.sh | sh -s -- --server https://emberhut.example.com --pair ABCD-EFGH",
-    "powershell": "$env:EMBERHUT_SERVER=\"https://emberhut.example.com\"; $env:EMBERHUT_PAIR_CODE=\"ABCD-EFGH\"; irm https://github.com/emberhuthq/emberhut/releases/download/v<version>/install-runner.ps1 | iex"
+    "command": "opensecond-runner install --server https://opensecond.example.com --pair ABCD-EFGH",
+    "shell": "curl -fsSL https://github.com/opensecond/opensecond/releases/download/v<version>/install-runner.sh | sh -s -- --server https://opensecond.example.com --pair ABCD-EFGH",
+    "powershell": "$env:OPENSECOND_SERVER=\"https://opensecond.example.com\"; $env:OPENSECOND_PAIR_CODE=\"ABCD-EFGH\"; irm https://github.com/opensecond/opensecond/releases/download/v<version>/install-runner.ps1 | iex"
   }
 }
 ```
@@ -979,7 +979,7 @@ when it knows one another machine can reach (`NewRunnerCode`):
 The code follows a device code's rules (8 characters, 10 minutes, once, only its hash kept),
 in a table of its own: a runner's code never signs a device in, nor the other way round.
 `server` is the address in the lines, picked in this order: the body's `server`; the public
-URL (`EMBERHUT_PUBLIC_URL`), then the listen address, when another machine can reach them;
+URL (`OPENSECOND_PUBLIC_URL`), then the listen address, when another machine can reach them;
 the address the request came in on, over the server's own listener (never a relayed one),
 when it isn't loopback; else that address or the server's own. `reachable` is false when the
 address is loopback (`127.0.0.1`, `localhost`), which only this computer reaches: the app
@@ -989,7 +989,7 @@ Windows (as an administrator); `<version>` is the server's release, an address a
 read otherwise is quoted. 400 for a `server` that isn't `http://` or `https://` with a host,
 without `?` or `#`.
 
-`emberhut-server pair-runner` prints the same on the server's machine (`--json` for the
+`opensecond-server pair-runner` prints the same on the server's machine (`--json` for the
 answer's fields), from the database and the `--listen` and `--public-url` settings serving
 uses, or `--server URL`.
 
@@ -1068,7 +1068,7 @@ request" }` without an upgrade. One connection per runner: a new one replaces th
 requests fail as unanswered. Forgetting a paired runner closes its connection.
 
 Over it the server sends the requests it would make of the runner's API, and the runner
-answers each as its API does (`emberhut_api::runner::link`). Text messages are JSON:
+answers each as its API does (`opensecond_api::runner::link`). Text messages are JSON:
 
 | From | Message |
 |---|---|
@@ -1099,7 +1099,7 @@ session works for a task (ADR 0035, "Every session works for a task"): the tasks
 to; else its meta's `task`; else, for a session opened (`created`) at or after the server first
 ran the rule, its `parent`'s tasks (a session id), or for one with `direct` a task made for it
 at its first `turn_queued` or `turn_started`, titled from `turn.prompt`. The meta keys are
-`emberhut_api::wire::session_meta`'s. 200 `{ ok: true }`; 400 `{ error }` when it has no session id or
+`opensecond_api::wire::session_meta`'s. 200 `{ ok: true }`; 400 `{ error }` when it has no session id or
 names another runner (`not a runner event (<machine>)`); 401 `{ error: "runners use their
 token" }` without a runner's token (a device's session is not one).
 
@@ -1115,9 +1115,9 @@ an object or names another runner; 401 as above.
 
 The MCP servers the runners' sessions get too: `{ mcpServers: { name: { ... } } }`, the
 `mcpServers` of the JSON file `--runner-mcp` (none without one). With `--task-plans` the list
-always has the server's own entry, `emberhut`: `{ type: "http", url: "<server>/mcp/runner",
-headers: { Authorization: "Bearer <runner sessions' token>", "x-emberhut-session":
-"${EMBERHUT_SESSION}" } }`, unless the file lists the name or one of the server's MCP endpoints
+always has the server's own entry, `opensecond`: `{ type: "http", url: "<server>/mcp/runner",
+headers: { Authorization: "Bearer <runner sessions' token>", "x-opensecond-session":
+"${OPENSECOND_SESSION}" } }`, unless the file lists the name or one of the server's MCP endpoints
 already; such an entry gets the session header, and the token when it points at `/mcp/runner`
 without one (ADR 0035). 401 as above.
 
@@ -1138,7 +1138,7 @@ the plan ask for that task to the first message after a blank line; a session th
 refuses leaves that task archived. Internally, a runner's `POST /sessions` and
 `POST /sessions/{id}/send` also accept `kind: "room"`, `room`, `system`, `mcp`, `token`,
 `resume`, and `permission` (`ask` | `dontAsk`), injecting `token` only via the
-`EMBERHUT_MCP_TOKEN` environment variable and hiding `room` sessions from `GET /sessions`.
+`OPENSECOND_MCP_TOKEN` environment variable and hiding `room` sessions from `GET /sessions`.
 
 ### GET /api/runner/folders?machine=&path= and GET /api/runner/branches?machine=&cwd=
 
@@ -1258,7 +1258,7 @@ the samples of `POST /api/runner/machine`:
 none). Figures come from the runner's own sample: a runner that doesn't measure something
 leaves it out (inside `cpu`, `gpus`, `disks`, `battery`, history points) or sends `null`
 (`memory`, `runner`, `cap`). Bytes are bytes; shares are 0 to 1. `?history=0`
-leaves `history` out (`emberhut-client` always asks for it).
+leaves `history` out (`opensecond-client` always asks for it).
 
 A GPU also has `procs`, the processes holding its memory (NVIDIA GPUs; left out, or `[]`, for one
 that shares the system's memory): each `{ pid, name, mem, unit, user }`, every field optional,
@@ -1321,8 +1321,8 @@ or `"emberTint: one of ember, amber, coral, blue"`.
 What the person calls their ember ("Pip", "Juniper"): one name for every device, kept per person
 (the owner), and the state's `emberName`, so every app shows a new name at its next poll. The
 assistant's prompt names it (its session starts again on the same conversation at its next turn
-after a rename), and the owner's reply alerts are titled with it in place of "Emberhut". Without a
-name, everything says "Your ember" (alerts: "Emberhut"), as before.
+after a rename), and the owner's reply alerts are titled with it in place of "OpenSecond". Without a
+name, everything says "Your ember" (alerts: "OpenSecond"), as before.
 
 ### GET /api/ember/name
 
@@ -1377,7 +1377,7 @@ device, `404` when the room or link is not found.
 
 ## The MCP endpoint
 
-### POST /mcp/emberhut
+### POST /mcp/opensecond
 
 The tools a room's agent session calls, over MCP's Streamable HTTP transport, stateless: each
 request is one JSON-RPC 2.0 message (`RpcRequest`), answered in the same response as
@@ -1390,7 +1390,7 @@ other method than `POST` is 405 `{ "error": "POST only" }`, token or not. Each t
 `inputSchema` stands alone: the named types it uses are in its own `$defs`.
 
 - `initialize`: `{ protocolVersion, capabilities: { tools: { listChanged: true } }, serverInfo: {
-  name: "emberhut", version: "1" } }`, the client's revision when the server speaks it.
+  name: "opensecond", version: "1" } }`, the client's revision when the server speaks it.
 - `ping`: `{}`. `tools/list`: `{ tools: [{ name, description, inputSchema }] }`.
 - `tools/call` `{ name, arguments }`: `{ content: [{ type: "text", text }], isError? }`. A tool
   that isn't there (`MCP error -32602: Tool <name> not found`), arguments its schema refuses
@@ -1414,27 +1414,27 @@ other method than `POST` is 405 `{ "error": "POST only" }`, token or not. Each t
 
 ### POST /mcp/runner
 
-The same transport and messages as `POST /mcp/emberhut`, for the runners' sessions. The bearer
+The same transport and messages as `POST /mcp/opensecond`, for the runners' sessions. The bearer
 is the runner sessions' token, which only `GET /api/runner/mcp` hands out (one per server
 process: after a restart the old one is 401 `{ "error": "unknown caller" }`, as is a missing or
 a room's token). Its tools are `task`, `plan_set`, `plan_step`, `plan_read`, `task_note`,
 `task_ask` and `task_done` (each but `task` takes `task`, a number or key, left out for the
-session's own). A session the `x-emberhut-session` header names that is linked to tasks writes
+session's own). A session the `x-opensecond-session` header names that is linked to tasks writes
 only those tasks; a call naming no such session writes the task it names, as a room token does,
 and leaving the task out is refused with a message naming the header (ADR 0035). The runner sets
-`EMBERHUT_SESSION` to each session's id, which the agent CLI puts in the header.
+`OPENSECOND_SESSION` to each session's id, which the agent CLI puts in the header.
 
 ### POST /mcp/hut
 
-The same transport and room tools as `POST /mcp/emberhut`, authenticated with a per-`(room, hut)`
+The same transport and room tools as `POST /mcp/opensecond`, authenticated with a per-`(room, hut)`
 in-memory hashed bearer token (`Authorization: Bearer <token>`) passed to runner `kind: "room"`
-sessions via `EMBERHUT_MCP_TOKEN`. `send_file` on a hut pulls non-secret files via the runner's
+sessions via `OPENSECOND_MCP_TOKEN`. `send_file` on a hut pulls non-secret files via the runner's
 `GET /files` and stores them under uploads. Tokens are revoked when the room's target changes,
 when the runner is forgotten, or on server restart (`401`).
 
 ## The Dark room
 
-A plain chat with a model off the record: the assistant never sees it (`emberhut_api::dark`).
+A plain chat with a model off the record: the assistant never sees it (`opensecond_api::dark`).
 
 - `GET /api/dark`: `{ model, where, busy, chat: [{ id, role (user | assistant), text, at }] }`;
   `busy` while an answer is being written.
@@ -1447,7 +1447,7 @@ A plain chat with a model off the record: the assistant never sees it (`emberhut
 ## Agents and approvals
 
 Configured agents and the approvals of their outward steps ([ADR 0027](adr/0027-agents-and-approvals.md);
-types `emberhut_api::agents`, `emberhut_api::approvals`). Every route here but the last group needs a
+types `opensecond_api::agents`, `opensecond_api::approvals`). Every route here but the last group needs a
 signed-in device in either auth mode; a refusal is `{ "error" }` with 400 (a rule broken), 401,
 403, 404 or 409.
 
@@ -1505,7 +1505,7 @@ changes.
 
 The feed of each app's published builds, and the desktop's payloads (ADR 0005). The server
 doesn't serve these routes yet: a client reads a `404` as "nothing published". The types are
-`emberhut_api::releases`.
+`opensecond_api::releases`.
 
 | Route | Who | What |
 | --- | --- | --- |
@@ -1521,7 +1521,7 @@ doesn't serve these routes yet: a client reads a `404` as "nothing published". T
 `{ version, build, date, notes, minimumOs, assets: [Asset] }`; `assets` is empty or left out on a
 phone's feed. An `Asset` is `{ arch, url, size, sha256, signature }`: `url` a path on this server,
 `sha256` 64 hex digits, `signature` a minisign signature file as text, whose trusted comment is
-`emberhut-desktop macos <arch> <version> build <build> sha256:<hex> notes:<hex>` (the last the SHA-256
+`opensecond-desktop macos <arch> <version> build <build> sha256:<hex> notes:<hex>` (the last the SHA-256
 of the notes' UTF-8 bytes as they decode). A reader reads any `format` up to its own, asks for its
 own first, and on a `404` for each lower one; a breaking change is a new format at a new path.
 
@@ -1529,8 +1529,8 @@ own first, and on a `404` for each lower one; a breaking change is a new format 
 
 The payload's bytes as they are, with no `Content-Encoding` whatever the request's
 `Accept-Encoding` (the gzip rule above doesn't apply), so `Content-Length` is its size.
-`emberhut-client` sends `Accept-Encoding: identity` and stops past the size the feed lists. Names match
-`Emberhut_<version>_<build>_<platform>_<arch>.dmg`.
+`opensecond-client` sends `Accept-Encoding: identity` and stops past the size the feed lists. Names match
+`OpenSecond_<version>_<build>_<platform>_<arch>.dmg`.
 
 ### The publish key's routes
 
@@ -1543,12 +1543,12 @@ publish key can do these two `PUT`s and the feed `GET`, nothing else.
 
 How a client finds and checks the routes to a machine, from
 [ADR 0007](adr/0007-connectivity.md) and [ADR 0008](adr/0008-end-to-end-encryption.md). Only
-emberhut's server has these routes and fields. A server without them is a **legacy host**: its
+opensecond's server has these routes and fields. A server without them is a **legacy host**: its
 pairing answer has no `machine`, and the probe answers 404 or 405. The client's rules for
 choosing a route are in [connect.md](connect.md), the relay's protocol in [relay.md](relay.md),
 the sealed sessions relay routes carry in [sealed.md](sealed.md), and the account directory's
-API in [directory.md](directory.md). The types are in `emberhut_api::connect`, and the test vectors
-in `crates/emberhut-api/tests/fixtures/connect/`.
+API in [directory.md](directory.md). The types are in `opensecond_api::connect`, and the test vectors
+in `crates/opensecond-api/tests/fixtures/connect/`.
 
 ### Encodings
 
@@ -1556,7 +1556,7 @@ in `crates/emberhut-api/tests/fixtures/connect/`.
   section 5): 32 bytes are 43 characters, 64 bytes are 86. A decoder refuses padding and
   non-zero trailing bits, so every value has one spelling.
 - **The machine id** is the first 160 bits of
-  `SHA-256(statement("emberhut machine id v1", [public key]))`, in RFC 4648 base32, lowercase,
+  `SHA-256(statement("opensecond machine id v1", [public key]))`, in RFC 4648 base32, lowercase,
   without padding: 32 characters from `a-z2-7`.
 - **Times in JSON** are numbers: whole milliseconds since the Unix epoch, from 0 to
   2^53 − 1, so a JavaScript number holds them exactly. A larger one doesn't read.
@@ -1575,7 +1575,7 @@ in `crates/emberhut-api/tests/fixtures/connect/`.
   The machine normalizes a request's host against the scheme of the route it came in on:
   `https` when relayed (the host is then the relay domain, with no port when the relay serves
   on 443, its default); on a direct listener, `http`, unless the listener sits behind a TLS
-  proxy, in which case it is configured with its public scheme (`EMBERHUT_PUBLIC_URL`'s).
+  proxy, in which case it is configured with its public scheme (`OPENSECOND_PUBLIC_URL`'s).
 
   These rules differ from the WHATWG URL Standard's host parser (what `new URL()` does), so a
   client can't take a URL's host as it is. Each difference has a vector in `hosts.json`
@@ -1645,18 +1645,18 @@ and a signature of one statement presented as another; each says whether it veri
 
 | Prefix | Fields, in order | Signed by | Where |
 | --- | --- | --- | --- |
-| `emberhut machine id v1` | public key | (hashed, not signed) | the machine id |
-| `emberhut probe v1` | nonce, machine id, kind, via, local, host | the machine | `GET /api/connect/probe` |
-| `emberhut relay auth v1` | relay domain, nonce, machine name, time | the machine | relay.md's handshake |
-| `emberhut relay ticket v1` | machine id, relay domain, ticket id, expires (a time) | the machine | sealed.md's `accept`, shown to the relay (relay.md) |
-| `emberhut link v1` | account user id, relay domain, machine name, time | the machine | directory.md's link |
-| `emberhut unlink v1` | machine id, relay domain, time | the machine | directory.md's unlink |
-| `emberhut device key v1` | machine id, code hash | the device | `PairRequest.keySignature` |
-| `emberhut key handover v1` | role (`machine` or `device`), old public key, new public key, time | the old key | defined now, used later (ADR 0008's open question 4) |
-| `emberhut sealed static v1` | role (`machine` or `device`), static key, expires (a time) | the machine, or the device | sealed.md's hellos |
-| `emberhut sealed prologue v1` | machine id, route kind, route host | (the Noise prologue, not signed) | sealed.md's handshake |
-| `emberhut sealed pair v1` | machine id | (CPace's channel identifier, not signed) | sealed.md's pairing |
-| `emberhut sealed confirm v1` | role, slot (one byte), handshake hash | (HMAC-SHA-256 under the slot's key) | sealed.md's pairing |
+| `opensecond machine id v1` | public key | (hashed, not signed) | the machine id |
+| `opensecond probe v1` | nonce, machine id, kind, via, local, host | the machine | `GET /api/connect/probe` |
+| `opensecond relay auth v1` | relay domain, nonce, machine name, time | the machine | relay.md's handshake |
+| `opensecond relay ticket v1` | machine id, relay domain, ticket id, expires (a time) | the machine | sealed.md's `accept`, shown to the relay (relay.md) |
+| `opensecond link v1` | account user id, relay domain, machine name, time | the machine | directory.md's link |
+| `opensecond unlink v1` | machine id, relay domain, time | the machine | directory.md's unlink |
+| `opensecond device key v1` | machine id, code hash | the device | `PairRequest.keySignature` |
+| `opensecond key handover v1` | role (`machine` or `device`), old public key, new public key, time | the old key | defined now, used later (ADR 0008's open question 4) |
+| `opensecond sealed static v1` | role (`machine` or `device`), static key, expires (a time) | the machine, or the device | sealed.md's hellos |
+| `opensecond sealed prologue v1` | machine id, route kind, route host | (the Noise prologue, not signed) | sealed.md's handshake |
+| `opensecond sealed pair v1` | machine id | (CPace's channel identifier, not signed) | sealed.md's pairing |
+| `opensecond sealed confirm v1` | role, slot (one byte), handshake hash | (HMAC-SHA-256 under the slot's key) | sealed.md's pairing |
 
 ### Pairing: the machine and the device key
 
@@ -1666,7 +1666,7 @@ and a signature of one statement presented as another; each says whether it veri
   Only a first, typed pairing may make a legacy host.
 - `PairRequest` takes an optional `publicKey`: the device's Ed25519 key, which the machine
   stores on the device's row, and, with it, `keySignature`: the key's signature over the
-  `emberhut device key v1` statement, naming the machine id and the SHA-256 of the normalised code
+  `opensecond device key v1` statement, naming the machine id and the SHA-256 of the normalised code
   (the hash the machine stores). The machine stores the key only when the signature verifies
   (by the rule above). The signature is checked against this request's code hash before the
   code is looked up: a `publicKey` without a valid `keySignature` is refused with 400 "Pairing
@@ -1687,7 +1687,7 @@ and a signature of one statement presented as another; each says whether it veri
 
 ### The pairing link
 
-`https://emberhut.com/pair#id=<machine id>&code=<code>&route=<url>…`, a universal link.
+`https://opensecond.ai/pair#id=<machine id>&code=<code>&route=<url>…`, a universal link.
 
 - **The fragment** is `application/x-www-form-urlencoded`: each value percent-encoded, so a
   route's `:`, `/`, `&` and `#` are safe.
@@ -1699,12 +1699,12 @@ and a signature of one statement presented as another; each says whether it veri
 - Unknown keys are ignored. The whole link is at most 2,000 characters, so its QR code stays
   scannable.
 - Everything is in the fragment, which browsers never send to a server.
-- `emberhut-server pair` and "Pair a device" show the link as text and as a QR code. The QR code
-  is scanned with Emberhut's own scanner, so the system never routes it. "Pair a device" gets the
+- `opensecond-server pair` and "Pair a device" show the link as text and as a QR code. The QR code
+  is scanned with OpenSecond's own scanner, so the system never routes it. "Pair a device" gets the
   link as `PairingCode.link` from `POST /api/auth/pair/new`.
 - The routes are the ones the machine's configuration gives, best first: its listen address
   when other devices can reach it (not loopback, not unspecified, not link-local), then
-  `EMBERHUT_PUBLIC_URL` under the same rule (a public URL on `localhost`, loopback or a link-local
+  `OPENSECOND_PUBLIC_URL` under the same rule (a public URL on `localhost`, loopback or a link-local
   address is left out of the link). With neither, the link names no route, and the code still
   works typed.
 - The device pairs over any of the routes, and checks the answer's `machine.id` against the
@@ -1770,7 +1770,7 @@ The answer is `ProbeAnswer`:
   relayed, and only then.
 - `host` is the request's `Host` (or `:authority`), or, when relayed, the relay domain, in the
   normal form.
-- The signature covers the `emberhut probe v1` statement.
+- The signature covers the `opensecond probe v1` statement.
 
 A route **answers** when, within 2.5 s, the answer is a 200 with the pinned key and a
 signature that verifies over this nonce and kind, and its binding matches:
@@ -1793,11 +1793,11 @@ A request on a direct (TCP) connection is answered only when its `Host` is one o
 - a loopback name or address;
 - the machine's host name, or `<host name>.local`;
 - any address of its listening interfaces;
-- a name in `EMBERHUT_ROUTES` or `EMBERHUT_PUBLIC_URL`;
-- a name in `EMBERHUT_HOSTS`, the list for any other alias.
+- a name in `OPENSECOND_ROUTES` or `OPENSECOND_PUBLIC_URL`;
+- a name in `OPENSECOND_HOSTS`, the list for any other alias.
 
 Any other `Host` is answered 421
-`{ "error": "This server doesn't answer to <host>. Add it to EMBERHUT_HOSTS." }`. Requests in
+`{ "error": "This server doesn't answer to <host>. Add it to OPENSECOND_HOSTS." }`. Requests in
 sealed sessions are not checked this way: the handshake has already bound the session to this
 machine.
 
@@ -1807,13 +1807,13 @@ The web app (ADR 0008, section 6) calls a machine's `https` direct routes from i
 so a direct listener answers it with CORS. Relayed requests travel in sealed sessions, where CORS
 plays no part.
 
-- **Allowed origins**: `https://app.emberhut.com`, and the origins in `EMBERHUT_WEB_ORIGINS` (a
+- **Allowed origins**: `https://app.opensecond.ai`, and the origins in `OPENSECOND_WEB_ORIGINS` (a
   comma-separated list, for a self-hoster's copy of the web app). A request whose `Origin` is
   any other value gets no CORS headers, and the browser keeps the answer from the page.
 - **Preflight** (`OPTIONS` with `Access-Control-Request-Method`): 204 with
   `Access-Control-Allow-Origin` set to the request's origin, `Access-Control-Allow-Methods: GET,
   POST`, `Access-Control-Allow-Headers: Authorization, Content-Type, If-None-Match,
-  x-emberhut-looking` (the presence header of "The state") and `Access-Control-Max-Age: 600`. It
+  x-opensecond-looking` (the presence header of "The state") and `Access-Control-Max-Age: 600`. It
   needs no session. These are every header a client sets itself; the others it sends (`Accept`) are
   safelisted, or set by the browser.
 - **Answers** carry `Access-Control-Allow-Origin` set to the request's origin, `Vary: Origin`,
@@ -1858,7 +1858,7 @@ layer-4 port forward, or a proxy set to add none) looks local and is served: ADR
 says why that is accepted. Then: 401 without a signed-in device (in either auth mode), 400 for an
 account id or relay domain not in its normal form, 413 for a body over the limit, and 404 from a
 server without an identity of its own. The 200 answer is `SignedLink`, made now under the
-machine's name (`EMBERHUT_MACHINE_NAME`, or the host name):
+machine's name (`OPENSECOND_MACHINE_NAME`, or the host name):
 
 ```json
 {
@@ -1871,7 +1871,7 @@ machine's name (`EMBERHUT_MACHINE_NAME`, or the host name):
 }
 ```
 
-The signature covers the `emberhut link v1` statement, `name` included. The desktop posts it, as it
+The signature covers the `opensecond link v1` statement, `name` included. The desktop posts it, as it
 is, as the body of directory.md's `POST /v1/machines`, with its own account token.
 
 ## Health
@@ -1906,14 +1906,14 @@ The helper's own routes for the browser extension's folder, which the server cal
 ## The browser
 
 The assistant's own browser (a Chrome the server drives over the `DevTools` protocol,
-`EMBERHUT_BROWSER_CDP`), and the owner's own Chrome profiles through the browser extension. ADR 0021.
+`OPENSECOND_BROWSER_CDP`), and the owner's own Chrome profiles through the browser extension. ADR 0021.
 `session`, `input`, `upload` and `POST /api/chrome` hand out the live view's password, drive the
 logged-in browser or mint a pairing link, so they need a signed-in device in either auth mode
 (401 `signIn` without one); the frame is read with any session report mode lets through.
 
 ### GET /api/browser/session?device=
 
-The live view (the browser's screen, streamed by the machine it runs on, `EMBERHUT_BROWSER_VIEW`):
+The live view (the browser's screen, streamed by the machine it runs on, `OPENSECOND_BROWSER_VIEW`):
 200 `{ ok, url, user, password, mode, screen }`. `user` is `owner`, or the name the configured
 address gives (`https://name@host/`; `url` is then the address without it). `mode` is `control`, with the
 `browser-control` secret's password, for the device that took over (or any, when it didn't
@@ -1941,28 +1941,28 @@ data folder's `browser/uploads`, then put into the page's field. 200 `{ ok: true
 
 The extension's WebSocket (no app session: its first message is `pair` with a link's code, or
 `hello` with its own token, its params carrying `"protocol": 1`; anything else, or nothing in 10 s,
-closes it with 1008). Then the extension's protocol (`emberhut.start`, `emberhut.hello`,
-`emberhut.paired`, `emberhut.pause`, `emberhut.resume`, `emberhut.name`, `emberhut.step`,
-`emberhut.handoff`, `emberhut.handback`, `emberhut.update`, `emberhut.stopped`, `emberhut.unpair`,
-`emberhut.cut`, `emberhut.blocked`, `emberhut.framed`: `emberhut_api::chrome::extension`), and its
-`ping` is answered with `{"method":"pong"}`. `emberhut.update` `{ version }` tells a profile on the
+closes it with 1008). Then the extension's protocol (`opensecond.start`, `opensecond.hello`,
+`opensecond.paired`, `opensecond.pause`, `opensecond.resume`, `opensecond.name`, `opensecond.step`,
+`opensecond.handoff`, `opensecond.handback`, `opensecond.update`, `opensecond.stopped`, `opensecond.unpair`,
+`opensecond.cut`, `opensecond.blocked`, `opensecond.framed`: `opensecond_api::chrome::extension`), and its
+`ping` is answered with `{"method":"pong"}`. `opensecond.update` `{ version }` tells a profile on the
 Mac that the extension's folder there holds a newer version (ADR 0023,
 [mac-helper.md](mac-helper.md)). A request that isn't an upgrade is 400.
 
-### GET /chrome/pair, /chrome/pair/status?code=, /chrome/emberhut-extension.zip
+### GET /chrome/pair, /chrome/pair/status?code=, /chrome/opensecond-extension.zip
 
 No sign-in (the code is the key). The pairing page (its code after `#`) polls its status:
 `{ state: "waiting" | "paired" | "expired", label?, name?, email?, machine? }`. The zip is the
-extension's build (`EMBERHUT_CHROME_EXTENSION_ZIP`), 404 without one, named
-`emberhut-extension-<version>.zip`.
+extension's build (`OPENSECOND_CHROME_EXTENSION_ZIP`), 404 without one, named
+`opensecond-extension-<version>.zip`.
 
 ## Backup
 
 ### GET /api/backup
 
 A signed-in device only (a session is needed even in report mode): 200
-`application/gzip`, `Content-Disposition: attachment; filename="emberhut-backup-<UTC day>.tar.gz"`,
-streamed. The archive holds `emberhut.db`, a consistent snapshot of the database, and the folders
+`application/gzip`, `Content-Disposition: attachment; filename="opensecond-backup-<UTC day>.tar.gz"`,
+streamed. The archive holds `opensecond.db`, a consistent snapshot of the database, and the folders
 the server keeps next to it; not the secrets directory, which is kept and restored on its own.
 It is never gzipped again. A failure after the answer has started shows as a cut-off archive.
 One backup is made at a time: while one is, another request is 503 `{ error }`.
@@ -2007,7 +2007,7 @@ is cleared. 400 `{ "error": "nothing to send" }` for no text and no files.
 ### POST /api/tasks
 
 A program on the server's machine hands the assistant a job the person asked it for:
-`{ title, body, from }`, with the server's program key as the bearer (`EMBERHUT_PROGRAM_KEY_FILE`).
+`{ title, body, from }`, with the server's program key as the bearer (`OPENSECOND_PROGRAM_KEY_FILE`).
 200 `{ ok, id, key }`; 400 `{ "error": "a task needs a title and a body (the brief)" }`; 401
 `{ "error": "programs use the key" }`, a device's session too.
 
@@ -2141,7 +2141,7 @@ account, and a call's request and end speak to the assistant for the owner.
 
 `{ "ok": true, "key", "expiresAt", "model" }` (`VoiceSession`): a key for one realtime voice call
 (10 minutes), with its instructions and its one tool, which the phone answers with `POST
-/api/voice/ask`. The tool is `ask_assistant` (`emberhut_api::wire::VOICE_ASK_TOOL`). 502 `{ "ok":
+/api/voice/ask`. The tool is `ask_assistant` (`opensecond_api::wire::VOICE_ASK_TOOL`). 502 `{ "ok":
 false, "error" }` when the provider isn't set up or refuses.
 
 ### POST /api/voice/ask

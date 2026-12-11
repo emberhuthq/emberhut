@@ -1,4 +1,4 @@
-import type { AreaState, AreaTree, Issue, EmberhutState, Project } from "@/api";
+import type { AreaState, AreaTree, Issue, OpenSecondState, Project } from "@/api";
 import { isOpen } from "./model";
 
 // A project's work by area: the area trees and lanes.
@@ -66,7 +66,7 @@ export interface Lane {
  * the work that stands for the area) isn't a row of its own: its steps sit in the lane. With `area`, only that one.
  */
 export function projectLanes(
-  state: EmberhutState | undefined,
+  state: OpenSecondState | undefined,
   project: number,
   options: { area?: number; closed?: readonly Issue[]; gone?: ReadonlySet<number> } = {},
 ): Lane[] {

@@ -1,6 +1,6 @@
 [package]
-name = "emberhut-hands"
-description = "Emberhut Hands: the Mac helper that lets the assistant use one app in the background, the whole screen with the owner's OK, and record calls."
+name = "opensecond-hands"
+description = "OpenSecond Hands: the Mac helper that lets the assistant use one app in the background, the whole screen with the owner's OK, and record calls."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -31,7 +31,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tracing = { workspace = true, features = ["std"] }
 url.workspace = true
-emberhut-core.workspace = true
+opensecond-core.workspace = true
 # The extension's zip, read entry by entry with the checks in src/extension/unpack.rs.
 zip = { workspace = true, features = ["deflate-flate2"] }
 
@@ -59,7 +59,7 @@ http-body-util.workspace = true
 tempfile.workspace = true
 tower = { workspace = true, features = ["util"] }
 # The extension's fixed id as the server names it, to keep the helper's copy equal to it.
-emberhut-api.workspace = true
+opensecond-api.workspace = true
 
 [package.metadata.cargo-machete]
 # Used for its backend feature only (see the dependency's comment).

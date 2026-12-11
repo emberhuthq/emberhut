@@ -28,13 +28,13 @@ export interface EmberName {
 /** `POST /api/ember/name`'s answer: `{ ok: true }` and the name as it is now. */
 export type EmberNameReply = Reply & EmberName;
 
-/** A room: Main ("Emberhut", id 1) or one per project, each its own conversation. */
+/** A room: Main ("OpenSecond", id 1) or one per project, each its own conversation. */
 export interface RoomRow {
   id: number;
   name: string;
   project?: number | null;
   goal?: number | null;
-  /** Emberhut's answers you haven't seen. */
+  /** OpenSecond's answers you haven't seen. */
   unread: number;
   /** Tasks in it waiting on you. */
   needs: number;
@@ -43,7 +43,7 @@ export interface RoomRow {
   /** The task behind `ask`. */
   askId?: number | null;
   busy: boolean;
-  /** Its status line while Emberhut works in it. */
+  /** Its status line while OpenSecond works in it. */
   doing?: string | null;
   last?: string | null;
   lastAt?: Instant | null;
@@ -80,7 +80,7 @@ export interface Project {
   hoursLeft: number;
 }
 
-/** One piece of work in flight: a task (worked by Emberhut, a thread, or waiting on you) or a thread with no task. */
+/** One piece of work in flight: a task (worked by OpenSecond, a thread, or waiting on you) or a thread with no task. */
 export interface WorkRow {
   id: string;
   kind: "task" | "thread";
@@ -110,7 +110,7 @@ export interface WorkRow {
   /** An X post to reply to. */
   reply?: TaskArtifact | null;
   asked?: Instant | null;
-  /** When Emberhut last checked it still holds. */
+  /** When OpenSecond last checked it still holds. */
   checked?: Instant | null;
   /** Its decide-by or its deadline, the earlier. */
   decideBy?: Day | null;
@@ -132,7 +132,7 @@ export interface Goal {
   week: Record<Author, number>;
 }
 
-/** A small task under a goal, yours (who is OWNER) or Emberhut's. */
+/** A small task under a goal, yours (who is OWNER) or OpenSecond's. */
 export interface Todo {
   id: number;
   goal?: number | null;
@@ -159,7 +159,7 @@ export interface Report {
   done: { id: number; title: string; owner: string; project?: string | null }[];
 }
 
-/** A source Emberhut reads (Health, Slack, a coding app…). */
+/** A source OpenSecond reads (Health, Slack, a coding app…). */
 export interface Source {
   id: string;
   name: string;
@@ -169,9 +169,9 @@ export interface Source {
   state: "ok" | "stale" | "down";
 }
 
-/** The Claude account Emberhut's turns run on and its quota (0…1). */
+/** The Claude account OpenSecond's turns run on and its quota (0…1). */
 export interface Account {
-  /** The account's id in Emberhut's rotation. */
+  /** The account's id in OpenSecond's rotation. */
   id?: string | null;
   email?: string | null;
   plan?: string | null;
@@ -185,7 +185,7 @@ export interface Account {
   at?: Instant | null;
 }
 
-/** A Claude account Emberhut and its runner rotate through. No tokens, ever. */
+/** A Claude account OpenSecond and its runner rotate through. No tokens, ever. */
 export interface ClaudeAccount {
   id: string;
   name: string;
@@ -206,12 +206,12 @@ export interface ClaudeAccount {
   enabled?: boolean | null;
 }
 
-/** The account Emberhut itself runs on: `on` now, `pin` your choice (null: Auto). */
+/** The account OpenSecond itself runs on: `on` now, `pin` your choice (null: Auto). */
 export interface AssistantAccount {
   on?: string | null;
   pin?: string | null;
   mode?: string | null;
-  /** The pinned one can't take work now, so Emberhut runs elsewhere until it can. */
+  /** The pinned one can't take work now, so OpenSecond runs elsewhere until it can. */
   pinOut?: boolean | null;
 }
 
@@ -247,7 +247,7 @@ export interface Checkin {
   why: string;
 }
 
-/** A cheap watcher keeping an eye on something; it wakes Emberhut only with news. */
+/** A cheap watcher keeping an eye on something; it wakes OpenSecond only with news. */
 export interface Watch {
   id: number;
   title?: string | null;
@@ -260,7 +260,7 @@ export interface Watch {
   noteAt?: Instant | null;
 }
 
-/** Work Emberhut handed off to a thread; `thread` is its latest status. */
+/** Work OpenSecond handed off to a thread; `thread` is its latest status. */
 export interface Handed {
   id: string;
   machine: string;
@@ -269,7 +269,7 @@ export interface Handed {
   thread?: { status: string; title: string; project: string } | null;
 }
 
-/** Emberhut's own background agents and commands. */
+/** OpenSecond's own background agents and commands. */
 export interface BackgroundJob {
   id: string;
   description: string;
@@ -281,15 +281,15 @@ export interface BackgroundJob {
 }
 
 /** GET /api/state: everything the app shows, for one room. */
-export interface EmberhutState {
-  /** Emberhut is on (not paused). */
+export interface OpenSecondState {
+  /** OpenSecond is on (not paused). */
   on: boolean;
   busy: boolean;
   live?: Live | null;
   /** The server can push to this kind of device. */
   push: boolean;
   unread: boolean;
-  /** Events Emberhut has not looked at yet. */
+  /** Events OpenSecond has not looked at yet. */
   pending: number;
   checkins: Checkin[];
   tasks?: BackgroundJob[] | null;
@@ -324,7 +324,7 @@ export interface EmberhutState {
   room: number;
   /** Main first, then by last activity. */
   rooms?: RoomRow[] | null;
-  /** This room's sessions on Emberhut's runner (Main: all), newest first. */
+  /** This room's sessions on OpenSecond's runner (Main: all), newest first. */
   sessions?: RunnerSession[] | null;
   /** Your own sessions, every room's, newest first. */
   mySessions?: RunnerSession[] | null;

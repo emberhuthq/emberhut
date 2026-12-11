@@ -18,7 +18,7 @@ describe("account deletion confirmation and error detection", () => {
 
     const offline = deleteConfirmationSteps({ directoryUnreachable: true });
     expect(offline.first.message).toContain("directory can't be reached right now");
-    expect(offline.second.message).toContain("your emberhut.com account");
+    expect(offline.second.message).toContain("your opensecond.ai account");
   });
 
   it("recognizes Clerk reverification requirements across API errors, flat codes, and messages", () => {

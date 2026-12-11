@@ -7,7 +7,7 @@
 	}
 }
 
-{$EMBERHUT_RELAY_DOMAIN} {
+{$OPENSECOND_RELAY_DOMAIN} {
 	reverse_proxy relay:18980 {
 		# A config reload would otherwise cut every machine's uplink at once; machines and
 		# devices reconnect on their own within this window instead.

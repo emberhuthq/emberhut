@@ -1,4 +1,12 @@
-import { ApiError, type ActionKind, type AgentRow, type Approval, type ApprovalFile, type ApprovalState, type EmberhutState } from "@/api";
+import {
+  ApiError,
+  type ActionKind,
+  type AgentRow,
+  type Approval,
+  type ApprovalFile,
+  type ApprovalState,
+  type OpenSecondState,
+} from "@/api";
 import { fileSize } from "@/format/size";
 
 // Approvals as the app reads them: what waits on you (Approve or Reject on the exact payload), what waits on an
@@ -164,12 +172,12 @@ export function approvalsSummary(approvals: readonly Approval[]): { yours: numbe
 }
 
 /** How many requests wait on you, from the state's pending ones (Needs you's badge counts them). */
-export function approvalsWaitingOnYou(state: EmberhutState | undefined): number {
+export function approvalsWaitingOnYou(state: OpenSecondState | undefined): number {
   return (state?.approvals ?? []).filter(waitsOnYou).length;
 }
 
 /** How many of agent `agent`'s requests wait on you, from the state's pending ones (its room's header counts them). */
-export function agentWaitingOnYou(state: EmberhutState | undefined, agent: string): number {
+export function agentWaitingOnYou(state: OpenSecondState | undefined, agent: string): number {
   return (state?.approvals ?? []).filter((a) => a.agent === agent && waitsOnYou(a)).length;
 }
 
@@ -234,7 +242,7 @@ export function decisionFailure(error: unknown): { message: string; refresh: boo
     if (error.status === 404) return { message: "This request is gone.", refresh: true };
     // The request may have gone out and its answer been lost: say so, and read it again.
     if (error.unreachable)
-      return { message: "Couldn't reach Emberhut: it may or may not have gone through. Here it is as the server has it.", refresh: true };
+      return { message: "Couldn't reach OpenSecond: it may or may not have gone through. Here it is as the server has it.", refresh: true };
     return { message: `Not done: ${error.message}`, refresh: true };
   }
   return { message: `Not done: ${error instanceof Error ? error.message : String(error)}`, refresh: false };

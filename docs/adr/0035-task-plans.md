@@ -40,7 +40,7 @@ step by step.
 - **States date the steps**: `doing` sets the start (the first time), `done` and `skipped` set the
   finish, reopening clears the finish.
 
-The rules are pure, in `emberhut-core` (`task::plan`), and unit-tested there.
+The rules are pure, in `opensecond-core` (`task::plan`), and unit-tested there.
 
 ### Storage: a row per step
 
@@ -76,7 +76,7 @@ plan`. Writing a plan clears it. This makes a missing plan visible without naggi
 
 The tools are `plan_set`, `plan_step` and `plan_read`. A worker writes its own task's plan; a
 runner session writes the plan of the task it is linked to. Runner sessions share one token,
-so each names itself with a request header (`x-emberhut-session`), which the server lists in the
+so each names itself with a request header (`x-opensecond-session`), which the server lists in the
 runners' shared MCP configuration with the variable the runner sets per session; a session the
 server does not know, or a value left unexpanded, is as no header (see how runner sessions reach
 the tools, below). A session the assistant starts
@@ -89,7 +89,7 @@ A runner gives each session's agent CLI the MCP servers `GET /api/runner/mcp` li
 was only the operator's `--runner-mcp` file, so a runner session had no tools of the server's
 unless the operator listed the room endpoint with a room token by hand, and a room token is made
 at a room's session start and lost at a restart, so a file can't hold one for long. With the
-flag on, the list now always carries the server's own entry (named `emberhut`, as the server
+flag on, the list now always carries the server's own entry (named `opensecond`, as the server
 names itself to MCP clients):
 
 - **Its own endpoint, `POST /mcp/runner`, and a token kind of its own.** The runner sessions'
@@ -97,7 +97,7 @@ names itself to MCP clients):
   its hash. A server with a secrets directory keeps it there, readable by its owner only, and reads
   it back after a restart; without one it lives in memory. Only the list hands it out,
   and only a runner's token reaches the list. One path per kind of token is how the server
-  already tells callers apart (rooms on `/mcp/emberhut`, workers on `/mcp/worker`): each route
+  already tells callers apart (rooms on `/mcp/opensecond`, workers on `/mcp/worker`): each route
   reads one token store and picks its tools from it alone, so a room token on the runner path, or
   this token on the room path, is an unknown caller, and the room endpoint's checks (whose agent,
   a family member's room) stay as they are.
@@ -108,7 +108,7 @@ names itself to MCP clients):
   a worker's does. Nothing that sends a message, drives a browser, reads threads or reaches past
   tasks: the token is shared by every session on every runner.
 - **A linked session writes only its tasks.** The entry sends the session header with
-  `EMBERHUT_SESSION`, which the runner sets to each session's id in its agent's environment. A
+  `OPENSECOND_SESSION`, which the runner sets to each session's id in its agent's environment. A
   call whose header names a session linked to tasks writes only those tasks (plans, notes, asks,
   done; the task may be left out when it is one), as with a room token.
   A call with no header, a value left unexpanded, or a session the server doesn't know (or
@@ -123,7 +123,7 @@ names itself to MCP clients):
 - **The URL** is the one the server gives its own agent sessions: its listen address
   (`127.0.0.1` for one listening on every address) and the path. Where the runners reach the server
   at another address, the operator lists the entry in the file instead: a file entry for one of the
-  server's endpoints (by its URL's path) or named `emberhut` is kept as written, gets the session
+  server's endpoints (by its URL's path) or named `opensecond` is kept as written, gets the session
   header, and, pointing at `/mcp/runner` without an `Authorization`, gets the token.
 - **After a restart** the kept token is read back, so a turn opened before the restart, and every
   turn opened before its runner next fetches the list, keeps reaching its plan. (Before it was
@@ -184,7 +184,7 @@ show it, and only a run with a process behind it counts:
   with no answer gets its worker's last line as one, so an imported run shows what it came to.
   A closed worker's run its task still names as its worker clears that, as a worker's end does.
   The tasks' tick does this on a server that keeps plans.
-- **The admin command** `emberhut-server runs close-stale [--dry-run] [--sample N] [--task T]`
+- **The admin command** `opensecond-server runs close-stale [--dry-run] [--sample N] [--task T]`
   runs the same rule over the whole database and prints how many runs it closed (or, with
   `--dry-run`, would close, writing nothing) by kind, and a sample: task, run, kind, start, the
   end chosen and where it came from. It opens the database as its server left it (a database
@@ -212,7 +212,7 @@ three it is, from its runs and the status line its last turn ended with:
   task's creation.
 - **Between turns** (`between`): no run on it, and its last run (a runner session's turn or a
   worker's run) ended with a `STATUS: working` line, the stall clock having run less than the
-  stall time (30 minutes by default, `--stall-after` / `EMBERHUT_STALL_AFTER`, in minutes).
+  stall time (30 minutes by default, `--stall-after` / `OPENSECOND_STALL_AFTER`, in minutes).
   `live.since` is that turn's end, and `live.waitingOn` what the line says after `working:`,
   without a leading "waiting for" or "waiting on" (or the "on" of `working on <x>`, or a
   leading comma), markdown or a final full stop, 120 characters at most, cut between words (none
@@ -223,7 +223,7 @@ three it is, from its runs and the status line its last turn ended with:
   person's: the task is `waiting` when it has an ask for them, as before, and is not between
   turns otherwise (nothing on it works on); `STATUS: done` follows the
   task's status (done when it is, else stalled: the task was left open). The line is read with
-  the runners' status-line reader (`emberhut-core`'s `runner::status_line`), from the run's
+  the runners' status-line reader (`opensecond-core`'s `runner::status_line`), from the run's
   answer. A task whose subtask (at any depth) runs, is queued or is between turns is between
   turns too, waiting on that subtask (`waitingOn` `T-14 "its title"`, `since` the subtask's):
   its work goes on there. It is stalled, and wakes the assistant, only once none does; each
@@ -271,7 +271,7 @@ work is a task, so the server gives every session one:
 - **The person's own sessions.** A session opened from the app (`POST /api/runner/sessions`)
   gets a task made for it before it opens: the person's, working, titled from the first message
   (its first line with words, markdown stripped, six words and 60 characters at most, cut
-  between words; with none, `Session on the <place>`; the rule is `emberhut-core`'s
+  between words; with none, `Session on the <place>`; the rule is `opensecond-core`'s
   `task::session`), with `Opened from a session on the <place>` in its history. It is in Main
   with no project: every runner session is Main's, and projects don't carry runner folders yet.
   The task goes in the session's meta, and the first message the server sends (the open call's
@@ -320,7 +320,7 @@ work is a task, so the server gives every session one:
 
 ### The flag
 
-Plans are behind a server flag (`--task-plans`, `EMBERHUT_TASK_PLANS`, off by default). With it
+Plans are behind a server flag (`--task-plans`, `OPENSECOND_TASK_PLANS`, off by default). With it
 off, no `plan` is sent, the tools are absent, the briefs don't mention plans, and runner sessions
 are neither linked to their tasks nor their turns kept as runs (a session's `tasks` stays empty, as
 before plans); with it on, the display settings say so (`ui.taskPlans`, the flag's and never a

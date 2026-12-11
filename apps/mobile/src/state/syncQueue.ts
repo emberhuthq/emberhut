@@ -230,7 +230,7 @@ export function createSyncQueueStore(deps: SyncQueueDeps) {
         };
       },
       {
-        name: "emberhut.syncQueue",
+        name: "opensecond.syncQueue",
         version: 1,
         storage: createJSONStorage(() => deps.storage),
         partialize: ({ items }) => ({ items }),

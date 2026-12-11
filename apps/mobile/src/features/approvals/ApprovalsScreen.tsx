@@ -4,13 +4,13 @@ import { View } from "react-native";
 import { isOlderServer } from "@/features/machines/machines";
 import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
-import { useAgents, useApprovals, useEmberhutState } from "@/state/queries";
+import { useAgents, useApprovals, useOpenSecondState } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { EmptyState, ErrorState, Loading, Screen, SectionHeading, Text, usePullRefresh } from "@/ui";
 import { ApprovalCard } from "./ApprovalParts";
 import { approvalGroups, visible } from "./model";
 
-const olderServerText = "Emberhut's server is on older code: approvals come with its next update";
+const olderServerText = "OpenSecond's server is on older code: approvals come with its next update";
 
 /**
  * Pending approvals: what waits on you (open one to approve or reject its exact payload), then what waits on an approver,
@@ -22,7 +22,7 @@ export function ApprovalsScreen({ route, navigation }: RootScreenProps<"Approval
   const focused = useIsFocused();
   const page = useApprovals({ state: "pending", agent }, focused);
   const pull = usePullRefresh(page.refetch);
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const agents = useMemo(() => state.data?.agents ?? [], [state.data?.agents]);
   const settings = useAgents();
   const currency = useMemo(() => new Map((settings.data ?? []).map((a) => [a.id, a.spendCurrency ?? null])), [settings.data]);

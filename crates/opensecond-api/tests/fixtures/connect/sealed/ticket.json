@@ -1,0 +1,69 @@
+{
+  "acceptPlaintext": "01005f01005c00010058c4fd80bb13420f452c0682abc5e45047000001a214ee0568e2456349a5f57756edec6be67d2b67f97e6f29d7f34dae918bab71ae22cfb0a17c182bdf52b59e5916cfd9fc805bfeb7e77e66010304cc5598cf9f8be5b37500",
+  "description": "A relay ticket (docs/sealed.md, Relay tickets): statement(\"opensecond relay ticket v1\", [machine id, relay domain, ticket id, expires]) signed by keys.json's machine, its accept extension (type 0x0001: id, expires as u64, signature; 88 bytes) and the 98-byte accept plaintext of a device session carrying it. `relayChecks` are the relay's: the statement over the id in the path and its own domain, against the key the uplink authenticated; expired (now at or after expires) or retired tickets count as none.",
+  "extension": "c4fd80bb13420f452c0682abc5e45047000001a214ee0568e2456349a5f57756edec6be67d2b67f97e6f29d7f34dae918bab71ae22cfb0a17c182bdf52b59e5916cfd9fc805bfeb7e77e66010304cc5598cf9f8be5b37500",
+  "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+  "relayChecks": [
+    {
+      "counts": true,
+      "name": "valid",
+      "now": 1795561073000,
+      "pathMachineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "relayDomain": "relay.example",
+      "retired": false,
+      "signature": "4kVjSaX1d1bt7GvmfStn-X5vKdfzTa6Ri6txriLPsKF8GCvfUrWeWRbP2fyAW_63535mAQMEzFWYz5-L5bN1AA"
+    },
+    {
+      "counts": false,
+      "name": "another machine",
+      "now": 1795561073000,
+      "pathMachineId": "yvifkuknmp2dl3qhzv3etu7dcwbkjyma",
+      "relayDomain": "relay.example",
+      "retired": false,
+      "signature": "4kVjSaX1d1bt7GvmfStn-X5vKdfzTa6Ri6txriLPsKF8GCvfUrWeWRbP2fyAW_63535mAQMEzFWYz5-L5bN1AA"
+    },
+    {
+      "counts": false,
+      "name": "another relay domain",
+      "now": 1795561073000,
+      "pathMachineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "relayDomain": "other.example",
+      "retired": false,
+      "signature": "4kVjSaX1d1bt7GvmfStn-X5vKdfzTa6Ri6txriLPsKF8GCvfUrWeWRbP2fyAW_63535mAQMEzFWYz5-L5bN1AA"
+    },
+    {
+      "counts": false,
+      "name": "expired",
+      "now": 1795647473000,
+      "pathMachineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "relayDomain": "relay.example",
+      "retired": false,
+      "signature": "4kVjSaX1d1bt7GvmfStn-X5vKdfzTa6Ri6txriLPsKF8GCvfUrWeWRbP2fyAW_63535mAQMEzFWYz5-L5bN1AA"
+    },
+    {
+      "counts": false,
+      "name": "a bad signature",
+      "now": 1795561073000,
+      "pathMachineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "relayDomain": "relay.example",
+      "retired": false,
+      "signature": "40VjSaX1d1bt7GvmfStn-X5vKdfzTa6Ri6txriLPsKF8GCvfUrWeWRbP2fyAW_63535mAQMEzFWYz5-L5bN1AA"
+    },
+    {
+      "counts": false,
+      "name": "retired",
+      "now": 1795561073000,
+      "pathMachineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "relayDomain": "relay.example",
+      "retired": true,
+      "signature": "4kVjSaX1d1bt7GvmfStn-X5vKdfzTa6Ri6txriLPsKF8GCvfUrWeWRbP2fyAW_63535mAQMEzFWYz5-L5bN1AA"
+    }
+  ],
+  "relayDomain": "relay.example",
+  "statement": "6f70656e7365636f6e642072656c6179207469636b6574207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000d72656c61792e6578616d706c6500000010c4fd80bb13420f452c0682abc5e4504700000008000001a214ee0568",
+  "ticket": {
+    "expires": 1795647473000,
+    "id": "xP2AuxNCD0UsBoKrxeRQRw",
+    "signature": "4kVjSaX1d1bt7GvmfStn-X5vKdfzTa6Ri6txriLPsKF8GCvfUrWeWRbP2fyAW_63535mAQMEzFWYz5-L5bN1AA"
+  }
+}

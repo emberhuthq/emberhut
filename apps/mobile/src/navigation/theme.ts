@@ -1,7 +1,7 @@
 import { DarkTheme, DefaultTheme, type Theme as NavigationTheme } from "@react-navigation/native";
 import type { Theme } from "@/theme";
 
-/** React Navigation's colors from Emberhut's theme. */
+/** React Navigation's colors from OpenSecond's theme. */
 export function navigationTheme(theme: Theme): NavigationTheme {
   const base = theme.scheme === "dark" ? DarkTheme : DefaultTheme;
   const { colors } = theme;

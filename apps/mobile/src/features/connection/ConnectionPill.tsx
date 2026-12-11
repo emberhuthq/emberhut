@@ -1,7 +1,7 @@
 import { useNavigation } from "@react-navigation/native";
 import { useEffect, useState } from "react";
 import { Linking, Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native";
-import { EMBERHUT_DOWNLOAD_URL } from "@/config";
+import { OPENSECOND_DOWNLOAD_URL } from "@/config";
 import { inBackground } from "@/log";
 import { fallbackStore, syncQueueStore } from "@/services";
 import { offlineReason } from "@/state/connection";
@@ -196,7 +196,7 @@ export function ConnectionPill({
                 label="Download"
                 icon="download-outline"
                 variant="plain"
-                onPress={() => inBackground(Linking.openURL(EMBERHUT_DOWNLOAD_URL), "ConnectionPill: download")}
+                onPress={() => inBackground(Linking.openURL(OPENSECOND_DOWNLOAD_URL), "ConnectionPill: download")}
               />
             ) : null}
             {actions.showDismissSynced ? (

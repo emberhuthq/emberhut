@@ -6,7 +6,7 @@ import { api } from "@/services";
 
 /** Its place in the cache: a folder per server path, so two files with the same name stay apart. */
 function cached(path: string, name: string): File {
-  const folder = new Directory(Paths.cache, "emberhut-files", path.replace(/[^A-Za-z0-9]/g, "-"));
+  const folder = new Directory(Paths.cache, "opensecond-files", path.replace(/[^A-Za-z0-9]/g, "-"));
   if (!folder.exists) folder.create({ intermediates: true });
   return new File(folder, name.replace(/\//g, "-"));
 }

@@ -229,7 +229,7 @@ describe("the ask, flat on the page", () => {
     expect(out).toContain("All four handles are still free.");
     expect(out).toContain("Recommended");
     expect(out).toContain('aria-label="Park until naming is settled, recommended"');
-    expect(out).not.toContain("Emberhut&#x27;s pick");
+    expect(out).not.toContain("OpenSecond&#x27;s pick");
     expect(out).not.toContain("Waiting on you");
     expect(out).not.toContain("thread-hero-waiting");
     expect(out).not.toContain("Ship the redesign");

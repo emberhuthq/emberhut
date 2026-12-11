@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { LiveStep, TraceSummary } from "@/api/types.ts";
-import { detailText, maskSecrets, shortText } from "@emberhut/tool-lines";
+import { detailText, maskSecrets, shortText } from "@opensecond/tool-lines";
 import { Badge, Button, Icon } from "@/design-system/index.ts";
 
 /** Format trace counts into a compact summary string. */

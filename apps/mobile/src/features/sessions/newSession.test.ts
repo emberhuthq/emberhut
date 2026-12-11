@@ -8,19 +8,19 @@ describe("new session", () => {
       machine: "machine-a",
       home: "/home/ada",
       documents: "/home/ada/Documents",
-      projects: [{ name: "emberhut", path: "/home/ada/emberhut" }],
+      projects: [{ name: "opensecond", path: "/home/ada/opensecond" }],
       recent: [
-        { name: "emberhut", path: "/home/ada/emberhut", git: true, used: "" },
+        { name: "opensecond", path: "/home/ada/opensecond", git: true, used: "" },
         { name: "", path: "/home/ada/Documents/notes", git: true, used: "" },
       ],
     } as FolderRoots;
     expect(quickFolders(roots)).toEqual([
-      { path: "/home/ada/emberhut", name: "emberhut" },
+      { path: "/home/ada/opensecond", name: "opensecond" },
       { path: "/home/ada/Documents/notes", name: "notes" },
     ]);
     expect(quickFolders(undefined)).toEqual([]);
     // The branches asked for are the folder's that is shown and sent, picked or not.
-    expect(sessionFolder("", roots)).toBe("/home/ada/emberhut");
+    expect(sessionFolder("", roots)).toBe("/home/ada/opensecond");
     expect(sessionFolder("/home/ada/Documents/notes", roots)).toBe("/home/ada/Documents/notes");
     expect(sessionFolder("", undefined)).toBe("");
     expect(wantsBranches(true, true, sessionFolder("", roots))).toBe(true);

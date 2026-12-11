@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { ChatMsg, TaskProposal } from "@/api/types.ts";
 import { ToastProvider, ThemeProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
@@ -27,7 +27,7 @@ function setup() {
   store.setState({
     connectionMode: "live",
     roomMessages: { 3: [answer] },
-    getClient: () => ({ settleProposal }) as unknown as EmberhutApiClient,
+    getClient: () => ({ settleProposal }) as unknown as OpenSecondApiClient,
   });
   const onNavigate = vi.fn();
   const view = () => (

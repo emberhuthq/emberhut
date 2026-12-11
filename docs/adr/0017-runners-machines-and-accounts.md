@@ -46,7 +46,7 @@ made every coding thread, the runners' sessions included, a row of `threads`.
   direct routes only. When runners pin the machine's key (and the relay carries only sealed
   traffic, as ADR 0007 plans), they can pick routes as ADR 0007 says, the relay included; that
   change is the runner's and needs no new route on the server.
-- **Each runner has its own token, not a shared key.** `--runner-tokens` (`EMBERHUT_RUNNER_TOKENS`)
+- **Each runner has its own token, not a shared key.** `--runner-tokens` (`OPENSECOND_RUNNER_TOKENS`)
   names a file of `NAME=TOKEN` lines, read again whenever its modification time or size
   changes (one look at its metadata per request), so a new token works without a restart.
   A presented token is compared with each runner's in constant time (`subtle`).
@@ -58,7 +58,7 @@ made every coding thread, the runners' sessions included, a row of `threads`.
   runner when it calls it; the file's permissions are the operator's to set.
 - **The server calls a runner at its configured address, or over the runner's own
   connection** (below, "The runner's own connection"). `--runner NAME=URL`
-  (`EMBERHUT_RUNNER`) for each, `--runner-name NAME=WORDS` (`EMBERHUT_RUNNER_NAMES`) for its machine in
+  (`OPENSECOND_RUNNER`) for each, `--runner-name NAME=WORDS` (`OPENSECOND_RUNNER_NAMES`) for its machine in
   words, as the Mac helper (ADR 0012) and the coding-thread app (ADR 0013) are configured, not
   discovered. A runner the server can't reach still reports; what needs the server to call it
   (a transcript, the pickers, sending a turn) answers 502 with why until it can. The runners'
@@ -69,7 +69,7 @@ made every coding thread, the runners' sessions included, a row of `threads`.
 ### Pairing a runner at run time
 
 - **A runner can be paired with a one-time code instead of configured.** A signed-in device
-  asks for a code (`POST /api/runners/codes`), or `emberhut-server pair-runner` prints one on
+  asks for a code (`POST /api/runners/codes`), or `opensecond-server pair-runner` prints one on
   the server's machine; the runner trades it, with its name, the address the server calls it
   at, its machine in words, platform and version, for a token (`POST /api/runner/pair`, no
   session). The server keeps the runner in its database (`paired_runners`) and the token as
@@ -122,7 +122,7 @@ made every coding thread, the runners' sessions included, a row of `threads`.
   side encodes it. Many requests run at once, each under its id; a caller that falls 5 s behind
   reading its answer loses that request rather than hold up the others. The runner pings every
   20 s; either side counts a connection silent for 60 s as gone. The frames are
-  `emberhut_api::runner::link`.
+  `opensecond_api::runner::link`.
 - **The server prefers the connection, then the address.** `services::runner_links` keeps the
   live connection of each runner; `LinkedRunners` (in `services::runner_api`, over the
   configured and paired runners) sends every call to a connected runner over it, with the same
@@ -176,7 +176,7 @@ made every coding thread, the runners' sessions included, a row of `threads`.
 
 - Each machine's latest sample (`machine_latest`) and a day of 5-minute points, each the worst
   of its samples (`machine_points`), are kept. The states, warnings, words and limits are in
-  `emberhut-core::machine`. The state's `machines` is each machine's error
+  `opensecond-core::machine`. The state's `machines` is each machine's error
   at the last look: the coding-thread app's machines, then the runners'.
 - Every runner keeps its own list of providers and accounts and looks at their use itself. The
   server reads each runner's usage every minute into `usage` and surfaces live quotas and cooldowns
@@ -190,7 +190,7 @@ made every coding thread, the runners' sessions included, a row of `threads`.
 - Files go into a session's inbox with a reply or `session_send_file` (only from the uploads,
   home and `/tmp` folders, 200 MB at most). Never sent, whatever is asked: the secrets folder,
   the database and its `-wal`, `-shm` and `-journal` files, the machine's key (`machine.key`
-  beside the database, or `EMBERHUT_MACHINE_KEY`), the configured token and key files (the
+  beside the database, or `OPENSECOND_MACHINE_KEY`), the configured token and key files (the
   runners', the coding-thread app's, the Mac helper's and the runners' MCP servers file), the
   agent accounts' configuration directories (`ID=DIR`, where the CLI keeps its login), and
   the home's `.ssh`, `.gnupg`, `.aws` and `.config`. Each is resolved to its real path when the

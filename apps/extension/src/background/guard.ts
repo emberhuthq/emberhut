@@ -1,4 +1,4 @@
-// Passwords: Emberhut never types into or fills in a password or a one-time-code field. What the guard covers is the input
+// Passwords: OpenSecond never types into or fills in a password or a one-time-code field. What the guard covers is the input
 // and fill commands: before a command that types (inserted text, a key that carries text), the focused element is
 // checked; before a function run on an element (how the server fills a field, reads it or acts on it), that element is
 // checked. Both checks run in the pill's isolated world, which the page's scripts can't reach, and count a field that

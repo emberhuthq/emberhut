@@ -1,7 +1,7 @@
 import {
   AuthSession,
   createApi,
-  EmberhutHttp,
+  OpenSecondHttp,
   type Dialect,
   type Fetch,
   type SecureStorage,
@@ -77,7 +77,7 @@ export function flakyStorage(initial: Record<string, string> = {}) {
   return { storage, state };
 }
 
-const baseUrl = "http://emberhut.test:18990";
+const baseUrl = "http://opensecond.test:18990";
 
 /** The server address a paired test phone holds. */
 export function fixedAddress(): ServerAddress {
@@ -110,7 +110,7 @@ export function fakeApi(options: { storage?: ReturnType<typeof memoryStorage>; d
     onProgress?.(1);
     return server.fetch(url, { method: "POST", headers, body: fileUri, signal });
   };
-  const http = new EmberhutHttp({ baseUrl: () => baseUrl, fetch: server.fetch, auth, uploadFile, dialect: options.dialect });
+  const http = new OpenSecondHttp({ baseUrl: () => baseUrl, fetch: server.fetch, auth, uploadFile, dialect: options.dialect });
   return { server, storage, clock, auth, http, api: createApi(http) };
 }
 

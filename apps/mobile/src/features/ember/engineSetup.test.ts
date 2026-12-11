@@ -103,7 +103,7 @@ describe("following a setup", () => {
   it("reports a request that fails, and stops", async () => {
     const errors: unknown[] = [];
     await followSetup({
-      start: () => Promise.reject(new Error("Can't reach Emberhut")),
+      start: () => Promise.reject(new Error("Can't reach OpenSecond")),
       poll: async () => job({}),
       onJob: () => undefined,
       onError: (error) => errors.push(error),

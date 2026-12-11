@@ -3,8 +3,8 @@
 - Status: Proposed
 - Date: 2026-11-26
 - Amends: [ADR 0021](0021-browser-chrome-and-mac-tools.md), where the extension was not vendored.
-- Specified in: `apps/extension`, `emberhut_api::chrome::extension` (the protocol's names and the
-  extension's id), `emberhut_api::mac::{helper, ExtensionFolder}` and
+- Specified in: `apps/extension`, `opensecond_api::chrome::extension` (the protocol's names and the
+  extension's id), `opensecond_api::mac::{helper, ExtensionFolder}` and
   [docs/mac-helper.md](../mac-helper.md) (the Mac helper's extension folder).
 
 ## Context
@@ -22,16 +22,16 @@ drive the owner's logged-in sites, and must keep working while the server change
 
 ### TypeScript, in `apps/extension`
 
-- The extension is a Manifest V3 extension named "Emberhut", in TypeScript because the browser
+- The extension is a Manifest V3 extension named "OpenSecond", in TypeScript because the browser
   forces JavaScript; strict `tsconfig`, eslint as `apps/mobile` has it, vitest for the logic that
   needs no browser. esbuild bundles the service worker and the popup into `dist/`, and
-  `scripts/zip.ts` writes `emberhut-extension-<version>.zip` (the version from the manifest; the same
+  `scripts/zip.ts` writes `opensecond-extension-<version>.zip` (the version from the manifest; the same
   files always give the same bytes). It is a pnpm workspace package, so CI's js job runs its check
   (types, lint, format, tests, build, zip).
 - The extension is small modules, each hiding one decision: the
   scope and blocked sites, the refused DevTools commands, the pause, the socket and its back-off,
   the page's pill and cursor, pairing, the recovery when Chrome cuts a link, the popup.
-- Its behaviour: its own "Emberhut" tab group (blue, the apps' accent;
+- Its behaviour: its own "OpenSecond" tab group (blue, the apps' accent;
   the design tokens package is still a placeholder), only its own tabs and any popup or tab they
   open, never a blocked site, never a DevTools command that reaches past the page, Pause for 10 minutes
   and back by itself, hand-off and hand-back with notifications, the pill in an isolated world
@@ -57,10 +57,10 @@ drive the owner's logged-in sites, and must keep working while the server change
     same-document one) may commit first. Until the debugger is detached, scripts the server
     added to new documents (`Page.addScriptToEvaluateOnNewDocument`) may run in the blocked
     page, though no command reaches it: every command checks the tab's address first.
-  - Any page Emberhut drives can make Emberhut let go of its tab by framing (or linking to) a blocked
-    site. That is a denial of service only: the tab stays open and Emberhut can be handed it again.
+  - Any page OpenSecond drives can make OpenSecond let go of its tab by framing (or linking to) a blocked
+    site. That is a denial of service only: the tab stays open and OpenSecond can be handed it again.
 - DevTools commands are an allow-list: those the server's engine sends a page through the
-  extension (`crates/emberhut-server/src/services/browser/cdp.rs`), on the tab's own session only.
+  extension (`crates/opensecond-server/src/services/browser/cdp.rs`), on the tab's own session only.
   Everything else is refused: the browser, storage of any kind, cookies, service workers,
   passkeys (`WebAuthn`), other targets and their sessions, network fetches outside the page,
   direct DOM edits, drag and drop, IME input. So is a command that names a context or a world
@@ -73,31 +73,31 @@ drive the owner's logged-in sites, and must keep working while the server change
 
 - The manifest's `key` (an RSA-2048 public key) fixes the id, `omnhmmnnbibfdohdhcbcomdhbgpehfnj`,
   in every profile and from every copy of the folder (Chrome's rule: the first 128 bits of the
-  key's SHA-256, in hex written `a` to `p`). It is `emberhut_api::chrome::extension::ID`. The server
+  key's SHA-256, in hex written `a` to `p`). It is `opensecond_api::chrome::extension::ID`. The server
   installs through the Mac helper only a zip whose key gives it, and the helper checks the same.
   The private key is kept outside the repository; an unpacked extension doesn't need it.
 
 ### The protocol
 
-- The extension's message names are its own (`emberhut.start`, `emberhut.hello`, `emberhut.paired`,
-  `emberhut.pause`, `emberhut.resume`, `emberhut.name`, `emberhut.step`, `emberhut.handoff`, `emberhut.handback`,
-  `emberhut.stopped`, `emberhut.unpair`, `emberhut.cut`, `emberhut.blocked`, `emberhut.framed`, and the new
-  `emberhut.update`), in `emberhut_api::chrome::extension`, and the server speaks only these.
+- The extension's message names are its own (`opensecond.start`, `opensecond.hello`, `opensecond.paired`,
+  `opensecond.pause`, `opensecond.resume`, `opensecond.name`, `opensecond.step`, `opensecond.handoff`, `opensecond.handback`,
+  `opensecond.stopped`, `opensecond.unpair`, `opensecond.cut`, `opensecond.blocked`, `opensecond.framed`, and the new
+  `opensecond.update`), in `opensecond_api::chrome::extension`, and the server speaks only these.
 - The first message (`pair` or `hello`) carries `"protocol": 1`. The extension's pings are
   answered (`pong`), so a socket that died with the computer's sleep is told from a quiet one.
-- The zip is served at `/chrome/emberhut-extension.zip`. The pairing page says Emberhut.
+- The zip is served at `/chrome/opensecond-extension.zip`. The pairing page says OpenSecond.
 
 ### Updated from the owner's server, through a folder the Mac helper keeps
 
 - The extension is loaded unpacked, from one folder per computer
-  (`~/Library/Application Support/Emberhut/Extension` on a Mac), shared by every profile there. The
+  (`~/Library/Application Support/OpenSecond/Extension` on a Mac), shared by every profile there. The
   Mac helper keeps that folder in step with the zip the server serves: `GET /extension` says
   which version it holds, `POST /extension/install` takes the zip, checks its key and its paths,
   unpacks it beside the folder and renames it into place ([docs/mac-helper.md](../mac-helper.md)).
 - The server brings the folder up to the zip (installing only when the folder is empty or
   behind) on its own, at start-up and every 5 minutes, so a fresh setup needs no manual unzip and
   no profile running the extension first; and when a profile on the Mac runs an older version than the zip. Either way it tells such
-  profiles `emberhut.update`, once. The extension reloads itself from the folder
+  profiles `opensecond.update`, once. The extension reloads itself from the folder
   (`chrome.runtime.reload()`), never while it holds a tab, and never twice for one version, so a
   profile that loads the extension from another folder doesn't loop. The server installs one
   version at most 3 times, 10 minutes apart, whichever path asks, tries one profile and version
@@ -126,7 +126,7 @@ drive the owner's logged-in sites, and must keep working while the server change
   on an element (how the server fills, reads or acts on a field), that element is checked the
   same way, and a function on no element is refused. A field that was a password field in the
   page's top document still counts after its type is changed (the isolated world remembers it).
-  The memory starts when Emberhut attaches to the tab (a field changed before that is checked as it
+  The memory starts when OpenSecond attaches to the tab (a field changed before that is checked as it
   is now) and follows the same element only: a page that replaces the field with a new plain
   one gets a new element, checked as it is.
   Enter and Tab aren't typing, so a form the owner filled in and handed back can be sent. Paste

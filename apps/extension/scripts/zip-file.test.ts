@@ -5,7 +5,7 @@ import { zip } from "./zip-file";
 const files = [
   { name: "manifest.json", data: Buffer.from('{"version":"0.1.0"}') },
   { name: "background.js", data: Buffer.from("x".repeat(2_000)) },
-  { name: "icons/emberhut-16.png", data: Buffer.from([1, 2, 3]) },
+  { name: "icons/opensecond-16.png", data: Buffer.from([1, 2, 3]) },
 ];
 
 /** The entries of a zip, read from its central directory: name, method and contents. */
@@ -35,7 +35,7 @@ describe("the zip writer", () => {
 
   it("holds every file, sorted, deflated when that's smaller", () => {
     const entries = read(zip(files));
-    expect(entries.map((e) => e.name)).toEqual(["background.js", "icons/emberhut-16.png", "manifest.json"]);
+    expect(entries.map((e) => e.name)).toEqual(["background.js", "icons/opensecond-16.png", "manifest.json"]);
     expect(entries[0]?.method).toBe(8);
     expect(entries[1]?.method).toBe(0);
     expect(entries[2]?.data.toString()).toBe('{"version":"0.1.0"}');

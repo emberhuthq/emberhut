@@ -23,45 +23,45 @@ import { isSafeExternalUrl, PickedFileRegistry } from "./ipc.ts";
 describe("HutSidecar paths, discovery, and lifecycle", () => {
   it("resolves ADR 0030 paths across macOS, Windows, and Linux", () => {
     const mac = resolveHutPaths("darwin", "/home/example", {});
-    expect(mac.dataDir).toBe("/home/example/Library/Application Support/Emberhut/Hut");
-    expect(mac.logPath).toBe("/home/example/Library/Logs/Emberhut/hut.log");
+    expect(mac.dataDir).toBe("/home/example/Library/Application Support/OpenSecond/Hut");
+    expect(mac.logPath).toBe("/home/example/Library/Logs/OpenSecond/hut.log");
 
     const win = resolveHutPaths("win32", "C:\\Users\\example", { LOCALAPPDATA: "C:\\Users\\example\\AppData\\Local" });
-    expect(win.dataDir).toContain("Emberhut");
+    expect(win.dataDir).toContain("OpenSecond");
     expect(win.dataDir).toContain("Hut");
 
     const linux = resolveHutPaths("linux", "/home/example", {
       XDG_DATA_HOME: "/home/example/custom-data",
       XDG_STATE_HOME: "/home/example/custom-state",
     });
-    expect(linux.dataDir).toBe("/home/example/custom-data/emberhut/hut");
-    expect(linux.logPath).toBe("/home/example/custom-state/emberhut/hut.log");
+    expect(linux.dataDir).toBe("/home/example/custom-data/opensecond/hut");
+    expect(linux.logPath).toBe("/home/example/custom-state/opensecond/hut.log");
   });
 
   it("percent-encodes spaces and special characters in sqlite URLs", () => {
-    expect(databaseUrlFromPath("/home/example/Application Support/Emberhut/emberhut.db")).toBe(
-      "sqlite:///home/example/Application%20Support/Emberhut/emberhut.db",
+    expect(databaseUrlFromPath("/home/example/Application Support/OpenSecond/opensecond.db")).toBe(
+      "sqlite:///home/example/Application%20Support/OpenSecond/opensecond.db",
     );
-    expect(databaseUrlFromPath("/home/example/a?b#c/emberhut.db")).toBe("sqlite:///home/example/a%3Fb%23c/emberhut.db");
+    expect(databaseUrlFromPath("/home/example/a?b#c/opensecond.db")).toBe("sqlite:///home/example/a%3Fb%23c/opensecond.db");
   });
 
-  it("searches macOS bundle, beside exe, then EMBERHUT_SERVER_BIN", () => {
-    const execs = new Set(["/opt/bin/emberhut-server"]);
+  it("searches macOS bundle, beside exe, then OPENSECOND_SERVER_BIN", () => {
+    const execs = new Set(["/opt/bin/opensecond-server"]);
     const found = findServerBinary({
       platform: "linux",
-      exePath: "/app/emberhut-desktop",
-      env: { EMBERHUT_SERVER_BIN: "/opt/bin/emberhut-server" },
+      exePath: "/app/opensecond-desktop",
+      env: { OPENSECOND_SERVER_BIN: "/opt/bin/opensecond-server" },
       isExecutableFile: (p) => execs.has(p),
     });
-    expect(found).toBe("/opt/bin/emberhut-server");
+    expect(found).toBe("/opt/bin/opensecond-server");
 
     const macFound = findServerBinary({
       platform: "darwin",
-      exePath: "/Applications/Emberhut.app/Contents/MacOS/Emberhut",
+      exePath: "/Applications/OpenSecond.app/Contents/MacOS/OpenSecond",
       env: {},
-      isExecutableFile: (p) => p === "/Applications/Emberhut.app/Contents/MacOS/emberhut-server",
+      isExecutableFile: (p) => p === "/Applications/OpenSecond.app/Contents/MacOS/opensecond-server",
     });
-    expect(macFound).toBe("/Applications/Emberhut.app/Contents/MacOS/emberhut-server");
+    expect(macFound).toBe("/Applications/OpenSecond.app/Contents/MacOS/opensecond-server");
   });
 
   it("parses pair --json output and legacy text pairing codes", () => {
@@ -77,7 +77,7 @@ describe("HutSidecar paths, discovery, and lifecycle", () => {
     const files = new Map<string, string>();
     const fakeFs: SidecarFs = {
       exists: (target) => files.has(target),
-      isExecutableFile: (target) => target === "/usr/local/bin/emberhut-server",
+      isExecutableFile: (target) => target === "/usr/local/bin/opensecond-server",
       ensureDirPrivate: () => undefined,
       ensureFilePrivate: (target) => {
         if (!files.has(target)) files.set(target, "");
@@ -136,7 +136,7 @@ describe("HutSidecar paths, discovery, and lifecycle", () => {
     const sidecar = new HutSidecar({
       platform: "linux",
       paths,
-      binaryPath: "/usr/local/bin/emberhut-server",
+      binaryPath: "/usr/local/bin/opensecond-server",
       runner,
       prober,
       fs: fakeFs,
@@ -187,7 +187,7 @@ describe("HutSidecar paths, discovery, and lifecycle", () => {
     const linuxSidecar = new HutSidecar({
       platform: "linux",
       paths: linuxPaths,
-      binaryPath: "/usr/local/bin/emberhut-server",
+      binaryPath: "/usr/local/bin/opensecond-server",
       runner: {
         spawnDetachedLog: () => ({ pid: 99, hasExited: () => false, kill: () => undefined }),
         runSync: (prog, args) => {
@@ -218,19 +218,19 @@ describe("HutSidecar paths, discovery, and lifecycle", () => {
     expect(syncCommands.some((c) => c.prog === "systemctl" && c.args.includes("disable"))).toBe(true);
 
     const plist = buildLaunchAgentPlist({
-      binary: "/Applications/Emberhut.app/Contents/MacOS/emberhut-server",
+      binary: "/Applications/OpenSecond.app/Contents/MacOS/opensecond-server",
       args: ["serve", "--listen", "127.0.0.1:18990"],
-      dataDir: "/Users/example/Library/Application Support/Emberhut/Hut",
-      logPath: "/Users/example/Library/Logs/Emberhut/hut.log",
+      dataDir: "/Users/example/Library/Application Support/OpenSecond/Hut",
+      logPath: "/Users/example/Library/Logs/OpenSecond/hut.log",
       pathEnv: buildSidecarPathEnv("darwin", "/Users/example", "/usr/bin"),
       atLogin: true,
     });
-    expect(plist).toContain("com.emberhut.hut");
+    expect(plist).toContain("ai.opensecond.hut");
     expect(plist).toContain("<key>RunAtLoad</key><true/>");
     const unit = buildSystemdUnit({
-      binary: "/usr/bin/emberhut-server",
+      binary: "/usr/bin/opensecond-server",
       args: ["serve"],
-      dataDir: "/var/lib/emberhut",
+      dataDir: "/var/lib/opensecond",
       logPath: "/var/log/hut.log",
       pathEnv: "/usr/bin:/bin",
     });
@@ -248,7 +248,7 @@ describe("HutSidecar paths, discovery, and lifecycle", () => {
     const sidecar = new HutSidecar({
       platform: "linux",
       paths,
-      binaryPath: "/usr/local/bin/emberhut-server",
+      binaryPath: "/usr/local/bin/opensecond-server",
       runner: {
         spawnDetachedLog: () => ({ pid: 9001, hasExited: () => false, kill: () => undefined }),
         runSync: () => ({ ok: true, stdout: "", stderr: "" }),
@@ -314,7 +314,7 @@ describe("CredentialStore and external URL security", () => {
   });
 
   it("allows only https, http, and mailto URLs for shell.openExternal", () => {
-    expect(isSafeExternalUrl("https://emberhut.com/docs")).toBe(true);
+    expect(isSafeExternalUrl("https://opensecond.ai/docs")).toBe(true);
     expect(isSafeExternalUrl("http://127.0.0.1:18990")).toBe(true);
     expect(isSafeExternalUrl("mailto:support@example.com")).toBe(true);
     expect(isSafeExternalUrl("javascript:alert(1)")).toBe(false);
@@ -351,7 +351,7 @@ describe("CredentialStore and external URL security", () => {
       shouldAutoStartLocalServer({
         hasBinary: true,
         savedServerUrls: [],
-        env: { EMBERHUT_DISABLE_AUTO_START: "1" },
+        env: { OPENSECOND_DISABLE_AUTO_START: "1" },
       }),
     ).toBe(false);
     expect(shouldAutoStartLocalServer({ hasBinary: false, savedServerUrls: [], env: {} })).toBe(false);

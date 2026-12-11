@@ -22,8 +22,8 @@ contract:
 - **Health and screen time.** The phone sends daily Health summaries, the Mac helper screen-time
   totals; the state shows today's steps, and a real walk closes a walk task.
 
-ADR 0002 sets the server's shape (services with constructor injection, stores in `emberhut-db`,
-rules in `emberhut-core`), ADR 0009 the registries, ADR 0012 the Mac helper.
+ADR 0002 sets the server's shape (services with constructor injection, stores in `opensecond-db`,
+rules in `opensecond-core`), ADR 0009 the registries, ADR 0012 the Mac helper.
 
 ## Decision
 
@@ -31,7 +31,7 @@ rules in `emberhut-core`), ADR 0009 the registries, ADR 0012 the Mac helper.
 
 | Seam | Real implementation | Default | Configured by |
 | --- | --- | --- | --- |
-| `CallTranscriber` | `CommandTranscriber`: a program on the server, `<program> <out.md> <title> <file>[=<who>]...` | `NoTranscriber` (the call fails, its audio kept) | `--call-transcriber` / `EMBERHUT_CALL_TRANSCRIBER` |
+| `CallTranscriber` | `CommandTranscriber`: a program on the server, `<program> <out.md> <title> <file>[=<who>]...` | `NoTranscriber` (the call fails, its audio kept) | `--call-transcriber` / `OPENSECOND_CALL_TRANSCRIBER` |
 | `LiveTranscriber` | `ResidentTranscriber`: the same program kept running as `--live`, one JSON line per chunk each way | `NoLiveTranscriber` | the same |
 | `Copilot` | none yet: the agent runtime keeps one CLI session per room, and a call's copilot is a conversation of its own (no room, its own instructions, closed with the call); that needs a session kind the runtime doesn't have yet | `NoCopilot` (lines, no hints) | wired when the runtime runs sessions outside rooms |
 | `SpeechToText`, `RealtimeVoice` | `OpenAiVoice` | `NoVoice` | `--openai-url`, `--voice-model`, `--transcribe-model`, `--voice`; key file `openai-api-key` in the secrets directory |
@@ -54,7 +54,7 @@ scripts standing in for the program (on Unix only).
   the data directory; a leading `-` in the title is written as `‐` (U+2010), so no argument
   reads as an option. A data directory whose path contains `=` makes the `<file>=<who>` form
   ambiguous (a track without a speaker reads as one with it), so it should not have one.
-- A run has a time limit (`--call-transcribe-minutes` / `EMBERHUT_CALL_TRANSCRIBE_MINUTES`, two
+- A run has a time limit (`--call-transcribe-minutes` / `OPENSECOND_CALL_TRANSCRIBE_MINUTES`, two
   hours by default): one past it is killed and its call fails, saying so, so a hung model can't
   stall the queue. `call_transcribe` can take it again.
 - The live transcriber answers a chunk in 60 s or the chunk fails. A process that let a chunk
@@ -111,9 +111,9 @@ scripts standing in for the program (on Unix only).
   end. Ids are only compared within one server.
 - A track's speakers are `Me` and `Others`. The label a client gives the person's lines in a voice
   call's transcript (`Owner:`) and the name of the voice session's tool (`ask_assistant`) are wire
-  words in `emberhut_api::wire` (`VOICE_PERSON_LABEL`, `VOICE_ASK_TOOL`); `emberhut_api::voice`
+  words in `opensecond_api::wire` (`VOICE_PERSON_LABEL`, `VOICE_ASK_TOOL`); `opensecond_api::voice`
   names them `PERSON_LABEL` and `ASK_TOOL`. The labels a transcript's person lines may start with
-  are configurable (`--voice-person-label` / `EMBERHUT_VOICE_PERSON_LABELS`, comma-separated); by
+  are configurable (`--voice-person-label` / `OPENSECOND_VOICE_PERSON_LABELS`, comma-separated); by
   default `Owner:` and `Me:`, so a client needs no owner's name.
 - A route that waits on something slow by design (a track arriving, a transcription, a voice
   call's request waiting for its answer, the recorder stopping) is let run past the request
@@ -142,9 +142,9 @@ In detail:
 - A server without a transcriber, a speech key or a Mac helper still takes everything the
   devices send: calls are kept (and say why they weren't transcribed), health and screen time are
   stored, the calendar shows what was last seen.
-- New configuration: `EMBERHUT_CALL_TRANSCRIBER`, `EMBERHUT_CALL_AUDIO_DAYS`,
-  `EMBERHUT_CALL_TRANSCRIBE_MINUTES`, `EMBERHUT_OPENAI_URL`,
-  `EMBERHUT_VOICE_MODEL`, `EMBERHUT_TRANSCRIBE_MODEL`, `EMBERHUT_VOICE`, `EMBERHUT_VOICE_PERSON_LABELS`, and the secrets file
+- New configuration: `OPENSECOND_CALL_TRANSCRIBER`, `OPENSECOND_CALL_AUDIO_DAYS`,
+  `OPENSECOND_CALL_TRANSCRIBE_MINUTES`, `OPENSECOND_OPENAI_URL`,
+  `OPENSECOND_VOICE_MODEL`, `OPENSECOND_TRANSCRIBE_MODEL`, `OPENSECOND_VOICE`, `OPENSECOND_VOICE_PERSON_LABELS`, and the secrets file
   `openai-api-key`. The server's image needs the system's time-zone data for a phone's named
   zone.
 - The live transcriber and the call transcriber share one program; an operator who has neither

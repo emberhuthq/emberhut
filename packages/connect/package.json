@@ -1,8 +1,8 @@
 {
-  "name": "@emberhut/connect",
+  "name": "@opensecond/connect",
   "version": "0.1.0",
   "private": true,
-  "description": "Emberhut connectivity in TypeScript: sealed Noise XX sessions, CPace pairing, yamux, HTTP/1.1, relay WebSocket, and route racing",
+  "description": "OpenSecond connectivity in TypeScript: sealed Noise XX sessions, CPace pairing, yamux, HTTP/1.1, relay WebSocket, and route racing",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "main": "./src/index.ts",

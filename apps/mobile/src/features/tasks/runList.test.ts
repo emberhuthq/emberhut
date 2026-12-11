@@ -96,8 +96,8 @@ describe("a task's runs under Sessions", () => {
   it("lists every past run with its state, account and times, and what opening it shows", () => {
     const rows = runRows(stalled, runs, [], now);
     expect(rows.map((r) => [r.phase, r.who, r.opens.kind, r.movable])).toEqual([
-      ["finished", "Emberhut's worker", "session", false],
-      ["lost", "Emberhut's worker", "sheet", false],
+      ["finished", "OpenSecond's worker", "session", false],
+      ["lost", "OpenSecond's worker", "sheet", false],
     ]);
     expect(rows[0]!.line).toMatch(/^Finished · Example account · .+ → .+ · 20 min$/);
     expect(rows[1]!.line).toMatch(/· imported$/);
@@ -139,7 +139,7 @@ describe("a task's runs under Sessions", () => {
 
   it("shows a run with no transcript as its sheet", () => {
     const sheet = runSheet(runs[1]!, stalled, [], now);
-    expect(sheet.title).toBe("Emberhut's worker · Lost");
+    expect(sheet.title).toBe("OpenSecond's worker · Lost");
     expect(sheet.facts).toMatch(/^Lost · .+ → .+ · 2 h$/);
     expect([sheet.outcome, sheet.asked, sheet.answer]).toEqual(["lost", "Make episode 1", "My advice: post it."]);
     expect(sheet.why).toMatch(/from an import/);
@@ -155,7 +155,7 @@ describe("the head", () => {
         run: { machine: "worker", thread: "worker-1-2", worker: true, started: "2026-11-28T11:55:00Z", session: "w-1" },
       },
     });
-    expect(workerAtWork(task, [], now)).toEqual({ session: "w-1", line: "Emberhut's worker · started 5 min ago" });
+    expect(workerAtWork(task, [], now)).toEqual({ session: "w-1", line: "OpenSecond's worker · started 5 min ago" });
     expect(workerAtWork(stalled, runs, now)).toBeNull();
   });
 

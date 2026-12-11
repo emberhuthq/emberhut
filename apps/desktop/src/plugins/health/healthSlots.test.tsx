@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { HealthConfigView, HealthPluginSummaryResponse, PluginDescriptor, PluginLiveEvent } from "@/api/types.ts";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { clearPluginSlotRegistry, registerBuiltInPluginSlots } from "@/plugins/registry.ts";
@@ -79,13 +79,13 @@ function makeSummary(overrides?: Partial<HealthPluginSummaryResponse>): HealthPl
   };
 }
 
-function createConnectedStore(mockClient: Partial<EmberhutApiClient>, enabled = true) {
+function createConnectedStore(mockClient: Partial<OpenSecondApiClient>, enabled = true) {
   const store = createWorkspaceStore({ demoMode: null });
   store.setState({
     connectionMode: "live",
     plugins: [makeHealthDescriptor(enabled)],
     pluginsLoaded: true,
-    getClient: () => mockClient as unknown as EmberhutApiClient,
+    getClient: () => mockClient as unknown as OpenSecondApiClient,
   });
   return store;
 }

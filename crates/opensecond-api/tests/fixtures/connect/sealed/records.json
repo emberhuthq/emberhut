@@ -1,0 +1,109 @@
+{
+  "close": {
+    "plaintext": "0600060000646f6e65",
+    "stream": "0019a5c61ffb4ddf70d2ae98794f8206f51786800955d4cb41f9b7"
+  },
+  "config": {
+    "keys": "keys.json",
+    "now": 1795561073000,
+    "relayDomain": "relay.example",
+    "staticExpires": 1795733873000
+  },
+  "description": "Records after handshake.json's handshake (each sequence starts from it, with accept as handshake.json's first machine record). `stream` is the bytes the receiver reads; `plaintext` the record before sealing. `refused` records, each sent right after accept, make the machine close with protocol. `close` is the machine's close (normal, \"done\") right after accept.",
+  "refused": [
+    {
+      "name": "non-zero padding",
+      "plaintext": "020001780001",
+      "result": "the machine sends close with protocol and ends the stream",
+      "stream": "00169bd390012b8f904d1f7e09c7283ae3f3f55e5da13670"
+    },
+    {
+      "name": "an unknown type that must be understood",
+      "plaintext": "070000",
+      "result": "the machine sends close with protocol and ends the stream",
+      "stream": "00139ed3917484490bde09ad449c60c510a538705b"
+    },
+    {
+      "name": "accept from the device",
+      "plaintext": "010003010000",
+      "result": "the machine sends close with protocol and ends the stream",
+      "stream": "001698d392782b8ea7c7823f2ea530371384769791d038cd"
+    },
+    {
+      "name": "an empty data record",
+      "plaintext": "020000",
+      "result": "the machine sends close with protocol and ends the stream",
+      "stream": "00139bd3912be866914c93fa087452bd940be3d8b9"
+    }
+  ],
+  "sequences": [
+    {
+      "name": "each record type, in one session",
+      "steps": [
+        {
+          "from": "machine",
+          "plaintext": "01005f01005c00010058c4fd80bb13420f452c0682abc5e45047000001a214ee0568e2456349a5f57756edec6be67d2b67f97e6f29d7f34dae918bab71ae22cfb0a17c182bdf52b59e5916cfd9fc805bfeb7e77e66010304cc5598cf9f8be5b37500",
+          "read": "accept, kind device, with a ticket",
+          "stream": "007274e24dfc912fd094534e5e02e4ed11ad1ae077664e0e7e79aba3ff214a8b3ff729914610754b760f6ead03c3c1a31c7bf7908a16978b12cd2ec12fb95c057c796629a1c453d2bd1eb76184457c0d32bb7e98dc33cf727c78d7e259c2860b38ba4121a6109bdfb200083a88c3ce612a4fb74a"
+        },
+        {
+          "from": "device",
+          "plaintext": "0200036f6e65",
+          "read": "data \"one\"",
+          "stream": "00169bd3921645eba63066d15863991e74189c3d49cea305"
+        },
+        {
+          "from": "device",
+          "plaintext": "0300080707070707070707",
+          "read": "ping; answered with pong",
+          "stream": "001b73b40f962d95771a660d2078f0d41989a182ed7935d894e18b4bcb"
+        },
+        {
+          "from": "machine",
+          "plaintext": "0400080707070707070707",
+          "read": "pong",
+          "stream": "001ba7c611fc4abc18bbcc901d28e3c13cd77d7959dd8e58933e6eef84"
+        },
+        {
+          "from": "device",
+          "plaintext": "8000000000000000000000000000000000000000000000",
+          "read": "padding, ignored",
+          "stream": "00278ebe6824140f4dfa6d7eba33a97355b8b1f529ad2f512d9fc6673822c66d58559ad38a5bace8f9"
+        },
+        {
+          "from": "device",
+          "plaintext": "02000374776f0000000000",
+          "read": "data \"two\" with zero padding",
+          "stream": "001b91e98c3a727e95ef4aaeacad506551ca309f50011d3aa32c18f8bc"
+        },
+        {
+          "from": "device",
+          "plaintext": "9000020102",
+          "read": "an unknown type that may be ignored",
+          "stream": "0015fdaef465f085738469aee46246051509295add92cf"
+        },
+        {
+          "from": "device",
+          "plaintext": "050000",
+          "read": "rekey: both rekey the device's direction",
+          "stream": "00131ad0b44a561a2d43585c03daad5d31aea639b4"
+        }
+      ]
+    },
+    {
+      "name": "an hourly rekey, and the records after it",
+      "steps": [
+        {
+          "from": "device",
+          "read": "data \"before\", then ping",
+          "stream": "00199bd3971b4ee8f7c82429812f04d75fcf741d17d52d5f84a757001b73b40f902b93711c600b26d34d2d2e08db6b5ff9a8ebceed14e395"
+        },
+        {
+          "from": "device",
+          "read": "rekey, then data \"after\" under the new key",
+          "stream": "00130bbe688552b87cb6040c431d1989d6e8693e9d0018fb33ead6166ba648badf32fdbe2ffcee6295be724b2665eb"
+        }
+      ]
+    }
+  ]
+}

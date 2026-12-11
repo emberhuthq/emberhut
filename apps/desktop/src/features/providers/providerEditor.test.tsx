@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { ProviderCreate, ProviderInstance, ProviderWrite } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
@@ -35,7 +35,7 @@ function providersClient() {
 
 function renderPane(client = providersClient()) {
   const store = createWorkspaceStore({ demoMode: null });
-  store.setState({ connectionMode: "live", getClient: () => client as unknown as EmberhutApiClient });
+  store.setState({ connectionMode: "live", getClient: () => client as unknown as OpenSecondApiClient });
   render(
     <ThemeProvider>
       <ToastProvider>
@@ -249,7 +249,7 @@ describe("wizard rules", () => {
     expect(envProblem("GEMINI_API_KEY")).toBe("");
     expect(envProblem("path")).toBe("path can't be set here.");
     expect(envProblem("DYLD_INSERT_LIBRARIES")).not.toBe("");
-    expect(envProblem("EMBERHUT_TOKEN")).not.toBe("");
+    expect(envProblem("OPENSECOND_TOKEN")).not.toBe("");
     expect(envProblem("1ABC")).not.toBe("");
   });
 });

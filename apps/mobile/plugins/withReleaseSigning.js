@@ -1,11 +1,11 @@
 // @ts-check
 // Release signing for the generated android/ project. Gradle reads the keystore's properties file (storeFile, storePassword,
-// keyAlias, keyPassword) from the path in EMBERHUT_ANDROID_KEYSTORE_PROPERTIES (the environment, else apps/mobile/.env) when it
+// keyAlias, keyPassword) from the path in OPENSECOND_ANDROID_KEYSTORE_PROPERTIES (the environment, else apps/mobile/.env) when it
 // builds, so no secret ever passes through the Expo config. Without it, release builds keep the template's debug signing,
 // and bundleRelease (what goes to Google Play) refuses to run.
 const { withAppBuildGradle } = require("expo/config-plugins");
 
-const marker = "// Emberhut release signing";
+const marker = "// OpenSecond release signing";
 
 /** The four properties the keystore's file must have. */
 const signingProperties = ["storeFile", "storePassword", "keyAlias", "keyPassword"];
@@ -14,44 +14,44 @@ const signingProperties = ["storeFile", "storePassword", "keyAlias", "keyPasswor
  * The .env line naming the properties file: the path is all after `=`, spaces included, without the quotes around it.
  * A Groovy slashy string takes it as it is (no `/` in it); Java's and JavaScript's regex read it alike.
  */
-const envLine = String.raw`^\s*EMBERHUT_ANDROID_KEYSTORE_PROPERTIES\s*=\s*(["']?)(.+?)\1\s*$`;
+const envLine = String.raw`^\s*OPENSECOND_ANDROID_KEYSTORE_PROPERTIES\s*=\s*(["']?)(.+?)\1\s*$`;
 
 const loader = `${marker} (plugins/withReleaseSigning.js)
-def emberhutSigningPath = System.getenv("EMBERHUT_ANDROID_KEYSTORE_PROPERTIES")
-def emberhutEnvFile = file("../../.env")
-if (!emberhutSigningPath && emberhutEnvFile.exists()) {
-    emberhutEnvFile.eachLine { line ->
+def opensecondSigningPath = System.getenv("OPENSECOND_ANDROID_KEYSTORE_PROPERTIES")
+def opensecondEnvFile = file("../../.env")
+if (!opensecondSigningPath && opensecondEnvFile.exists()) {
+    opensecondEnvFile.eachLine { line ->
         def found = line =~ /${envLine}/
-        if (found) emberhutSigningPath = found[0][2]
+        if (found) opensecondSigningPath = found[0][2]
     }
 }
-def emberhutSigning = null
-if (emberhutSigningPath) {
-    def propertiesFile = file(emberhutSigningPath)
-    if (!propertiesFile.exists()) throw new GradleException("EMBERHUT_ANDROID_KEYSTORE_PROPERTIES names a missing file: " + emberhutSigningPath)
-    emberhutSigning = new Properties()
-    propertiesFile.withInputStream { emberhutSigning.load(it) }
+def opensecondSigning = null
+if (opensecondSigningPath) {
+    def propertiesFile = file(opensecondSigningPath)
+    if (!propertiesFile.exists()) throw new GradleException("OPENSECOND_ANDROID_KEYSTORE_PROPERTIES names a missing file: " + opensecondSigningPath)
+    opensecondSigning = new Properties()
+    propertiesFile.withInputStream { opensecondSigning.load(it) }
     for (name in [${signingProperties.map((p) => `"${p}"`).join(", ")}]) {
-        if (!emberhutSigning.getProperty(name)?.trim()) throw new GradleException(emberhutSigningPath + " has no " + name)
+        if (!opensecondSigning.getProperty(name)?.trim()) throw new GradleException(opensecondSigningPath + " has no " + name)
     }
-    def store = new File(emberhutSigning.getProperty("storeFile").trim())
-    emberhutSigning.setProperty("storeFile", (store.absolute ? store : new File(propertiesFile.parentFile, store.path)).path)
+    def store = new File(opensecondSigning.getProperty("storeFile").trim())
+    opensecondSigning.setProperty("storeFile", (store.absolute ? store : new File(propertiesFile.parentFile, store.path)).path)
 }
 // A bundle for Google Play must carry the upload key: never let one go out with the debug key.
 gradle.taskGraph.whenReady { graph ->
-    if (emberhutSigning == null && graph.allTasks.any { it.name == "bundleRelease" }) {
-        throw new GradleException("bundleRelease needs the upload key: set EMBERHUT_ANDROID_KEYSTORE_PROPERTIES (env.example)")
+    if (opensecondSigning == null && graph.allTasks.any { it.name == "bundleRelease" }) {
+        throw new GradleException("bundleRelease needs the upload key: set OPENSECOND_ANDROID_KEYSTORE_PROPERTIES (env.example)")
     }
 }
 `;
 
 const releaseConfig = `
         release {
-            if (emberhutSigning != null) {
-                storeFile file(emberhutSigning.getProperty("storeFile"))
-                storePassword emberhutSigning.getProperty("storePassword")
-                keyAlias emberhutSigning.getProperty("keyAlias")
-                keyPassword emberhutSigning.getProperty("keyPassword")
+            if (opensecondSigning != null) {
+                storeFile file(opensecondSigning.getProperty("storeFile"))
+                storePassword opensecondSigning.getProperty("storePassword")
+                keyAlias opensecondSigning.getProperty("keyAlias")
+                keyPassword opensecondSigning.getProperty("keyPassword")
             }
         }`;
 
@@ -72,7 +72,7 @@ function apply(gradle) {
   return gradle
     .replace(android, `${loader}\nandroid {`)
     .replace(signingConfigs, (block) => block + releaseConfig)
-    .replace(releaseSigning, "$1signingConfig emberhutSigning != null ? signingConfigs.release : signingConfigs.debug");
+    .replace(releaseSigning, "$1signingConfig opensecondSigning != null ? signingConfigs.release : signingConfigs.debug");
 }
 
 /** @type {import("expo/config-plugins").ConfigPlugin} */

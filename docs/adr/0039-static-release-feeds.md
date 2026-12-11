@@ -1,4 +1,4 @@
-# 0039. Static release feeds on emberhut.com
+# 0039. Static release feeds on opensecond.ai
 
 - Status: Accepted
 - Date: 2026-12-01
@@ -8,7 +8,7 @@
 ## Context
 
 Under ADR 0032, every desktop app and every visitor to the download page listed releases directly
-against GitHub's unauthenticated REST API (`api.github.com/repos/emberhuthq/emberhut/releases`).
+against GitHub's unauthenticated REST API (`api.github.com/repos/opensecond/opensecond/releases`).
 GitHub enforces a strict 60 requests/hour IP limit on unauthenticated API calls. On shared office
 networks, carrier-grade NAT, or VPN exit nodes, unrelated traffic quickly exhausts that shared
 quota, stalling desktop update checks and breaking browser download buttons even though the
@@ -18,7 +18,7 @@ installer downloads themselves come from GitHub's release CDN without API calls.
 
 1. **Static feeds generated at build time.** During `.github/workflows/website.yml`, `website/src/lib/releases.mjs`
    queries GitHub Releases once using `GITHUB_TOKEN`, downloads each platform's signed
-   `emberhut-desktop-<platform>.json` asset, validates its schema, version, build, signatures, and
+   `opensecond-desktop-<platform>.json` asset, validates its schema, version, build, signatures, and
    GitHub download URLs without modifying the signed `Release` objects, and writes static JSON files
    into `dist/releases/v1/`:
    - `/releases/v1/<platform>/<channel>.json` for `macos` and `windows` across `alpha`, `beta`, and
@@ -32,11 +32,11 @@ installer downloads themselves come from GitHub's release CDN without API calls.
    `publish` job, and `website.yml` also listens to `release` (`published`, `edited`, `deleted`) for
    manual release edits.
 3. **Desktop primary discovery with GitHub fallback.** The desktop updater reads
-   `https://emberhut.com/releases/v1/<platform>/<channel>.json` in a single HTTPS GET with zero
-   GitHub API calls in the normal path. It falls back to `api.github.com` only if `emberhut.com` is
+   `https://opensecond.ai/releases/v1/<platform>/<channel>.json` in a single HTTPS GET with zero
+   GitHub API calls in the normal path. It falls back to `api.github.com` only if `opensecond.ai` is
    unreachable or returns an error.
 4. **Unchanged trust model.** The static files are untrusted cache/discovery documents. The desktop
-   app still refuses any payload URL outside `https://github.com/emberhuthq/emberhut/releases/download/`,
+   app still refuses any payload URL outside `https://github.com/opensecond/opensecond/releases/download/`,
    and verifies exact size, SHA-256, minisign signature and trusted comment (binding version, build,
    payload hash, and notes hash), plus macOS Developer ID signature and notarization.
 
@@ -44,7 +44,7 @@ installer downloads themselves come from GitHub's release CDN without API calls.
 
 - Normal desktop update checks and website visits consume zero unauthenticated `api.github.com`
   requests and never hit shared-IP API rate limits.
-- A release appears on `emberhut.com/releases/v1/` as soon as `website.yml` deploys and CDN caches
+- A release appears on `opensecond.ai/releases/v1/` as soon as `website.yml` deploys and CDN caches
   expire (typically within a few minutes); the GitHub Releases fallback remains available if the
   static host is unreachable.
 - Local and fork website builds remain self-contained: when `GITHUB_TOKEN` is absent or offline

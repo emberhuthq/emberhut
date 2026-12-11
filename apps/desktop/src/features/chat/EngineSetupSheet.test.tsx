@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { EngineSetupJob, EngineSetupStep, UnavailableModel } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
@@ -41,11 +41,11 @@ function job(
   };
 }
 
-function setup(client: Partial<EmberhutApiClient>) {
+function setup(client: Partial<OpenSecondApiClient>) {
   const store = createWorkspaceStore({ demoMode: null });
   const loadRuntimeDetails = vi.fn().mockResolvedValue(undefined);
   const setRoomTarget = vi.fn().mockResolvedValue(undefined);
-  store.setState({ connectionMode: "live", getClient: () => client as unknown as EmberhutApiClient, loadRuntimeDetails, setRoomTarget });
+  store.setState({ connectionMode: "live", getClient: () => client as unknown as OpenSecondApiClient, loadRuntimeDetails, setRoomTarget });
   const onClose = vi.fn();
   render(
     <WorkspaceStoreProvider value={store}>
@@ -146,7 +146,7 @@ describe("RuntimeCapsule unavailable models", () => {
     const page = previewPickerPage();
     const agent = page.instances.find((i) => i.driver === "acp")!;
     Object.assign(agent, { available: false, why: "Gemini isn't set up on Workstation yet" });
-    const client = { getPicker: vi.fn().mockResolvedValue(page) } as unknown as EmberhutApiClient;
+    const client = { getPicker: vi.fn().mockResolvedValue(page) } as unknown as OpenSecondApiClient;
     const store = createWorkspaceStore({ demoMode: null });
     store.setState({
       connectionMode: "live",

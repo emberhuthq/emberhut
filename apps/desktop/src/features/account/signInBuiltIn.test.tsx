@@ -5,21 +5,21 @@ import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { AccountAuthState, AccountProviderConfig, AccountSignInProvider } from "@/shared/ipc.ts";
 
-const originalBridge = window.emberhut;
+const originalBridge = window.opensecond;
 
 afterEach(() => {
   cleanup();
-  if (originalBridge) window.emberhut = originalBridge;
-  else delete window.emberhut;
+  if (originalBridge) window.opensecond = originalBridge;
+  else delete window.opensecond;
 });
 
 // What main reports when the app was built with the hosted account's settings (the client id is made up).
 const BUILT_IN: AccountProviderConfig = {
-  issuer: "https://clerk.emberhut.com",
+  issuer: "https://clerk.opensecond.ai",
   clientId: "example-desktop-client",
-  directoryUrl: "https://relay.emberhut.com",
-  relayDomain: "relay.emberhut.com",
-  associatedDomain: "emberhut.com",
+  directoryUrl: "https://relay.opensecond.ai",
+  relayDomain: "relay.opensecond.ai",
+  associatedDomain: "opensecond.ai",
 };
 
 function signedOut(defaultConfig: AccountProviderConfig | null): AccountAuthState {
@@ -40,7 +40,7 @@ function mountWith(status: () => Promise<AccountAuthState>) {
   const startPkce = vi.fn<(cfg?: AccountProviderConfig, provider?: AccountSignInProvider) => Promise<AccountAuthState>>(() => status());
   const startDeviceGrant = vi.fn<(cfg?: AccountProviderConfig) => Promise<AccountAuthState>>(() => status());
   const base = getDesktopBridge();
-  window.emberhut = {
+  window.opensecond = {
     ...base,
     account: { ...base.account, getStatus: status, startPkce, startDeviceGrant, onChange: () => () => undefined },
   };
@@ -81,7 +81,7 @@ describe("AccountSignInPanel with the provider built in", () => {
     const { startPkce, startDeviceGrant } = mountWith(() => Promise.resolve(signedOut(null)));
     fireEvent.click(await screen.findByTestId("cloud-signin-google"));
     expect(await screen.findByLabelText("OAuth Client ID")).toBeInTheDocument();
-    expect(screen.getByLabelText("OIDC Issuer")).toHaveValue("https://clerk.emberhut.com");
+    expect(screen.getByLabelText("OIDC Issuer")).toHaveValue("https://clerk.opensecond.ai");
     fireEvent.click(screen.getByTestId("cloud-signin-device"));
     await waitFor(() => expect(screen.getByLabelText("OAuth Client ID")).toBeInTheDocument());
     expect(startPkce).not.toHaveBeenCalled();

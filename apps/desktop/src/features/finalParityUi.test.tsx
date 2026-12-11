@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatMachineLastSeen, isLoopbackServerUrl } from "@/api/account.ts";
-import type { ChatMsg, EmberhutState, TaskArtifact } from "@/api/types.ts";
+import type { ChatMsg, OpenSecondState, TaskArtifact } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
 import { BranchTaskDialog } from "@/features/chat/BranchTaskDialog.tsx";
@@ -29,7 +29,7 @@ import type {
   AccountAuthState,
   AccountProviderConfig,
   AccountSignInProvider,
-  EmberhutBridge,
+  OpenSecondBridge,
   LockSnapshot,
   SnapshotWorkspaceData,
 } from "@/shared/ipc.ts";
@@ -37,7 +37,7 @@ import { clearAllOfflineCache, reconcileHydratedRoomMessages, sanitizeStateForCa
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 
-const originalBridge = typeof window !== "undefined" ? window.emberhut : undefined;
+const originalBridge = typeof window !== "undefined" ? window.opensecond : undefined;
 
 afterEach(async () => {
   cleanup();
@@ -45,9 +45,9 @@ afterEach(async () => {
   await clearAllOfflineCache().catch(() => undefined);
   if (typeof window !== "undefined") {
     if (originalBridge) {
-      window.emberhut = originalBridge;
+      window.opensecond = originalBridge;
     } else {
-      delete window.emberhut;
+      delete window.opensecond;
     }
   }
 });
@@ -65,7 +65,7 @@ function renderWithApp(ui: React.ReactNode, store = createWorkspaceStore({ demoM
   };
 }
 
-function makeBridgeMock(overrides: Partial<EmberhutBridge> = {}): EmberhutBridge {
+function makeBridgeMock(overrides: Partial<OpenSecondBridge> = {}): OpenSecondBridge {
   const base = getDesktopBridge();
   return {
     ...base,
@@ -96,7 +96,7 @@ describe("LockScreen & Settings Privacy App Lock controls", () => {
     );
 
     expect(screen.getByTestId("app-lock-cover")).toBeInTheDocument();
-    expect(screen.getByText("Emberhut is locked")).toBeInTheDocument();
+    expect(screen.getByText("OpenSecond is locked")).toBeInTheDocument();
     expect(screen.getByTestId("lock-couldnt-ask")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("lock-unlock-button"));
     expect(onUnlock).toHaveBeenCalledTimes(1);
@@ -114,7 +114,7 @@ describe("LockScreen & Settings Privacy App Lock controls", () => {
   it("wires SettingsPrivacyPane App Lock preferences and Lock now button to IPC bridge", async () => {
     const updatePrefs = vi.fn((patch: Partial<LockSnapshot>) => Promise.resolve({ ...baseSnap, ...patch }));
     const lockNow = vi.fn(() => Promise.resolve({ ...baseSnap, locked: true, covered: true }));
-    window.emberhut = makeBridgeMock({
+    window.opensecond = makeBridgeMock({
       lock: {
         getStatus: () => Promise.resolve({ ...baseSnap, enabled: false, locked: false, covered: false }),
         updatePrefs,
@@ -197,7 +197,7 @@ describe("AccountSignInPanel & Cloud Account helpers", () => {
       return Promise.resolve(currentState);
     });
 
-    window.emberhut = makeBridgeMock({
+    window.opensecond = makeBridgeMock({
       account: {
         getStatus: () => Promise.resolve(currentState),
         startDeviceGrant: () => {
@@ -287,7 +287,7 @@ describe("AccountSignInPanel & Cloud Account helpers", () => {
     let state = currentBase();
     const listeners = new Set<(s: AccountAuthState) => void>();
 
-    window.emberhut = makeBridgeMock({
+    window.opensecond = makeBridgeMock({
       account: {
         ...getDesktopBridge().account,
         getStatus: () => Promise.resolve(state),
@@ -332,8 +332,8 @@ describe("AccountSignInPanel & Cloud Account helpers", () => {
       url: "http://127.0.0.1:18990",
       port: 18990,
       binaryPath: null,
-      dataDir: "~/.local/share/emberhut/hut",
-      logPath: "~/.local/state/emberhut/hut.log",
+      dataDir: "~/.local/share/opensecond/hut",
+      logPath: "~/.local/state/opensecond/hut.log",
       keep: { whenClosed: false, atLogin: false },
       error: null,
     };
@@ -561,7 +561,7 @@ describe("XReplyCard, InlineVideoPlayer & heicClient", () => {
       .mockResolvedValueOnce({ ok: true, mimeType: "image/png", bytes: new Uint8Array([137, 80, 78, 71]) })
       .mockResolvedValueOnce({ ok: false, reason: "Decoder unavailable" });
 
-    window.emberhut = makeBridgeMock({
+    window.opensecond = makeBridgeMock({
       files: {
         ...getDesktopBridge().files,
         decodeHeic,
@@ -587,7 +587,7 @@ describe("offlineCache sanitization, cold-start hydration & live reconciliation"
       text: `msg ${i + 1}`,
       time: "12:00",
     }));
-    const rawState: EmberhutState = {
+    const rawState: OpenSecondState = {
       on: true,
       busy: true,
       live: { text: "streaming", doing: "thinking" },
@@ -619,7 +619,7 @@ describe("offlineCache sanitization, cold-start hydration & live reconciliation"
   });
 
   it("hydrates cached workspace immediately before /api/state arrives, reconciles, and clears on disconnect/hut switch", async () => {
-    const cachedState: EmberhutState = {
+    const cachedState: OpenSecondState = {
       on: true,
       busy: false,
       unread: false,
@@ -638,7 +638,7 @@ describe("offlineCache sanitization, cold-start hydration & live reconciliation"
       state: cachedState,
     };
 
-    window.emberhut = makeBridgeMock({
+    window.opensecond = makeBridgeMock({
       cache: {
         ...getDesktopBridge().cache,
         readWorkspace: vi.fn(() => Promise.resolve(cachedWorkspace)),
@@ -654,7 +654,7 @@ describe("offlineCache sanitization, cold-start hydration & live reconciliation"
       },
     });
 
-    const livePayload: EmberhutState = {
+    const livePayload: OpenSecondState = {
       ...cachedState,
       emberName: { name: "Live Ember", custom: false, at: null },
       chat: [

@@ -19,7 +19,7 @@ export interface SessionFacts {
 export const EXTERNAL_THREAD_KIND = "t3";
 
 export const workerKinds: readonly { key: string; name: string }[] = [
-  { key: "worker", name: "Emberhut worker" },
+  { key: "worker", name: "OpenSecond worker" },
   { key: "session", name: "Runner session" },
   { key: "lead", name: "Ultra lead" },
   { key: "helper", name: "Helper agents" },

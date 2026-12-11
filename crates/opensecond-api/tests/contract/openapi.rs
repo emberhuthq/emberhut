@@ -1,0 +1,464 @@
+//! The schemas (the `openapi` feature) name the fields as the wire does.
+
+use opensecond_api::agent_permissions::{AgentPermissions, AgentPermissionsRequest};
+use opensecond_api::agent_provider::{ClaudeCliStatus, ClaudeStatusQuery};
+use opensecond_api::chat::HistoryQuery;
+use opensecond_api::chrome::{ChromeAction, ChromeReply};
+use opensecond_api::error::ErrorBody;
+use opensecond_api::facts::FactsPage;
+use opensecond_api::health::{Health, LoopReport};
+use opensecond_api::live::{LiveEvent, LivePlanEvent, LiveSubagentEvent};
+use opensecond_api::machines::MachinesPage;
+use opensecond_api::node::{
+    DropNodeLinkReply, NodeCard, NodeCardResponse, NodeLink, NodeLinksResponse, RollupMeta,
+    SetNodeCardRequest, SetNodeLinkReply, SetNodeLinkRequest,
+};
+use opensecond_api::plugins::{
+    ApproveExternalPluginRequest, DeleteExternalPluginResponse, ExternalPluginProxyRequest,
+    ExternalPluginProxyResponse, ExternalPluginRecord, ExternalPluginToolInfo, ExternalPluginsPage,
+    ExternalSlotPayload, InstallExternalPluginRequest, InstallExternalPluginResponse,
+    PluginDescriptor, PluginHealthInfo, PluginLiveEvent, PluginSource, PluginUiSlot, PluginsPage,
+    ProbeExternalPluginResponse, UpdateExternalPluginRequest,
+};
+use opensecond_api::pools::{
+    FailoverEventView, FailoverHistoryPage, FailoverHistoryQuery, PoolMemberView, PoolMemberWrite,
+    PoolView, PoolWrite, PoolsPage,
+};
+use opensecond_api::providers::picker::{
+    PickerChange, PickerPage, PickerPool, ProviderPreferences,
+};
+use opensecond_api::providers::{ProviderInstance, ProviderPatch, ProviderWrite};
+use opensecond_api::releases::ReleaseFeed;
+use opensecond_api::room_context::{RoomContextEvent, RoomContextUsage};
+use opensecond_api::room_notifications::{
+    RoomNotificationIcon, RoomNotificationPage, RoomNotificationPatch, RoomNotificationPrefs,
+    RoomNotificationsEvent,
+};
+use opensecond_api::rooms::RoomsEvent;
+use opensecond_api::runner::pairing::{NewRunnerCode, PairRunner, RunnerCode, RunnersPage};
+use opensecond_api::settings::SettingsRequest;
+use opensecond_api::state::State;
+use opensecond_api::switches::{SwitchAction, SwitchPage};
+use opensecond_api::task_ask::{ProgramAskReply, ProgramAskRequest, TaskAnswers};
+use opensecond_api::task_live::{TaskIdle, TaskLiveEvent};
+use opensecond_api::task_thread::{
+    AnchorThread, BranchTaskReply, BranchTaskRequest, ThreadMeta, ThreadSteerReply,
+    ThreadSteerRequest, TrackSessionReply, TrackSessionRequest,
+};
+use opensecond_api::tasks::TaskStatus;
+use opensecond_api::theme::{ThemeChange, ThemeSetReply};
+use opensecond_api::uploads::{UploadQuery, UploadReply};
+use serde_json::Value;
+use utoipa::openapi::path::ParameterIn;
+use utoipa::openapi::{ComponentsBuilder, OpenApiBuilder};
+use utoipa::{IntoParams, PartialSchema, ToSchema};
+
+/// A document with these types' schemas and every schema they use.
+fn document() -> Value {
+    fn with<T: ToSchema>(components: ComponentsBuilder) -> ComponentsBuilder {
+        let mut used = Vec::new();
+        T::schemas(&mut used);
+        components
+            .schema(T::name(), T::schema())
+            .schemas_from_iter(used)
+    }
+    let mut components = ComponentsBuilder::new();
+    components = with::<AgentPermissions>(components);
+    components = with::<AgentPermissionsRequest>(components);
+    components = with::<State>(components);
+    components = with::<ErrorBody>(components);
+    components = with::<ThemeChange>(components);
+    components = with::<ThemeSetReply>(components);
+    components = with::<MachinesPage>(components);
+    components = with::<LiveEvent>(components);
+    components = with::<LivePlanEvent>(components);
+    components = with::<LiveSubagentEvent>(components);
+    components = with::<UploadReply>(components);
+    components = with::<Health>(components);
+    components = with::<LoopReport>(components);
+    components = with::<SettingsRequest>(components);
+    components = with::<SwitchPage>(components);
+    components = with::<SwitchAction>(components);
+    components = with::<FactsPage>(components);
+    components = with::<ChromeAction>(components);
+    components = with::<ChromeReply>(components);
+    components = with::<ReleaseFeed>(components);
+    components = with::<NewRunnerCode>(components);
+    components = with::<PairRunner>(components);
+    components = with::<RunnerCode>(components);
+    components = with::<RunnersPage>(components);
+    components = with::<AnchorThread>(components);
+    components = with::<ThreadMeta>(components);
+    components = with::<BranchTaskRequest>(components);
+    components = with::<BranchTaskReply>(components);
+    components = with::<TrackSessionRequest>(components);
+    components = with::<TrackSessionReply>(components);
+    components = with::<ThreadSteerRequest>(components);
+    components = with::<ThreadSteerReply>(components);
+    components = with::<NodeCard>(components);
+    components = with::<NodeCardResponse>(components);
+    components = with::<SetNodeCardRequest>(components);
+    components = with::<NodeLink>(components);
+    components = with::<NodeLinksResponse>(components);
+    components = with::<SetNodeLinkRequest>(components);
+    components = with::<SetNodeLinkReply>(components);
+    components = with::<DropNodeLinkReply>(components);
+    components = with::<RollupMeta>(components);
+    components = add_pool_schemas(components);
+    components = with::<RoomContextUsage>(components);
+    components = with::<RoomContextEvent>(components);
+    components = with::<RoomNotificationIcon>(components);
+    components = with::<RoomNotificationPrefs>(components);
+    components = with::<RoomNotificationPatch>(components);
+    components = with::<RoomNotificationPage>(components);
+    components = with::<RoomNotificationsEvent>(components);
+    components = with::<RoomsEvent>(components);
+    components = with::<ProgramAskRequest>(components);
+    components = with::<ProgramAskReply>(components);
+    components = with::<TaskAnswers>(components);
+    components = with::<ClaudeCliStatus>(components);
+    components = with::<TaskIdle>(components);
+    components = with::<PluginHealthInfo>(components);
+    components = with::<PluginSource>(components);
+    components = with::<PluginUiSlot>(components);
+    components = with::<PluginDescriptor>(components);
+    components = with::<PluginsPage>(components);
+    components = with::<PluginLiveEvent>(components);
+    components = with::<ExternalPluginToolInfo>(components);
+    components = with::<ExternalPluginRecord>(components);
+    components = with::<ExternalPluginsPage>(components);
+    components = with::<InstallExternalPluginRequest>(components);
+    components = with::<InstallExternalPluginResponse>(components);
+    components = with::<ApproveExternalPluginRequest>(components);
+    components = with::<UpdateExternalPluginRequest>(components);
+    components = with::<ProbeExternalPluginResponse>(components);
+    components = with::<DeleteExternalPluginResponse>(components);
+    components = with::<ExternalPluginProxyRequest>(components);
+    components = with::<ExternalSlotPayload>(components);
+    components = with::<ExternalPluginProxyResponse>(components);
+    components = with::<TaskLiveEvent>(components);
+    let json = OpenApiBuilder::new()
+        .components(Some(components.build()))
+        .build()
+        .to_json()
+        .unwrap();
+    serde_json::from_str(&json).unwrap()
+}
+
+fn add_pool_schemas(mut components: ComponentsBuilder) -> ComponentsBuilder {
+    fn with<T: ToSchema>(components: ComponentsBuilder) -> ComponentsBuilder {
+        let mut used = Vec::new();
+        T::schemas(&mut used);
+        components
+            .schema(T::name(), T::schema())
+            .schemas_from_iter(used)
+    }
+    components = with::<PoolsPage>(components);
+    components = with::<PoolView>(components);
+    components = with::<PoolMemberView>(components);
+    components = with::<PoolWrite>(components);
+    components = with::<PoolMemberWrite>(components);
+    components = with::<FailoverHistoryPage>(components);
+    components = with::<FailoverEventView>(components);
+    components = with::<ProviderPreferences>(components);
+    components = with::<PickerPool>(components);
+    components = with::<PickerPage>(components);
+    components = with::<PickerChange>(components);
+    components = with::<ProviderInstance>(components);
+    components = with::<ProviderPatch>(components);
+    with::<ProviderWrite>(components)
+}
+
+fn properties<'a>(document: &'a Value, schema: &str) -> &'a serde_json::Map<String, Value> {
+    document["components"]["schemas"][schema]["properties"]
+        .as_object()
+        .unwrap_or_else(|| panic!("{schema} has properties"))
+}
+
+#[test]
+fn schemas_use_the_wire_names() {
+    let document = document();
+    assert!(properties(&document, "RoomRow").contains_key("lastMine"));
+    assert!(properties(&document, "RoomRow").contains_key("notifications"));
+    assert!(properties(&document, "State").contains_key("roomNotifications"));
+    assert!(properties(&document, "State").contains_key("roomContext"));
+    assert!(properties(&document, "State").contains_key("showContextIndicator"));
+    assert!(properties(&document, "SettingsRequest").contains_key("showContextIndicator"));
+    for key in [
+        "usedTokens",
+        "maxTokens",
+        "percent",
+        "inputTokens",
+        "cacheReadTokens",
+        "cacheWriteTokens",
+        "model",
+        "estimated",
+        "compactedAt",
+        "updatedAt",
+    ] {
+        assert!(
+            properties(&document, "RoomContextUsage").contains_key(key),
+            "{key}"
+        );
+    }
+    assert!(properties(&document, "RoomContextEvent").contains_key("room"));
+    assert!(properties(&document, "RoomContextEvent").contains_key("context"));
+    for key in ["room", "kind", "name", "project", "archived", "at"] {
+        assert!(
+            properties(&document, "RoomsEvent").contains_key(key),
+            "{key}"
+        );
+    }
+    assert!(properties(&document, "ErrorBody").contains_key("signIn"));
+    assert!(properties(&document, "Issue").contains_key("hardDeadline"));
+    let reply = &document["components"]["schemas"]["ThemeSetReply"]["allOf"];
+    assert_eq!(
+        reply[0]["$ref"], "#/components/schemas/ThemePage",
+        "the page is flattened in"
+    );
+    assert!(properties(&document, "ThemeChange").contains_key("accent"));
+    for key in ["density", "radius", "font", "contrast", "chatStyle"] {
+        assert!(
+            properties(&document, "ThemeChange").contains_key(key),
+            "{key}"
+        );
+        assert!(
+            properties(&document, "ThemeChoice").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in ["tagline", "group"] {
+        assert!(properties(&document, "Preset").contains_key(key), "{key}");
+    }
+    assert!(properties(&document, "UploadReply").contains_key("file"));
+    assert!(properties(&document, "LoopLag").contains_key("p95_1m"));
+    assert!(properties(&document, "SlowWork").contains_key("max"));
+    assert!(properties(&document, "SettingsRequest").contains_key("factSet"));
+    assert!(properties(&document, "SettingsRequest").contains_key("trialKeep"));
+    assert!(properties(&document, "Trial").contains_key("lesson"));
+    assert!(properties(&document, "ChromeProfile").contains_key("oldCopy"));
+    assert!(properties(&document, "RunnerCode").contains_key("expiresAt"));
+    assert!(properties(&document, "RunnerInstall").contains_key("powershell"));
+    assert!(properties(&document, "RunnerRow").contains_key("source"));
+    assert!(properties(&document, "Fact").contains_key("nowAt"));
+    assert!(properties(&document, "Release").contains_key("minimumOs"));
+    assert!(properties(&document, "AnchorThread").contains_key("planDone"));
+    assert!(properties(&document, "ThreadMeta").contains_key("parentName"));
+    assert!(properties(&document, "BranchTaskReply").contains_key("anchor"));
+    assert!(properties(&document, "TrackSessionReply").contains_key("session"));
+    assert!(properties(&document, "ThreadSteerReply").contains_key("queued"));
+    assert!(properties(&document, "NodeCard").contains_key("updatedAt"));
+    assert!(properties(&document, "NodeLink").contains_key("peerName"));
+    assert!(properties(&document, "NodeLink").contains_key("peerTask"));
+    assert!(properties(&document, "RollupMeta").contains_key("trigger"));
+    assert!(properties(&document, "RoomNotificationPrefs").contains_key("mutedUntil"));
+    assert!(properties(&document, "RoomNotificationPrefs").contains_key("customTitle"));
+    assert!(properties(&document, "RoomNotificationPatch").contains_key("mutedUntil"));
+    assert!(properties(&document, "RoomNotificationPage").contains_key("effectiveMode"));
+    assert!(properties(&document, "RoomNotificationPage").contains_key("updatedAt"));
+    assert!(properties(&document, "RoomNotificationsEvent").contains_key("effectiveMode"));
+    assert!(properties(&document, "ProgramAskRequest").contains_key("decideBy"));
+    assert!(properties(&document, "ProgramAskReply").contains_key("alerted"));
+    assert!(properties(&document, "TaskAnswer").contains_key("at"));
+    for key in [
+        "mode",
+        "cliPermissionMode",
+        "allowedTools",
+        "overrideMode",
+        "updatedAt",
+    ] {
+        assert!(
+            properties(&document, "AgentPermissions").contains_key(key),
+            "{key}"
+        );
+    }
+    assert!(properties(&document, "AgentPermissionsRequest").contains_key("mode"));
+}
+
+#[test]
+fn pool_schemas_use_the_wire_names() {
+    let document = document();
+    assert!(properties(&document, "PoolsPage").contains_key("pools"));
+    assert!(properties(&document, "PoolView").contains_key("continuationFamily"));
+    assert!(properties(&document, "PoolView").contains_key("relinkOnFailover"));
+    assert!(properties(&document, "PoolMemberView").contains_key("used5h"));
+    assert!(properties(&document, "PoolMemberView").contains_key("used7d"));
+    assert!(properties(&document, "FailoverHistoryPage").contains_key("hasMore"));
+    assert!(properties(&document, "FailoverEventView").contains_key("outcome"));
+    assert!(properties(&document, "ProviderPreferences").contains_key("modelOrder"));
+    assert!(properties(&document, "ProviderPreferences").contains_key("hiddenModels"));
+    assert!(properties(&document, "PickerChange").contains_key("startAfresh"));
+    assert!(properties(&document, "ProviderInstance").contains_key("continuationFamily"));
+}
+
+#[test]
+fn plugin_schemas_use_the_wire_names() {
+    let document = document();
+    assert!(properties(&document, "PluginsPage").contains_key("plugins"));
+    for key in [
+        "id",
+        "name",
+        "version",
+        "description",
+        "source",
+        "enabled",
+        "defaultEnabled",
+        "capabilities",
+        "hooks",
+        "migrations",
+        "uiSlots",
+        "routePrefix",
+        "health",
+    ] {
+        assert!(
+            properties(&document, "PluginDescriptor").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in ["pluginId", "topic", "payload", "emittedAt"] {
+        assert!(
+            properties(&document, "PluginLiveEvent").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in [
+        "endpointUrl",
+        "mcpEndpointUrl",
+        "declaredCapabilities",
+        "approvedCapabilities",
+        "capabilitiesApproved",
+        "enabled",
+        "uiSlots",
+        "tools",
+        "installedAt",
+        "approvedAt",
+        "updatedAt",
+        "lastProbedAt",
+    ] {
+        assert!(
+            properties(&document, "ExternalPluginRecord").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in ["installed", "plugin"] {
+        assert!(
+            properties(&document, "InstallExternalPluginResponse").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in ["plugin", "capabilitiesChanged", "reachable", "latencyMs"] {
+        assert!(
+            properties(&document, "ProbeExternalPluginResponse").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in ["status", "body", "slotPayload"] {
+        assert!(
+            properties(&document, "ExternalPluginProxyResponse").contains_key(key),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn task_live_schemas_use_the_wire_names() {
+    let document = document();
+    assert!(properties(&document, "SettingsRequest").contains_key("taskStart"));
+    for key in ["owner", "body", "size", "deadline", "ultra"] {
+        assert!(
+            properties(&document, "SettingsRequest").contains_key(key),
+            "{key}"
+        );
+    }
+    assert!(properties(&document, "TaskChange").contains_key("owner"));
+    assert!(properties(&document, "TaskLive").contains_key("doing"));
+    assert!(properties(&document, "TaskLive").contains_key("idle"));
+    for key in [
+        "taskId",
+        "status",
+        "state",
+        "doing",
+        "idle",
+        "planStep",
+        "updatedAt",
+    ] {
+        assert!(
+            properties(&document, "TaskLiveEvent").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in ["code", "message"] {
+        assert!(properties(&document, "TaskIdle").contains_key(key), "{key}");
+    }
+}
+
+#[test]
+fn defaulted_fields_are_not_required() {
+    let document = document();
+    let required = document["components"]["schemas"]["State"]["required"]
+        .as_array()
+        .unwrap();
+    let required: Vec<&str> = required.iter().filter_map(Value::as_str).collect();
+    for field in ["room", "rooms", "chat", "earlier"] {
+        assert!(required.contains(&field), "{field}");
+    }
+    assert!(!required.contains(&"issues"));
+}
+
+#[test]
+fn a_live_event_is_live_or_null() {
+    let document = document();
+    assert!(properties(&document, "Live").contains_key("doing"));
+    assert!(properties(&document, "Live").contains_key("context"));
+    assert!(properties(&document, "Live").contains_key("thinkingHeading"));
+    assert!(properties(&document, "Live").contains_key("plan"));
+    assert!(properties(&document, "Live").contains_key("groups"));
+    assert!(properties(&document, "Live").contains_key("subagents"));
+    assert!(properties(&document, "LivePlanItem").contains_key("activeLabel"));
+    assert!(properties(&document, "LiveActivityGroup").contains_key("stepIds"));
+    assert!(properties(&document, "LiveSubagent").contains_key("conversationId"));
+    assert!(properties(&document, "LiveSubagent").contains_key("currentStep"));
+    assert!(properties(&document, "LiveSubagent").contains_key("toolCount"));
+    let schema = serde_json::to_value(LiveEvent::schema()).unwrap();
+    let kinds = schema["oneOf"].as_array().unwrap();
+    assert!(kinds.iter().any(|kind| kind["type"] == "null"), "{schema}");
+}
+
+#[test]
+fn open_vocabularies_are_strings() {
+    let schema = serde_json::to_value(TaskStatus::schema()).unwrap();
+    assert_eq!(schema["type"], "string");
+    assert!(
+        schema["description"]
+            .as_str()
+            .unwrap()
+            .contains("todo, working, waiting, done, canceled")
+    );
+}
+
+#[test]
+fn queries_are_query_parameters() {
+    let names: Vec<String> = HistoryQuery::into_params(|| Some(ParameterIn::Query))
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names, ["room", "before", "after"]);
+    let names: Vec<String> = UploadQuery::into_params(|| Some(ParameterIn::Query))
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names, ["name"]);
+    let names: Vec<String> = ClaudeStatusQuery::into_params(|| Some(ParameterIn::Query))
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names, ["binaryPath", "configDir"]);
+    let names: Vec<String> = FailoverHistoryQuery::into_params(|| Some(ParameterIn::Query))
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(
+        names,
+        ["pool", "instance", "device", "room", "limit", "before"]
+    );
+}

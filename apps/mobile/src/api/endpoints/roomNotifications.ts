@@ -1,7 +1,7 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { RoomNotificationPage, RoomNotificationPatch } from "../types";
 
-export function roomNotificationEndpoints(http: EmberhutHttp) {
+export function roomNotificationEndpoints(http: OpenSecondHttp) {
   return {
     /** `GET /api/rooms/{id}/notifications`: reads per-room notification preferences and current effective mode. */
     getRoomNotifications(room: number, signal?: AbortSignal): Promise<RoomNotificationPage> {

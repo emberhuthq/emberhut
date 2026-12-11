@@ -1,5 +1,5 @@
 /**
- * Built-in AI & Privacy: the one setting for how Emberhut's built-in services (Focus, Memory, Guided Setup) run
+ * Built-in AI & Privacy: the one setting for how OpenSecond's built-in services (Focus, Memory, Guided Setup) run
  * (`GET`/`PUT /api/settings/builtin-ai`, `POST /api/settings/builtin-ai/test`).
  */
 

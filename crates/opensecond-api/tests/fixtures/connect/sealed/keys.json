@@ -1,0 +1,50 @@
+{
+  "description": "Keys of the sealed vectors, from fixed labels (never use them for anything else). Identity keys are Ed25519 (the seed is RFC 8032's secret key; the same machine and device keys as ../keys.json); static and ephemeral keys are X25519 scalars (clamped as RFC 7748 says), with their public halves. Every file uses these, the relay domain relay.example and the clock 1795561073000.",
+  "ephemeral": {
+    "device": {
+      "label": "opensecond test vector ephemeral secret: device",
+      "public": "9df568b44a2d77b8505dc7b24d2374ae5532691f605b04f6b3e925486ab90b68",
+      "scalar": "099a2e8c3da26d19a63b3746c5f9a06318cbf764b318f739dfe0d403d9ea62eb"
+    },
+    "machine": {
+      "label": "opensecond test vector ephemeral secret: machine",
+      "public": "51131725808f09032c8e02f6301c1f62094f5fe37b9fdb7e3051b49fe0ab8c15",
+      "scalar": "c825a474b0af420a67cdda4112292b2468a37ac0c8302406342f652308e219b6"
+    }
+  },
+  "identity": {
+    "device": {
+      "label": "opensecond test vector key: device",
+      "public": "973bef744abec764eb30db9102d0ccee45ae2c5ce3677fb9e699c893975737e1",
+      "seed": "2a40ac78a5f923b1ed92c98a5680f69a9a49f2b6762707f99cce573816c20577"
+    },
+    "machine": {
+      "label": "opensecond test vector key: machine",
+      "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "public": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0",
+      "seed": "7742cb1949d4973e57e93a804659c8e4d018eb4b4e03c475eb0b4d6deed1924e"
+    },
+    "otherMachine": {
+      "label": "opensecond test vector key: other machine",
+      "machineId": "yvifkuknmp2dl3qhzv3etu7dcwbkjyma",
+      "public": "582abc7488c743c17c09919df99b91c0bfdba524f696b1d4d1ad361543bc069e",
+      "seed": "62ae5239affef0f9a835f0d7f7930f02a37895dfa59ff474d44c299434b9b757"
+    }
+  },
+  "now": 1795561073000,
+  "relayDomain": "relay.example",
+  "static": {
+    "device": {
+      "expires": 1795733873000,
+      "label": "opensecond test vector static secret: device",
+      "public": "4ff25941c9cffd2b7be68ed9aea5da54240aa3e31d8a5b87e3bd163ef0a3f276",
+      "scalar": "890da85f9d4308e5d667b5177a57329f474ce13f8586dbb907edcb850e4f378c"
+    },
+    "machine": {
+      "expires": 1795733873000,
+      "label": "opensecond test vector static secret: machine",
+      "public": "c9d29ef4bf83c68d2c4441887739edfa4eeb4541aaf13b699d9814d4e1edc640",
+      "scalar": "1fbd8e1542eff15ac26bacdedd1f921716e0b3dc703e3182a6dc64988d826e4d"
+    }
+  }
+}

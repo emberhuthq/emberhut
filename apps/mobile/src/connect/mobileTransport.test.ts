@@ -13,7 +13,7 @@ import {
   utf8Encode,
   YamuxSession,
   type WebSocketLike,
-} from "@emberhut/connect";
+} from "@opensecond/connect";
 import { describe, expect, it, vi } from "vitest";
 import { AuthSession, type SecureStorage } from "@/api/auth";
 import type { Fetch, UploadFile } from "@/api/fetch";
@@ -371,7 +371,7 @@ describe("mobileTransport", () => {
     });
 
     const parsedLink = parsePairingLink(
-      `https://emberhut.com/pair#id=${machineId}&code=ABCD-EFGH&route=${encodeURIComponent(`wss://relay.example/v1/sealed/${machineId}`)}`,
+      `https://opensecond.ai/pair#id=${machineId}&code=ABCD-EFGH&route=${encodeURIComponent(`wss://relay.example/v1/sealed/${machineId}`)}`,
     );
     expect(parsedLink.ok).toBe(true);
     if (!parsedLink.ok) return;

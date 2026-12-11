@@ -1,4 +1,4 @@
-import { SSO_REDIRECT_URL } from "@/navigation/emberhutLink";
+import { SSO_REDIRECT_URL } from "@/navigation/opensecondLink";
 import { clerkErrorText, hasClerkErrorCode } from "./emailCodeFlow";
 
 /** Supported OAuth strategies for social sign-in on Clerk's free tier. */

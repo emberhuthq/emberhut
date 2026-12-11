@@ -34,7 +34,7 @@ A server restart never loses a turn of the person's.
   a message said meanwhile is stored without a turn (`200`, not 503); both are `interrupted`.
   The wake tick does nothing, and a configured agent's channel message waits as an event.
   The running turns finish, up to the drain's cap (`--drain-timeout`,
-  `EMBERHUT_DRAIN_TIMEOUT`, 180 s by default). Then the old sequence runs: long-lived responses
+  `OPENSECOND_DRAIN_TIMEOUT`, 180 s by default). Then the old sequence runs: long-lived responses
   are told to end, turns are told to stop, and connections and turns get the shutdown grace.
 - **A cut is not a failure.** A turn told to stop by the shutdown that ends without a word, or
   whose assistant fails while the server drains, is `interrupted`, with no note in the chat.

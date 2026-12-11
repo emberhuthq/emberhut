@@ -1,5 +1,5 @@
 // Loaded unpacked (the developer's way, ADR 0023), the extension reloads itself from its folder once the server says
-// the folder holds a newer version (emberhut.update): never while it holds a tab, and only once per version
+// the folder holds a newer version (opensecond.update): never while it holds a tab, and only once per version
 // (version.ts). Installed from the Chrome Web Store, Chrome updates it and the server's word is ignored: the store
 // adds an update_url to the manifest it serves.
 

@@ -19,13 +19,13 @@ export type PairingLinkError =
 
 export type ParsedLink = { ok: true; link: PairingLink } | { ok: false; error: PairingLinkError };
 
-export const pairingLinkBase = "https://emberhut.com/pair";
+export const pairingLinkBase = "https://opensecond.ai/pair";
 const MAX_ROUTES = 8;
 const MAX_LENGTH = 2_000;
 
 const refuse = (error: PairingLinkError): ParsedLink => ({ ok: false, error });
 
-/** Parses an Emberhut pairing link (`https://emberhut.com/pair#id=...&code=...&route=...`). */
+/** Parses an OpenSecond pairing link (`https://opensecond.ai/pair#id=...&code=...&route=...`). */
 export function parsePairingLink(text: string): ParsedLink {
   if ([...text].length > MAX_LENGTH) return refuse({ kind: "tooLong" });
   const start = `${pairingLinkBase}#`;
@@ -56,9 +56,9 @@ export function parsePairingLink(text: string): ParsedLink {
 export function linkErrorText(error: PairingLinkError): string {
   switch (error.kind) {
     case "notAPairingLink":
-      return "That isn't an Emberhut pairing link. One starts with https://emberhut.com/pair#.";
+      return "That isn't an OpenSecond pairing link. One starts with https://opensecond.ai/pair#.";
     case "tooLong":
-      return "That pairing link is too long to be one Emberhut made.";
+      return "That pairing link is too long to be one OpenSecond made.";
     case "missing":
       return error.key === "id" ? "That pairing link doesn't say which hut it is for." : "That pairing link has no code.";
     case "repeated":

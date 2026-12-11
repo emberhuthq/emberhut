@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { opensecondLink, isSsoCallbackUrl, SSO_REDIRECT_URL } from "./opensecondLink";
+
+describe("opensecondLink", () => {
+  it("reads the app's own links", () => {
+    expect(opensecondLink("opensecond://task/3744")).toEqual({ screen: "Task", id: 3744 });
+    expect(opensecondLink("opensecond://project/4")).toEqual({ screen: "Project", id: 4 });
+    expect(opensecondLink("opensecond://session/r-ab%3A1")).toEqual({ screen: "Session", id: "r-ab:1" });
+    expect(opensecondLink("opensecond://browser")).toEqual({ screen: "Browser" });
+    expect(opensecondLink("opensecond://approvals")).toEqual({ screen: "Approvals" });
+    expect(opensecondLink("opensecond://approval/12")).toEqual({ screen: "Approval", id: 12 });
+    expect(opensecondLink("opensecond://diary")).toEqual({ screen: "Diary" });
+    expect(opensecondLink("opensecond://note")).toEqual({ screen: "QuickNote" });
+    expect(opensecondLink("opensecond://note?from=widget")).toEqual({ screen: "QuickNote" });
+  });
+
+  it("leaves other links to the system", () => {
+    expect(opensecondLink("https://github.com/x")).toBeNull();
+    expect(opensecondLink("other://task/1")).toBeNull();
+    expect(opensecondLink("opensecond://task/")).toBeNull();
+    expect(opensecondLink("opensecond://task/abc")).toBeNull();
+    expect(opensecondLink("opensecond://party")).toBeNull();
+    expect(opensecondLink("opensecond://party/7")).toBeNull();
+    expect(opensecondLink("opensecond://approval")).toBeNull();
+    expect(opensecondLink("opensecond://approvalsfoo")).toBeNull();
+    expect(opensecondLink("opensecond://approvals/7")).toBeNull();
+    expect(opensecondLink("opensecond://diary/3")).toBeNull();
+    expect(opensecondLink("opensecond://notes")).toBeNull();
+    expect(opensecondLink("opensecond://note/3")).toBeNull();
+    expect(opensecondLink("opensecond://taskx/7")).toBeNull();
+    expect(opensecondLink("opensecond://sso-callback?rotating_token_nonce=abc")).toBeNull();
+    expect(opensecondLink("opensecond://pair?code=1234")).toBeNull();
+    expect(opensecondLink("opensecond://approvals?from=slack")).toEqual({ screen: "Approvals" });
+  });
+
+  it("recognizes OAuth SSO callback links without matching pairing or screen links", () => {
+    expect(SSO_REDIRECT_URL).toBe("opensecond://sso-callback");
+    expect(isSsoCallbackUrl("opensecond://sso-callback")).toBe(true);
+    expect(isSsoCallbackUrl("opensecond://sso-callback?rotating_token_nonce=abc#fragment")).toBe(true);
+    expect(isSsoCallbackUrl("opensecond://sso-callback/done")).toBe(true);
+    expect(isSsoCallbackUrl("opensecond://sso-callback-other")).toBe(false);
+    expect(isSsoCallbackUrl("opensecond://pair?code=1234")).toBe(false);
+    expect(isSsoCallbackUrl("opensecond://task/1")).toBe(false);
+    expect(isSsoCallbackUrl("https://opensecond.ai/pair#id=a&code=b")).toBe(false);
+  });
+});

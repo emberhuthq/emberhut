@@ -1,5 +1,5 @@
-//! `cargo xtask bundle-hands`: build Emberhut Hands (`apps/hands`), bundle it as
-//! `Emberhut Hands.app` with its icon and entitlements, sign it, zip it, and optionally install it
+//! `cargo xtask bundle-hands`: build OpenSecond Hands (`apps/hands`), bundle it as
+//! `OpenSecond Hands.app` with its icon and entitlements, sign it, zip it, and optionally install it
 //! to `~/Applications` with its launch agent (ADR 0024). The signing, the build command and the
 //! plist writer are `bundle-macos`'s.
 
@@ -95,7 +95,7 @@ pub(crate) fn run(args: &HandsArgs) -> anyhow::Result<()> {
         let agent = args.agent()?;
         let installed = install::install(&bundle, &agent)?;
         say(&format!(
-            "Installed {} and started its launch agent. The first time, turn on Emberhut Hands in \
+            "Installed {} and started its launch agent. The first time, turn on OpenSecond Hands in \
              System Settings → Privacy & Security → Accessibility and Screen Recording.",
             installed.display()
         ));

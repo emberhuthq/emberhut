@@ -1,7 +1,7 @@
 import type {
   AccountAuthState,
   AccountLinkedMachine,
-  EmberhutBridge,
+  OpenSecondBridge,
   HutKeepLit,
   HutStatusSnapshot,
   LockPrefs,
@@ -15,11 +15,11 @@ import type {
 
 declare global {
   interface Window {
-    emberhut?: EmberhutBridge;
+    opensecond?: OpenSecondBridge;
   }
 }
 
-const LOCK_PREFS_STORAGE_KEY = "emberhut.lockPrefs.v1";
+const LOCK_PREFS_STORAGE_KEY = "opensecond.lockPrefs.v1";
 
 const memorySessions = new Map<string, SessionTokens>();
 let memoryLastServer: string | null = null;
@@ -104,7 +104,7 @@ function cacheServerKey(serverUrl: string): string {
   return serverUrl.trim().replace(/\/+$/, "");
 }
 
-const browserFallbackBridge: EmberhutBridge = {
+const browserFallbackBridge: OpenSecondBridge = {
   platform: {
     getInfo: () =>
       Promise.resolve({
@@ -114,7 +114,7 @@ const browserFallbackBridge: EmberhutBridge = {
         appVersion: "0.1.0",
         isMaximized: false,
         devToolsEnabled: Boolean(import.meta.env.DEV),
-        liteUrl: (import.meta.env.VITE_EMBERHUT_LITE_URL as string | undefined)?.trim() || null,
+        liteUrl: (import.meta.env.VITE_OPENSECOND_LITE_URL as string | undefined)?.trim() || null,
       }),
   },
   window: {
@@ -156,8 +156,8 @@ const browserFallbackBridge: EmberhutBridge = {
         url: null,
         port: 18990,
         binaryPath: null,
-        dataDir: "~/.local/share/emberhut/hut",
-        logPath: "~/.local/state/emberhut/hut.log",
+        dataDir: "~/.local/share/opensecond/hut",
+        logPath: "~/.local/state/opensecond/hut.log",
         keep: { ...previewKeepLit },
         error: null,
       }),
@@ -167,7 +167,7 @@ const browserFallbackBridge: EmberhutBridge = {
     readLogs: () =>
       Promise.resolve(
         [
-          "[2026-12-03T06:00:00Z] INFO emberhut_server: listening on 127.0.0.1:18990",
+          "[2026-12-03T06:00:00Z] INFO opensecond_server: listening on 127.0.0.1:18990",
           "[2026-12-03T06:01:12Z] INFO runner_hub: workstation-1 online (keep-alive 10s)",
           "[2026-12-03T06:14:05Z] INFO live_v3: client subscribed to room 1",
         ].join("\n"),
@@ -281,7 +281,7 @@ const browserFallbackBridge: EmberhutBridge = {
         signIn: {
           kind: "device_code",
           userCode: "PREV-7842",
-          pageUrl: `${(config?.issuer ?? "https://emberhut.com").replace(/\/+$/, "")}/activate`,
+          pageUrl: `${(config?.issuer ?? "https://opensecond.ai").replace(/\/+$/, "")}/activate`,
           expiresAt: Date.now() + 600_000,
         },
         error: null,
@@ -289,7 +289,7 @@ const browserFallbackBridge: EmberhutBridge = {
       return Promise.resolve(next);
     },
     startPkce: (config, provider) => {
-      const base = (config?.issuer ?? "https://emberhut.com").replace(/\/+$/, "");
+      const base = (config?.issuer ?? "https://opensecond.ai").replace(/\/+$/, "");
       const pageUrl = provider ? `${base}/authorize?provider=${provider}` : `${base}/authorize`;
       const next = emitAccountState({
         ...previewAccountState,
@@ -337,7 +337,7 @@ const browserFallbackBridge: EmberhutBridge = {
     },
     deleteAccount: (key) => {
       const target = key ? previewAccountState.accounts.find((a) => a.key === key) : previewAccountState.activeAccount;
-      const issuer = (target?.issuer ?? previewAccountState.defaultConfig?.issuer ?? "https://emberhut.com").replace(/\/+$/, "");
+      const issuer = (target?.issuer ?? previewAccountState.defaultConfig?.issuer ?? "https://opensecond.ai").replace(/\/+$/, "");
       return browserFallbackBridge.account.signOut(key).then((state) => ({
         state,
         deletedRemotely: false,
@@ -402,9 +402,9 @@ const browserFallbackBridge: EmberhutBridge = {
 };
 
 /** Returns the Electron preload bridge or a safe browser fallback for Vite preview & tests. */
-export function getDesktopBridge(): EmberhutBridge {
-  if (typeof window !== "undefined" && window.emberhut) {
-    return window.emberhut;
+export function getDesktopBridge(): OpenSecondBridge {
+  if (typeof window !== "undefined" && window.opensecond) {
+    return window.opensecond;
   }
   return browserFallbackBridge;
 }

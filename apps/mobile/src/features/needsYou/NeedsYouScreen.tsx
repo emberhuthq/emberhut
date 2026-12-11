@@ -24,7 +24,7 @@ import { selectActionGone } from "@/state/actions";
 import { offlineReason } from "@/state/connection";
 import { useActions, useConnection, useNeedsUi, usePrefs } from "@/state/hooks";
 import { selectNeedsGrouping, selectSetNeedsGrouping } from "@/state/prefs";
-import { useEmberhutState, useHasServer } from "@/state/queries";
+import { useOpenSecondState, useHasServer } from "@/state/queries";
 import { useTheme } from "@/theme";
 import {
   Button,
@@ -87,7 +87,7 @@ import {
  */
 export function NeedsYouScreen() {
   const { colors, radius, spacing } = useTheme();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const hasServer = useHasServer();
   const homeName = usePrefs((s) => s.homeDeviceName) ?? "Home";
   const pull = usePullRefresh(state.refetch);
@@ -216,7 +216,7 @@ export function NeedsYouScreen() {
           {state.isError && offline ? (
             <ErrorState message={offline} onRetry={() => inBackground(state.refetch(), "NeedsYouScreen: refetch")} />
           ) : (
-            <Loading label="Reaching Emberhut" />
+            <Loading label="Reaching OpenSecond" />
           )}
         </View>
       </SafeAreaView>

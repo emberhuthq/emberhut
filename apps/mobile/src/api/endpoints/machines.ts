@@ -1,7 +1,7 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { MachinesPage } from "../types";
 
-export function machineEndpoints(http: EmberhutHttp) {
+export function machineEndpoints(http: OpenSecondHttp) {
   return {
     /**
      * GET /api/machines: each runner machine's latest sample; a server on older code answers 404. Without `history`

@@ -1,10 +1,10 @@
-import { ASSISTANT, OWNER, type EmberhutState, type Issue } from "@/api";
+import { ASSISTANT, OWNER, type OpenSecondState, type Issue } from "@/api";
 
 /**
  * The agent's display name for "With <AgentName>" labels, reading `state.emberName` from the server and falling back to
  * "Ember" when none or the generic default is set.
  */
-export function agentDisplayName(state: Pick<EmberhutState, "emberName"> | undefined): string {
+export function agentDisplayName(state: Pick<OpenSecondState, "emberName"> | undefined): string {
   const ember = state?.emberName;
   const trimmed = ember?.name?.trim();
   if (!trimmed) return "Ember";

@@ -14,7 +14,7 @@ import {
 import { Alert, Platform, Pressable, StyleSheet, View, type LayoutChangeEvent, type TextInput } from "react-native";
 import { useBottomTabBarHeight } from "react-native-bottom-tabs";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
-import { taskKey, type AgentRow, type ChatFile, type ChatMsg, type ChatQuote, type EmberhutState, type ThreadMeta } from "@/api";
+import { taskKey, type AgentRow, type ChatFile, type ChatMsg, type ChatQuote, type OpenSecondState, type ThreadMeta } from "@/api";
 import { agentsByRoom, agentWaitingOnYou, visible, waitingWords } from "@/features/approvals/model";
 import { handoffLine } from "@/features/browser/browser";
 import { useBrowserDevice } from "@/features/browser/browserDevice";
@@ -44,7 +44,7 @@ import {
 import { isRoomWorking, liveLine } from "@/state/live";
 import {
   useApplySettings,
-  useEmberhutState,
+  useOpenSecondState,
   useMessagePin,
   usePicker,
   usePools,
@@ -88,13 +88,13 @@ import { quoteExcerptOf, quoteOf } from "./rows";
 import { liveKeys, roomThreads, type RoomThread } from "./roomThreads";
 import { islandStore, islandVisible, useIslandHide } from "./islandStore";
 import { IslandRestoreRing, ROOM_ISLAND_CLEARANCE, RoomIsland } from "./RoomIsland";
-import { emberhutStatus } from "./status";
+import { opensecondStatus } from "./status";
 import { TaskThreadBar } from "./TaskThreadBar";
 import { useSeen } from "./useSeen";
 
 const EMPTY_QUOTES: readonly ChatQuote[] = [];
 
-/** Main or a project's room: its conversation, Emberhut's step while it works, and the message box. */
+/** Main or a project's room: its conversation, OpenSecond's step while it works, and the message box. */
 export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const held = usePrefs((s) => s.room);
   const asked = route.params?.room;
@@ -103,7 +103,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     if (asked !== undefined && asked !== prefsStore.getState().room) prefsStore.getState().setRoom(asked);
   }, [asked]);
 
-  const state = useEmberhutState(room);
+  const state = useOpenSecondState(room);
   useRoomLive(room);
   const offline = useConnection(offlineReason);
   const onFallback = useFallback((s) => s.using === "fallback");
@@ -166,7 +166,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const roomContext = here ? (data?.roomContext ?? live?.context ?? null) : null;
   const showContextIndicator = data?.showContextIndicator ?? true;
   const status = useMemo(
-    () => emberhutStatus(data, working, offline !== null, activeRuntime, undefined, { active: emberLiteActive }),
+    () => opensecondStatus(data, working, offline !== null, activeRuntime, undefined, { active: emberLiteActive }),
     [data, working, offline, activeRuntime, emberLiteActive],
   );
   // The room's unified runtime strip (target, model, account/usage) & node details.
@@ -440,7 +440,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
       state.isError && offline ? (
         <ErrorState message={offline} onRetry={() => inBackground(state.refetch(), "ChatScreen: refetch")} />
       ) : (
-        <Loading label="Reaching Emberhut" />
+        <Loading label="Reaching OpenSecond" />
       )
     ) : undefined;
 
@@ -684,15 +684,15 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
 }
 
 /**
- * The room's name and Emberhut's status as the title (a tap lists the rooms); the sessions running now on the right. In an
+ * The room's name and OpenSecond's status as the title (a tap lists the rooms); the sessions running now on the right. In an
  * agent's room the title says it's an agent and who it works for, and how many of its requests wait on you sit beside the
  * sessions (as every other count), opening that agent's whole list.
  */
 function useChatHeader(
   navigation: TabScreenProps<"Chat">["navigation"],
   name: string,
-  status: ReturnType<typeof emberhutStatus>,
-  data: EmberhutState | undefined,
+  status: ReturnType<typeof opensecondStatus>,
+  data: OpenSecondState | undefined,
   agent: AgentRow | undefined,
   onNodeDetails: () => void,
   linksCount: number,

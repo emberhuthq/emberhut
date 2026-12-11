@@ -1,6 +1,6 @@
 import { View } from "react-native";
 import type { BusySendMode } from "@/api";
-import { useApplySettings, useEmberhutState } from "@/state/queries";
+import { useApplySettings, useOpenSecondState } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Section, Segmented } from "@/ui";
 
@@ -12,7 +12,7 @@ const options: readonly { value: BusySendMode; label: string }[] = [
 /** Configures whether sending a message while working queues behind the turn or interrupts it. */
 export function BusySendModeSection() {
   const { spacing } = useTheme();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const apply = useApplySettings();
   const mode: BusySendMode = state.data?.busySendMode ?? "queue";
   const footer = apply.error

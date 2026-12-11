@@ -13,7 +13,7 @@ export interface PermissionState {
 
 /** The phone's side of push: expo-notifications in the app (push/native.ts), a stand-in in the tests. */
 export interface PushPlatform {
-  /** Makes Emberhut's notification channel, which has to exist before Android 13 asks for the permission (nothing on iOS). */
+  /** Makes OpenSecond's notification channel, which has to exist before Android 13 asks for the permission (nothing on iOS). */
   prepare(): Promise<void>;
   permission(): Promise<PermissionState>;
   /** Shows the system's prompt (on iOS for alerts, badges and sounds); true when granted. */
@@ -23,11 +23,11 @@ export interface PushPlatform {
    * on an iPhone, throwing when the build has no push entitlement.
    */
   token(): Promise<string>;
-  /** What Emberhut is given for a token: on Android the FCM token as such, on an iPhone the token and its APNs service. */
+  /** What OpenSecond is given for a token: on Android the FCM token as such, on an iPhone the token and its APNs service. */
   address(token: string): Promise<PushAddress>;
   onTokenChange(listener: (token: string) => void): () => void;
   /**
-   * After a sign-out: on Android voids this install's FCM token, so a push to it fails and Emberhut drops it, and the next
+   * After a sign-out: on Android voids this install's FCM token, so a push to it fails and OpenSecond drops it, and the next
    * token() is a new one. On an iPhone the server forgets the token when the phone signs out.
    */
   forget(): Promise<void>;
@@ -46,10 +46,10 @@ export function apnsEnv(apsEnvironment: string | null | undefined, onDevice: boo
 export interface PushState {
   /** null until it was looked at, after sign-in. */
   permission: PushPermission | null;
-  /** Emberhut has this phone's current token. */
+  /** OpenSecond has this phone's current token. */
   registered: boolean;
   error: string | null;
-  /** Registers this phone's token with Emberhut when signed in and allowed; safe to call again (on launch, from Settings). */
+  /** Registers this phone's token with OpenSecond when signed in and allowed; safe to call again (on launch, from Settings). */
   sync: () => Promise<void>;
 }
 
@@ -61,7 +61,7 @@ export interface PushDeps {
 }
 
 /**
- * Push for this phone: after sign-in it asks for the permission (iOS, and Android 13 and later), then gives Emberhut its
+ * Push for this phone: after sign-in it asks for the permission (iOS, and Android 13 and later), then gives OpenSecond its
  * push token (FCM's or APNs'), and the new one whenever the service turns it over. Nothing is sent while signed out or
  * without the permission.
  */
@@ -70,7 +70,7 @@ export function createPushStore({ platform, register, session }: PushDeps) {
   // Asked only while you never answered, and once a launch at most: after a no, Settings says how to turn it on.
   let asked = false;
   let running: Promise<void> | null = null;
-  // A sign-out voiding the token: a sign-in right after waits, or it would hand Emberhut the token being voided.
+  // A sign-out voiding the token: a sign-in right after waits, or it would hand OpenSecond the token being voided.
   let forgetting: Promise<void> = Promise.resolve();
   const signedIn = () => session.getState().status === "signedIn";
 

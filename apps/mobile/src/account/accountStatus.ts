@@ -33,7 +33,7 @@ export async function getAccountBearerToken(): Promise<string | null> {
   }
 }
 
-/** Reads whether the user is signed in to an emberhut.com account; always signed out in builds without the account. */
+/** Reads whether the user is signed in to an opensecond.ai account; always signed out in builds without the account. */
 export function useAccountAuth(): AccountAuthState {
   return useContext(AccountAuthContext);
 }

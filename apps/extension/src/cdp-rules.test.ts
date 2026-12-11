@@ -82,27 +82,29 @@ describe("the DevTools rules", () => {
     expect(keyRefusal("Input.dispatchKeyEvent", { windowsVirtualKeyCode: 45, modifiers: 0 })).toBeNull();
   });
 
-  it("keeps the server out of Emberhut's own world, and its events out of what goes back", () => {
+  it("keeps the server out of OpenSecond's own world, and its events out of what goes back", () => {
     const mine = new Set([7]);
     for (const [method, params] of [
       ["Runtime.evaluate", { expression: "1", contextId: 7 }],
       ["Runtime.evaluate", { expression: "1", contextId: 3 }],
       ["Runtime.evaluate", { expression: "1", uniqueContextId: "x" }],
       ["DOM.resolveNode", { backendNodeId: 1, executionContextId: 7 }],
-      ["Page.addScriptToEvaluateOnNewDocument", { source: "", worldName: "emberhut-pill" }],
-      ["Page.createIsolatedWorld", { frameId: "F", worldName: "emberhut-pill" }],
+      ["Page.addScriptToEvaluateOnNewDocument", { source: "", worldName: "opensecond-pill" }],
+      ["Page.createIsolatedWorld", { frameId: "F", worldName: "opensecond-pill" }],
     ] as const) {
       expect(worldRefusal(method, params), method).toMatch(/another world/);
     }
     expect(worldRefusal("Runtime.evaluate", { expression: "1" })).toBeNull();
     expect(worldRefusal("Page.addScriptToEvaluateOnNewDocument", { source: "" })).toBeNull();
-    expect(aboutOwnWorld("Runtime.executionContextCreated", { context: { id: 9, name: "emberhut-pill" } }, "emberhut-pill", mine)).toBe(
+    expect(aboutOwnWorld("Runtime.executionContextCreated", { context: { id: 9, name: "opensecond-pill" } }, "opensecond-pill", mine)).toBe(
       true,
     );
-    expect(aboutOwnWorld("Runtime.executionContextCreated", { context: { id: 3, name: "" } }, "emberhut-pill", mine)).toBe(false);
-    expect(aboutOwnWorld("Runtime.executionContextDestroyed", { executionContextId: 7 }, "emberhut-pill", mine)).toBe(true);
-    expect(aboutOwnWorld("Runtime.bindingCalled", { name: "__emberhutPause", executionContextId: 7 }, "emberhut-pill", mine)).toBe(true);
-    expect(aboutOwnWorld("Page.loadEventFired", {}, "emberhut-pill", mine)).toBe(false);
+    expect(aboutOwnWorld("Runtime.executionContextCreated", { context: { id: 3, name: "" } }, "opensecond-pill", mine)).toBe(false);
+    expect(aboutOwnWorld("Runtime.executionContextDestroyed", { executionContextId: 7 }, "opensecond-pill", mine)).toBe(true);
+    expect(aboutOwnWorld("Runtime.bindingCalled", { name: "__opensecondPause", executionContextId: 7 }, "opensecond-pill", mine)).toBe(
+      true,
+    );
+    expect(aboutOwnWorld("Page.loadEventFired", {}, "opensecond-pill", mine)).toBe(false);
   });
 
   it("calls functions only on an element, and checks each such element", () => {

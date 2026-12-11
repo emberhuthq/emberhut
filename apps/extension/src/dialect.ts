@@ -1,9 +1,9 @@
 // A wire dialect: for building the extension for a server that spells some of the protocol's words differently. The
-// build reads the dialect file named by EMBERHUT_WIRE_DIALECT (scripts/build.ts) and injects its JSON; unset, nothing is
+// build reads the dialect file named by OPENSECOND_WIRE_DIALECT (scripts/build.ts) and injects its JSON; unset, nothing is
 // rewritten. No imports, so the build script loads this file as it is to check the file.
 //
 // The file is the one the desktop client and the mobile app are built with, read by the same rules
-// (crates/emberhut-client/src/dialect.rs, apps/mobile/README.md; crates/emberhut-client/tests/fixtures/dialect.json holds
+// (crates/opensecond-client/src/dialect.rs, apps/mobile/README.md; crates/opensecond-client/tests/fixtures/dialect.json holds
 // the cases all three answer alike): { "words": [[server, ours], ...], "keys": [...], "headers": [...], "prefixes": [...] },
 // every pair the server's spelling first.
 // - words: a whole string value that is exactly one of them, both ways; reading, an object key that is one too (after keys);

@@ -1,4 +1,4 @@
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { HealthConfigView, HealthPluginSummaryResponse, PluginLiveEvent } from "@/api/types.ts";
 import { createPluginSummaryStore, usePluginSummary, type PluginSummarySnapshot } from "@/plugins/createPluginSummaryStore.ts";
 
@@ -20,7 +20,7 @@ export function setHealthConfigInCache(config: HealthConfigView): void {
 }
 
 /** Fetches the latest Health plugin summary using `client`, deduplicating concurrent requests. */
-export function refreshHealthSummary(client: EmberhutApiClient): Promise<void> {
+export function refreshHealthSummary(client: OpenSecondApiClient): Promise<void> {
   return healthStore.refresh(client);
 }
 

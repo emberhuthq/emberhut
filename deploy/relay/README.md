@@ -1,6 +1,6 @@
 # Running a relay
 
-`emberhut-relay` is the route of last resort between devices and machines (ADR 0007, ADR 0008,
+`opensecond-relay` is the route of last resort between devices and machines (ADR 0007, ADR 0008,
 [relay.md](../../docs/relay.md)). It carries only sealed sessions: it copies their bytes and
 can't read them.
 
@@ -9,9 +9,9 @@ What it needs:
 - a host with a public address and port 443 reachable;
 - one DNS name for it (the relay domain), under any domain of yours: it serves no pages;
 - a certificate for that name, from any ACME client and any challenge;
-- for a self-hosted relay, the ids of the machines it serves (`emberhut-server id` prints a
+- for a self-hosted relay, the ids of the machines it serves (`opensecond-server id` prints a
   machine's), one per line in a file, `machines` here. Each machine then sets
-  `EMBERHUT_RELAY=wss://<relay domain>/v1/uplink`.
+  `OPENSECOND_RELAY=wss://<relay domain>/v1/uplink`.
 
 Copy `relay.env.example` to `relay.env` and fill it in. Nothing in it is secret.
 
@@ -36,23 +36,23 @@ certbot certonly --standalone -d relay.example.org \
 docker compose -f compose.direct.yml up -d
 ```
 
-(65532 is the image's unprivileged user. With the systemd unit, use the `emberhut-relay` group.)
+(65532 is the image's unprivileged user. With the systemd unit, use the `opensecond-relay` group.)
 
-**Under systemd (`emberhut-relay@.service`).** For a binary on the host:
+**Under systemd (`opensecond-relay@.service`).** For a binary on the host:
 
 ```sh
-useradd --system --home /var/lib/emberhut-relay --shell /usr/sbin/nologin emberhut-relay
-install -m 0755 emberhut-relay /usr/local/bin/
-install -D -m 0644 relay.env.example /etc/emberhut-relay/relay.env   # then edit it
-install -m 0644 emberhut-relay@.service /etc/systemd/system/
-systemctl enable --now emberhut-relay@a
+useradd --system --home /var/lib/opensecond-relay --shell /usr/sbin/nologin opensecond-relay
+install -m 0755 opensecond-relay /usr/local/bin/
+install -D -m 0644 relay.env.example /etc/opensecond-relay/relay.env   # then edit it
+install -m 0644 opensecond-relay@.service /etc/systemd/system/
+systemctl enable --now opensecond-relay@a
 ```
 
-Point `EMBERHUT_RELAY_CERT` and `EMBERHUT_RELAY_KEY` at files the `emberhut-relay` user can
+Point `OPENSECOND_RELAY_CERT` and `OPENSECOND_RELAY_KEY` at files the `opensecond-relay` user can
 read, or put a reverse proxy in front as with Caddy.
 
 Build the image from the repository's root: `docker build -f deploy/relay/Dockerfile -t
-emberhut-relay .`
+opensecond-relay .`
 
 ## Restarts
 
@@ -61,7 +61,7 @@ not reset, and moves every machine and device connection over within 10 s withou
 request (relay.md, "Handover").
 
 - **systemd**: put the new binary in place, then start the other instance:
-  `systemctl start emberhut-relay@b`. It takes the socket from `@a`, which drains and exits by
+  `systemctl start opensecond-relay@b`. It takes the socket from `@a`, which drains and exits by
   itself (within 3 minutes). Next time, start `@a`.
 - **Docker**: the handover needs host networking (`compose.direct.yml`), since with published
   ports the address belongs to the old container. Start the new container with the same
@@ -69,7 +69,7 @@ request (relay.md, "Handover").
   the relay sends `drain` for 30 s, and machines and devices reconnect at random within the
   next minute.
 
-A stop (`SIGTERM`) sends `drain`, waits `EMBERHUT_RELAY_SHUTDOWN_GRACE` (30 s), closes what is
+A stop (`SIGTERM`) sends `drain`, waits `OPENSECOND_RELAY_SHUTDOWN_GRACE` (30 s), closes what is
 left with 4001 `moving`, and exits; the compose files give it 45 s.
 
 ## Firewall
@@ -82,7 +82,7 @@ Open only what the relay serves:
 | 80/tcp | anyone | only for an HTTP-01 ACME challenge (Caddy, certbot `--standalone`) |
 | 22/tcp | your own addresses | administration, with keys only |
 
-The metrics (`EMBERHUT_RELAY_METRICS`) and a directory's private interface listen on private
+The metrics (`OPENSECOND_RELAY_METRICS`) and a directory's private interface listen on private
 addresses only; the relay refuses to start otherwise. Keep them unreachable from outside
 (`127.0.0.1`, or a private network between your boxes).
 
@@ -115,9 +115,9 @@ Traefik, HAProxy). It must:
 - pass every path to the relay, upgrades included, over HTTP/1.1, with the original `Host`;
 - not buffer or time out idle upgraded connections in under a minute: machines and the relay
   ping every 20 s, and either side gives up after 60 s of silence;
-- set the client's address in a header the relay reads (`EMBERHUT_RELAY_CLIENT_ADDRESS_HEADER`:
+- set the client's address in a header the relay reads (`OPENSECOND_RELAY_CLIENT_ADDRESS_HEADER`:
   `x-forwarded-for` or `x-real-ip`), with the proxy's own address in
-  `EMBERHUT_RELAY_TRUSTED_PROXIES`. The relay's limits count client addresses, and it believes
+  `OPENSECOND_RELAY_TRUSTED_PROXIES`. The relay's limits count client addresses, and it believes
   the header only on connections from those addresses.
 
 With nginx, for example:
@@ -137,10 +137,10 @@ location / {
 
 ## Checking it
 
-- `curl -i https://<relay domain>/` answers 404 with `emberhut-relay-error: unknown-path`.
-- A machine with `EMBERHUT_RELAY` set logs that it is connected, and the relay logs
+- `curl -i https://<relay domain>/` answers 404 with `opensecond-relay-error: unknown-path`.
+- A machine with `OPENSECOND_RELAY` set logs that it is connected, and the relay logs
   `machine connected` with the first 8 characters of its id.
-- With `EMBERHUT_RELAY_METRICS=127.0.0.1:9180`, `curl -s 127.0.0.1:9180/metrics` shows
-  `emberhut_relay_machines_connected`.
-- `emberhut-relay-loadtest` checks memory and latency against a test relay (relay.md, "The load
+- With `OPENSECOND_RELAY_METRICS=127.0.0.1:9180`, `curl -s 127.0.0.1:9180/metrics` shows
+  `opensecond_relay_machines_connected`.
+- `opensecond-relay-loadtest` checks memory and latency against a test relay (relay.md, "The load
   test").

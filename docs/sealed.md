@@ -3,7 +3,7 @@
 A sealed session is one Noise session between a device and a machine, carrying the device's
 requests to the machine through a relay that can't read or change them. The decisions and their
 reasons are in [ADR 0008](adr/0008-end-to-end-encryption.md); this page is the reference the
-implementations follow: `emberhut-sealed` in Rust, and `packages/connect` in TypeScript. It changes
+implementations follow: `opensecond-sealed` in Rust, and `packages/connect` in TypeScript. It changes
 with the protocol: a change that breaks either side is version 2 (see Versioning).
 
 Related references:
@@ -81,7 +81,7 @@ every 24 hours. Static keys are never written to disk. Each has a statement, sig
 side's identity key:
 
 ```text
-statement("emberhut sealed static v1", [role, static public key, expires])
+statement("opensecond sealed static v1", [role, static public key, expires])
 ```
 
 - `role` is the ASCII text `machine` or `device`.
@@ -89,10 +89,10 @@ statement("emberhut sealed static v1", [role, static public key, expires])
 - `expires` is a time: 48 hours after the statement was made.
 
 For a machine whose static key is 32 bytes of `11` and whose statement expires at
-`1795561073000`, the statement is these 85 bytes:
+`1795561073000`, the statement is these 87 bytes:
 
 ```text
-65 6d 62 65 72 68 75 74 20 73 65 61 6c 65 64 20 73 74 61 74 69 63   "emberhut sealed static
+6f 70 65 6e 73 65 63 6f 6e 64 20 73 65 61 6c 65 64 20 73 74 61 74 69 63   "opensecond sealed static
             20 76 31 00                                              v1" 00
 00 00 00 07 6d 61 63 68 69 6e 65                                     len 7, "machine"
 00 00 00 20 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11          len 32, the key …
@@ -112,7 +112,7 @@ A verifier accepts a statement when:
 Both sides call Noise's `Initialize` with this prologue:
 
 ```text
-statement("emberhut sealed prologue v1", [machine id, route kind, route host])
+statement("opensecond sealed prologue v1", [machine id, route kind, route host])
 ```
 
 - `machine id` is the 32-character id (api.md).
@@ -120,13 +120,13 @@ statement("emberhut sealed prologue v1", [machine id, route kind, route host])
 - `route host` is the relay domain in api.md's host normal form, with `wss` treated as `https`:
   lowercase, IDNA A-labels, and the port dropped when it is 443.
 - The device takes the id and the host from its route URL. The machine takes its own id, and
-  the host of `EMBERHUT_RELAY`.
+  the host of `OPENSECOND_RELAY`.
 
 For the id `aaaabbbbccccddddeeeeffffgggghhhh` and the relay domain `relay.example.org`, the
-prologue is these 94 bytes:
+prologue is these 96 bytes:
 
 ```text
-65 6d 62 65 72 68 75 74 20 73 65 61 6c 65 64 20 70 72 6f 6c 6f 67 75 65
+6f 70 65 6e 73 65 63 6f 6e 64 20 73 65 61 6c 65 64 20 70 72 6f 6c 6f 67 75 65
             20 76 31 00
 00 00 00 20 61 61 61 61 62 62 62 62 63 63 63 63 64 64 64 64 65 65 65 65
             66 66 66 66 67 67 67 67 68 68 68 68
@@ -310,7 +310,7 @@ type (u8) || body length (u16) || body || padding
 The ticket's statement is:
 
 ```text
-statement("emberhut relay ticket v1", [machine id, relay domain, ticket id, expires])
+statement("opensecond relay ticket v1", [machine id, relay domain, ticket id, expires])
 ```
 
 signed by the machine's identity key. `expires` is 24 hours after the ticket was made, and the
@@ -485,7 +485,7 @@ appendix B.3 vectors check it.
 | --- | --- |
 | `DSI` | the 17 ASCII bytes `CPaceRistretto255` |
 | `PRS` (the password) | `SHA-256(code)`, 32 bytes, where `code` is the typed code normalised as ADR 0002 does: its letters and digits only, uppercase, so 8 ASCII bytes (`ABCDEFGH` for `abcd-efgh`). It is the hash the machine stores |
-| `CI` (the channel identifier) | `statement("emberhut sealed pair v1", [machine id])`, 60 bytes |
+| `CI` (the channel identifier) | `statement("opensecond sealed pair v1", [machine id])`, 62 bytes |
 | `sid` (the session id) | `h`, the session's handshake hash, 32 bytes |
 | `ADa`, `ADb` | the slot's number, one byte: `00` to `03` |
 
@@ -493,15 +493,15 @@ appendix B.3 vectors check it.
 
 1. `len_zpad = max(0, 128 - 1 - len(prepend_len(PRS)) - len(prepend_len(DSI)))`, where 128 is
    SHA-512's input block size: `128 - 1 - 33 - 18 = 76`.
-2. `gen_str = lv_cat(DSI, PRS, zero_bytes(len_zpad), CI, sid)`, 222 bytes:
+2. `gen_str = lv_cat(DSI, PRS, zero_bytes(len_zpad), CI, sid)`, 224 bytes:
 
    | Offset | Bytes |
    | --- | --- |
    | 0 | `11`, then `DSI` (17 bytes) |
    | 18 | `20`, then `PRS` (32 bytes) |
    | 51 | `4c`, then 76 zero bytes |
-   | 128 | `3c`, then `CI` (60 bytes) |
-   | 189 | `20`, then `sid` (32 bytes) |
+   | 128 | `3e`, then `CI` (62 bytes) |
+   | 191 | `20`, then `sid` (32 bytes) |
 
 3. `gen_str_hash = SHA-512(gen_str)`, 64 bytes.
 4. `g` is RFC 9496's element derivation from 64 uniform bytes (its section 4.3.4, the one-way map
@@ -535,8 +535,8 @@ and `K`, `20` and `Ya`, `01` and the slot, `20` and `Yb`, `01` and the slot.
 **Confirmation tags** are HMAC-SHA-256, keyed by the slot's `ISK`:
 
 ```text
-machine's tag = HMAC-SHA-256(ISK, statement("emberhut sealed confirm v1", ["machine", slot, h]))
-device's tag  = HMAC-SHA-256(ISK, statement("emberhut sealed confirm v1", ["device", slot, h]))
+machine's tag = HMAC-SHA-256(ISK, statement("opensecond sealed confirm v1", ["machine", slot, h]))
+device's tag  = HMAC-SHA-256(ISK, statement("opensecond sealed confirm v1", ["device", slot, h]))
 ```
 
 where `slot` is its one byte. Tags are compared in constant time.
@@ -583,7 +583,7 @@ one per slot; ADR 0008 weighs that.)
 ### POST /api/auth/pair/sealed/finish
 
 ```json
-{ "slot": 0, "confirm": "<base64url>", "install": "zr-…", "name": "Emberhut on a laptop", "model": "linux" }
+{ "slot": 0, "confirm": "<base64url>", "install": "zr-…", "name": "OpenSecond on a laptop", "model": "linux" }
 ```
 
 `install`, `name` and `model` are read as in `PairRequest` (api.md). The machine checks the
@@ -669,11 +669,11 @@ section 5).
 
 ## Implementations
 
-- **Rust**: `emberhut-sealed`. Noise runs on `snow` 0.10 (default features off; `use-curve25519`,
+- **Rust**: `opensecond-sealed`. Noise runs on `snow` 0.10 (default features off; `use-curve25519`,
   `use-chacha20poly1305`, `use-sha2` and `use-getrandom` only), through its `HandshakeState` and
   `TransportState`, with the resolver wrapper above. CPace is written on `curve25519-dalek` 5
-  (ristretto255) and `sha2` 0.11, with `hmac` 0.13 for the tags. emberhut-client drives it as
-  `Sealed<D: Dial>`, emberhut-server as `Sealed<L: Listener>` (ADR 0008, section 4).
+  (ristretto255) and `sha2` 0.11, with `hmac` 0.13 for the tags. opensecond-client drives it as
+  `Sealed<D: Dial>`, opensecond-server as `Sealed<L: Listener>` (ADR 0008, section 4).
 - **TypeScript**: `packages/connect`, with Noise's state machine and CPace on `@noble/curves`
   (X25519, ristretto255), `@noble/ciphers` (ChaCha20-Poly1305) and `@noble/hashes` (SHA-256,
   SHA-512, HMAC). The static key's operations are asynchronous, so a browser can keep it in
@@ -681,15 +681,15 @@ section 5).
 
 ## Vectors
 
-In `crates/emberhut-api/tests/fixtures/connect/sealed/`, beside ADR 0007's. Keys come from fixed
+In `crates/opensecond-api/tests/fixtures/connect/sealed/`, beside ADR 0007's. Keys come from fixed
 seeds, and the vector generator fixes ephemeral keys (snow's fixed-ephemeral builder, used only
 there) and CPace scalars; nothing in them is a real key. snow generates the Noise vectors, so the
 TypeScript state machine is checked against it; cacophony's set for this protocol name runs in
 both too. Both implementations run every file in CI.
 
-- The generator is `emberhut-sealed`'s own tests (`src/vectors.rs`): `cargo test -p
-  emberhut-sealed` remakes every file and fails when one differs from what is committed;
-  `EMBERHUT_BLESS=1` writes them. A change to a rule here is a change to the generator, the
+- The generator is `opensecond-sealed`'s own tests (`src/vectors.rs`): `cargo test -p
+  opensecond-sealed` remakes every file and fails when one differs from what is committed;
+  `OPENSECOND_BLESS=1` writes them. A change to a rule here is a change to the generator, the
   files it writes and both implementations, in one pull request.
 - Only `keys.json` holds keys (the seeds, static and ephemeral scalars and their public halves);
   the other files name it as `"keys": "keys.json"`.

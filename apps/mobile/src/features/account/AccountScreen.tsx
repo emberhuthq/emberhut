@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Linking, View } from "react-native";
 import { DirectoryError, type DirectoryMachine } from "@/account/directory";
-import { EMBERHUT_DOWNLOAD_URL } from "@/config";
+import { OPENSECOND_DOWNLOAD_URL } from "@/config";
 import { relative } from "@/format/time";
 import { inBackground, logError } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
@@ -22,7 +22,7 @@ import { NO_COMPUTER_YET_SUBTITLE, NO_COMPUTER_YET_TITLE, onboardingSkipStore } 
 const refreshMs = 30_000;
 
 /**
- * The emberhut.com account (ADR 0007, section 5): sign in or create an account, see the account's machines and whether
+ * The opensecond.ai account (ADR 0007, section 5): sign in or create an account, see the account's machines and whether
  * each is connected, unlink one, sign out, or delete the account. Only in builds with the account on. Tapping a machine
  * starts the normal pairing with it pinned: the account finds the machine, and the machine still decides who gets in.
  */
@@ -63,7 +63,7 @@ function AccountMachines({ reason }: { reason?: "setupEnvironment" | "startLite"
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deletingRef = useRef(false);
-  const directory = useMemo(() => accountDirectory(() => getToken({ template: "emberhut-directory" })), [getToken]);
+  const directory = useMemo(() => accountDirectory(() => getToken({ template: "opensecond-directory" })), [getToken]);
   const machines = useQuery({
     queryKey: queryKeys.accountMachines,
     queryFn: () => directory!.machines(),
@@ -167,7 +167,7 @@ function AccountMachines({ reason }: { reason?: "setupEnvironment" | "startLite"
     });
     if (outcome.ok) {
       deletingRef.current = false;
-      Alert.alert("Account deleted", "Your emberhut.com account has been deleted.");
+      Alert.alert("Account deleted", "Your opensecond.ai account has been deleted.");
       return;
     }
     if (outcome.unlinkedIds.length > 0) {
@@ -208,10 +208,10 @@ function AccountMachines({ reason }: { reason?: "setupEnvironment" | "startLite"
           </Text>
           <Button label="Continue in Ember Lite" icon="sparkles-outline" onPress={() => liteStore.getState().enterLiteMode()} block />
           <Button
-            label="Download Emberhut for computer"
+            label="Download OpenSecond for computer"
             icon="download-outline"
             variant="plain"
-            onPress={() => inBackground(Linking.openURL(EMBERHUT_DOWNLOAD_URL), "AccountScreen: download")}
+            onPress={() => inBackground(Linking.openURL(OPENSECOND_DOWNLOAD_URL), "AccountScreen: download")}
           />
         </Card>
       ) : null}
@@ -221,7 +221,7 @@ function AccountMachines({ reason }: { reason?: "setupEnvironment" | "startLite"
             key="none"
             icon="desktop-outline"
             title="No devices yet"
-            subtitle="Add one from the desktop app, or with emberhut-server link."
+            subtitle="Add one from the desktop app, or with opensecond-server link."
           />
         ) : null}
         {(machines.data ?? []).map((machine) => (
@@ -250,13 +250,13 @@ function AccountMachines({ reason }: { reason?: "setupEnvironment" | "startLite"
         <ErrorState message={machines.error.message} onRetry={() => inBackground(machines.refetch(), "AccountScreen: refetch")} />
       ) : null}
       <Section title="Account">
-        <ListRow key="email" icon="person-circle-outline" title={email ?? "Signed in"} subtitle="Your emberhut.com account" />
+        <ListRow key="email" icon="person-circle-outline" title={email ?? "Signed in"} subtitle="Your opensecond.ai account" />
       </Section>
       <Button label="Sign out of your account" variant="destructive" icon="log-out-outline" onPress={confirmSignOut} disabled={deleting} />
       <Section
         title="Danger zone"
         tone="danger"
-        footer="Deleting your emberhut.com account unlinks all connected devices from the directory and permanently deletes the account. Local data on your self-hosted devices stays on your computers."
+        footer="Deleting your opensecond.ai account unlinks all connected devices from the directory and permanently deletes the account. Local data on your self-hosted devices stays on your computers."
       >
         <View key="delete-account" style={{ padding: spacing.lg, gap: spacing.md }}>
           <Button

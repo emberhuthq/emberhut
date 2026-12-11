@@ -1,7 +1,7 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { EngineName, EngineSetupJob } from "../types";
 
-export function engineSetupEndpoints(http: EmberhutHttp) {
+export function engineSetupEndpoints(http: OpenSecondHttp) {
   return {
     /** POST /api/runners/{machine}/setup-engine: starts setting `engine` up on the device; answers the job. */
     start(machine: string, engine: EngineName): Promise<EngineSetupJob> {

@@ -36,7 +36,7 @@ const dotColor: Record<ChipTone, keyof Palette> = {
   muted: "textTertiary",
 };
 
-/** A small label in a pill (h28 on touch, r-full): a state, a deadline, Emberhut's pick. */
+/** A small label in a pill (h28 on touch, r-full): a state, a deadline, OpenSecond's pick. */
 export function Chip({ label, tone = "muted", strong = false, icon, accessibilityLabel }: ChipProps) {
   const { colors, radius, spacing } = useTheme();
   const color = colors[toneColor[tone]];

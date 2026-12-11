@@ -1,4 +1,4 @@
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { DarkConfigView, DarkSummaryResponse, PluginLiveEvent } from "@/api/types.ts";
 import { createPluginSummaryStore, usePluginSummary, type PluginSummarySnapshot } from "@/plugins/createPluginSummaryStore.ts";
 
@@ -20,7 +20,7 @@ export function setDarkConfigInCache(config: DarkConfigView): void {
 }
 
 /** Fetches the latest non-sensitive Dark Room summary using `client`. */
-export function refreshDarkSummary(client: EmberhutApiClient): Promise<void> {
+export function refreshDarkSummary(client: OpenSecondApiClient): Promise<void> {
   return darkStore.refresh(client);
 }
 

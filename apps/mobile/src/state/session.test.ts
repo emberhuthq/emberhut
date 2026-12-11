@@ -72,7 +72,7 @@ describe("session store", () => {
   });
 
   it("signs this device out on the server, then here", async () => {
-    const storage = memoryStorage({ "emberhut.refresh": "refresh-0", "emberhut.install": "i", "emberhut.device": "7" });
+    const storage = memoryStorage({ "opensecond.refresh": "refresh-0", "opensecond.install": "i", "opensecond.device": "7" });
     const { server, clock, auth, api } = fakeApi({ storage });
     server.on("POST", "/api/auth/refresh", () => json(200, tokens(1, clock.now)));
     server.on("POST", "/api/settings", () => json(200, { ok: true }));
@@ -88,7 +88,7 @@ describe("session store", () => {
   it("notes a device the server doesn't let in, until a request gets through", async () => {
     const { server, auth, api } = fakeApi();
     const store = createSessionStore({ auth, api, address: fixedAddress(), device });
-    server.on("GET", "/api/facts", () => json(401, { error: "not Emberhut's device" }));
+    server.on("GET", "/api/facts", () => json(401, { error: "not OpenSecond's device" }));
     await api.settings.facts().catch(() => undefined);
     expect(store.getState().refused).toBe(true);
     server.on("GET", "/api/facts", () => json(200, { facts: [] }));
@@ -98,9 +98,9 @@ describe("session store", () => {
 
   it("shows sign-in with the reason when secure storage can't be read, and reads again on retry", async () => {
     const { storage, state } = flakyStorage({
-      "emberhut.server": "https://emberhut.test:18990",
-      "emberhut.refresh": "refresh-0",
-      "emberhut.install": "i",
+      "opensecond.server": "https://opensecond.test:18990",
+      "opensecond.refresh": "refresh-0",
+      "opensecond.install": "i",
     });
     const { server, clock, auth, api } = fakeApi({ storage });
     server.on("POST", "/api/auth/refresh", () => json(200, tokens(1, clock.now)));
@@ -108,11 +108,11 @@ describe("session store", () => {
     await expect(store.getState().start()).resolves.toBeUndefined();
     expect(store.getState()).toMatchObject({ status: "signedOut", startError: "Couldn't read this phone's saved sign-in." });
     expect(needsSignIn(store.getState())).toBe(true);
-    expect(storage.items.get("emberhut.refresh")).toBe("refresh-0"); // nothing deleted: it may open later
+    expect(storage.items.get("opensecond.refresh")).toBe("refresh-0"); // nothing deleted: it may open later
 
     state.failing = false;
     await store.getState().start();
-    expect(store.getState()).toMatchObject({ status: "signedIn", startError: null, serverUrl: "https://emberhut.test:18990" });
+    expect(store.getState()).toMatchObject({ status: "signedIn", startError: null, serverUrl: "https://opensecond.test:18990" });
   });
 
   it("never sticks on pairing when the address can't be kept, and holds no tokens then", async () => {

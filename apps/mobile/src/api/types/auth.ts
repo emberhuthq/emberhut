@@ -16,7 +16,7 @@ export interface Tokens {
   machine?: unknown;
 }
 
-/** POST /api/auth/pair: a one-time code from Emberhut, this install's identity, and optional device key proof. */
+/** POST /api/auth/pair: a one-time code from OpenSecond, this install's identity, and optional device key proof. */
 export interface PairRequest {
   code: string;
   install: string;
@@ -31,7 +31,7 @@ export interface PairingCode {
   ok: boolean;
   code: string;
   expires: Instant;
-  /** The pairing link with this code (`https://emberhut.com/pair#…`), shown as a QR code; absent from older servers. */
+  /** The pairing link with this code (`https://opensecond.ai/pair#…`), shown as a QR code; absent from older servers. */
   link?: string;
 }
 
@@ -39,7 +39,7 @@ export interface PairingCode {
 export type ApnsEnv = "sandbox" | "production";
 
 /**
- * POST /api/devices: where Emberhut pushes this phone's alerts. An Android phone sends its FCM registration token with
+ * POST /api/devices: where OpenSecond pushes this phone's alerts. An Android phone sends its FCM registration token with
  * `platform: "android"`; an iPhone sends its APNs device token (hex) and its service, and no platform.
  */
 export type PushAddress = { token: string; platform: "android" } | { token: string; env: ApnsEnv };

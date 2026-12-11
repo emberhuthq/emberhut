@@ -129,7 +129,7 @@ async fn hands(State(state): State<AppState>, uri: Uri, body: Bytes) -> Response
     let done = tokio::task::spawn_blocking(move || handler.handle(&path, &body)).await;
     let result = done.unwrap_or_else(|error| {
         tracing::error!(%error, "a request's worker failed");
-        Err(Fail::broke("Emberhut Hands failed on this request."))
+        Err(Fail::broke("OpenSecond Hands failed on this request."))
     });
     let status = result.as_ref().map_or_else(|fail| fail.status, |_| 200);
     if logged != "/health" {
@@ -195,7 +195,7 @@ async fn install(State(state): State<AppState>, headers: HeaderMap, body: Body) 
         }
         Err(error) => {
             tracing::error!(%error, "the install's worker failed");
-            refused(&Fail::broke("Emberhut Hands failed on this request."))
+            refused(&Fail::broke("OpenSecond Hands failed on this request."))
         }
     }
 }

@@ -75,14 +75,14 @@ mod tests {
     #[test]
     fn document_serializes_entries_and_escapes_strings() {
         let xml = document(&[
-            ("CFBundleName", Value::String("Emberhut & Co")),
+            ("CFBundleName", Value::String("OpenSecond & Co")),
             ("LSUIElement", Value::True),
             (
                 "Items",
                 Value::Array(vec![Value::Dict(vec![("Key", Value::String("<ok>"))])]),
             ),
         ]);
-        assert!(xml.contains("<key>CFBundleName</key><string>Emberhut &amp; Co</string>"));
+        assert!(xml.contains("<key>CFBundleName</key><string>OpenSecond &amp; Co</string>"));
         assert!(xml.contains("<key>LSUIElement</key><true/>"));
         assert!(xml.contains("<key>Key</key><string>&lt;ok&gt;</string>"));
     }

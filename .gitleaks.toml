@@ -3,7 +3,7 @@
 # CI checks the whole history against these rules. The wording rules of CONTRIBUTING.md's
 # "Writing for a public repository" are in .gitleaks-public.toml, which extends this file and
 # is checked against the tree.
-title = "emberhut"
+title = "opensecond"
 
 [extend]
 useDefault = true
@@ -34,8 +34,9 @@ regex = '''[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'''
 keywords = ["@"]
 [[rules.allowlists]]
 regexes = [
-  # RFC 2606 reserves example.com, .org and .net with every name under them.
-  '''@(?:(?:[a-z0-9-]+\.)*example\.(?:com|org|net)|users\.noreply\.github\.com|emberhut\.com)$''',
+  # RFC 2606 reserves example.com, .org and .net with every name under them. The site still
+  # names the old domain's addresses until its own rename; that address goes with it.
+  '''@(?:(?:[a-z0-9-]+\.)*example\.(?:com|org|net)|users\.noreply\.github\.com|opensecond\.ai|emberhut\.com)$''',
   '''^git@github\.com$''',
   # A file at a scale, like an icon's `icon_16x16@2x.png`, isn't an address.
   '''@[0-9]+x\.png$''',

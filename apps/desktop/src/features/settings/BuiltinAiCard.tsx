@@ -70,8 +70,8 @@ export function BuiltinAiCard() {
   const [error, setError] = useState<string | null>(null);
   // Focus settings link here with this one-time mark: scroll into view and glow once.
   const [glow, setGlow] = useState(() => {
-    const revealed = sessionStorage.getItem("emberhut:reveal") === "builtin-ai";
-    if (revealed) sessionStorage.removeItem("emberhut:reveal");
+    const revealed = sessionStorage.getItem("opensecond:reveal") === "builtin-ai";
+    if (revealed) sessionStorage.removeItem("opensecond:reveal");
     return revealed;
   });
   const cardRef = useRef<HTMLDivElement>(null);
@@ -167,7 +167,7 @@ export function BuiltinAiCard() {
             <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" />
             Built-in AI &amp; Privacy
           </div>
-          Choose how Emberhut&apos;s built-in services (Focus, Memory, Guided Setup) run.
+          Choose how OpenSecond&apos;s built-in services (Focus, Memory, Guided Setup) run.
         </div>
 
         {!view ? (

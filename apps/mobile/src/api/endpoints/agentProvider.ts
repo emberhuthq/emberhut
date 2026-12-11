@@ -1,10 +1,10 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { AgentProvider, ProviderRequest, ProviderTest } from "../types";
 
 /** The server checks a provider within 15 s: twice that leaves room for the way there and back. */
 const checkMs = 30_000;
 
-export function agentProviderEndpoints(http: EmberhutHttp) {
+export function agentProviderEndpoints(http: OpenSecondHttp) {
   return {
     /** GET /api/agent/provider: what is saved, without the key. */
     provider(signal?: AbortSignal): Promise<AgentProvider> {

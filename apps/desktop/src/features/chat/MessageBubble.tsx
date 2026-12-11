@@ -78,7 +78,7 @@ export function MessageBubble({
       onOpenReport(label, href);
       return;
     }
-    if (href.startsWith("emberhut://")) {
+    if (href.startsWith("opensecond://")) {
       const parsed = parseDeepLink(href);
       if (parsed) {
         onNavigate(parsed.route);

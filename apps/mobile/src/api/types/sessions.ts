@@ -4,7 +4,7 @@ import type { Instant } from "./common";
 /** A runner machine's id, as GET /api/machines lists it (`Machine.id`); its words are that machine's `name`. */
 export type RunnerMachine = string;
 
-/** A Claude Code session on Emberhut's runner ("r-…"), or an Emberhut worker ("w-<task>"). */
+/** A Claude Code session on OpenSecond's runner ("r-…"), or an OpenSecond worker ("w-<task>"). */
 export interface RunnerSession {
   id: string;
   machine: RunnerMachine;
@@ -138,7 +138,7 @@ export interface SessionStep {
   /** user, text, tool, result, end, system, question, thinking, todos. */
   kind: string;
   text?: string;
-  /** emberhut, emberhut, runner, self. */
+  /** opensecond, opensecond, runner, self. */
   by?: string;
   name?: string;
   summary?: string;

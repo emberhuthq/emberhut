@@ -4,24 +4,24 @@ description: What a hut is, the hut inside the desktop app, runners on other mac
 
 # Huts and runners
 
-Your hut is the computer your ember lives on. It runs `emberhut-server`, which keeps your chats,
+Your hut is the computer your ember lives on. It runs `opensecond-server`, which keeps your chats,
 tasks and accounts and runs your ember. Every app you use, on the desktop or the phone, is a
 window onto that one hut. Runners are optional: they let your ember run coding sessions on other
 machines of yours.
 
 ## The hut
 
-The hut is Emberhut's server. You can have it in two places:
+The hut is OpenSecond's server. You can have it in two places:
 
 - **Inside the desktop app.** The Mac and Windows apps carry the server in their bundle. Choose
   **Here, on this computer** when you first open the app, and it starts the hut and pairs itself
   with it.
-- **On its own.** Run the `emberhut-server` archive for Linux, macOS or Windows on a computer that
+- **On its own.** Run the `opensecond-server` archive for Linux, macOS or Windows on a computer that
   stays on, such as a home server or a spare Mac, and pair your apps with it. See
-  [Installing Emberhut](install.md#the-server-on-its-own).
+  [Installing OpenSecond](install.md#the-server-on-its-own).
 
 Either way it's the same program, with the same data and the same rules for who gets in. The
-first device gets in with a pairing code made on the hut's own computer (`emberhut-server pair`);
+first device gets in with a pairing code made on the hut's own computer (`opensecond-server pair`);
 later devices with a code from a device that is already signed in, or another one from the hut.
 
 ## The hut inside the app
@@ -30,9 +30,9 @@ When the app runs your hut, it keeps the hut's files apart from its own:
 
 | System | Data | Log |
 | --- | --- | --- |
-| macOS | `~/Library/Application Support/Emberhut/Hut/` | `~/Library/Logs/Emberhut/hut.log` |
-| Windows | `%LOCALAPPDATA%\Emberhut\Hut\` | `%LOCALAPPDATA%\Emberhut\Logs\hut.log` |
-| Linux | `~/.local/share/emberhut/hut/` | `~/.local/state/emberhut/hut.log` |
+| macOS | `~/Library/Application Support/OpenSecond/Hut/` | `~/Library/Logs/OpenSecond/hut.log` |
+| Windows | `%LOCALAPPDATA%\OpenSecond\Hut\` | `%LOCALAPPDATA%\OpenSecond\Logs\hut.log` |
+| Linux | `~/.local/share/opensecond/hut/` | `~/.local/state/opensecond/hut.log` |
 
 The data folder holds the database, the machine's key and the secrets folder. On macOS and Linux
 it's readable by your user account only.
@@ -42,7 +42,7 @@ it's readable by your user account only.
   running from an earlier start is found and reused, but only once it proves it's this hut.
 - **Keeping it lit.** Two switches: **Stays lit when the window is closed** and **Lights up when
   you log in**. On macOS the hut then runs as a launch agent, and on Linux as a systemd user unit.
-  With both off, or on Windows for now, it runs only while Emberhut is open.
+  With both off, or on Windows for now, it runs only while OpenSecond is open.
 - **Updates.** An app update brings a newer server. The next start restarts the hut once on the
   new build.
 - **Your ember.** The app runs the hut with Claude Code when it finds `claude` on this computer.
@@ -78,23 +78,23 @@ How a runner is set up:
 - The path between them has to be one you trust: HTTPS with a certificate that is checked, or a
   network that already limits who connects, such as loopback, a VPN or a private network. A
   runner with a code never goes through the relay.
-- A computer signed in to the same emberhut.com account can join your Home as a **Device** with
+- A computer signed in to the same opensecond.ai account can join your Home as a **Device** with
   no code: the app links it to the account as a Device of that Home, and its runner joins
-  (`emberhut-runner join`). The Home asks the account directory whether that computer is one of
+  (`opensecond-runner join`). The Home asks the account directory whether that computer is one of
   its Devices, and the runner then reaches it only through the relay, in sealed sessions
   (sealed.md, "POST /api/auth/pair/sealed/account").
 
-The runner program is [`emberhut-runner`](../crates/emberhut-runner/README.md): one binary per
+The runner program is [`opensecond-runner`](../crates/opensecond-runner/README.md): one binary per
 platform that drives Claude Code (and optionally an ACP agent such as `agy`) through its command line and runs as a service on its machine.
 Its README has the install steps (including `--install-agents` and the `install-agents` helper scripts) and its commands. To pair one with your hut, make a one-time
-code on the hut's computer with `emberhut-server pair-runner` and give it to the runner's installer. The decisions are in
+code on the hut's computer with `opensecond-server pair-runner` and give it to the runner's installer. The decisions are in
 [ADR 0017](adr/0017-runners-machines-and-accounts.md) (the hut's side, also in
 [api.md](api.md#runners)) and [ADR 0033](adr/0033-the-runner-in-rust.md) (the runner's).
 
 ## Accounts
 
 Your ember thinks through a model provider you choose in the app, or through Claude Code logins
-on the hut. You can give the hut several logins (`EMBERHUT_AGENT_ACCOUNTS`). When one runs out of
+on the hut. You can give the hut several logins (`OPENSECOND_AGENT_ACCOUNTS`). When one runs out of
 usage in the middle of a turn, the session moves to the next login with room and carries on.
 
 Runners keep their own accounts and check their own use. The hut reads each runner's list every
@@ -102,7 +102,7 @@ minute and unifies failover configuration under **Settings › Failover pools** 
 alongside **Settings › Providers** (`/api/providers`), showing active limits, quota usage,
 and failover history across devices.
 
-Some builds also have an optional emberhut.com account, under **Settings › Account**. It lists
+Some builds also have an optional opensecond.ai account, under **Settings › Account**. It lists
 your machines on every device you sign in on, each a Home or a Device of one, and is how
 machines use the relay. Signing in on a second computer offers to join your Home as a Device,
 or to start a separate Home. Phones and other apps still get into a Home only by pairing.
@@ -112,7 +112,7 @@ or to start a separate Home. Phones and other apps still get into a Home only by
 - [Getting started](getting-started.md)
 - [Tasks and plans](tasks.md)
 - [Connections](connections.md)
-- [Installing Emberhut](install.md)
+- [Installing OpenSecond](install.md)
 - [ADR 0030: the hut inside the app](adr/0030-the-hut-inside-the-app.md)
 - [ADR 0017: runners, machines and accounts](adr/0017-runners-machines-and-accounts.md)
 - [ADR 0014: the agent runtime](adr/0014-agent-runtime-and-wake-rule.md)

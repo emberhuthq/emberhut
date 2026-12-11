@@ -38,7 +38,7 @@ function check(ok, message) {
 }
 
 if (!fs.existsSync(path.join(RENDERER_DIR, "index.html"))) {
-  throw new Error("dist/renderer/index.html is missing. Run pnpm --filter @emberhut/desktop run build:renderer first.");
+  throw new Error("dist/renderer/index.html is missing. Run pnpm --filter @opensecond/desktop run build:renderer first.");
 }
 
 const server = http.createServer((req, res) => {

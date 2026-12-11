@@ -8,7 +8,7 @@ use crate::bundle_macos::plan::{Notarization, Signing};
 /// An invalid combination of macOS signing or notarization options.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FlagError {
-    /// `--sign` (or `EMBERHUT_SIGN_IDENTITY`) was given but empty.
+    /// `--sign` (or `OPENSECOND_SIGN_IDENTITY`) was given but empty.
     EmptyIdentity,
     /// Notarization requires a real Developer ID identity, not ad hoc `-`.
     NotarizeNeedsIdentity,
@@ -22,19 +22,19 @@ impl fmt::Display for FlagError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::EmptyIdentity => {
-                "the signing identity (--sign or EMBERHUT_SIGN_IDENTITY) is empty"
+                "the signing identity (--sign or OPENSECOND_SIGN_IDENTITY) is empty"
             }
             Self::NotarizeNeedsIdentity => {
                 "notarization needs a Developer ID signing identity (--sign or \
-                 EMBERHUT_SIGN_IDENTITY); Apple does not notarize ad hoc signatures"
+                 OPENSECOND_SIGN_IDENTITY); Apple does not notarize ad hoc signatures"
             }
             Self::NotarizeNeedsProfile => {
                 "notarization needs a notarytool keychain profile (--keychain-profile or \
-                 EMBERHUT_NOTARY_PROFILE) or an App Store Connect API key (--notary-key)"
+                 OPENSECOND_NOTARY_PROFILE) or an App Store Connect API key (--notary-key)"
             }
             Self::NotaryKeyIncomplete => {
                 "--notary-key needs --notary-key-id and --notary-issuer (or \
-                 EMBERHUT_NOTARY_KEY_ID and EMBERHUT_NOTARY_ISSUER)"
+                 OPENSECOND_NOTARY_KEY_ID and OPENSECOND_NOTARY_ISSUER)"
             }
         })
     }
@@ -42,7 +42,7 @@ impl fmt::Display for FlagError {
 
 impl std::error::Error for FlagError {}
 
-/// Parses `--sign` (or `EMBERHUT_SIGN_IDENTITY`): ad hoc without one or with `-`.
+/// Parses `--sign` (or `OPENSECOND_SIGN_IDENTITY`): ad hoc without one or with `-`.
 ///
 /// # Errors
 ///
@@ -125,9 +125,9 @@ mod tests {
             FlagError::NotarizeNeedsProfile
         );
         assert_eq!(
-            notarization(&dev, Some("emberhut-notary"), None, None, None).unwrap(),
+            notarization(&dev, Some("opensecond-notary"), None, None, None).unwrap(),
             Notarization::Profile {
-                keychain_profile: "emberhut-notary".into()
+                keychain_profile: "opensecond-notary".into()
             }
         );
         assert_eq!(

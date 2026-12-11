@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { PickerChange, PickerPage, ProviderPreferences } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { RuntimeCapsule } from "@/features/chat/RuntimeCapsule.tsx";
@@ -28,7 +28,7 @@ function renderCapsule(client: ReturnType<typeof pickerClient>, open = true, isM
   const store = createWorkspaceStore({ demoMode: null });
   store.setState({
     connectionMode: "live",
-    getClient: () => client as unknown as EmberhutApiClient,
+    getClient: () => client as unknown as OpenSecondApiClient,
     loadRuntimeDetails: vi.fn().mockResolvedValue(undefined),
     refreshRoomState: vi.fn().mockResolvedValue(undefined),
     runtimePopoverOpen: open,
@@ -264,7 +264,7 @@ describe("picker store", () => {
         failPrefs ? Promise.reject(new Error("Sync failed")) : Promise.resolve(p),
       ),
     };
-    const src = { client: client as unknown as EmberhutApiClient, preview: false };
+    const src = { client: client as unknown as OpenSecondApiClient, preview: false };
     const Probe = () => {
       const r1 = usePicker(src, 1);
       const r2 = usePicker(src, 2);
@@ -304,7 +304,7 @@ describe("picker store", () => {
   it("puts the page back and rethrows when the server refuses a change", async () => {
     const client = pickerClient();
     client.putPicker.mockRejectedValueOnce(new Error("Room not found"));
-    const src = { client: client as unknown as EmberhutApiClient, preview: false };
+    const src = { client: client as unknown as OpenSecondApiClient, preview: false };
     const Probe = () => <span data-testid="favs">{usePicker(src, 7)?.favorites.length ?? "none"}</span>;
     render(<Probe />);
     loadPicker(src, 7);

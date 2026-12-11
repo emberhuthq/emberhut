@@ -31,11 +31,11 @@ describe("app content security policy", () => {
   });
 
   it("lets the app reach a hut over plain http and ws, allows isolated preview frames, and keeps main scripts strictly self", () => {
-    // A sealed Home (emberhut-home:) is served by the main process: the app's calls, images and media reach it too.
-    expect(directive(APP_CONTENT_SECURITY_POLICY, "connect-src")).toEqual(["'self'", "http:", "https:", "ws:", "wss:", "emberhut-home:"]);
+    // A sealed Home (opensecond-home:) is served by the main process: the app's calls, images and media reach it too.
+    expect(directive(APP_CONTENT_SECURITY_POLICY, "connect-src")).toEqual(["'self'", "http:", "https:", "ws:", "wss:", "opensecond-home:"]);
     expect(directive(APP_CONTENT_SECURITY_POLICY, "img-src")).toContain("http:");
-    expect(directive(APP_CONTENT_SECURITY_POLICY, "img-src")).toContain("emberhut-home:");
-    expect(directive(APP_CONTENT_SECURITY_POLICY, "media-src")).toContain("emberhut-home:");
+    expect(directive(APP_CONTENT_SECURITY_POLICY, "img-src")).toContain("opensecond-home:");
+    expect(directive(APP_CONTENT_SECURITY_POLICY, "media-src")).toContain("opensecond-home:");
     expect(directive(APP_CONTENT_SECURITY_POLICY, "script-src")).toEqual(["'self'"]);
     expect(directive(APP_CONTENT_SECURITY_POLICY, "frame-src")).toContain(HTML_PREVIEW_PROTOCOL);
     expect(directive(APP_CONTENT_SECURITY_POLICY, "object-src")).toEqual(["'none'"]);
@@ -99,14 +99,14 @@ describe("plain traffic from the app window", () => {
       "file:///app/index.html",
       "data:image/png;base64,AA==",
       "blob:file:///abc",
-      "emberhut-preview://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/index.html",
+      "opensecond-preview://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/index.html",
     ]) {
       expect(isAppRequestAllowed(url), url).toBe(true);
     }
   });
 
   it("recognizes isolated HTML preview URLs only by the preview protocol", () => {
-    expect(isHtmlPreviewUrl("emberhut-preview://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/index.html")).toBe(true);
+    expect(isHtmlPreviewUrl("opensecond-preview://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/index.html")).toBe(true);
     expect(isHtmlPreviewUrl("http://127.0.0.1:8787/")).toBe(false);
     expect(isHtmlPreviewUrl("https://example.com/")).toBe(false);
     expect(isHtmlPreviewUrl("file:///app/index.html")).toBe(false);

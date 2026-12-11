@@ -13,7 +13,7 @@
 import { ASSISTANT, OWNER, type Day, type Note, type NoteSave } from "@/api";
 import { dayOf } from "./words";
 
-/** The longest note the server takes, in UTF-16 units once trimmed (`emberhut_api::notes::MAX_NOTE_LEN`). */
+/** The longest note the server takes, in UTF-16 units once trimmed (`opensecond_api::notes::MAX_NOTE_LEN`). */
 export const MAX_NOTE_LEN = 20_000;
 
 /** A note the server refused for good, kept so its words aren't lost. */

@@ -54,7 +54,7 @@ in two vocabularies, and the apps stitch the answers together. That shows in fou
 ### One primitive
 
 Every piece of agent work is **one session**, described by a `SessionSpec`
-(`emberhut_core::execution`):
+(`opensecond_core::execution`):
 
 | Field | Means |
 | --- | --- |
@@ -98,7 +98,7 @@ than the other way round.
 A runner session linked to a task holds it (`worker_may_take(tracked, session_holds)`): a
 worker's start (the tick, `task_work`, or an answer's resume) is refused while a linked session
 hasn't failed or been stopped, with "worked by a runner session: send to that session
-instead". The link is the claim. `tracked` keeps its own meaning, work done outside Emberhut
+instead". The link is the claim. `tracked` keeps its own meaning, work done outside OpenSecond
 altogether, and the task tools now say it is not for a task handed to a session.
 
 ### A session already linked keeps its turns, plans or not
@@ -118,7 +118,7 @@ session or worker at work. A task run by a session gets that session's live line
 ### One projection: the state's `executions`
 
 The state carries `executions`, one list of the work going on in every room, built on the server
-by `emberhut_core::execution::unify` from the state's own `issues` and the runners' `sessions`
+by `opensecond_core::execution::unify` from the state's own `issues` and the runners' `sessions`
 and `mySessions`:
 
 - **A task** is listed while something about it is live (`task_state`): running or queued while

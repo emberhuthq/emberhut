@@ -1,0 +1,353 @@
+{
+  "description": "Control messages of docs/relay.md, version 1, for the relay at relayDomain; the auth answers the hello, and signs the name. `deviceMessages` are the text messages of a device's connection: its ticket (signed by the machine for its id at relayDomain) and the relay's drain. `deviceCloseCodes` are the relay's close codes on a device's connection, with their reason word and whether the route fails in a race. Unknown fields and message types are ignored. Close reasons are ASCII key=value pairs separated by ;, at most 123 bytes, with reason=<word> always (a word is visible ASCII without ; or =). Errors: noReason, malformed, word, tooLong.",
+  "relayDomain": "relay.example",
+  "messages": {
+    "hello": {
+      "type": "hello",
+      "version": 1,
+      "nonce": "vdzYhZlKQH0J12EbArF_r0h-HNNh6zjmDbzzuKCSbFU",
+      "time": 1795561073000
+    },
+    "auth": {
+      "type": "auth",
+      "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+      "name": "Main computer",
+      "time": 1795561073000,
+      "signature": "kdC4HgnFlSJqQr6KmX8QioJnCLpFEKZcP6tUbRKSwrLFLczs_fDX6kn5PfkXNlHSYb-glSiH7TSZ-42jxwLJBQ"
+    },
+    "welcome": {
+      "type": "welcome",
+      "url": "wss://relay.example/v1/sealed/7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "limits": {
+        "streams": 256,
+        "window": 262144
+      },
+      "ping": 20
+    },
+    "drain": {
+      "type": "drain",
+      "within": 10
+    },
+    "mark": {
+      "type": "mark",
+      "stream": 3,
+      "kind": "device"
+    },
+    "markPairing": {
+      "type": "mark",
+      "stream": 5,
+      "kind": "pairing"
+    },
+    "markDeclined": {
+      "type": "mark",
+      "stream": 7,
+      "kind": "declined"
+    },
+    "retire": {
+      "type": "retire",
+      "tickets": [
+        "xP2AuxNCD0UsBoKrxeRQRw",
+        "AAAAAAAAAAAAAAAAAAAAAA"
+      ]
+    }
+  },
+  "withUnknownFields": {
+    "hello": {
+      "type": "hello",
+      "version": 1,
+      "nonce": "vdzYhZlKQH0J12EbArF_r0h-HNNh6zjmDbzzuKCSbFU",
+      "time": 1795561073000,
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "auth": {
+      "type": "auth",
+      "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+      "name": "Main computer",
+      "time": 1795561073000,
+      "signature": "kdC4HgnFlSJqQr6KmX8QioJnCLpFEKZcP6tUbRKSwrLFLczs_fDX6kn5PfkXNlHSYb-glSiH7TSZ-42jxwLJBQ",
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "welcome": {
+      "type": "welcome",
+      "url": "wss://relay.example/v1/sealed/7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "limits": {
+        "streams": 256,
+        "window": 262144,
+        "fromALaterVersion": {
+          "anything": [
+            1,
+            "two",
+            null
+          ]
+        }
+      },
+      "ping": 20,
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "drain": {
+      "type": "drain",
+      "within": 10,
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "mark": {
+      "type": "mark",
+      "stream": 3,
+      "kind": "device",
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "markPairing": {
+      "type": "mark",
+      "stream": 5,
+      "kind": "pairing",
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "markDeclined": {
+      "type": "mark",
+      "stream": 7,
+      "kind": "declined",
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "retire": {
+      "type": "retire",
+      "tickets": [
+        "xP2AuxNCD0UsBoKrxeRQRw",
+        "AAAAAAAAAAAAAAAAAAAAAA"
+      ],
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    }
+  },
+  "unknownType": {
+    "type": "a-later-message",
+    "anything": [
+      1,
+      "two"
+    ]
+  },
+  "authRenamed": {
+    "type": "auth",
+    "publicKey": "fEU_iFu0Do9-_kEJMazQs7ggVs27ftxnksBJUPjy1rA",
+    "name": "Another name",
+    "time": 1795561073000,
+    "signature": "kdC4HgnFlSJqQr6KmX8QioJnCLpFEKZcP6tUbRKSwrLFLczs_fDX6kn5PfkXNlHSYb-glSiH7TSZ-42jxwLJBQ"
+  },
+  "closeCodes": [
+    4400,
+    4401,
+    4403,
+    4408,
+    4409,
+    4410,
+    4429,
+    4502,
+    1009,
+    4001
+  ],
+  "deviceMessages": {
+    "ticket": {
+      "type": "ticket",
+      "id": "xP2AuxNCD0UsBoKrxeRQRw",
+      "expires": 1795647473000,
+      "signature": "4kVjSaX1d1bt7GvmfStn-X5vKdfzTa6Ri6txriLPsKF8GCvfUrWeWRbP2fyAW_63535mAQMEzFWYz5-L5bN1AA"
+    },
+    "drain": {
+      "type": "drain",
+      "within": 10
+    }
+  },
+  "deviceMessagesWithUnknownFields": {
+    "ticket": {
+      "type": "ticket",
+      "id": "xP2AuxNCD0UsBoKrxeRQRw",
+      "expires": 1795647473000,
+      "signature": "4kVjSaX1d1bt7GvmfStn-X5vKdfzTa6Ri6txriLPsKF8GCvfUrWeWRbP2fyAW_63535mAQMEzFWYz5-L5bN1AA",
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "drain": {
+      "type": "drain",
+      "within": 10,
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    }
+  },
+  "deviceCloseCodes": [
+    {
+      "code": 1000,
+      "failsRoute": false
+    },
+    {
+      "code": 1009,
+      "failsRoute": true
+    },
+    {
+      "code": 4001,
+      "reason": "moving",
+      "failsRoute": false
+    },
+    {
+      "code": 4400,
+      "reason": "bad-request",
+      "failsRoute": true
+    },
+    {
+      "code": 4410,
+      "reason": "timeout",
+      "failsRoute": true
+    },
+    {
+      "code": 4411,
+      "reason": "idle",
+      "failsRoute": false
+    },
+    {
+      "code": 4413,
+      "reason": "too-large",
+      "failsRoute": true
+    },
+    {
+      "code": 4429,
+      "reason": "limit",
+      "failsRoute": false
+    },
+    {
+      "code": 4499,
+      "reason": "reset",
+      "failsRoute": true
+    },
+    {
+      "code": 4503,
+      "reason": "offline",
+      "failsRoute": true
+    },
+    {
+      "code": 4507,
+      "reason": "full",
+      "failsRoute": false
+    }
+  ],
+  "closeReasons": {
+    "valid": [
+      {
+        "text": "reason=timeout",
+        "reason": "timeout"
+      },
+      {
+        "text": "reason=clock;time=1795561073000",
+        "reason": "clock",
+        "time": 1795561073000
+      },
+      {
+        "text": "reason=limit;retry=30",
+        "reason": "limit",
+        "retry": 30
+      },
+      {
+        "text": "reason=revoked;later=1",
+        "reason": "revoked",
+        "written": "reason=revoked"
+      },
+      {
+        "text": "reason=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "reason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    ],
+    "invalid": [
+      {
+        "text": "time=1795561073000",
+        "error": "noReason"
+      },
+      {
+        "text": "reason",
+        "error": "malformed"
+      },
+      {
+        "text": "reason=limit;retry=soon",
+        "error": "malformed"
+      },
+      {
+        "text": "reason=clock;time=9007199254740992",
+        "error": "malformed"
+      },
+      {
+        "text": "reason=",
+        "error": "word"
+      },
+      {
+        "text": "reason=a=b",
+        "error": "word"
+      },
+      {
+        "text": "reason=a b",
+        "error": "word"
+      },
+      {
+        "text": "reason=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "error": "tooLong"
+      }
+    ]
+  },
+  "relayErrors": [
+    "unknown-path",
+    "upgrade-required",
+    "too-large",
+    "limit"
+  ]
+}

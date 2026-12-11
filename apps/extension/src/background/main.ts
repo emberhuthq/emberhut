@@ -1,9 +1,9 @@
-// The Emberhut extension's service worker, one per Chrome profile: it wires Chrome's events to the modules beside it.
-// What Emberhut may touch is decided here, on the owner's machine: only its own tabs (the "Emberhut" tab group, a tab it
+// The OpenSecond extension's service worker, one per Chrome profile: it wires Chrome's events to the modules beside it.
+// What OpenSecond may touch is decided here, on the owner's machine: only its own tabs (the "OpenSecond" tab group, a tab it
 // opened, or any popup one of them opened), never a blocked site, never DevTools commands that reach past the page,
-// never a password typed or filled in. Once paired, Emberhut may work here any time; the owner's brake is Pause (the pill, the
+// never a password typed or filled in. Once paired, OpenSecond may work here any time; the owner's brake is Pause (the pill, the
 // popup, the app), which lets go of every tab and comes back by itself after 10 minutes, or when the owner hands
-// back. Cancel on Chrome's own "started debugging this browser" bar is the owner saying stop, so it pauses Emberhut
+// back. Cancel on Chrome's own "started debugging this browser" bar is the owner saying stop, so it pauses OpenSecond
 // the same way.
 
 import { aboutOwnWorld, forwards, stripCookies } from "../cdp-rules";
@@ -43,14 +43,14 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     noteOwnContext(tabId, p.context.id);
     if (p.context.auxData?.frameId === mainFrame.get(tabId)) pillWorld.set(tabId, p.context.id); // the page navigated
   }
-  // Only the page's own events go back, none about Emberhut's own world, and never a cookie in them (cdp-rules.ts).
+  // Only the page's own events go back, none about OpenSecond's own world, and never a cookie in them (cdp-rules.ts).
   const own = ownContexts.get(tabId) ?? new Set<number>();
   if (attached.has(tabId) && forwards(method, source.sessionId) && !aboutOwnWorld(method, params, PILL_WORLD, own)) {
     emit("chrome.debugger.onEvent", [{ tabId }, method, stripCookies(params)]);
   }
 });
 
-// A navigation of one of Emberhut's tabs (or a frame in it) to a blocked site: Emberhut lets go before it commits. A frame
+// A navigation of one of OpenSecond's tabs (or a frame in it) to a blocked site: OpenSecond lets go before it commits. A frame
 // another extension puts in the page (a password manager's menu) isn't a site: Chrome cuts the link for it, and the
 // tab is offered again (recovery.ts).
 chrome.webNavigation.onBeforeNavigate.addListener((details) => {
@@ -73,8 +73,8 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   if (reason === "target_closed") inBackground(cut(tabId), "cut");
 });
 
-// A popup (or any tab) one of Emberhut's tabs opened is Emberhut's too, a sign-in window among them; not a new tab the owner
-// opened while one of Emberhut's was in front (Chrome gives it that tab as its opener too).
+// A popup (or any tab) one of OpenSecond's tabs opened is OpenSecond's too, a sign-in window among them; not a new tab the owner
+// opened while one of OpenSecond's was in front (Chrome gives it that tab as its opener too).
 chrome.tabs.onCreated.addListener((tab) => {
   if (tab.id === undefined || tab.openerTabId === undefined || !reported.has(tab.openerTabId)) return;
   if (isNewTabPage(tab.pendingUrl || tab.url || "")) return;
@@ -89,7 +89,7 @@ chrome.tabs.onCreated.addListener((tab) => {
   );
 });
 
-// Any tab in Emberhut's group is Emberhut's, whoever put it there; dragged out, or the group renamed, it's the owner's again.
+// Any tab in OpenSecond's group is OpenSecond's, whoever put it there; dragged out, or the group renamed, it's the owner's again.
 chrome.tabs.onUpdated.addListener((_id, change, tab) => {
   if (change.url || "groupId" in change) inBackground(sync(tab), "sync");
   if (change.url) inBackground(pairFromTab(tab), "pairing link");
@@ -101,8 +101,8 @@ const syncGroup = async (group: chrome.tabGroups.TabGroup): Promise<void> => {
 chrome.tabGroups.onCreated.addListener((group) => inBackground(syncGroup(group), "group"));
 chrome.tabGroups.onUpdated.addListener((group) => inBackground(syncGroup(group), "group"));
 
-// Who closed one of Emberhut's tabs, so the assistant doesn't open again a tab the page keeps closing: the page itself,
-// Emberhut, a crash, its window, or Chrome (the owner, or another extension).
+// Who closed one of OpenSecond's tabs, so the assistant doesn't open again a tab the page keeps closing: the page itself,
+// OpenSecond, a crash, its window, or Chrome (the owner, or another extension).
 chrome.tabs.onRemoved.addListener((id, info) => {
   const said = closing.get(id);
   const url = urls.get(id) ?? "";
@@ -111,7 +111,10 @@ chrome.tabs.onRemoved.addListener((id, info) => {
   if (!reported.delete(id)) return;
   emit("chrome.tabs.onRemoved", [id, { by, url }]);
   if (by !== BY_ASSISTANT) {
-    inBackground(step(`${by === "page" ? "The page closed Emberhut's tab itself" : "Emberhut's tab was closed"} (${hostOf(url)})`), "step");
+    inBackground(
+      step(`${by === "page" ? "The page closed OpenSecond's tab itself" : "OpenSecond's tab was closed"} (${hostOf(url)})`),
+      "step",
+    );
   }
 });
 

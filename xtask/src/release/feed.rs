@@ -1,31 +1,31 @@
 //! The updater's manifests for a GitHub release ("the feed"), `SHA256SUMS` and their
 //! signatures, made with the update key, and the check that reads them back as the app does.
 //!
-//! Each desktop platform gets one feed, `emberhut-desktop-<platform>.json`: an
-//! [`emberhut_api::releases::ReleaseFeed`] with this one release, whose assets point at each
-//! architecture's installer by its absolute GitHub download URL (`Emberhut-<version>-macos-arm64.dmg`,
-//! `Emberhut-<version>-macos-x64.dmg`, `Emberhut-<version>-windows-x64.exe`). Each asset's
+//! Each desktop platform gets one feed, `opensecond-desktop-<platform>.json`: an
+//! [`opensecond_api::releases::ReleaseFeed`] with this one release, whose assets point at each
+//! architecture's installer by its absolute GitHub download URL (`OpenSecond-<version>-macos-arm64.dmg`,
+//! `OpenSecond-<version>-macos-x64.dmg`, `OpenSecond-<version>-windows-x64.exe`). Each asset's
 //! signature is a minisign signature of that installer file with
-//! [`emberhut_api::releases::update_comment`] as its trusted comment.
+//! [`opensecond_api::releases::update_comment`] as its trusted comment.
 
 use std::fs::{self, File};
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, bail, ensure};
-use emberhut_api::releases::{
+use minisign::{PublicKey, SecretKey, SecretKeyBox};
+use opensecond_api::releases::{
     Arch, Asset, Build, FORMAT, Platform, Release, ReleaseFeed, update_comment,
 };
-use emberhut_api::time::{Day, Timestamp};
-use minisign::{PublicKey, SecretKey, SecretKeyBox};
+use opensecond_api::time::{Day, Timestamp};
 use sha2::{Digest as _, Sha256};
 
 use crate::release::tag::Tag;
 
 /// The repository whose releases carry the assets.
-pub(crate) const REPOSITORY: &str = "emberhuthq/emberhut";
+pub(crate) const REPOSITORY: &str = "opensecond/opensecond";
 /// The product the desktop's feeds publish.
-pub(crate) const PRODUCT: &str = "emberhut-desktop";
+pub(crate) const PRODUCT: &str = "opensecond-desktop";
 /// The checksum list.
 pub(crate) const SUMS: &str = "SHA256SUMS";
 /// The checksum list's signature.
@@ -59,20 +59,23 @@ pub(crate) fn installers(version: &str) -> [Installer; 2] {
         Installer {
             platform: Platform::Macos,
             files: vec![
-                (Arch::Arm64, format!("Emberhut-{version}-macos-arm64.dmg")),
-                (Arch::X86_64, format!("Emberhut-{version}-macos-x64.dmg")),
+                (Arch::Arm64, format!("OpenSecond-{version}-macos-arm64.dmg")),
+                (Arch::X86_64, format!("OpenSecond-{version}-macos-x64.dmg")),
             ],
             minimum_os: "13.0",
         },
         Installer {
             platform: Platform::Windows,
-            files: vec![(Arch::X86_64, format!("Emberhut-{version}-windows-x64.exe"))],
+            files: vec![(
+                Arch::X86_64,
+                format!("OpenSecond-{version}-windows-x64.exe"),
+            )],
             minimum_os: "10.0.19041",
         },
     ]
 }
 
-/// The feed's file name for `platform`, `emberhut-desktop-<platform>.json`.
+/// The feed's file name for `platform`, `opensecond-desktop-<platform>.json`.
 #[must_use]
 pub(crate) fn feed_name(platform: &Platform) -> String {
     format!("{PRODUCT}-{platform}.json")
@@ -161,7 +164,7 @@ impl UpdateKey {
             reader,
             Some(comment),
             Some(&format!(
-                "signature from the Emberhut update key {}",
+                "signature from the OpenSecond update key {}",
                 self.id()
             )),
         )
@@ -375,7 +378,7 @@ pub(crate) fn write(
 /// The trusted comment of `SHA256SUMS.minisig`.
 #[must_use]
 pub(crate) fn sums_comment(tag: &Tag) -> String {
-    format!("emberhut {} {SUMS}", tag.version())
+    format!("opensecond {} {SUMS}", tag.version())
 }
 
 /// The feed of `installer`, signing each architecture's installer file individually.
@@ -605,7 +608,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use emberhut_api::releases::{Arch, Platform, ReleaseFeed};
+    use opensecond_api::releases::{Arch, Platform, ReleaseFeed};
 
     use super::{
         FeedInput, INSTALL_SCRIPTS, Moment, SUMS, UpdateKey, feed_name, installers, key_id, verify,
@@ -624,11 +627,11 @@ mod tests {
     /// A release's assets, as distinct small files in `dir`.
     fn assets(dir: &Path, version: &str) -> Vec<PathBuf> {
         [
-            format!("Emberhut-{version}-macos-arm64.dmg"),
-            format!("Emberhut-{version}-macos-x64.dmg"),
-            format!("Emberhut-{version}-windows-x64.exe"),
-            format!("emberhut-server-{version}-linux-x64.tar.gz"),
-            format!("emberhut-server-{version}-windows-x64.zip"),
+            format!("OpenSecond-{version}-macos-arm64.dmg"),
+            format!("OpenSecond-{version}-macos-x64.dmg"),
+            format!("OpenSecond-{version}-windows-x64.exe"),
+            format!("opensecond-server-{version}-linux-x64.tar.gz"),
+            format!("opensecond-server-{version}-windows-x64.zip"),
         ]
         .into_iter()
         .map(|name| {
@@ -671,11 +674,11 @@ mod tests {
         assert_eq!(written.len(), 4, "{written:?}");
 
         let mac: ReleaseFeed = serde_json::from_str(
-            &fs::read_to_string(dir.path().join("emberhut-desktop-macos.json")).unwrap(),
+            &fs::read_to_string(dir.path().join("opensecond-desktop-macos.json")).unwrap(),
         )
         .unwrap();
         assert_eq!(mac.platform, Platform::Macos);
-        assert_eq!(mac.product, "emberhut-desktop");
+        assert_eq!(mac.product, "opensecond-desktop");
         assert_eq!(mac.published.as_str(), "2026-11-28T09:30:15.123Z");
         let release = &mac.releases[0];
         assert_eq!(release.version, "0.1.0-alpha.1");
@@ -690,25 +693,25 @@ mod tests {
         assert_ne!(arm.sha256, intel.sha256);
         assert_eq!(
             arm.url,
-            "https://github.com/emberhuthq/emberhut/releases/download/v0.1.0-alpha.1/\
-             Emberhut-0.1.0-alpha.1-macos-arm64.dmg"
+            "https://github.com/opensecond/opensecond/releases/download/v0.1.0-alpha.1/\
+             OpenSecond-0.1.0-alpha.1-macos-arm64.dmg"
         );
         assert_eq!(
             intel.url,
-            "https://github.com/emberhuthq/emberhut/releases/download/v0.1.0-alpha.1/\
-             Emberhut-0.1.0-alpha.1-macos-x64.dmg"
+            "https://github.com/opensecond/opensecond/releases/download/v0.1.0-alpha.1/\
+             OpenSecond-0.1.0-alpha.1-macos-x64.dmg"
         );
         assert!(arm.signature.contains(
-            "trusted comment: emberhut-desktop macos arm64 0.1.0-alpha.1 build 10001 sha256:"
+            "trusted comment: opensecond-desktop macos arm64 0.1.0-alpha.1 build 10001 sha256:"
         ));
         assert!(
             intel
                 .signature
-                .contains("trusted comment: emberhut-desktop macos x86_64 ")
+                .contains("trusted comment: opensecond-desktop macos x86_64 ")
         );
 
         let windows: ReleaseFeed = serde_json::from_str(
-            &fs::read_to_string(dir.path().join("emberhut-desktop-windows.json")).unwrap(),
+            &fs::read_to_string(dir.path().join("opensecond-desktop-windows.json")).unwrap(),
         )
         .unwrap();
         assert_eq!(
@@ -718,8 +721,8 @@ mod tests {
         assert_eq!(windows.releases[0].assets.len(), 1);
         assert_eq!(
             windows.releases[0].assets[0].url,
-            "https://github.com/emberhuthq/emberhut/releases/download/v0.1.0-alpha.1/\
-             Emberhut-0.1.0-alpha.1-windows-x64.exe"
+            "https://github.com/opensecond/opensecond/releases/download/v0.1.0-alpha.1/\
+             OpenSecond-0.1.0-alpha.1-windows-x64.exe"
         );
         assert!(
             windows.releases[0].assets[0]
@@ -732,13 +735,13 @@ mod tests {
         assert_eq!(
             names,
             [
-                "Emberhut-0.1.0-alpha.1-macos-arm64.dmg",
-                "Emberhut-0.1.0-alpha.1-macos-x64.dmg",
-                "Emberhut-0.1.0-alpha.1-windows-x64.exe",
-                "emberhut-desktop-macos.json",
-                "emberhut-desktop-windows.json",
-                "emberhut-server-0.1.0-alpha.1-linux-x64.tar.gz",
-                "emberhut-server-0.1.0-alpha.1-windows-x64.zip",
+                "OpenSecond-0.1.0-alpha.1-macos-arm64.dmg",
+                "OpenSecond-0.1.0-alpha.1-macos-x64.dmg",
+                "OpenSecond-0.1.0-alpha.1-windows-x64.exe",
+                "opensecond-desktop-macos.json",
+                "opensecond-desktop-windows.json",
+                "opensecond-server-0.1.0-alpha.1-linux-x64.tar.gz",
+                "opensecond-server-0.1.0-alpha.1-windows-x64.zip",
             ]
         );
 
@@ -806,14 +809,14 @@ mod tests {
             moment: moment(),
         };
         write(&input, &key, dir.path()).unwrap();
-        assert!(dir.path().join("emberhut-desktop-macos.json").is_file());
-        assert!(!dir.path().join("emberhut-desktop-windows.json").is_file());
+        assert!(dir.path().join("opensecond-desktop-macos.json").is_file());
+        assert!(!dir.path().join("opensecond-desktop-windows.json").is_file());
         let public = key.public_base64();
         verify(dir.path(), &tag, &public, &[Platform::Macos]).unwrap();
         let err = verify(dir.path(), &tag, &public, &[Platform::Windows]).unwrap_err();
         assert!(
             err.to_string()
-                .contains("emberhut-desktop-windows.json is missing"),
+                .contains("opensecond-desktop-windows.json is missing"),
             "{err}"
         );
 
@@ -914,7 +917,7 @@ mod tests {
         );
         assert_eq!(
             installers("0.2.0")[1].files[0].1,
-            "Emberhut-0.2.0-windows-x64.exe"
+            "OpenSecond-0.2.0-windows-x64.exe"
         );
     }
 

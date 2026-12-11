@@ -64,7 +64,7 @@ pub(crate) fn keygen(dir: &Path, name: &str) -> anyhow::Result<(UpdateKey, KeyFi
     let pair = minisign::KeyPair::generate_unencrypted_keypair().context("making a key pair")?;
     let secret = pair
         .sk
-        .to_box(Some("Emberhut update key (minisign secret key)"))
+        .to_box(Some("OpenSecond update key (minisign secret key)"))
         .context("encoding the secret key")?
         .to_string();
     let public = pair
@@ -88,8 +88,8 @@ mod tests {
     #[test]
     fn a_new_key_reads_back_and_is_never_overwritten() {
         let dir = tempfile::tempdir().unwrap();
-        let (key, files) = keygen(dir.path(), "emberhut-update").unwrap();
-        assert!(files.secret.ends_with("emberhut-update.key"));
+        let (key, files) = keygen(dir.path(), "opensecond-update").unwrap();
+        assert!(files.secret.ends_with("opensecond-update.key"));
         let read = UpdateKey::read(&files.secret).unwrap();
         assert_eq!(read.public_base64(), key.public_base64());
         assert_eq!(read.id(), key.id());
@@ -102,7 +102,7 @@ mod tests {
             let mode = fs::metadata(&files.secret).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
-        let err = keygen(dir.path(), "emberhut-update").unwrap_err();
+        let err = keygen(dir.path(), "opensecond-update").unwrap_err();
         assert!(err.to_string().contains("never replaces"), "{err}");
     }
 }

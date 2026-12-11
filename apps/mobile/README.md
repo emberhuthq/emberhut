@@ -1,18 +1,18 @@
 # apps/mobile
 
-Emberhut for iPhone and Android: one React Native codebase on Expo, in TypeScript. It talks to an Emberhut server over its HTTP
+OpenSecond for iPhone and Android: one React Native codebase on Expo, in TypeScript. It talks to an OpenSecond server over its HTTP
 API (the chat and its rooms, agents and their approvals, Tasks, Needs you, sessions, the live browser, About you,
 settings).
 
 Expo SDK 58, React Native 0.88, React 19.3, React Navigation 7 with react-native-bottom-tabs (native tab bars) and a native
 stack per tab, zustand for app state and
-TanStack Query for server state. Package `@emberhut/mobile`, app name "Emberhut", bundle id and Android package `com.emberhut.mobile`.
+TanStack Query for server state. Package `@opensecond/mobile`, app name "OpenSecond", bundle id and Android package `ai.opensecond.mobile`.
 The name and domain are one line, `BRAND` in `app.config.ts`.
 
 The few values the API contract spells (the owner's and the assistant's names in task owners and replies, the header that
-says which room is on screen, the Android push channel, the app's link scheme `emberhut://` and the task-key prefix) are
+says which room is on screen, the Android push channel, the app's link scheme `opensecond://` and the task-key prefix) are
 each written once, in `src/api/wire.ts`, and read from there. Moving the API to `packages/api-client`, generated from
-`crates/emberhut-server/openapi.json`, is the next step ([docs/architecture.md](../../docs/architecture.md)).
+`crates/opensecond-server/openapi.json`, is the next step ([docs/architecture.md](../../docs/architecture.md)).
 
 ## Setup
 
@@ -33,23 +33,23 @@ each written once, in `src/api/wire.ts`, and read from there. Moving the API to 
 
 ## Pairing by link, and the machine's key
 
-The pairing link is `https://emberhut.com/pair#id=…&code=…&route=…` ([docs/api.md](../../docs/api.md), "The pairing link").
+The pairing link is `https://opensecond.ai/pair#id=…&code=…&route=…` ([docs/api.md](../../docs/api.md), "The pairing link").
 The app reads it with its own scanner (expo-camera, which asks for the camera only then), never through the system, so
 no other app is handed the code. On Android the camera is declared optional (`plugins/withScannerCamera.js`), so the app
 installs on a device without one, and expo-camera's document scanner is turned off. Its barcode scanner bundles ML Kit's
 barcode model, which ML Kit's documentation puts at about 2.4 MB of app size; keep it in mind against Google
 Play's upload limit. `src/connect/` reads the link, the machine id and the encodings by the same rules as
-`crates/emberhut-identity`, and its tests run the shared vectors in `crates/emberhut-api/tests/fixtures/connect/`.
+`crates/opensecond-identity`, and its tests run the shared vectors in `crates/opensecond-api/tests/fixtures/connect/`.
 
 - **From a link**, the phone probes every route in it at once (2.5 s each) and sends the code only to the first, in the
   link's order, where the machine proved itself: `GET /api/connect/probe` with a fresh nonce, answered with the link's
-  machine id, a key that gives it, an Ed25519 signature over the `emberhut probe v1` statement (checked by the contract's one
+  machine id, a key that gives it, an Ed25519 signature over the `opensecond probe v1` statement (checked by the contract's one
   rule, `src/connect/signature.ts`: canonical points of the prime-order subgroup, the cofactorless equation) and the
   route's own address or name (`src/connect/probe.ts`). An address is probed as an address route, a name as a name
   route, which must be https.
 - **A server older than the probe** answers it 404 or 405. Only then is `GET /api/auth/status` asked, and the route
   counts only for a 200 of exactly that answer's shape; the pairing answer's key is then the one proof. A 401, a portal's
-  page or anything else is never Emberhut. This fallback is removed once servers serve the probe.
+  page or anything else is never OpenSecond. This fallback is removed once servers serve the probe.
 - Routes go by the typed address's rule below (https, or plain http only to a private address); a relay route needs a
   sealed session, which the app doesn't open yet, so it is skipped.
 - **The answer's machine key** must give its id (the hash of the key, `src/connect/machineId.ts`), and that id must be
@@ -73,9 +73,9 @@ itself when its server stops answering (`src/state/fallback.ts`).
   server that answers once after an outage may not stay up, and a switch under you mid-task loses less going one way.
 - **Setting it up**, Settings, Fallback server, both by pairing (a pairing link, scanned or pasted, or an address and a
   code): _Move to a new server_ pairs with the new one and keeps the one the phone had, with its session as it is, as the
-  fallback; _Add a fallback server_ pairs one beside the server. Remove signs out of it. Signing out of Emberhut signs
+  fallback; _Add a fallback server_ pairs one beside the server. Remove signs out of it. Signing out of OpenSecond signs
   out of both.
-- **Secure storage**: the fallback's address and session sit beside the server's, under `emberhut.fallback.*`
+- **Secure storage**: the fallback's address and session sit beside the server's, under `opensecond.fallback.*`
   (`slotPrefix`, `src/api/server.ts`); the install id is one for both.
 - **The wire dialect** (next section) is spoken only to a server marked as speaking it. A server is marked so by
   default, so a dialect build keeps talking to the server it was paired with as before; a new server paired with _Move to
@@ -84,7 +84,7 @@ itself when its server stops answering (`src/state/fallback.ts`).
 
 ## Building the app for a server that spells some wire words differently
 
-A build can carry a wire dialect: `EXPO_PUBLIC_EMBERHUT_WIRE_DIALECT` (see `env.example`) holds its JSON, and
+A build can carry a wire dialect: `EXPO_PUBLIC_OPENSECOND_WIRE_DIALECT` (see `env.example`) holds its JSON, and
 `src/api/dialect.ts` reads it once. Unset or empty, the app speaks its own words and nothing is rewritten. With one, the
 API client reads every answer (JSON bodies, error bodies, the live streams' events) into the app's words and writes
 every request (JSON bodies, query strings, header names) back into the server's; a push's link is read the same way, and
@@ -95,16 +95,16 @@ every request (JSON bodies, query strings, header names) back into the server's;
 {
   "words": [["person", "owner"]],
   "keys": [["helperAccount", "assistantAccount"]],
-  "headers": [["X-Other-Looking", "X-Emberhut-Looking"]],
+  "headers": [["X-Other-Looking", "X-OpenSecond-Looking"]],
   "prefixes": [
     ["K-", "T-"],
-    ["other://", "emberhut://"]
+    ["other://", "opensecond://"]
   ]
 }
 ```
 
-Each pair is the server's spelling, then the app's. The rules are the same in the desktop client (`emberhut-client`'s
-`dialect` module) and the browser extension, and `crates/emberhut-client/tests/fixtures/dialect.json` holds the cases all
+Each pair is the server's spelling, then the app's. The rules are the same in the desktop client (`opensecond-client`'s
+`dialect` module) and the browser extension, and `crates/opensecond-client/tests/fixtures/dialect.json` holds the cases all
 three must answer alike:
 
 - `words`: a string value that is exactly one of them is replaced whole, both ways. Reading an answer, an object key that
@@ -130,20 +130,20 @@ Metro inlines the variable when it bundles, so restart it (`expo start --clear`)
 
 ### Showing task keys with another prefix
 
-`EXPO_PUBLIC_EMBERHUT_TASK_KEY_PREFIX` (letters and digits ending in a dash, e.g. `WK-`) is how the build shows task
+`EXPO_PUBLIC_OPENSECOND_TASK_KEY_PREFIX` (letters and digits ending in a dash, e.g. `WK-`) is how the build shows task
 keys: in messages, chips, rows and searches, task 12 reads `WK-12` instead of the contract's `T-12`. Every server's
 answers are read into it and requests written back in the server's own spelling. A server that doesn't speak the
 build's dialect is spoken to in the contract's words with `T-` read as the build's prefix both ways. With a dialect, a
 `prefixes` pair whose app side is `T-` now ends in the build's prefix, and a pair left the same on both sides is
 dropped, so a server that already spells keys that way keeps them as they are. Unset or empty, keys read `T-`.
 
-## The emberhut.com account
+## The opensecond.ai account
 
 Off unless the build turns it on (ADR 0007, section 5). It finds your machines; it never lets anyone into one.
 
-- **Build-time settings** (`env.example`, read once in `src/config/account.ts`): `EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY`
-  and `EXPO_PUBLIC_EMBERHUT_DIRECTORY_URL` (the directory's origin, `https://<relay domain>`), both or neither: one alone, or a
-  directory that isn't an https origin, stops `app.config.ts`. `EXPO_PUBLIC_EMBERHUT_PASSKEYS=1` adds sign-in with a passkey.
+- **Build-time settings** (`env.example`, read once in `src/config/account.ts`): `EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY`
+  and `EXPO_PUBLIC_OPENSECOND_DIRECTORY_URL` (the directory's origin, `https://<relay domain>`), both or neither: one alone, or a
+  directory that isn't an https origin, stops `app.config.ts`. `EXPO_PUBLIC_OPENSECOND_PASSKEYS=1` adds sign-in with a passkey.
   Metro inlines them into the bundle when it builds, so restart it (`expo start --clear`) after changing them.
 - **Self-hosters and builds from source leave them empty.** Then no screen mentions an account, and none of Clerk is in
   the app: `src/account/AccountProvider.tsx` and `RootStack.tsx` require Clerk's modules on the literal
@@ -154,9 +154,9 @@ Off unless the build turns it on (ADR 0007, section 5). It finds your machines; 
   for features the app doesn't use (web3 wallets through `@coinbase/wallet-sdk` and `@base-org/account`, Stripe, password
   strength), with `crypto-js` (deprecated upstream, still Clerk's) and `core-js`. `@clerk/react` imports `react-dom`, so
   the app depends on it: keep `react-dom` at exactly the version of `react` (both pinned) when either moves.
-- **On**: More, Account. Sign in or create an account with Apple, Google, or GitHub (`@clerk/expo`'s `useSSO`, using `expo-web-browser` / `expo-auth-session` with `emberhut://sso-callback` via `ASWebAuthenticationSession` on iOS and Chrome Custom Tabs on Android; requires `emberhut://sso-callback` in Clerk's redirect URL allowlist and the providers enabled in Clerk), or with a code Clerk emails (the app's own screens via `@clerk/expo`'s `useSignIn` and `useSignUp`; Clerk's client token in
-  secure storage through its expo-secure-store cache). `notificationLinking` (`src/push/native.ts`) ignores `emberhut://sso-callback` so React Navigation never intercepts OAuth callbacks. A Sign in / Create account toggle lets users pick either flow directly, and entering an unknown email in Sign in automatically falls back to creating the account (`form_identifier_not_found`), while entering an existing email in Create account falls back to signing in (`form_identifier_exists`). The account's machines come from `GET /v1/machines`
-  ([docs/directory.md](../../docs/directory.md)) with `getToken({ template: "emberhut-directory" })`, with whether each is
+- **On**: More, Account. Sign in or create an account with Apple, Google, or GitHub (`@clerk/expo`'s `useSSO`, using `expo-web-browser` / `expo-auth-session` with `opensecond://sso-callback` via `ASWebAuthenticationSession` on iOS and Chrome Custom Tabs on Android; requires `opensecond://sso-callback` in Clerk's redirect URL allowlist and the providers enabled in Clerk), or with a code Clerk emails (the app's own screens via `@clerk/expo`'s `useSignIn` and `useSignUp`; Clerk's client token in
+  secure storage through its expo-secure-store cache). `notificationLinking` (`src/push/native.ts`) ignores `opensecond://sso-callback` so React Navigation never intercepts OAuth callbacks. A Sign in / Create account toggle lets users pick either flow directly, and entering an unknown email in Sign in automatically falls back to creating the account (`form_identifier_not_found`), while entering an existing email in Create account falls back to signing in (`form_identifier_exists`). The account's machines come from `GET /v1/machines`
+  ([docs/directory.md](../../docs/directory.md)) with `getToken({ template: "opensecond-directory" })`, with whether each is
   connected or when it was last seen, polled every 30 s while on screen; Unlink is `DELETE /v1/machines/{id}`. A 401
   signs the phone out of the account (never out of a machine); 429 and 503 only say to try again later.
 - **Deleting an account**: below Sign out, the Danger zone section offers **Delete account** with a two-step confirmation dialog. Confirming unlinks connected huts from the directory on a best-effort basis (`DELETE /v1/machines/{id}`), deletes the Clerk account (`user.delete()`), clears cached account queries and local account state, and signs out (local data on self-hosted huts stays on the user's machines). If Clerk requires a more recent sign-in for deletion, the app asks the user to sign out and sign back in first.
@@ -164,7 +164,7 @@ Off unless the build turns it on (ADR 0007, section 5). It finds your machines; 
 - **Tapping a machine** starts the normal pairing with that machine pinned: the answer's key must give its id. A phone
   paired with another server signs out of it first; the sign-in screen then says which machine it's pairing with.
 - **Passkeys** (`@clerk/expo-passkeys`, given the `buffer` package it loads without declaring it by a `packageExtensions`
-  entry in `pnpm-workspace.yaml`) are required only when `EXPO_PUBLIC_EMBERHUT_PASSKEYS=1`, so their JavaScript is bundled
+  entry in `pnpm-workspace.yaml`) are required only when `EXPO_PUBLIC_OPENSECOND_PASSKEYS=1`, so their JavaScript is bundled
   only then. Their native module is still linked into every build: Expo's autolinking takes exclusions only from
   `package.json`, not per build. They need Clerk's paid plan, and the app's associated domain (`webcredentials:`) set up
   with the store builds; until then they stay off.
@@ -274,11 +274,11 @@ Not run by CI (no Xcode or Android SDK there); record the result in the pull req
   with the service it belongs to (`env`). That comes from the aps-environment of the provisioning profile the build was
   signed with: a development build's profile says `development` (the sandbox); TestFlight and App Store builds carry no
   profile, and ad hoc ones say `production` (production). The server's APNs key must be for the bundle id
-  `com.emberhut.mobile`.
+  `ai.opensecond.mobile`.
 - TestFlight: for synced tag releases ([docs/releasing.md](../../docs/releasing.md)), run
   `cargo xtask release ios --tag <tag>` (on macOS with `APPLE_TEAM_ID`, plus `--upload` with an App Store Connect API
-  key or keychain item); it sets `EMBERHUT_BUILD` and `EMBERHUT_VERSION` automatically via `src/config/release.ts`,
-  prebuilds, archives the `Emberhut` scheme, exports the `.ipa`, and verifies `Info.plist`. Local development builds
+  key or keychain item); it sets `OPENSECOND_BUILD` and `OPENSECOND_VERSION` automatically via `src/config/release.ts`,
+  prebuilds, archives the `OpenSecond` scheme, exports the `.ipa`, and verifies `Info.plist`. Local development builds
   without those env vars fall back to the constants in `src/config/release.ts`.
 
 ## Android
@@ -286,15 +286,15 @@ Not run by CI (no Xcode or Android SDK there); record the result in the pull req
 - `pnpm run android:prebuild` generates `android/` (never committed); `pnpm run android:release` builds a release APK
   with the bundle inside: `android/app/build/outputs/apk/release/app-release.apk`.
 - Google Play: for synced tag releases ([docs/releasing.md](../../docs/releasing.md)), run
-  `cargo xtask release android --tag <tag>` (with `EMBERHUT_ANDROID_KEYSTORE_PROPERTIES`, or `cargo xtask release mobile --tag <tag>`
-  for both phones); it passes `EMBERHUT_BUILD` and `EMBERHUT_VERSION`, prebuilds, builds `bundleRelease`, verifies
-  signing and the AAB manifest, and writes `Emberhut-<version>-android.aab`. Or run `pnpm run android:bundle` directly
+  `cargo xtask release android --tag <tag>` (with `OPENSECOND_ANDROID_KEYSTORE_PROPERTIES`, or `cargo xtask release mobile --tag <tag>`
+  for both phones); it passes `OPENSECOND_BUILD` and `OPENSECOND_VERSION`, prebuilds, builds `bundleRelease`, verifies
+  signing and the AAB manifest, and writes `OpenSecond-<version>-android.aab`. Or run `pnpm run android:bundle` directly
   for a signed AAB (`android/app/build/outputs/bundle/release/app-release.aab`), which leaves out 32-bit x86 to stay
-  under Play's upload limit. Local development builds without `EMBERHUT_BUILD` fall back to `src/config/release.ts`.
-- Push: a Firebase project with an Android app for `com.emberhut.mobile`, its `google-services.json` at
+  under Play's upload limit. Local development builds without `OPENSECOND_BUILD` fall back to `src/config/release.ts`.
+- Push: a Firebase project with an Android app for `ai.opensecond.mobile`, its `google-services.json` at
   `GOOGLE_SERVICES_FILE`, then build again.
 - Release signing: a keystore and a properties file beside it (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`),
-  both outside the repo, at `EMBERHUT_ANDROID_KEYSTORE_PROPERTIES`. Without it, release builds use the debug key. Keep the
+  both outside the repo, at `OPENSECOND_ANDROID_KEYSTORE_PROPERTIES`. Without it, release builds use the debug key. Keep the
   keystore safe: Android only installs an update signed with the same key. The key, its passwords and its path never
   go into the repo.
 
@@ -318,12 +318,12 @@ Not run by CI (no Xcode or Android SDK there); record the result in the pull req
 ```
 App.tsx              providers: safe area, the query cache, the theme, navigation
 app.config.ts        the Expo config; android/ and ios/ are generated from it (Expo CNG)
-assets/              the icon, Emberhut's face (and its grey off-duty copy), and Android's tab icons (assets/tabs)
+assets/              the icon, OpenSecond's face (and its grey off-duty copy), and Android's tab icons (assets/tabs)
 plugins/             config plugins: release signing for the generated Gradle project, the camera as the scanner uses it
 src/
   config/            Main's room id, the app's link schemes, and whether the build has the account (account.ts)
   connect/           the connect contract's formats: the pairing link, the machine id, its encodings
-  account/           the emberhut.com account: Clerk's provider (only when on) and the directory's client
+  account/           the opensecond.ai account: Clerk's provider (only when on) and the directory's client
   api/               HTTP client, the server address, session, live streams, endpoints, response types
     types/           what the server returns, one file per domain
     endpoints/       one module per group of routes
@@ -340,8 +340,8 @@ src/
   test/              fakes for the tests (a stand-in server, memory storage)
 ```
 
-**Data flow.** Server data goes through TanStack Query: `useEmberhutState(room)` polls `GET /api/state` every 3 s while the
-app is in front (every second while failing, and "Can't reach Emberhut" only after 5 s of failures). The
+**Data flow.** Server data goes through TanStack Query: `useOpenSecondState(room)` polls `GET /api/state` every 3 s while the
+app is in front (every second while failing, and "Can't reach OpenSecond" only after 5 s of failures). The
 state carries an ETag: the next poll sends it back as `If-None-Match`, and a 304 returns the same object, so nothing
 re-renders. The looking header (`LOOKING_HEADER` in `src/api/wire.ts`), set to the room, rides along while the app is in front, so the server holds that room's pushes.
 Smaller pages (`useTask`, `useTasks`, `useFacts`, `useSwitches`, `useEnvironments`, `useMachines`,

@@ -1,4 +1,4 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type {
   BranchTaskReply,
   BranchTaskRequest,
@@ -22,7 +22,7 @@ import type {
 } from "../types";
 import { LITE_TOKEN_HEADER } from "../wire";
 
-export function chatEndpoints(http: EmberhutHttp, liteToken?: () => Promise<string | null>) {
+export function chatEndpoints(http: OpenSecondHttp, liteToken?: () => Promise<string | null>) {
   return {
     /** The 60 messages before `before`, or the newest 60 after `after` (0: the newest page). */
     history(room: number, page: { before: number } | { after: number }): Promise<ChatPage> {

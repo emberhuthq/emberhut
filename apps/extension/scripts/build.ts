@@ -3,8 +3,8 @@
 // the bundle are relative to this package, whatever the working directory, so the same sources give the same bytes;
 // the build fails if the package's own folder shows up in a bundle.
 //
-// EMBERHUT_WIRE_DIALECT, when set, names a wire dialect file (src/dialect.ts, README.md): it is checked here, a malformed
-// one failing the build, and its table goes into the bundle as EMBERHUT_WIRE_DIALECT. Unset or empty, the bundle carries
+// OPENSECOND_WIRE_DIALECT, when set, names a wire dialect file (src/dialect.ts, README.md): it is checked here, a malformed
+// one failing the build, and its table goes into the bundle as OPENSECOND_WIRE_DIALECT. Unset or empty, the bundle carries
 // an empty string and the extension speaks its own words.
 
 import { build } from "esbuild";
@@ -18,13 +18,13 @@ const dist = `${root}dist`;
 
 /** The dialect's table as JSON, or "" without one. */
 function wireDialect(): string {
-  const file = process.env.EMBERHUT_WIRE_DIALECT ?? "";
+  const file = process.env.OPENSECOND_WIRE_DIALECT ?? "";
   if (file === "") return "";
   let table;
   try {
     table = parseDialect(readFileSync(file, "utf8"));
   } catch (e) {
-    throw new Error(`EMBERHUT_WIRE_DIALECT (${file}): ${e instanceof Error ? e.message : String(e)}`);
+    throw new Error(`OPENSECOND_WIRE_DIALECT (${file}): ${e instanceof Error ? e.message : String(e)}`);
   }
   return JSON.stringify(table);
 }
@@ -51,12 +51,12 @@ await build({
   charset: "utf8",
   legalComments: "none",
   logLevel: "warning",
-  define: { EMBERHUT_WIRE_DIALECT: JSON.stringify(dialect) },
+  define: { OPENSECOND_WIRE_DIALECT: JSON.stringify(dialect) },
 });
-// A release build (EMBERHUT_VERSION and EMBERHUT_BUILD set, as the release workflow does) numbers the manifest from the
+// A release build (OPENSECOND_VERSION and OPENSECOND_BUILD set, as the release workflow does) numbers the manifest from the
 // tag (release.ts); any other build keeps it as committed.
-const releaseVersion = process.env.EMBERHUT_VERSION ?? "";
-const releaseBuild = process.env.EMBERHUT_BUILD ?? "";
+const releaseVersion = process.env.OPENSECOND_VERSION ?? "";
+const releaseBuild = process.env.OPENSECOND_BUILD ?? "";
 const manifestJson = readFileSync(`${root}manifest.json`, "utf8");
 writeFileSync(
   `${dist}/manifest.json`,

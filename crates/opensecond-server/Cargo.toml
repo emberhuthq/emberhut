@@ -1,0 +1,110 @@
+[package]
+name = "opensecond-server"
+description = "The OpenSecond server: the HTTP/SSE API that the OpenSecond apps talk to."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "opensecond-server"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true, features = ["http1", "json", "matched-path", "query", "tokio", "tracing", "ws"] }
+base64 = { workspace = true }
+clap = { workspace = true, features = ["derive", "env"] }
+form_urlencoded = { workspace = true }
+flate2 = { workspace = true, features = ["rust_backend"] }
+futures-util = { workspace = true }
+garde = { workspace = true }
+jiff = { workspace = true, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+qrcode = { workspace = true, features = ["svg"] }
+regex = { workspace = true, features = ["perf", "std", "unicode"] }
+ring = { workspace = true }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+reqwest = { workspace = true, features = ["http2", "rustls-no-provider", "stream"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+subtle = { workspace = true }
+tar = { workspace = true }
+# The memory export's zip (GET /api/memory/export), deflated with the pure-Rust backend.
+zip = { workspace = true, features = ["deflate-flate2"] }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = [
+    "fs",
+    "io-util",
+    "macros",
+    "net",
+    "process",
+    "rt-multi-thread",
+    "signal",
+    "sync",
+    "time",
+] }
+tokio-rustls = { workspace = true }
+tokio-tungstenite = { workspace = true, features = ["connect"] }
+tokio-util = { workspace = true, features = ["compat", "io", "rt"] }
+tower = { workspace = true }
+tower-http = { workspace = true, features = [
+    "catch-panic",
+    "compression-gzip",
+    "request-id",
+    "sensitive-headers",
+    "trace",
+] }
+tracing = { workspace = true, features = ["std"] }
+tracing-subscriber = { workspace = true, features = ["ansi", "env-filter", "fmt", "tracing-log"] }
+url = { workspace = true, features = ["serde"] }
+utoipa = { workspace = true, features = ["macros", "preserve_order", "preserve_path_order"] }
+utoipa-axum = { workspace = true }
+webpki-roots = { workspace = true }
+# The uplink's streams, and each sealed session's inner streams.
+yamux = { workspace = true }
+opensecond-acp = { workspace = true }
+opensecond-api = { workspace = true, features = ["openapi", "validate"] }
+# Provider instances: the owner's mode ceilings are kept as JSON.
+opensecond-core = { workspace = true, features = ["serde"] }
+opensecond-db = { workspace = true }
+opensecond-plugin-beliefs = { workspace = true }
+opensecond-plugin-wake = { workspace = true }
+opensecond-plugin-briefings = { workspace = true }
+opensecond-plugin-compact = { workspace = true }
+opensecond-plugin-dark = { workspace = true }
+opensecond-plugin-focus = { workspace = true }
+opensecond-plugin-health = { workspace = true }
+opensecond-plugin-jisr = { workspace = true }
+opensecond-plugin-memory = { workspace = true }
+opensecond-plugin-perceive = { workspace = true }
+opensecond-plugin-sdk = { workspace = true }
+opensecond-sealed = { workspace = true }
+opensecond-identity = { workspace = true }
+zeroize = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+# Stopping the agent CLI's process group (`kill(-pgid, sig)`), without `unsafe`.
+rustix = { workspace = true, features = ["process", "system"] }
+
+[target.'cfg(windows)'.dependencies]
+# Which file an open handle is (its volume and file index) and how many names it has, for a
+# step's files (src/services/approvals/files.rs), without `unsafe`. Already in the tree.
+winapi-util = "0.1.11"
+
+[dev-dependencies]
+http-body-util = { workspace = true }
+sea-orm = { workspace = true, features = ["runtime-tokio", "sqlx-sqlite"] }
+jsonschema = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "test-util"] }
+tower = { workspace = true, features = ["util"] }
+opensecond-client = { workspace = true }
+# A runner joining through the relay, end to end (tests/server_sealed/join.rs).
+opensecond-runner = { path = "../opensecond-runner" }
+
+[lints]
+workspace = true

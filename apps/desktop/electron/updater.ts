@@ -16,7 +16,7 @@ export interface TrustedUpdateKey {
   readonly publicKey: string;
 }
 
-/** Public Minisign keys trusted to sign official Emberhut desktop releases (ADR 0039). */
+/** Public Minisign keys trusted to sign official OpenSecond desktop releases (ADR 0039). */
 export const TRUSTED_UPDATE_KEYS: readonly TrustedUpdateKey[] = [
   {
     id: "FF00313EAD564744",
@@ -24,9 +24,9 @@ export const TRUSTED_UPDATE_KEYS: readonly TrustedUpdateKey[] = [
   },
 ];
 
-export const UPDATE_PRODUCT = "emberhut-desktop";
-export const UPDATE_REPO = "emberhuthq/emberhut";
-export const STATIC_FEEDS_BASE = "https://emberhut.com/releases";
+export const UPDATE_PRODUCT = "opensecond-desktop";
+export const UPDATE_REPO = "opensecond/opensecond";
+export const STATIC_FEEDS_BASE = "https://opensecond.ai/releases";
 export const GITHUB_API_BASE = "https://api.github.com";
 export const GITHUB_WEB_BASE = "https://github.com";
 
@@ -450,7 +450,7 @@ export function chooseOffer(params: {
   if (feed.format > SUPPORTED_FEED_FORMAT) {
     return {
       kind: "by_hand",
-      reason: "This release feed requires a newer version of Emberhut; please update manually.",
+      reason: "This release feed requires a newer version of OpenSecond; please update manually.",
     };
   }
   if (feed.product !== UPDATE_PRODUCT || feed.platform !== platform) {
@@ -516,9 +516,9 @@ class DefaultUpdateInstaller implements UpdateInstaller {
     const targetAppPath = ctx.execPath.slice(0, appIdx + 4);
     const parentDir = path.dirname(targetAppPath);
     const appBaseName = path.basename(targetAppPath);
-    const mountDir = await fsp.mkdtemp(path.join(os.tmpdir(), "emberhut-mount-"));
+    const mountDir = await fsp.mkdtemp(path.join(os.tmpdir(), "opensecond-mount-"));
     const backupAppPath = path.join(parentDir, `.${appBaseName}.backup-${process.pid}`);
-    const scriptPath = path.join(os.tmpdir(), `emberhut-install-${process.pid}.sh`);
+    const scriptPath = path.join(os.tmpdir(), `opensecond-install-${process.pid}.sh`);
 
     const script = `#!/bin/sh
 set -e
@@ -614,7 +614,7 @@ export class UpdaterManager {
     if (!this.platform || !this.arch) {
       return {
         supported: false,
-        reason: "Emberhut updates itself on macOS and Windows; on this platform, install new releases manually.",
+        reason: "OpenSecond updates itself on macOS and Windows; on this platform, install new releases manually.",
       };
     }
     if (!this.options.allowDevModeForTests) {
@@ -716,7 +716,7 @@ export class UpdaterManager {
         method: "GET",
         headers: {
           Accept: accept,
-          "User-Agent": `Emberhut/${this.options.currentVersion}`,
+          "User-Agent": `OpenSecond/${this.options.currentVersion}`,
         },
         signal: controller.signal,
       });
@@ -877,7 +877,7 @@ export class UpdaterManager {
     try {
       const response = await this.fetchFn(asset.url, {
         method: "GET",
-        headers: { "User-Agent": `Emberhut/${this.options.currentVersion}` },
+        headers: { "User-Agent": `OpenSecond/${this.options.currentVersion}` },
         signal: controller.signal,
       });
       if (!response.ok || !response.body) {

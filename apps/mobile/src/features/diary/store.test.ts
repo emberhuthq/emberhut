@@ -230,7 +230,7 @@ describe("the diary store", () => {
     first.answerWith(() => json(503, { error: "down" }));
     first.store.getState().save("Offline");
     first.store.getState().keepDraft("Half a tho");
-    expect(storage.saved.get("emberhut.diary")).toContain("Half a tho");
+    expect(storage.saved.get("opensecond.diary")).toContain("Half a tho");
 
     const again = setup(storage);
     await again.store.persist.rehydrate();
@@ -240,7 +240,7 @@ describe("the diary store", () => {
     expect(again.held.get("uid-1")?.text).toBe("Offline");
 
     // A save from before a field was kept still reads.
-    const older = setup(memoryStorage(new Map([["emberhut.diary", JSON.stringify({ state: { book: { draft: "Old" } }, version: 1 })]])));
+    const older = setup(memoryStorage(new Map([["opensecond.diary", JSON.stringify({ state: { book: { draft: "Old" } }, version: 1 })]])));
     await older.store.persist.rehydrate();
     expect(older.store.getState().book).toEqual({ notes: [], outbox: {}, draft: "Old", refused: {} });
   });

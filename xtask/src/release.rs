@@ -8,8 +8,8 @@
 //! - `mac` is the Mac's part: it builds, signs and notarizes the macOS assets on the Mac whose
 //!   Keychain holds the Developer ID identity, uploads them to the draft release and starts the
 //!   publish stage.
-//! - `android`, `ios` and `mobile` build synced phone releases (`Emberhut-<version>-android.aab`
-//!   and `Emberhut-<version>-ios.ipa`) from a clean checkout of the release tag.
+//! - `android`, `ios` and `mobile` build synced phone releases (`OpenSecond-<version>-android.aab`
+//!   and `OpenSecond-<version>-ios.ipa`) from a clean checkout of the release tag.
 
 mod account;
 mod android;
@@ -29,7 +29,7 @@ use std::process::Command;
 
 use anyhow::{Context as _, ensure};
 use clap::{Args, Subcommand};
-use emberhut_api::releases::Platform;
+use opensecond_api::releases::Platform;
 
 pub(crate) use self::android::AndroidArgs;
 pub(crate) use self::ios::IosArgs;
@@ -53,8 +53,8 @@ pub(crate) struct ReleaseArgs {
 /// One step of a release.
 #[derive(Debug, Subcommand)]
 pub(crate) enum Step {
-    /// Check a release tag and print `EMBERHUT_VERSION`, `EMBERHUT_BUILD`, `EMBERHUT_CHANNEL`,
-    /// `EMBERHUT_PRERELEASE`, `EMBERHUT_MSI_VERSION`, `EMBERHUT_PREVIOUS_TAG` and `EMBERHUT_TITLE`
+    /// Check a release tag and print `OPENSECOND_VERSION`, `OPENSECOND_BUILD`, `OPENSECOND_CHANNEL`,
+    /// `OPENSECOND_PRERELEASE`, `OPENSECOND_MSI_VERSION`, `OPENSECOND_PREVIOUS_TAG` and `OPENSECOND_TITLE`
     /// as `KEY=value` lines.
     ///
     /// The tag is `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` (N from 1 to 32) or
@@ -80,7 +80,7 @@ pub(crate) enum Step {
         out: PathBuf,
     },
 
-    /// Write the updater's feeds (`emberhut-desktop-macos.json`, `emberhut-desktop-windows.json`)
+    /// Write the updater's feeds (`opensecond-desktop-macos.json`, `opensecond-desktop-windows.json`)
     /// for the desktop installers among the assets, then `SHA256SUMS` of every asset and feed,
     /// and `SHA256SUMS.minisig`, all signed with the update key.
     Feed {
@@ -126,25 +126,25 @@ pub(crate) enum Step {
         #[arg(long, value_name = "DIR")]
         out_dir: PathBuf,
         /// The files' name, without the extension.
-        #[arg(long, default_value = "emberhut-update")]
+        #[arg(long, default_value = "opensecond-update")]
         name: String,
     },
 
     /// The Mac's part of a release: after checking the tag, CI's tag run and the draft, build
     /// the universal server and per-architecture Electron desktop disk images, sign and notarize
-    /// them with the Keychain's Developer ID identity, upload `Emberhut-<version>-macos-arm64.dmg`,
-    /// `Emberhut-<version>-macos-x64.dmg`, and `emberhut-server-<version>-macos-universal.tar.gz`
+    /// them with the Keychain's Developer ID identity, upload `OpenSecond-<version>-macos-arm64.dmg`,
+    /// `OpenSecond-<version>-macos-x64.dmg`, and `opensecond-server-<version>-macos-universal.tar.gz`
     /// to the draft release, sign and notarize the runner's and command line's macOS archives and
     /// upload them again, and start the release workflow's publish stage. Runs on macOS only.
     Mac(MacArgs),
 
-    /// Build, sign and verify the Android Play `.aab` for a release tag (`EMBERHUT_VERSION`,
-    /// `EMBERHUT_BUILD`), writing `Emberhut-<version>-android.aab` and its `.sha256`.
+    /// Build, sign and verify the Android Play `.aab` for a release tag (`OPENSECOND_VERSION`,
+    /// `OPENSECOND_BUILD`), writing `OpenSecond-<version>-android.aab` and its `.sha256`.
     Android(AndroidArgs),
 
     /// Archive, export, verify and optionally upload the iOS TestFlight `.ipa` for a release
-    /// tag (`EMBERHUT_VERSION`, `EMBERHUT_BUILD`, `APPLE_TEAM_ID`), writing
-    /// `Emberhut-<version>-ios.ipa` and its `.sha256`. Runs on macOS only.
+    /// tag (`OPENSECOND_VERSION`, `OPENSECOND_BUILD`, `APPLE_TEAM_ID`), writing
+    /// `OpenSecond-<version>-ios.ipa` and its `.sha256`. Runs on macOS only.
     Ios(Box<IosArgs>),
 
     /// Build synced mobile releases (`android` and `ios`) for a release tag in sequence.
@@ -272,7 +272,7 @@ fn previous_tag(tag: &Tag) -> Option<Tag> {
     let root = Workspace::root_dir();
     let tags = git_tags(&root);
     if tags.is_none() {
-        say("git couldn't list the tags; EMBERHUT_PREVIOUS_TAG is empty");
+        say("git couldn't list the tags; OPENSECOND_PREVIOUS_TAG is empty");
     }
     tag::previous(tag, tags.as_deref().unwrap_or_default().lines())
 }

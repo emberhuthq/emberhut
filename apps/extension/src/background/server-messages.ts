@@ -10,7 +10,7 @@ import { notify, unnotify } from "./notify";
 import { noteUpdate } from "./update";
 import { emit } from "./wire";
 
-const ICON = "icons/emberhut-128.png";
+const ICON = "icons/opensecond-128.png";
 
 const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
@@ -18,7 +18,7 @@ const text = (value: unknown): string | null => (typeof value === "string" && va
 export async function onServerMessage(method: string, params: unknown): Promise<void> {
   const p = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
   switch (method) {
-    case Msg.start: // the server's relay is fresh: Emberhut's tabs again, from the start
+    case Msg.start: // the server's relay is fresh: OpenSecond's tabs again, from the start
       await letGoAll("restart");
       await syncAll();
       emit(INITIALIZED, {});
@@ -34,7 +34,7 @@ export async function onServerMessage(method: string, params: unknown): Promise<
     case Msg.name: // the owner renamed it in the app
       return setSettings({ name: text(p.name), label: text(p.label) ?? text(p.name) });
     case Msg.pause: // from the app; minutes: a shorter pause (1-10)
-      return pause(text(p.why) ?? "you paused it from the Emberhut app", pauseLength(p.minutes));
+      return pause(text(p.why) ?? "you paused it from the OpenSecond app", pauseLength(p.minutes));
     case Msg.update:
       return noteUpdate(p.version);
   }
@@ -45,8 +45,8 @@ async function handoff(reason: string): Promise<void> {
   await notify("handoff", {
     type: "basic",
     iconUrl: ICON,
-    title: "Emberhut needs you",
-    message: `${reason}. When you're done, hand back from Emberhut's icon.`,
+    title: "OpenSecond needs you",
+    message: `${reason}. When you're done, hand back from OpenSecond's icon.`,
     priority: 2,
     requireInteraction: true,
   });
@@ -54,7 +54,7 @@ async function handoff(reason: string): Promise<void> {
   await badge();
 }
 
-/** The owner handed back from the app, or Emberhut took the browser back (by: the assistant). */
+/** The owner handed back from the app, or OpenSecond took the browser back (by: the assistant). */
 async function handback(by: string | null, reason: string | null): Promise<void> {
   await setSession({ handoff: null });
   await unnotify("handoff");
@@ -62,12 +62,12 @@ async function handback(by: string | null, reason: string | null): Promise<void>
   const paused = pausedNow((await settings()).paused, Date.now());
   if (paused && (!tookBack || paused.turn)) await unpause(tookBack ? "your turn ended" : "you handed back");
   if (tookBack) {
-    const line = `Emberhut took it back${reason ? `: ${reason}` : ""}`;
+    const line = `OpenSecond took it back${reason ? `: ${reason}` : ""}`;
     await setSession({ notice: { at: Date.now(), text: line } });
     await notify("takeback", {
       type: "basic",
       iconUrl: ICON,
-      title: "Emberhut took it back",
+      title: "OpenSecond took it back",
       message: reason || "It carries on from here.",
       priority: 0,
     });

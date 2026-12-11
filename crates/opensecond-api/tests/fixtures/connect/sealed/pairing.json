@@ -1,0 +1,104 @@
+{
+  "afterPairing": {
+    "answer": "AuthReply with machine and ticket (../connect.json's pairSealedAnswer)",
+    "mark": "device",
+    "session": "a device session for the new row"
+  },
+  "cases": [
+    {
+      "finish": {
+        "confirm": "nYiRTMW1aZdMieOx-6aQVogDy0xlUFC5NERVstvIlrk",
+        "install": "zr-0123456789abcdef",
+        "model": "linux",
+        "name": "OpenSecond on linux",
+        "slot": 1
+      },
+      "finishStatus": 200,
+      "name": "the right code",
+      "outstanding": [
+        "QRST-UVWX",
+        "ABCD-EFGH"
+      ],
+      "start": {
+        "shares": [
+          "4Jfxwmtvs0Mx4QGstNh05a18khIp1i7GRutMxp0xCVg",
+          "ai1IivEhlPGcad2u6i-arpuMl1mUeKgOTfxSz4HfKQM",
+          "5D6ib-fa9vVBiLIGaJsgR4ObXh8LFbaYPf6TkIf3jyQ",
+          "qkHz1jzcNPwbq1vQoBO2x8nk8i-dD9xx4UmJt6FOpTE"
+        ]
+      },
+      "startAnswer": {
+        "confirms": [
+          "1MG1QJFhYapykyyuG09QnYaaZrW3hHCKuUmC5_p14LM",
+          "EZDToTbrSk6ZRbPUYTXvThAeWIDG4VB4fZv-NHz7iIs",
+          "wBYrBb2CgFvPDyyPjCBdBE7roUl0Qg3c2uynbPHeq6Q",
+          "KL1csZM66kNHDigyFtW4xCYhb9x12WHwyGeTl2URY8k"
+        ],
+        "ok": true,
+        "shares": [
+          "bHSXjw_KDmJl2qnhuQD28QNJB7Q0QB4XcttWG7zyB3Q",
+          "kAEhbDGxw6dcB6wpSDBMjoDYoJOH2Vo8l_ug3A3l9RQ",
+          "1IurQaxjBoFCtNF3HDcLMzMRpXTBfuJyxnj1KVrsoVY",
+          "-OcelIqjH1exyxBphsy3w7yVoX1rMPikbWqJx4KKEGY"
+        ],
+        "status": 200
+      },
+      "typed": "abcd efgh"
+    },
+    {
+      "error": "That code isn't right. Check it, or make a new one.",
+      "finish": {
+        "confirm": "nIiRTMW1aZdMieOx-6aQVogDy0xlUFC5NERVstvIlrk",
+        "install": "zr-0123456789abcdef",
+        "model": "linux",
+        "name": "OpenSecond on linux",
+        "slot": 1
+      },
+      "finishStatus": 401,
+      "name": "a changed tag",
+      "outstanding": [
+        "QRST-UVWX",
+        "ABCD-EFGH"
+      ],
+      "typed": "abcd efgh"
+    },
+    {
+      "deviceResult": "no slot's tag verifies: \"That code isn't right. Check it, or make a new one.\", and nothing more is sent",
+      "name": "a wrong code",
+      "outstanding": [
+        "QRST-UVWX",
+        "ABCD-EFGH"
+      ],
+      "startAnswer": {
+        "confirms": [
+          "00ZZfEq-nbGdXQMHlBt6aWK5moRyj7-WnseJvB5-TUQ",
+          "yaoyv6VN1z3VdGR0SQU5PqIlgdpwJOhiLLVEbBgD88A",
+          "AF-Sht2lmBGm72i9CFClhudo5-NWtDMO4iuIHQNDbZY",
+          "iNEQdKd_p1PKtzcodsE_ug9-4iK8EVqlD_FFFiysS_0"
+        ],
+        "shares": [
+          "bHSXjw_KDmJl2qnhuQD28QNJB7Q0QB4XcttWG7zyB3Q",
+          "kAEhbDGxw6dcB6wpSDBMjoDYoJOH2Vo8l_ug3A3l9RQ",
+          "1IurQaxjBoFCtNF3HDcLMzMRpXTBfuJyxnj1KVrsoVY",
+          "-OcelIqjH1exyxBphsy3w7yVoX1rMPikbWqJx4KKEGY"
+        ]
+      },
+      "typed": "abcd-efgj"
+    },
+    {
+      "deviceResult": "no slot's tag verifies",
+      "name": "five codes outstanding: the oldest can't pair",
+      "outstanding": [
+        "QRST-UVWX",
+        "ABCD-EFGH",
+        "JKLM-NPQR",
+        "MNPQ-RSTU",
+        "WXYZ-2345"
+      ],
+      "typed": "WXYZ-2345"
+    }
+  ],
+  "description": "Sealed pairing's start and finish (docs/sealed.md), in the session whose handshake hash is cpace.json's sid, for keys.json's machine, with fixed scalars (cpace.json's labels) and fillers. outstanding lists the machine's codes newest first: slots 0 upwards. The rules the machine applies around them (counted from start, 10 s for start, 120 s in all, no code outstanding gives not-paired before any start, a code used meanwhile gives 401 with pairing's own sentence, a second start or a slot outside 0 to 3 gives 400, the session after a 200 is the new row's device session with a ticket) are cases of the server's own tests.",
+  "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+  "sid": "c6fb764f680310c842678186213d9f82004061c73195f8d0da8c81018a1cb507"
+}

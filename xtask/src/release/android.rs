@@ -1,5 +1,5 @@
 //! `cargo xtask release android`: builds, signs and verifies a synced Android Play `.aab` from
-//! a clean checkout of a release tag (`EMBERHUT_VERSION`, `EMBERHUT_BUILD`).
+//! a clean checkout of a release tag (`OPENSECOND_VERSION`, `OPENSECOND_BUILD`).
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -27,7 +27,7 @@ use crate::workspace::Workspace;
 pub(crate) const DEFAULT_ABIS: &str = "armeabi-v7a,arm64-v8a,x86_64";
 /// Known React Native Android ABIs accepted by `--abis`.
 pub(crate) const KNOWN_ABIS: [&str; 4] = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"];
-/// Keys required inside `EMBERHUT_ANDROID_KEYSTORE_PROPERTIES`.
+/// Keys required inside `OPENSECOND_ANDROID_KEYSTORE_PROPERTIES`.
 const REQUIRED_KEYSTORE_KEYS: [&str; 4] = ["storeFile", "storePassword", "keyAlias", "keyPassword"];
 /// XML namespace URI for `android:*` attributes in Android's compiled proto manifest.
 const ANDROID_XML_NS: &str = "http://schemas.android.com/apk/res/android";
@@ -44,7 +44,7 @@ pub(crate) struct AndroidArgs {
     #[arg(
         long,
         value_name = "PATH",
-        env = "EMBERHUT_ANDROID_KEYSTORE_PROPERTIES"
+        env = "OPENSECOND_ANDROID_KEYSTORE_PROPERTIES"
     )]
     pub(crate) keystore_properties: PathBuf,
 
@@ -92,7 +92,7 @@ impl AndroidArgs {
     pub(crate) fn plan(&self, tag: &Tag) -> anyhow::Result<AndroidPlan> {
         ensure!(
             !self.keystore_properties.as_os_str().is_empty(),
-            "EMBERHUT_ANDROID_KEYSTORE_PROPERTIES (--keystore-properties) cannot be empty"
+            "OPENSECOND_ANDROID_KEYSTORE_PROPERTIES (--keystore-properties) cannot be empty"
         );
         let google_services = self
             .google_services
@@ -258,7 +258,7 @@ fn apply_release_env(command: &mut Command, plan: &AndroidPlan) {
         command.env(key, value);
     }
     command.env(
-        "EMBERHUT_ANDROID_KEYSTORE_PROPERTIES",
+        "OPENSECOND_ANDROID_KEYSTORE_PROPERTIES",
         &plan.keystore_properties,
     );
     if let Some(google_services) = &plan.google_services {
@@ -578,7 +578,7 @@ fn skip_field(wire: u64, bytes: &[u8]) -> anyhow::Result<&[u8]> {
 }
 
 /// Verifies that the built `.aab` at `aab_path` has `base/manifest/AndroidManifest.xml` matching
-/// `tag` and `com.emberhut.mobile`, and native libraries matching `expected_abis` with no extras.
+/// `tag` and `ai.opensecond.mobile`, and native libraries matching `expected_abis` with no extras.
 ///
 /// # Errors
 ///
@@ -986,10 +986,10 @@ mod tests {
             .get_envs()
             .filter_map(|(k, v)| Some((k.to_str()?, v?.to_str()?)))
             .collect();
-        assert!(envs.contains(&("EMBERHUT_VERSION", "0.1.0-alpha.6")));
-        assert!(envs.contains(&("EMBERHUT_BUILD", "10006")));
+        assert!(envs.contains(&("OPENSECOND_VERSION", "0.1.0-alpha.6")));
+        assert!(envs.contains(&("OPENSECOND_BUILD", "10006")));
         assert!(envs.contains(&(
-            "EMBERHUT_ANDROID_KEYSTORE_PROPERTIES",
+            "OPENSECOND_ANDROID_KEYSTORE_PROPERTIES",
             "/keys/upload.properties"
         )));
         assert!(envs.contains(&("GOOGLE_SERVICES_FILE", "/keys/google-services.json")));
@@ -1010,7 +1010,7 @@ mod tests {
         assert!(verify_generated_gradle(&good_gradle.replace("0.1.0", "0.2.0"), &rc).is_err());
 
         let good_jar = "smk    1234 Tue Dec 01 00:00:00 UTC 2026 base/manifest/AndroidManifest.xml\n\
-                        X.509, CN=Emberhut Upload\n\njar verified.\n";
+                        X.509, CN=OpenSecond Upload\n\njar verified.\n";
         assert!(verify_jarsigner_output(good_jar, true).is_ok());
         assert!(verify_jarsigner_output(good_jar, false).is_err());
         assert!(verify_jarsigner_output("jar is unsigned.\n", true).is_err());

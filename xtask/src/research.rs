@@ -156,7 +156,7 @@ tags: []
 <!--
   The page shows the title, date, authors, abstract and the "Method and data" box from the front matter above, so
   start with the text. These notes don't show on the site; delete them as you go. How to write a piece, with every
-  feature: https://emberhut.com/research/how-to-write/
+  feature: https://opensecond.ai/research/how-to-write/
 -->
 
 ## The question

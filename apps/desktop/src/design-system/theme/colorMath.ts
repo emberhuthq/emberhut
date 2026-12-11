@@ -134,7 +134,7 @@ export function tintedPillColors(ink: string, ground: string): { fill: string; t
   return { fill, text };
 }
 
-/** Boosts `border`, `muted`, and `faint` token contrast toward `text`, matching `emberhut-core`'s high-contrast derivation. */
+/** Boosts `border`, `muted`, and `faint` token contrast toward `text`, matching `opensecond-core`'s high-contrast derivation. */
 export function applyHighContrastTokens<T extends { text: string; border: string; muted: string; faint: string }>(tokens: T): T {
   return {
     ...tokens,

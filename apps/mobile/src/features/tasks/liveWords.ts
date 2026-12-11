@@ -7,9 +7,9 @@ import { parseInstant } from "@/format/time";
 
 type LiveRun = NonNullable<TaskLive["run"]>;
 
-/** Who does a run: its session's short title, "Emberhut's worker", or "a session" when the server names neither. */
+/** Who does a run: its session's short title, "OpenSecond's worker", or "a session" when the server names neither. */
 export function runWho(run: Pick<LiveRun, "title" | "worker">): string {
-  if (run.worker) return "Emberhut's worker";
+  if (run.worker) return "OpenSecond's worker";
   const title = run.title?.trim();
   return title ? shortTitle(title) : "a session";
 }

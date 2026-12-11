@@ -1,24 +1,24 @@
 ---
-description: Install, use and extend Emberhut, the open-source personal assistant you run on your own computer.
+description: Install, use and extend OpenSecond, the open-source personal assistant you run on your own computer.
 ---
 
-# Emberhut docs
+# OpenSecond docs
 
-Emberhut is an open-source personal assistant you run yourself: a desktop app, a phone app, and the server they talk
+OpenSecond is an open-source personal assistant you run yourself: a desktop app, a phone app, and the server they talk
 to, called your hut. These docs cover installing it, using it, and how it's built. They live in the repository beside
 the code and change with it; every page has an edit link.
 
-> **Emberhut is in alpha.** It's early and changing fast. Where a page describes something that isn't built yet, it
+> **OpenSecond is in alpha.** It's early and changing fast. Where a page describes something that isn't built yet, it
 > says so.
 
 ## Start here
 
 - [Getting started](getting-started.md): install the app, light your hut, pair your phone.
 - [Install](install.md): every download, the server on its own, checking a download, updates.
-- [The command line](cli.md): `emberhut`, your ember from the terminal.
+- [The command line](cli.md): `opensecond`, your ember from the terminal.
 - [NixOS and Nix](nixos.md): the server and the runner as NixOS services, from the repository's flake.
 
-## Using Emberhut
+## Using OpenSecond
 
 - [Huts and runners](huts.md): the machines your assistant runs on.
 - [Rooms](rooms.md), [Tasks and plans](tasks.md), [Memory](memory.md).

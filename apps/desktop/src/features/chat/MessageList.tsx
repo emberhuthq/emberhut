@@ -504,7 +504,7 @@ export function MessageList({
                 onOpenLink={(href) => {
                   if (isHtmlReportTarget(href)) {
                     onOpenReport(href.split("/").pop()?.split("?")[0] ?? "HTML Report", href);
-                  } else if (href.startsWith("emberhut://")) {
+                  } else if (href.startsWith("opensecond://")) {
                     const parsed = parseDeepLink(href);
                     if (parsed) {
                       onNavigate(parsed.route);

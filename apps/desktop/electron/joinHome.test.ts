@@ -23,17 +23,17 @@ describe("joining a Home as a Device", () => {
     const found = (present: string[]) =>
       findRunnerBinary({
         platform: "linux",
-        exePath: "/opt/Emberhut/emberhut",
-        resourcesPath: "/opt/Emberhut/resources",
+        exePath: "/opt/OpenSecond/opensecond",
+        resourcesPath: "/opt/OpenSecond/resources",
         homeDir: "/u/person",
-        env: { EMBERHUT_RUNNER_BIN: "/custom/emberhut-runner" },
+        env: { OPENSECOND_RUNNER_BIN: "/custom/opensecond-runner" },
         isExecutableFile: (target) => present.includes(target),
       });
-    expect(found(["/opt/Emberhut/resources/bin/emberhut-runner", "/u/person/.local/bin/emberhut-runner"])).toBe(
-      "/opt/Emberhut/resources/bin/emberhut-runner",
+    expect(found(["/opt/OpenSecond/resources/bin/opensecond-runner", "/u/person/.local/bin/opensecond-runner"])).toBe(
+      "/opt/OpenSecond/resources/bin/opensecond-runner",
     );
-    expect(found(["/custom/emberhut-runner", "/u/person/.local/bin/emberhut-runner"])).toBe("/custom/emberhut-runner");
-    expect(found(["/u/person/.local/bin/emberhut-runner"])).toBe("/u/person/.local/bin/emberhut-runner");
+    expect(found(["/custom/opensecond-runner", "/u/person/.local/bin/opensecond-runner"])).toBe("/custom/opensecond-runner");
+    expect(found(["/u/person/.local/bin/opensecond-runner"])).toBe("/u/person/.local/bin/opensecond-runner");
     expect(found([])).toBeNull();
   });
 
@@ -60,12 +60,12 @@ describe("joining a Home as a Device", () => {
       home,
       token: "secret-token",
       machineKeyPath: "/data/machine.key",
-      resolveRunner: () => Promise.resolve("/bin/emberhut-runner"),
+      resolveRunner: () => Promise.resolve("/bin/opensecond-runner"),
       joiner,
       name: "Laptop",
     });
     expect(result).toEqual({ status: "joined", message: "This computer joined Studio Mac.", workerName: "laptop" });
-    expect(joiner).toHaveBeenCalledWith("/bin/emberhut-runner", runnerJoinArgs(home, "/data/machine.key", "Laptop"), "secret-token");
+    expect(joiner).toHaveBeenCalledWith("/bin/opensecond-runner", runnerJoinArgs(home, "/data/machine.key", "Laptop"), "secret-token");
   });
 
   it("says why a join failed, and what is left when nothing can run here", async () => {
@@ -73,7 +73,7 @@ describe("joining a Home as a Device", () => {
       home,
       token: "t",
       machineKeyPath: "k",
-      resolveRunner: () => Promise.resolve("/bin/emberhut-runner"),
+      resolveRunner: () => Promise.resolve("/bin/opensecond-runner"),
       joiner: () => Promise.resolve({ ok: false, stdout: "", stderr: "error: This Home belongs to another account.\n" }),
     });
     expect(failed).toEqual({ status: "failed", message: "This Home belongs to another account." });
@@ -93,18 +93,18 @@ describe("joining a Home as a Device", () => {
 
 describe("fetching the worker for this release", () => {
   it("names this computer's archive, or none", () => {
-    expect(runnerAssetName("0.1.0-alpha.15", "darwin", "arm64")).toBe("emberhut-runner-0.1.0-alpha.15-macos-arm64.tar.gz");
-    expect(runnerAssetName("0.1.0-alpha.15", "linux", "x64")).toBe("emberhut-runner-0.1.0-alpha.15-linux-x64.tar.gz");
-    expect(runnerAssetName("0.1.0-alpha.15", "win32", "x64")).toBe("emberhut-runner-0.1.0-alpha.15-windows-x64.zip");
+    expect(runnerAssetName("0.1.0-alpha.15", "darwin", "arm64")).toBe("opensecond-runner-0.1.0-alpha.15-macos-arm64.tar.gz");
+    expect(runnerAssetName("0.1.0-alpha.15", "linux", "x64")).toBe("opensecond-runner-0.1.0-alpha.15-linux-x64.tar.gz");
+    expect(runnerAssetName("0.1.0-alpha.15", "win32", "x64")).toBe("opensecond-runner-0.1.0-alpha.15-windows-x64.zip");
     expect(runnerAssetName("0.1.0-alpha.15", "win32", "arm64")).toBeNull();
     expect(runnerAssetName("0.1.0-alpha.15", "linux", "ia32")).toBeNull();
-    expect(sumsComment("0.1.0-alpha.15")).toBe("emberhut 0.1.0-alpha.15 SHA256SUMS");
+    expect(sumsComment("0.1.0-alpha.15")).toBe("opensecond 0.1.0-alpha.15 SHA256SUMS");
   });
 
   it("reads a sum for exactly the file named", () => {
     const sum = "a".repeat(64);
-    const sums = `${"b".repeat(64)}  emberhut-runner-1-linux-x64.tar.gz.sig\n${sum}  emberhut-runner-1-linux-x64.tar.gz\n`;
-    expect(sumFor(sums, "emberhut-runner-1-linux-x64.tar.gz")).toBe(sum);
+    const sums = `${"b".repeat(64)}  opensecond-runner-1-linux-x64.tar.gz.sig\n${sum}  opensecond-runner-1-linux-x64.tar.gz\n`;
+    expect(sumFor(sums, "opensecond-runner-1-linux-x64.tar.gz")).toBe(sum);
     expect(sumFor(sums, "other")).toBeNull();
   });
 

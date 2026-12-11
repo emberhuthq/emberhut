@@ -16,7 +16,7 @@ function memory(saved = new Map<string, string>()): StateStorage & { saved: Map<
   return { saved, getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => void saved.set(k, v), removeItem: (k) => void saved.delete(k) };
 }
 
-/** A stand-in for Emberhut's theme routes: one choice, resolved from the presets; `down` makes it unreachable. */
+/** A stand-in for OpenSecond's theme routes: one choice, resolved from the presets; `down` makes it unreachable. */
 function setup(choice: Partial<ThemeChoice> = {}, version = 2) {
   const { server, api } = fakeApi();
   const net = { down: false, refuse: null as string | null, at: 0 };
@@ -61,7 +61,7 @@ function setup(choice: Partial<ThemeChoice> = {}, version = 2) {
 }
 
 describe("theme sync", () => {
-  it("shows the built-in Monochrome v3 theme in the phone's old appearance before Emberhut ever answers", () => {
+  it("shows the built-in Monochrome v3 theme in the phone's old appearance before OpenSecond ever answers", () => {
     const { prefs } = setup();
     prefs.getState().setTheme("dark");
     expect(currentTheme(prefs.getState())).toMatchObject({
@@ -86,7 +86,7 @@ describe("theme sync", () => {
       choice: { preset: "paper", appearance: "dark", accent: null, emberTint: "ember", at: "2026-11-20T08:00:00Z" },
     };
     const storage = memory(
-      new Map([["emberhut.prefs", JSON.stringify({ state: { theme: "dark", themeCache: v1Cache, room: 7 }, version: 1 })]]),
+      new Map([["opensecond.prefs", JSON.stringify({ state: { theme: "dark", themeCache: v1Cache, room: 7 }, version: 1 })]]),
     );
     const prefs = createPrefsStore(storage);
     await prefs.persist.rehydrate();
@@ -208,7 +208,7 @@ describe("theme sync", () => {
     });
   });
 
-  it("switches a preset offline from the cache and sends it when Emberhut answers again", async () => {
+  it("switches a preset offline from the cache and sends it when OpenSecond answers again", async () => {
     const { store, prefs, net, posts } = setup();
     await store.getState().refresh();
     net.down = true;
@@ -300,7 +300,7 @@ describe("theme sync", () => {
     await store.getState().choose({ accent: "#BE123C" }, preview);
     expect(prefs.getState().themeCache?.choice.accent).toBeNull();
     expect(prefs.getState().themePending).toBeNull();
-    expect(store.getState().error).toMatch(/needs Emberhut's server/);
+    expect(store.getState().error).toMatch(/needs OpenSecond's server/);
 
     net.down = false;
     await store.getState().choose({ accent: "#BE123C" }, preview);

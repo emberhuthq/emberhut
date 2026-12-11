@@ -17,12 +17,12 @@ export function LockScreen({ snapshot, onUnlock }: LockScreenProps) {
       data-testid="app-lock-cover"
       role="dialog"
       aria-modal="true"
-      aria-label="Emberhut is locked"
+      aria-label="OpenSecond is locked"
       className="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--eh-surface)] px-6 text-[var(--eh-text)] select-none"
     >
       <div className="flex max-w-[360px] flex-col items-center gap-4 text-center">
-        <LivingEmberMark size={72} state="idle" alt="Emberhut emblem" />
-        <h1 className="text-page-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">Emberhut is locked</h1>
+        <LivingEmberMark size={72} state="idle" alt="OpenSecond emblem" />
+        <h1 className="text-page-title font-bold tracking-[-0.02em] text-[var(--eh-text)]">OpenSecond is locked</h1>
         {snapshot.locked && snapshot.couldntAsk && (
           <p data-testid="lock-couldnt-ask" className="text-list text-[var(--eh-text-muted)]">
             Touch ID and the password can&apos;t be asked for now.

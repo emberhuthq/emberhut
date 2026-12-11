@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cloudAccountApi, isLoopbackServerUrl, linkLocalHutToAccount } from "@/api/account.ts";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import {
   Badge,
   Button,
@@ -25,7 +25,7 @@ export interface AccountSignInPanelProps {
   /** `devices`: only the account's computers, for Settings › Devices (nothing while signed out). */
   variant?: "settings" | "connect" | "onboarding" | "devices";
   activeServerUrl?: string | null;
-  getClient?: () => EmberhutApiClient | null;
+  getClient?: () => OpenSecondApiClient | null;
   /** Opens a Home's session (Open on a Home row); without it, the workspace connects to it and shows its chats. */
   onOpenSession?: (session: SessionTokens) => void | Promise<void>;
   onAuthChange?: (state: AccountAuthState) => void;
@@ -33,12 +33,12 @@ export interface AccountSignInPanelProps {
 }
 
 // The Provider form's starting values, for an app built without account settings. A build that has them (or a
-// whole EMBERHUT_ACCOUNT_* set in the app's environment) reports a defaultConfig, which replaces these.
+// whole OPENSECOND_ACCOUNT_* set in the app's environment) reports a defaultConfig, which replaces these.
 const DEFAULT_CUSTOM_CONFIG: AccountProviderConfig = {
-  issuer: "https://clerk.emberhut.com",
+  issuer: "https://clerk.opensecond.ai",
   clientId: "",
-  directoryUrl: "https://relay.emberhut.com",
-  relayDomain: "relay.emberhut.com",
+  directoryUrl: "https://relay.opensecond.ai",
+  relayDomain: "relay.opensecond.ai",
 };
 
 const PROVIDER_LABELS: Record<AccountSignInProvider, string> = {
@@ -216,7 +216,7 @@ export function AccountSignInPanel({
       updateAuth(result.state);
       setDeleteDialogOpen(false);
       pushToast({
-        title: result.deletedRemotely ? "Emberhut account deleted and local credentials cleared" : "Local account credentials cleared",
+        title: result.deletedRemotely ? "OpenSecond account deleted and local credentials cleared" : "Local account credentials cleared",
         description: result.openedManagementUrl ? "Complete permanent deletion in the account page that opened." : undefined,
         tone: "info",
       });
@@ -285,11 +285,11 @@ export function AccountSignInPanel({
             <Icon name="cloud" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
             <div>
               <div className="text-list font-semibold text-[var(--eh-text)]">
-                {isOnboarding ? "Sign in or create an Emberhut account" : "Your Emberhut account"}
+                {isOnboarding ? "Sign in or create an OpenSecond account" : "Your OpenSecond account"}
               </div>
               <div className="text-caption text-[var(--eh-text-muted)]">
                 {isOnboarding
-                  ? "Optional cloud sync across your devices. You can skip and run Emberhut locally with no account."
+                  ? "Optional cloud sync across your devices. You can skip and run OpenSecond locally with no account."
                   : variant === "connect"
                     ? "Sign in to list your computers, or connect directly below."
                     : "Your Homes and Devices, on every computer you sign in on."}
@@ -315,25 +315,25 @@ export function AccountSignInPanel({
               label="OIDC Issuer"
               value={providerDraft.issuer}
               onChange={(e) => setProviderDraft((p) => ({ ...p, issuer: e.target.value }))}
-              placeholder="https://clerk.emberhut.com"
+              placeholder="https://clerk.opensecond.ai"
             />
             <Input
               label="OAuth Client ID"
               value={providerDraft.clientId}
               onChange={(e) => setProviderDraft((p) => ({ ...p, clientId: e.target.value }))}
-              placeholder="emberhut-desktop"
+              placeholder="opensecond-desktop"
             />
             <Input
               label="Directory URL"
               value={providerDraft.directoryUrl}
               onChange={(e) => setProviderDraft((p) => ({ ...p, directoryUrl: e.target.value }))}
-              placeholder="https://relay.emberhut.com"
+              placeholder="https://relay.opensecond.ai"
             />
             <Input
               label="Relay Domain"
               value={providerDraft.relayDomain}
               onChange={(e) => setProviderDraft((p) => ({ ...p, relayDomain: e.target.value }))}
-              placeholder="relay.emberhut.com"
+              placeholder="relay.opensecond.ai"
             />
           </div>
         )}
@@ -636,7 +636,7 @@ export function AccountSignInPanel({
             {/* Danger Zone: Self-Service Account Deletion */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--eh-border-subtle)] pt-3">
               <div className="text-caption text-[var(--eh-text-muted)]">
-                Permanently remove your Emberhut cloud account and clear its local encrypted tokens.
+                Permanently remove your OpenSecond cloud account and clear its local encrypted tokens.
               </div>
               <Button
                 size="sm"
@@ -660,7 +660,7 @@ export function AccountSignInPanel({
           if (!deleting) setDeleteDialogOpen(next);
         }}
         size="sm"
-        title="Delete your Emberhut account?"
+        title="Delete your OpenSecond account?"
         footer={
           <>
             <Button
@@ -691,7 +691,7 @@ export function AccountSignInPanel({
           className="flex flex-col gap-2.5 text-list leading-relaxed text-[var(--eh-text-muted)]"
         >
           <p>
-            This permanently deletes your Emberhut account (
+            This permanently deletes your OpenSecond account (
             <span className="font-medium text-[var(--eh-text)]">{active?.email ?? active?.accountId ?? "signed-in account"}</span>) and
             immediately removes its local encrypted credentials from this computer.
           </p>

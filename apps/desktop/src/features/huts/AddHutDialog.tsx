@@ -72,9 +72,9 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
           server: "http://127.0.0.1:18990",
           reachable: true,
           install: {
-            command: "emberhut-runner pair --server http://127.0.0.1:18990 --code PAIR-9241",
-            shell: "curl -fsSL https://emberhut.com/install.sh | sh && emberhut-runner pair --code PAIR-9241",
-            powershell: "irm https://emberhut.com/install.ps1 | iex; emberhut-runner pair --code PAIR-9241",
+            command: "opensecond-runner pair --server http://127.0.0.1:18990 --code PAIR-9241",
+            shell: "curl -fsSL https://opensecond.ai/install.sh | sh && opensecond-runner pair --code PAIR-9241",
+            powershell: "irm https://opensecond.ai/install.ps1 | iex; opensecond-runner pair --code PAIR-9241",
           },
         },
       });
@@ -178,7 +178,7 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
             )}
 
             <CopyableSnippet label="On the computer you're adding, run:" value={stage.code.install.command} />
-            <CopyableSnippet label="No Emberhut there yet? Install and pair:" value={stage.code.install.shell} />
+            <CopyableSnippet label="No OpenSecond there yet? Install and pair:" value={stage.code.install.shell} />
             <CopyableSnippet label="On Windows, in PowerShell:" value={stage.code.install.powershell} />
 
             <div className="flex items-center justify-between gap-2 pt-1 text-caption text-[var(--eh-text-muted)]">

@@ -10,12 +10,12 @@
 }:
 
 let
-  settingsFile = (pkgs.formats.json { }).generate "emberhut-runner-settings.json" settings;
+  settingsFile = (pkgs.formats.json { }).generate "opensecond-runner-settings.json" settings;
 in
-pkgs.writeShellScript "emberhut-runner-prestart" ''
+pkgs.writeShellScript "opensecond-runner-prestart" ''
   set -eu
   umask 077
-  home="''${EMBERHUT_RUNNER_HOME:?}"
+  home="''${OPENSECOND_RUNNER_HOME:?}"
   mkdir -p "$home"
   file="$home/config.json"
   [ -s "$file" ] || echo '{}' > "$file"
@@ -23,7 +23,7 @@ pkgs.writeShellScript "emberhut-runner-prestart" ''
   ${lib.getExe pkgs.jq} -s '.[0] * .[1]' "$file" ${settingsFile} > "$next"
   mv "$next" "$file"
 
-  if [ -n "''${EMBERHUT_PAIR_CODE:-}" ] && ! ${lib.getExe package} paired >/dev/null 2>&1; then
+  if [ -n "''${OPENSECOND_PAIR_CODE:-}" ] && ! ${lib.getExe package} paired >/dev/null 2>&1; then
     ${lib.getExe package} pair --no-service
   fi
 ''

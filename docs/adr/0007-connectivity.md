@@ -1,16 +1,16 @@
 # 0007. Connectivity: direct routes first, our relay last, and account sign-in
 
 - Status: Accepted; amended by [ADR 0008](0008-end-to-end-encryption.md)
-- Built so far: `emberhut-identity` and the contract (part 1); the client's transport trait (3); of
+- Built so far: `opensecond-identity` and the contract (part 1); the client's transport trait (3); of
   part 2, the machine's key and id, the pairing answer's `machine`, the pairing link and its QR
-  code, the probe, `emberhut-server id` and the `report` guard; the account directory with its
-  Clerk checks (6); of part 7, the link statement over loopback and `emberhut-server link` and
+  code, the probe, `opensecond-server id` and the `report` guard; the account directory with its
+  Clerk checks (6); of part 7, the link statement over loopback and `opensecond-server link` and
   `unlink`; account sign-in and QR pairing in the desktop (8) and the phone (the account and
   pairing-link parts of 11), each off unless the build turns it on. Linking a machine ships before the relay: with no
   relay, a link only lists the machine in the account (section 9).
 - Still to build: the rest of part 2 (the advertisement, the names a listener answers to, the
   device key and its proof, the uncounted wrong code, `Listener`, CORS and
-  `EMBERHUT_WEB_ORIGINS`); the client's routes and hosts (4); the relay's gateway (5); the uplink
+  `OPENSECOND_WEB_ORIGINS`); the client's routes and hosts (4); the relay's gateway (5); the uplink
   (the rest of 7); Connections (9); the TypeScript routes (10); setup on the providers' consoles
   for release (12); sealed sessions (13, 14); the browser's sealed fetch (15); and the rest of the
   contract after ADR 0008 (16: the relay ticket and device key statements).
@@ -23,10 +23,10 @@
   the server keeps one secret of its own, its identity key; `report` mode can't be combined
   with a relay or public URL; a wrong pairing code doesn't count against the brake while no
   code is outstanding; direct listeners check `Host`.
-- Amends: [ADR 0003](0003-monorepo-layout.md): two crates join the workspace, `emberhut-identity`
-  and `emberhut-relay`, and one package, `packages/connect`.
-- Amends: [ADR 0001](0001-workspace-and-quality-bar.md): `emberhut-api` is no longer contract types
-  only. It still does no I/O, but it depends on `emberhut-identity`, so the signing and checking of
+- Amends: [ADR 0003](0003-monorepo-layout.md): two crates join the workspace, `opensecond-identity`
+  and `opensecond-relay`, and one package, `packages/connect`.
+- Amends: [ADR 0001](0001-workspace-and-quality-bar.md): `opensecond-api` is no longer contract types
+  only. It still does no I/O, but it depends on `opensecond-identity`, so the signing and checking of
   the contract's statements, and their crypto dependencies, live behind its types.
 - Specified in:
   - [api.md, "Connect"](../api.md#connect): statements, encodings, the probe, the route list,
@@ -47,14 +47,14 @@ And a device knows only one address per server, so it can't fall back or move to
 
 Words used below:
 
-- A **machine** is a computer that runs `emberhut-server`, with its own database and device
+- A **machine** is a computer that runs `opensecond-server`, with its own database and device
   sessions (ADR 0002). It is not a runner machine of `GET /api/machines`. In code, the things
   a client connects to are **hosts** (`hosts.rs`, the desktop's Connections page), so the two
   never share a name.
 - A **route** is one way to reach a machine: a base URL, or an SSH port forward.
 - The **relay** is a server that machines dial out to. It carries requests to them when nothing
-  else works. emberhut.com runs one; anyone can run their own.
-- The **account** is an optional emberhut.com account. It finds your machines; it never lets
+  else works. opensecond.ai runs one; anyone can run their own.
+- The **account** is an optional opensecond.ai account. It finds your machines; it never lets
   anyone into one.
 
 What matters:
@@ -65,16 +65,16 @@ What matters:
   machines dial out to works on all of them.
 - Browsers isolate by origin: script that runs in a browser for a machine must not share an
   origin with other machines or with code it shouldn't trust (ADR 0008, section 6).
-- Self-hosting stays complete: no emberhut.com service is needed for anything.
+- Self-hosting stays complete: no opensecond.ai service is needed for anything.
 - Running costs stay flat as the number of machines grows.
 
 ## Decision
 
 ### 1. The machine's identity
 
-- **The key.** On first start `emberhut-server` makes an Ed25519 key pair from the OS's randomness.
+- **The key.** On first start `opensecond-server` makes an Ed25519 key pair from the OS's randomness.
   It keeps it in `machine.key` beside the database (mode `0600`, written to a temporary file
-  and renamed; `EMBERHUT_MACHINE_KEY` sets the path). It is the one secret the server keeps that
+  and renamed; `OPENSECOND_MACHINE_KEY` sets the path). It is the one secret the server keeps that
   is not a hash. Nothing is configured, so ADR 0002's "no secrets to configure" still holds.
   Backups copy it with the database. A machine whose key is lost is a new machine: its devices
   pair again, and it is linked to the account again. There is no rotation short of that
@@ -103,25 +103,25 @@ What matters:
   opaque tokens do). They are the keys that sign the static keys of ADR 0008's sealed sessions,
   so the relay route needs them. Both fields are optional, and readers ignore fields they don't
   know.
-- **Pairing by link.** `emberhut-server pair`, and "Pair a device" on a signed-in device, show a
-  universal link, `https://emberhut.com/pair#id=…&code=…&route=…`, and its QR code.
+- **Pairing by link.** `opensecond-server pair`, and "Pair a device" on a signed-in device, show a
+  universal link, `https://opensecond.ai/pair#id=…&code=…&route=…`, and its QR code.
   - The code, the id and the routes are all in the fragment, which browsers never send to a
-    server, so not even emberhut.com sees the code. Without the app, the page explains how to get
+    server, so not even opensecond.ai sees the code. Without the app, the page explains how to get
     it, and no script on it reads the fragment.
   - The universal link is bound to the signed app through its associated domain. No custom
     URL scheme is registered for pairing: any app can claim a custom scheme, and which one
     receives the link would be undefined. A pairing code is the credential that lets a new
     device in.
-  - The QR code is scanned with Emberhut's own scanner, so the system never routes it.
+  - The QR code is scanned with OpenSecond's own scanner, so the system never routes it.
   - The device pairs over any of the routes, and checks that the key in the answer has the
     link's id. Whoever answers on the way can't put its own key in place.
 
   Typing an address and a code stays the fallback. Then the device trusts the first key it
   sees (trust on first use), which is accepted, and Connections shows the id so it can be
-  compared. `emberhut-server pair` runs as a process of its own, so it prints the routes that the
+  compared. `opensecond-server pair` runs as a process of its own, so it prints the routes that the
   configuration gives (section 2), not the running server's live state.
-- **`crates/emberhut-identity`** holds the key types, the id, the statement encoding, and signing
-  and checking. It does no I/O. emberhut-client, emberhut-server and emberhut-relay all use it, and
+- **`crates/opensecond-identity`** holds the key types, the id, the statement encoding, and signing
+  and checking. It does no I/O. opensecond-client, opensecond-server and opensecond-relay all use it, and
   `packages/connect` implements the same encoding against the same vectors (section 2).
 
 **Legacy hosts.** A server that predates this ADR answers pairing without `machine`, and the
@@ -151,7 +151,7 @@ configuration gives (`GET /api/connect`), with whether each is up right now.
 
 - An address counts as `vpn` only when it is on a VPN interface. The range alone never decides:
   RFC 6598 shared addresses are also what carrier-grade NAT hands out.
-- With the default loopback `EMBERHUT_LISTEN`, no local or VPN address is advertised, so nothing
+- With the default loopback `OPENSECOND_LISTEN`, no local or VPN address is advertised, so nothing
   reaches the network unless the person opens it.
 - The relay route is listed whether the uplink is up or not, and an advertisement never removes
   a route a device knows (routes age out after 30 days unseen). A machine whose relay link is
@@ -162,7 +162,7 @@ configuration gives (`GET /api/connect`), with whether each is up right now.
 
 **A direct listener answers only to its own names.** On a TCP connection, a request whose
 `Host` is not a name the machine answers to gets 421. These names are loopback, the host name
-and `<host name>.local`, its listening addresses, the configured routes, and `EMBERHUT_HOSTS` for
+and `<host name>.local`, its listening addresses, the configured routes, and `OPENSECOND_HOSTS` for
 other aliases. A web page that uses DNS rebinding to aim a browser at the machine's loopback or
 local address therefore gets nowhere, not even to the probe or the pairing route. Names in use
 today keep working: host names, `.local` names and addresses need no setting, and the rest takes
@@ -225,18 +225,18 @@ name only with location permission, and hide the gateway's hardware address. Wit
 permission a phone's fingerprint would be just "Wi-Fi", which every Wi-Fi network shares. So
 such a phone skips plain-HTTP local routes. It asks for the permission only when the person
 wants the local network, never at start-up. The fingerprint and the VPN check come from one
-native module on the phone (`apps/mobile/modules/emberhut-network`), since JavaScript can't read
+native module on the phone (`apps/mobile/modules/opensecond-network`), since JavaScript can't read
 them. The web app uses only `https` direct routes, as a page on an HTTPS origin can't fetch plain
 `http`, and reaches the relay through its sealed fetch (ADR 0008).
 
 **What the person sees.** A quiet label by the machine's name ("This Mac", "Local network",
-"Tailscale", "Emberhut relay"…) that changes when the route does, with no other notice. Connections
+"Tailscale", "OpenSecond relay"…) that changes when the route does, with no other notice. Connections
 shows each route's state and the machine's id. When nothing answers, it says which route failed
 how. A relay that carries their traffic is never hidden from them.
 
-### 3. The relay: `emberhut-relay`
+### 3. The relay: `opensecond-relay`
 
-`crates/emberhut-relay` is one binary, `emberhut-relay` (a library with a thin `main.rs`, like the
+`crates/opensecond-relay` is one binary, `opensecond-relay` (a library with a thin `main.rs`, like the
 server), built on tokio, hyper, rustls, tokio-tungstenite and yamux. [relay.md](../relay.md)
 specifies its protocol, version 1. What is decided here, and why:
 
@@ -280,8 +280,8 @@ Browsers isolate by origin, not by path: cookies, storage, service workers and p
 shared origin would have been shared by every machine. Through the relay a browser no longer
 loads a machine's origin at all: it reaches machines only from the web app, through sealed
 sessions (ADR 0008, section 6). So one name is enough, with one ordinary certificate, and no
-list entry. The relay domain stays a registrable domain of its own, not a name under `emberhut.com`,
-so that no emberhut.com cookie and no same-site page reaches the relay box (ADR 0008, section 7).
+list entry. The relay domain stays a registrable domain of its own, not a name under `opensecond.ai`,
+so that no opensecond.ai cookie and no same-site page reaches the relay box (ADR 0008, section 7).
 
 **Reconnections are spread at random.** Every delay a machine waits is drawn at random from a
 window, starting with the first retry (relay.md has the windows). A relay crash or restart
@@ -337,7 +337,7 @@ and bytes, not requests, so it limits those. The principles:
 **The relay's own answers are marked** (amended by ADR 0008). The relay closes a device
 connection with a close code and a reason word of its own (the machine is offline, over a
 limit, too slow, the box is full), which a browser can read where it can't read a refused
-upgrade's status. Only its plain HTTP refusals before an upgrade carry `Emberhut-Relay-Error`.
+upgrade's status. Only its plain HTTP refusals before an upgrade carry `OpenSecond-Relay-Error`.
 Clients act on the code, never on the text alone, and only the machine's own `close`, inside the
 session, speaks for the machine.
 
@@ -388,7 +388,7 @@ the price of the route of last resort.
 
 **Observability without content.**
 
-- **Metrics**, in Prometheus text format at `EMBERHUT_RELAY_METRICS` (a private address, off by
+- **Metrics**, in Prometheus text format at `OPENSECOND_RELAY_METRICS` (a private address, off by
   default). They count machines connected, connections and closes by code, handshake failures
   by reason, device connections open by kind, bytes each way, time to the machine's mark,
   buffered bytes, window stalls and limit hits. Every one is an aggregate: none has a machine
@@ -401,7 +401,7 @@ the price of the route of last resort.
 
 ### 4. Transports behind traits
 
-**In emberhut-client.** Every request today goes through `Http`, which builds URLs from one base
+**In opensecond-client.** Every request today goes through `Http`, which builds URLs from one base
 URL. That becomes a trait:
 
 ```rust
@@ -413,7 +413,7 @@ pub trait Transport: Send + Sync + fmt::Debug {
 }
 ```
 
-`Request` and `Answer` are emberhut-client's own types over the `http` crate's parts, so `ureq`
+`Request` and `Answer` are opensecond-client's own types over the `http` crate's parts, so `ureq`
 stays out of the public API. There are three implementations:
 
 - **`Direct`**: ureq to one base URL. It covers loopback, lan, vpn and public. Legacy hosts use
@@ -429,7 +429,7 @@ builds requests from it. `Sealed<D: Dial>` (ADR 0008, which explains why its par
 dialler of byte streams rather than a `Transport`) and, later, `Iroh` are more implementations,
 and callers don't change.
 
-**In emberhut-server.** Serving moves to axum's `serve::Listener` trait (axum 0.8). The TCP listener
+**In opensecond-server.** Serving moves to axum's `serve::Listener` trait (axum 0.8). The TCP listener
 is one implementation. The **uplink** is another: its `accept` returns the next yamux stream
 from the relay, one per device connection, as an `AsyncRead + AsyncWrite`. The machine serves
 it only through `Sealed<L: Listener>` (ADR 0008), which runs the sealed handshake on each
@@ -439,7 +439,7 @@ and the same shutdown token (ADR 0002). Later, an Iroh endpoint's streams are on
 listener. Handlers don't change.
 
 **`report` mode stays private.** With a relay or a public URL configured,
-`EMBERHUT_AUTH_MODE=report` stops the server at start-up: "report mode lets anyone in; it can't be
+`OPENSECOND_AUTH_MODE=report` stops the server at start-up: "report mode lets anyone in; it can't be
 used with a relay or a public URL". Those routes put the machine on the internet.
 
 **End-to-end encryption** is decided in [ADR 0008](0008-end-to-end-encryption.md), which
@@ -453,13 +453,13 @@ unchanged.
 node id. Iroh routes (direct, with hole punching, and Iroh's relays otherwise) then need no new
 identity: one more `Transport` and one more listener.
 
-### 5. The emberhut.com account, with Clerk
+### 5. The opensecond.ai account, with Clerk
 
 **What it is for, exactly.**
 
 - It lists your machines (name, id, relay URL, connected or last seen) on every device you sign
   in on.
-- It lets a machine use the emberhut.com relay: the relay's authoriser asks the directory whether
+- It lets a machine use the opensecond.ai relay: the relay's authoriser asks the directory whether
   the machine's id is linked to an account in good standing.
 - Nothing else. It never grants access to a machine. A device still pairs with a code and holds
   a device session that the machine made and checks on every request (ADR 0002). The account
@@ -472,7 +472,7 @@ the issuer, the OAuth client id (the native applications' and, for the web build
 the directory's URL). The publishable key is public by
 design, and no Clerk secret is in any app or machine.
 
-**The directory** is part of `emberhut-relay`. `emberhut-relay serve` runs the gateway and the
+**The directory** is part of `opensecond-relay`. `opensecond-relay serve` runs the gateway and the
 directory together, and `--role` splits them later (`gateway`, `directory`, `front`). It has its
 own SQLite file, which holds accounts (the Clerk user id only) and machines (id, public key,
 name, account, when linked, last seen, and the box holding it), and nothing more. Its API is at
@@ -490,7 +490,7 @@ carries a Clerk token, except the machine's own unlink:
 - `DELETE /machines/{id}` unlinks it, with the account's token.
 - `POST /machines/{id}/unlink`, with no account token, takes a statement signed by the machine
   itself, naming the id, the relay domain and the time. A machine can always leave an account
-  it can no longer sign in to (`emberhut-server unlink`).
+  it can no longer sign in to (`opensecond-server unlink`).
 - **Replays.** The directory keeps every link and unlink signature it has accepted until its
   5 minutes have passed, and refuses it a second time. It also refuses a statement older than
   the machine's latest link or unlink. An unlink captured just before a relink can't undo the
@@ -509,7 +509,7 @@ carries a Clerk token, except the machine's own unlink:
 
 **How a machine is linked.**
 
-- `emberhut-server link` signs in with the device grant (below), signs the statement with the
+- `opensecond-server link` signs in with the device grant (below), signs the statement with the
   machine's key, and posts it.
 - The desktop's "Add this Mac to your account" asks the server on the same computer to sign the
   statement, with its device session, for the account it is signed in to
@@ -526,7 +526,7 @@ carries a Clerk token, except the machine's own unlink:
     unlinked there first (409). A token in a file only the server's user can read would close
     the gap, at the cost of the desktop reading it; it isn't needed for now.
 
-**Checking Clerk tokens.** Only the directory checks them; emberhut-server needs no Clerk settings
+**Checking Clerk tokens.** Only the directory checks them; opensecond-server needs no Clerk settings
 or keys. The check sits behind a small `AccountVerifier` trait, so another provider can replace
 Clerk in one module.
 
@@ -543,7 +543,7 @@ Clerk in one module.
   no HS256).
 - **Common claims**: `iss` must be the configured issuer. `exp` and `nbf` are checked with 30 s
   of leeway for clock skew, and `sub` must be present.
-- **Session tokens** (the phone) must carry the JWT template's `aud` (`emberhut-directory`). An
+- **Session tokens** (the phone) must carry the JWT template's `aud` (`opensecond-directory`). An
   `azp`, when present, must be among the allowed origins. Native apps may send no `Origin`,
   from which Clerk fills `azp`, so the check rests on `aud`.
 - **OAuth access tokens** (desktop, CLI, and the web app of ADR 0008) must be access-token-form
@@ -570,14 +570,14 @@ Clerk in one module.
 
 - **The phone** uses `@clerk/expo`, with its token cache in the Keychain or Keystore through
   `expo-secure-store`, and passkeys through `@clerk/expo-passkeys`. It calls the directory with
-  `getToken({ template: "emberhut-directory" })`.
+  `getToken({ template: "opensecond-directory" })`.
 - **The desktop** treats Clerk as an OAuth 2.0 and OpenID Connect provider, through a public
   OAuth application (no client secret), with Clerk's consent screen required for it. The OAuth
-  application has exactly one redirect URI registered: `https://emberhut.com/oauth/callback`, a
+  application has exactly one redirect URI registered: `https://opensecond.ai/oauth/callback`, a
   universal link. No custom-scheme redirect is registered. Any app can start its own sign-in
   with our public client id and a custom scheme it has claimed, and receive the code in its
   own session; that works on every macOS version for as long as such a redirect is registered.
-  An HTTPS callback on emberhut.com can be received only by the app that emberhut.com's associated
+  An HTTPS callback on opensecond.ai can be received only by the app that opensecond.ai's associated
   domain names.
   - **On macOS 14.4 and later**: an `ASWebAuthenticationSession` at the authorization endpoint
     (from Clerk's OIDC discovery), with PKCE (`S256`, a 32-byte verifier), a random `state`, the
@@ -588,10 +588,10 @@ Clerk in one module.
     page in the browser. There is no redirect to catch at all. The loopback redirect was the
     alternative, but it would have to be registered on the OAuth application, and any local
     app could then use it on every version (RFC 8252, section 8.6). The device grant's own risk
-    is a person entering a code someone else sent them. The consent screen, which names Emberhut
+    is a person entering a code someone else sent them. The consent screen, which names OpenSecond
     and the code's request, is the defence there.
   - **The tokens** go in the login Keychain, as one generic-password item of their own (service
-    `com.emberhut.desktop.account`), never in `session.json`. Signing out of the account then
+    `ai.opensecond.desktop.account`), never in `session.json`. Signing out of the account then
     touches no device session, and signing out of a machine touches no account.
 
   The session is called through `objc2-authentication-services`. Its calls are unsafe, so they
@@ -599,15 +599,15 @@ Clerk in one module.
   its one system call. Linux and Windows builds will use the device grant too.
   - Amended when the Electron app took the desktop's place: it signs in with PKCE on every system,
     at the same one registered redirect, and has no associated domain to receive it. So
-    `https://emberhut.com/oauth/callback` is a page (`site/oauth/callback/`) that hands the answer,
-    unchanged, to `emberhut://oauth/callback`, which the app claims. Another app claiming that
+    `https://opensecond.ai/oauth/callback` is a page (`site/oauth/callback/`) that hands the answer,
+    unchanged, to `opensecond://oauth/callback`, which the app claims. Another app claiming that
     scheme could see a code, but not use it: the token exchange needs the PKCE verifier, which
     never leaves the app that started the sign-in (RFC 8252, section 8.1). The device grant stays
     beside it. Official builds carry the issuer, client id, directory and relay domain from the
     repository's variables, baked in at build time; the app's own environment still overrides them.
 
   **Associated domains need a provisioning profile.** The HTTPS callback and the pairing
-  universal link both rest on the Associated Domains entitlement for emberhut.com. On macOS that
+  universal link both rest on the Associated Domains entitlement for opensecond.ai. On macOS that
   entitlement is restricted: a Developer ID app that claims it must embed a provisioning profile
   granting it (`Contents/embedded.provisionprofile`), or it won't launch.
   - The release build gets it. Part 8 adds the profile and the entitlement to
@@ -619,7 +619,7 @@ Clerk in one module.
     scanning the QR code in the app or pasting the link or code.
   - The phone's release builds carry the same capability in their App ID, set up with the
     store builds (part 12).
-- **The CLI and headless machines** (`emberhut-server link`, later an `emberhut` CLI) use the OAuth
+- **The CLI and headless machines** (`opensecond-server link`, later an `opensecond` CLI) use the OAuth
   device authorization grant (RFC 8628). It prints the verification URL and the user code,
   polls the token endpoint at the `interval` given, slows down on `slow_down`, and gives up at
   `expires_in`. It uses the token for the link call and doesn't keep it. Clerk turns this grant
@@ -638,13 +638,13 @@ malicious directory, stolen static keys, the web app's origin).
 
 | Who | Can | Can't |
 | --- | --- | --- |
-| The relay's operator (emberhut.com for its relay, whoever runs one, or whoever has broken into the box) | see which machine, when, how long, how many bytes and the client's address, and whether a connection is a paired device's or a pairing; link one device's connections to a machine by its ticket; drop, delay or cut traffic | read or change tokens, requests, answers or pairing codes; act as the machine or as a device; swap the machine's key at pairing (the link's id, or the PAKE); reach a machine that isn't connected to it; see traffic on direct routes; pass a probe for a direct route (the answer is bound to being relayed) |
+| The relay's operator (opensecond.ai for its relay, whoever runs one, or whoever has broken into the box) | see which machine, when, how long, how many bytes and the client's address, and whether a connection is a paired device's or a pairing; link one device's connections to a machine by its ticket; drop, delay or cut traffic | read or change tokens, requests, answers or pairing codes; act as the machine or as a device; swap the machine's key at pairing (the link's id, or the PAKE); reach a machine that isn't connected to it; see traffic on direct routes; pass a probe for a direct route (the answer is bound to being relayed) |
 | The network (Wi-Fi, an ISP, a hostile local network) | on a granted plain `lan` route, on the network it was granted on, read everything, tokens included; see metadata on TLS, VPN and relayed routes; block routes, which the client then falls back from | on another network, get a token by holding a remembered address: the grant doesn't apply there (the network fingerprint), and a forward to another route fails the probe's binding. The binding alone covers a phone without a fingerprint, since such a phone makes no grant. Read TLS routes, VPN routes while the VPN is up, or relayed routes; see the machine id of a relayed connection (it is inside TLS) |
 | Someone with a stolen device (unlocked, or its files) | use its session and its keys on each machine it paired with, on every route, until another device signs it out (at once, ADR 0002); make pairing codes, and so pair more devices; list and unlink the account's machines with its account token | reach a machine it never paired with; move a machine to another account (link statements are made only for direct loopback connections, and a linked id can't be linked elsewhere); use the relay route after sign-out: the machine forgets the device's key and closes its sealed sessions |
-| Malware running as the person on the desktop | read `session.json` (every device session) and the device key beside it, which any process of the user can; ask for the account's Keychain item, which brings up a system prompt naming the item, since its access list names Emberhut's signature. Sealed sessions don't change this: they don't protect against the device's own user | catch the account sign-in's code (the only redirect is an HTTPS one bound to Emberhut), or a pairing link (it's a universal link, and the QR code is scanned inside Emberhut) |
+| Malware running as the person on the desktop | read `session.json` (every device session) and the device key beside it, which any process of the user can; ask for the account's Keychain item, which brings up a system prompt naming the item, since its access list names OpenSecond's signature. Sealed sessions don't change this: they don't protect against the device's own user | catch the account sign-in's code (the only redirect is an HTTPS one bound to OpenSecond), or a pairing link (it's a universal link, and the QR code is scanned inside OpenSecond) |
 | An app on the phone | — | receive a pairing code or an account code: neither travels through a custom scheme |
 | Someone with a copy of `machine.key` (from a backup) | connect to the relay as the machine (the real one gets 4409 and comes back, so the two keep displacing each other); complete sealed handshakes as the machine, since the key signs its static key, and so collect the tokens and requests of devices that reach it through the relay while it holds the uplink; answer probes; unlink the machine with its own signature and link it to an account of their own | read direct routes, or sessions it didn't take part in (their keys are ephemeral); read the database without its copy too. Recovery from a known copy is a new key: devices pair again and the machine is linked again, the accepted cost of having no rotation |
-| A compromised machine | read everything its own devices send it (it is the end point); serve hostile pages on its own direct routes; flood the relay, up to the limits | take another machine's id (that needs the other key); act as its devices towards other machines (it never holds their private keys); run script in the web app's origin (its HTML runs on another site, sandboxed, ADR 0008); set cookies for other machines or for emberhut.com (the relay serves no machine pages, and is on a domain of its own); see the account's other machines (machines hold no account token) |
+| A compromised machine | read everything its own devices send it (it is the end point); serve hostile pages on its own direct routes; flood the relay, up to the limits | take another machine's id (that needs the other key); act as its devices towards other machines (it never holds their private keys); run script in the web app's origin (its HTML runs on another site, sandboxed, ADR 0008); set cookies for other machines or for opensecond.ai (the relay serves no machine pages, and is on a domain of its own); see the account's other machines (machines hold no account token) |
 | Clerk, or anyone with the account's sign-in or our Clerk secret | sign in to the directory as the person: list their machines, unlink them (no relay for them), link a machine of their own (it then shows in the list) | get into any machine: there is no device session, and pairing still needs a code from the machine or a paired device; get a device to pair with their machine in place of the person's, since pairing from the list runs the PAKE with the person's code; reach the web app's keys or traffic, since no Clerk script runs on its origin, which gets account tokens by OAuth with PKCE (ADR 0008); touch a self-hoster without the account |
 | Anyone who learns a machine's id (pairing links, route lists, the account's list; the relay sees it) | call the probe and the pairing route on any direct route it can reach; open sealed handshakes and pairing sessions through the relay from anywhere; with many client addresses (many IPv4 addresses or IPv6 /64s), use up the machine's budget for connections without a ticket, so that new pairings, and devices without a live ticket (back after more than a day, or a new install), wait or fail there, which takes 8 IPv4 addresses or 4 IPv6 /48s, since one address gets 2 of its 16 connections and one /48 a quarter; while a code is outstanding, hold pairing up with wrong codes (ADR 0002's brake, whose cost is accepted there) | touch connections with a ticket, or the ones the machine has marked as a paired device's; with one client address (an IPv4 address or an IPv6 /64), hold more than 2 of the connections without a ticket; learn a code from a sealed pairing attempt (each is one online guess, counted on the brake); brake pairing while no code is outstanding (wrong codes then aren't counted, since none can be right); anything else without a paired device's keys and a session |
 | A web page in the person's browser | nothing on the machine's routes | reach loopback or local routes through DNS rebinding (direct listeners check `Host`); reach a machine through the relay (only a sealed session gets in, and its keys are in the web app's origin or a native client) |
@@ -654,15 +654,15 @@ the theft, and end the account session from the account page.
 
 ### 7. What a self-hoster runs
 
-- **The server alone.** `emberhut-server`, reached on loopback, the local network, a VPN, or a
+- **The server alone.** `opensecond-server`, reached on loopback, the local network, a VPN, or a
   public HTTPS URL. The settings are:
-  - `EMBERHUT_LISTEN`, a non-loopback address to serve the local network or a VPN;
-  - `EMBERHUT_PUBLIC_URL`, the public name, if there is one;
-  - `EMBERHUT_ROUTES`, more routes to advertise;
-  - `EMBERHUT_HOSTS`, other names the server answers to;
-  - `EMBERHUT_WEB_ORIGINS`, the origins of a self-hosted copy of the web app, which its direct
-    listeners answer with CORS beside `https://app.emberhut.com` (api.md, ADR 0008);
-  - `EMBERHUT_ADVERTISE`.
+  - `OPENSECOND_LISTEN`, a non-loopback address to serve the local network or a VPN;
+  - `OPENSECOND_PUBLIC_URL`, the public name, if there is one;
+  - `OPENSECOND_ROUTES`, more routes to advertise;
+  - `OPENSECOND_HOSTS`, other names the server answers to;
+  - `OPENSECOND_WEB_ORIGINS`, the origins of a self-hosted copy of the web app, which its direct
+    listeners answer with CORS beside `https://app.opensecond.ai` (api.md, ADR 0008);
+  - `OPENSECOND_ADVERTISE`.
 
   No account and no relay are involved.
 - **Behind a reverse proxy** (for the public URL), the proxy must:
@@ -670,32 +670,32 @@ the theft, and end the account session from the account page.
     which sends the upstream's own address);
   - not buffer `text/event-stream` (`proxy_buffering off` for the live stream).
 
-  `EMBERHUT_PUBLIC_URL` must name the public host. The server then answers to that name, and the
+  `OPENSECOND_PUBLIC_URL` must name the public host. The server then answers to that name, and the
   probe binds to it. A proxy on nginx's default sends `Host: 127.0.0.1:<port>`. That is a
   loopback name, so the request is served, but the probe binds to `127.0.0.1:<port>` and the
   `public` route doesn't answer. Connections then shows the host the probe answered as next to
   the route, which points at the proxy's setting.
 - **With their own relay**, they also need:
-  - `emberhut-relay` on a host with a public address and port 443 open;
+  - `opensecond-relay` on a host with a public address and port 443 open;
   - one name whose record points at that host, under any domain of theirs (the relay serves no
     pages, ADR 0008);
   - a certificate for that name, from any ACME client (certbot, lego, acme.sh) with any
     challenge.
 
   The relay's settings:
-  - `EMBERHUT_RELAY_DOMAIN`;
-  - `EMBERHUT_RELAY_LISTEN` (default `[::]:443`);
-  - `EMBERHUT_RELAY_CERT` and `EMBERHUT_RELAY_KEY`, the certificate and key files;
-  - `EMBERHUT_RELAY_MACHINES`, a file of allowed machine ids, one per line, read again when it
+  - `OPENSECOND_RELAY_DOMAIN`;
+  - `OPENSECOND_RELAY_LISTEN` (default `[::]:443`);
+  - `OPENSECOND_RELAY_CERT` and `OPENSECOND_RELAY_KEY`, the certificate and key files;
+  - `OPENSECOND_RELAY_MACHINES`, a file of allowed machine ids, one per line, read again when it
     changes;
-  - `EMBERHUT_RELAY_METRICS`, if wanted.
+  - `OPENSECOND_RELAY_METRICS`, if wanted.
 
-  On each machine, `EMBERHUT_RELAY=wss://<relay domain>/v1/uplink`, and `emberhut-server id` prints the
+  On each machine, `OPENSECOND_RELAY=wss://<relay domain>/v1/uplink`, and `opensecond-server id` prints the
   id to put on the list. `deploy/relay/` has a container image and a compose file.
 - **Their own account service** is possible, with their own Clerk application
-  (`EMBERHUT_RELAY_CLERK_ISSUER`, `EMBERHUT_RELAY_CLERK_JWKS_URL`, `EMBERHUT_RELAY_CLERK_AUDIENCE`, and
+  (`OPENSECOND_RELAY_CLERK_ISSUER`, `OPENSECOND_RELAY_CLERK_JWKS_URL`, `OPENSECOND_RELAY_CLERK_AUDIENCE`, and
   the same values in source builds of the apps), but it is never needed. The HTTPS callback
-  and the pairing universal link belong to the official builds, which emberhut.com's associated
+  and the pairing universal link belong to the official builds, which opensecond.ai's associated
   domain names. Self-built apps sign in with the device grant and pair by scanning or pasting,
   unless their builder sets up an associated domain of their own.
 
@@ -703,7 +703,7 @@ the theft, and end the account session from the account page.
 
 This ADR and its first parts create no paid resource. Development uses Clerk's free
 development instance, which has every Pro feature, and a relay on a developer's computer. The
-estimates below are monthly, for when the emberhut.com relay and account go live. Clerk's prices
+estimates below are monthly, for when the opensecond.ai relay and account go live. Clerk's prices
 come from its public pricing page (25 Nov 2026). VPS prices are typical list prices of small
 providers, not a quote for a specific plan, and are confirmed before anything is bought.
 Totals use €1 ≈ $1.10.
@@ -764,28 +764,28 @@ This ADR's own change already writes the first versions of `docs/connect.md`, `d
 `docs/directory.md` and api.md's "Connect" section, and ADR 0008's change writes
 `docs/sealed.md` and amends the others. Later changes to them belong to the parts named below.
 Part 1 writes `docs/api.md`'s "Connect" section and `docs/architecture.md` first, and part 3
-writes `crates/emberhut-client/src/` first; ADR 0005's parts 1 and 4, which would also write those
+writes `crates/opensecond-client/src/` first; ADR 0005's parts 1 and 4, which would also write those
 files, rebase over them. The "Connect" section is appended at the end of `api.md` and touches no
 line of ADR 0005's.
 
 | Part | What | Files it writes | After |
 | --- | --- | --- | --- |
-| 1. Identity and contract | `emberhut-identity` (keys, ids, statements); the `connect`, `relay` and `directory` types and the two pairing fields; the vectors and their Rust tests; the new crates, package and `deploy/relay/` in architecture.md's tree, crate list and dependency graph | `crates/emberhut-identity/`; `crates/emberhut-api/src/{connect,relay,directory,auth,lib}.rs`; `crates/emberhut-api/tests/fixtures/connect/`, `crates/emberhut-api/tests/contract/{connect,main}.rs`; `docs/api.md`'s "Connect" section and `docs/architecture.md` (before ADR 0005's parts 1 and 4, which rebase over them) | — |
-| 2. The server: identity, routes and pairing | `machine.key`; `GET /api/connect` and the probe; the advertisement; the names a listener answers to; the machine in the pairing answer, the device key; the uncounted wrong code; `emberhut-server id`, and `pair` printing the link; the `report` guard; serving through `Listener`; CORS on direct listeners for the web app's origin and `EMBERHUT_WEB_ORIGINS` (ADR 0008, api.md), with a test that preflights every header a client sends, the presence header included | `crates/emberhut-server/src/{identity,lib,app,config,main}.rs`, `routes/{connect,auth,mod}.rs`, `services/{advertise,pairing,mod}.rs`, `openapi.json`; `crates/emberhut-core/src/pairing/{wrong_codes,mod}.rs`; `crates/emberhut-db/src/migration/{mod.rs,<new migration>}`, `crates/emberhut-db/src/{sessions,pairing}.rs` and their entity | 16 |
-| 3. The client's transport trait | `Transport`, `Direct`, and `Client` over them, with no change in behaviour | `crates/emberhut-client/src/{transport/,http,client,config,lib}.rs` (before ADR 0005's part 1, which rebases over it) | 1 |
-| 4. The client's routes and hosts | the probe check, the race, moving back, hold-downs, grants and fingerprints (behind a trait the desktop implements), `SshForward`, legacy hosts and the refused downgrade, acting on the relay's close codes; the relay route, through part 13's `Sealed<RelayDial>`; several hosts per store; connect.md kept in step. The store's format goes to version 2: it reads version 1, and writes version 2 only once the app says it is healthy (ADR 0005's rule for a new copy) | `crates/emberhut-client/src/{routes/,hosts,session,file_store,renewal}.rs`, `crates/emberhut-client/tests/client/`; after part 3, `lib.rs` and `client.rs`; `docs/connect.md` | 2, 3, 16; its relay route, 13 |
-| 5. The relay's gateway | the crate and `serve`; TLS and reloading; the uplink's handshake; yamux and framing; the device pipe of ADR 0008 (routing by the machine id in the path, an opaque byte copy, no HTTP parsing of device traffic), marks, tickets and close codes; the limits and buffers; the takeover; metrics; the allow list; the load test; relay.md kept in step | `crates/emberhut-relay/` (all but `src/directory/`), `deploy/relay/`, `docs/relay.md` | 16 |
-| 6. The directory | the account API of directory.md, link and unlink statements and their replay rules, Clerk checks behind `AccountVerifier`, gateway lookups and pushed unlinks, `--role`; the `rsa` advisory's ignore (none was needed: rsa 0.10 fixes it, see section 5) | `crates/emberhut-relay/src/directory/`; after part 5, `crates/emberhut-relay/src/{lib,cli}.rs`; `deny.toml`'s advisory list; `docs/directory.md` | 5 |
-| 7. The machine's uplink and linking | dialling, the handshake, framing, the `Listener`, backoff, drain and close codes; serving the uplink only through part 13's `Sealed<L>`, and marking device connections; `emberhut-server link` and `unlink` with the device grant; `POST /api/connect/link-statement` over loopback only | `crates/emberhut-server/src/{uplink/,link.rs,oauth.rs,routes/link.rs}`; after part 2, `crates/emberhut-server/src/{lib,app,config,main}.rs`, `routes/mod.rs`, `openapi.json` | linking: 2, 6; the uplink: 2, 5, 6, 13 |
+| 1. Identity and contract | `opensecond-identity` (keys, ids, statements); the `connect`, `relay` and `directory` types and the two pairing fields; the vectors and their Rust tests; the new crates, package and `deploy/relay/` in architecture.md's tree, crate list and dependency graph | `crates/opensecond-identity/`; `crates/opensecond-api/src/{connect,relay,directory,auth,lib}.rs`; `crates/opensecond-api/tests/fixtures/connect/`, `crates/opensecond-api/tests/contract/{connect,main}.rs`; `docs/api.md`'s "Connect" section and `docs/architecture.md` (before ADR 0005's parts 1 and 4, which rebase over them) | — |
+| 2. The server: identity, routes and pairing | `machine.key`; `GET /api/connect` and the probe; the advertisement; the names a listener answers to; the machine in the pairing answer, the device key; the uncounted wrong code; `opensecond-server id`, and `pair` printing the link; the `report` guard; serving through `Listener`; CORS on direct listeners for the web app's origin and `OPENSECOND_WEB_ORIGINS` (ADR 0008, api.md), with a test that preflights every header a client sends, the presence header included | `crates/opensecond-server/src/{identity,lib,app,config,main}.rs`, `routes/{connect,auth,mod}.rs`, `services/{advertise,pairing,mod}.rs`, `openapi.json`; `crates/opensecond-core/src/pairing/{wrong_codes,mod}.rs`; `crates/opensecond-db/src/migration/{mod.rs,<new migration>}`, `crates/opensecond-db/src/{sessions,pairing}.rs` and their entity | 16 |
+| 3. The client's transport trait | `Transport`, `Direct`, and `Client` over them, with no change in behaviour | `crates/opensecond-client/src/{transport/,http,client,config,lib}.rs` (before ADR 0005's part 1, which rebases over it) | 1 |
+| 4. The client's routes and hosts | the probe check, the race, moving back, hold-downs, grants and fingerprints (behind a trait the desktop implements), `SshForward`, legacy hosts and the refused downgrade, acting on the relay's close codes; the relay route, through part 13's `Sealed<RelayDial>`; several hosts per store; connect.md kept in step. The store's format goes to version 2: it reads version 1, and writes version 2 only once the app says it is healthy (ADR 0005's rule for a new copy) | `crates/opensecond-client/src/{routes/,hosts,session,file_store,renewal}.rs`, `crates/opensecond-client/tests/client/`; after part 3, `lib.rs` and `client.rs`; `docs/connect.md` | 2, 3, 16; its relay route, 13 |
+| 5. The relay's gateway | the crate and `serve`; TLS and reloading; the uplink's handshake; yamux and framing; the device pipe of ADR 0008 (routing by the machine id in the path, an opaque byte copy, no HTTP parsing of device traffic), marks, tickets and close codes; the limits and buffers; the takeover; metrics; the allow list; the load test; relay.md kept in step | `crates/opensecond-relay/` (all but `src/directory/`), `deploy/relay/`, `docs/relay.md` | 16 |
+| 6. The directory | the account API of directory.md, link and unlink statements and their replay rules, Clerk checks behind `AccountVerifier`, gateway lookups and pushed unlinks, `--role`; the `rsa` advisory's ignore (none was needed: rsa 0.10 fixes it, see section 5) | `crates/opensecond-relay/src/directory/`; after part 5, `crates/opensecond-relay/src/{lib,cli}.rs`; `deny.toml`'s advisory list; `docs/directory.md` | 5 |
+| 7. The machine's uplink and linking | dialling, the handshake, framing, the `Listener`, backoff, drain and close codes; serving the uplink only through part 13's `Sealed<L>`, and marking device connections; `opensecond-server link` and `unlink` with the device grant; `POST /api/connect/link-statement` over loopback only | `crates/opensecond-server/src/{uplink/,link.rs,oauth.rs,routes/link.rs}`; after part 2, `crates/opensecond-server/src/{lib,app,config,main}.rs`, `routes/mod.rs`, `openapi.json` | linking: 2, 6; the uplink: 2, 5, 6, 13 |
 | 8. Desktop sign-in | `ASWebAuthenticationSession` with the HTTPS callback; the device grant for macOS 13 to 14.3; the Keychain item; "Add this Mac" (which calls part 7's link-statement route); the pairing universal link | `apps/desktop/src/account/`; after ADR 0005's part 2, its registration in `apps/desktop/src/{main,app}.rs` and `apps/desktop/Cargo.toml`; after ADR 0005's part 4, the associated domain, its entitlement and the embedded provisioning profile in `xtask/src/bundle_macos/` | 6, 7 |
 | 9. Desktop Connections | a new Connections page (hosts, routes, labels, grants, ids, the account's machines); the macOS fingerprint; one configured server becomes hosts. The page of runner machines in `ui/machines/` stays as it is | `apps/desktop/src/ui/connections/`, `apps/desktop/src/store/connections.rs`, `apps/desktop/src/network.rs`, `apps/desktop/src/backend/client.rs`; after ADR 0005's part 2, `apps/desktop/src/{config.rs,store/mod.rs}`; after ADR 0005's part 3, `apps/desktop/src/ui/{mod,settings}.rs` (a Connections entry) | 4, 8 |
 | 10. The TypeScript routes | `packages/connect`: the rules of part 4, the statement encoding, Ed25519 through `@noble/curves`, the platform interface for fingerprints and the VPN check, acting on the relay's close codes, the vectors; after part 4, connect.md's changes for TypeScript. It also creates the `js` CI job that ADR 0003 plans, if no part has yet, with this package's tests in it | `packages/connect/`; after ADR 0005's part 6, `.github/workflows/ci.yml` (the `js` job); after part 4, `docs/connect.md` | 16 |
-| 11. The phone | `@clerk/expo`; the `emberhut-network` Expo module (fingerprint, VPN check), its entitlement and permission strings; Connections and the route label; the in-app QR scanner and the pairing universal link | `apps/mobile/src/{account,connect}/`, `apps/mobile/modules/emberhut-network/`; after ADR 0005's part 8, `apps/mobile/package.json` and `apps/mobile/app.config.ts` | 6, 10, and the mobile app moving into the repository; its relay route, 14 |
-| 12. Setup (no code) | the relay domain (a registrable domain of its own, served at one name, ADR 0008); the Clerk application on its development instance; the OAuth application with the consent screen, the one HTTPS redirect, the device grant, JWT access tokens and their 10-minute lifetime; later, with part 15, the web app's OAuth application, whether Clerk's token endpoint answers CORS, and its refresh-token rotation and lifetimes; which claim marks an access token; the JWT template; `apple-app-site-association` on emberhut.com for the callback and the pairing link, and the page at `emberhut.com/pair`; the Developer ID provisioning profile with the Associated Domains capability, and the same capability on the phone's App ID; the VPS and Clerk Pro only when the relay goes live | the providers' consoles; the emberhut.com site | — |
-| 13. Sealed sessions in Rust | `emberhut-sealed`: the handshake, hellos, records, rekeying and close codes, and the CPace pairing exchange, the Noise handshake on `snow` 0.10 (minimal features, with a resolver wrapper that refuses an all-zero key agreement) and CPace written on `curve25519-dalek` 5 and `sha2` 0.11, against snow-generated, cacophony's and the CPace draft's vectors; the `deny.toml` skip for snow's curve25519-dalek 4 and sha2 0.10; `emberhut-identity`'s static-key statement; in emberhut-client, `Sealed<D: Dial>` and `RelayDial`, with the I/O thread that drives TLS, the WebSocket, the records and yamux; in emberhut-server, `Sealed<L: Listener>`: the handshake per accepted stream, the device found by its key, pairing sessions, keys forgotten at sign-out and their sessions closed, tickets in `accept` and their retirement, early data held until `accept`, tokens bound to the session's device; the device key's proof at direct pairing; the sealed pairing routes; sealed.md's vectors and their Rust tests; sealed.md kept in step | `crates/emberhut-sealed/`; `deny.toml`'s `[bans]` skip; after part 1, `crates/emberhut-identity/src/`, `crates/emberhut-api/src/{sealed,lib}.rs`, `crates/emberhut-api/tests/fixtures/connect/sealed/`, `crates/emberhut-api/tests/contract/{sealed,main}.rs`, `docs/architecture.md` (the new crate), `docs/sealed.md`; after part 2, `crates/emberhut-server/src/{sealed/,routes/pair_sealed.rs,lib.rs,app.rs}`, `routes/{mod,auth}.rs`, `services/pairing.rs`, `openapi.json`, `crates/emberhut-core/src/pairing/`, `crates/emberhut-db/src/{sessions,pairing}.rs` and a migration (the device key's unique index); after part 3, `crates/emberhut-client/src/transport/{sealed/,mod.rs}` | 2, 3, 16 |
+| 11. The phone | `@clerk/expo`; the `opensecond-network` Expo module (fingerprint, VPN check), its entitlement and permission strings; Connections and the route label; the in-app QR scanner and the pairing universal link | `apps/mobile/src/{account,connect}/`, `apps/mobile/modules/opensecond-network/`; after ADR 0005's part 8, `apps/mobile/package.json` and `apps/mobile/app.config.ts` | 6, 10, and the mobile app moving into the repository; its relay route, 14 |
+| 12. Setup (no code) | the relay domain (a registrable domain of its own, served at one name, ADR 0008); the Clerk application on its development instance; the OAuth application with the consent screen, the one HTTPS redirect, the device grant, JWT access tokens and their 10-minute lifetime; later, with part 15, the web app's OAuth application, whether Clerk's token endpoint answers CORS, and its refresh-token rotation and lifetimes; which claim marks an access token; the JWT template; `apple-app-site-association` on opensecond.ai for the callback and the pairing link, and the page at `opensecond.ai/pair`; the Developer ID provisioning profile with the Associated Domains capability, and the same capability on the phone's App ID; the VPS and Clerk Pro only when the relay goes live | the providers' consoles; the opensecond.ai site | — |
+| 13. Sealed sessions in Rust | `opensecond-sealed`: the handshake, hellos, records, rekeying and close codes, and the CPace pairing exchange, the Noise handshake on `snow` 0.10 (minimal features, with a resolver wrapper that refuses an all-zero key agreement) and CPace written on `curve25519-dalek` 5 and `sha2` 0.11, against snow-generated, cacophony's and the CPace draft's vectors; the `deny.toml` skip for snow's curve25519-dalek 4 and sha2 0.10; `opensecond-identity`'s static-key statement; in opensecond-client, `Sealed<D: Dial>` and `RelayDial`, with the I/O thread that drives TLS, the WebSocket, the records and yamux; in opensecond-server, `Sealed<L: Listener>`: the handshake per accepted stream, the device found by its key, pairing sessions, keys forgotten at sign-out and their sessions closed, tickets in `accept` and their retirement, early data held until `accept`, tokens bound to the session's device; the device key's proof at direct pairing; the sealed pairing routes; sealed.md's vectors and their Rust tests; sealed.md kept in step | `crates/opensecond-sealed/`; `deny.toml`'s `[bans]` skip; after part 1, `crates/opensecond-identity/src/`, `crates/opensecond-api/src/{sealed,lib}.rs`, `crates/opensecond-api/tests/fixtures/connect/sealed/`, `crates/opensecond-api/tests/contract/{sealed,main}.rs`, `docs/architecture.md` (the new crate), `docs/sealed.md`; after part 2, `crates/opensecond-server/src/{sealed/,routes/pair_sealed.rs,lib.rs,app.rs}`, `routes/{mod,auth}.rs`, `services/pairing.rs`, `openapi.json`, `crates/opensecond-core/src/pairing/`, `crates/opensecond-db/src/{sessions,pairing}.rs` and a migration (the device key's unique index); after part 3, `crates/opensecond-client/src/transport/{sealed/,mod.rs}` | 2, 3, 16 |
 | 14. Sealed sessions in TypeScript | in `packages/connect`: the Noise state machine on `@noble/curves`, `@noble/ciphers` and `@noble/hashes`, with an asynchronous static-key interface; records; CPace on ristretto255; the yamux client and the HTTP/1.1 codec, with gzip decoding; the relay's WebSocket, tickets and close codes; a sealed fetch per machine; the vectors; an end-to-end test against a machine built from the same commit | after part 10, `packages/connect/`; after part 13, `docs/sealed.md` | 10, 13 |
-| 15. The browser's sealed fetch (later: the first release has no browser client) | the web app on its own origin (`app.emberhut.com`), with its headers and published bundle hashes; account sign-in by OAuth with PKCE, as an OAuth application of its own with its own client id, and the refresh-token check of ADR 0008 (rotation with reuse detection, 30 days idle and 90 at most, or no `offline_access`); its data layer on part 14's sealed fetch; one tab owning each session (Web Locks, `BroadcastChannel`); media through `blob:` URLs, Media Source Extensions and streamed downloads; keys as non-extractable WebCrypto keys in IndexedDB, persistent storage; a machine's HTML on the viewer's site | `apps/web/src/connect/`; the web app's hosting configuration; the viewer page; the web app's OAuth application at Clerk (setup) | 14, and the web app itself |
-| 16. The contract after ADR 0008 | part 1's contract brought to ADR 0008: the route list's `sealed` list of versions; the relay route as `wss://<relay domain>/v1/sealed/<id>`; probe bindings without a relayed arm; one relay host name with `/v1/uplink`, the device close codes, `mark`, `retire` and 4410's reason word; the `emberhut relay ticket v1` and `emberhut device key v1` statements (and the identity-key hand-over statement's format) in `emberhut-identity`; the vectors, their generator and api.md's examples to match | `crates/emberhut-identity/src/`; `crates/emberhut-api/src/{connect/,relay,auth,lib}.rs`; `crates/emberhut-api/tests/fixtures/connect/`, `crates/emberhut-api/tests/contract/connect.rs`; `crates/emberhut-server/openapi.json` | 1 |
+| 15. The browser's sealed fetch (later: the first release has no browser client) | the web app on its own origin (`app.opensecond.ai`), with its headers and published bundle hashes; account sign-in by OAuth with PKCE, as an OAuth application of its own with its own client id, and the refresh-token check of ADR 0008 (rotation with reuse detection, 30 days idle and 90 at most, or no `offline_access`); its data layer on part 14's sealed fetch; one tab owning each session (Web Locks, `BroadcastChannel`); media through `blob:` URLs, Media Source Extensions and streamed downloads; keys as non-extractable WebCrypto keys in IndexedDB, persistent storage; a machine's HTML on the viewer's site | `apps/web/src/connect/`; the web app's hosting configuration; the viewer page; the web app's OAuth application at Clerk (setup) | 14, and the web app itself |
+| 16. The contract after ADR 0008 | part 1's contract brought to ADR 0008: the route list's `sealed` list of versions; the relay route as `wss://<relay domain>/v1/sealed/<id>`; probe bindings without a relayed arm; one relay host name with `/v1/uplink`, the device close codes, `mark`, `retire` and 4410's reason word; the `opensecond relay ticket v1` and `opensecond device key v1` statements (and the identity-key hand-over statement's format) in `opensecond-identity`; the vectors, their generator and api.md's examples to match | `crates/opensecond-identity/src/`; `crates/opensecond-api/src/{connect/,relay,auth,lib}.rs`; `crates/opensecond-api/tests/fixtures/connect/`, `crates/opensecond-api/tests/contract/connect.rs`; `crates/opensecond-server/openapi.json` | 1 |
 
 The order: part 1; then part 16; then parts 2, 3, 5 and 10 in parallel; then 4, 6 and 13; then 7
 and 14; then 8 and 11; then 9. Part 4's relay route merges after part 13, and part 11's after
@@ -818,7 +818,7 @@ Iroh gets an ADR of its own; end-to-end encryption has ADR 0008.
 
 ## Consequences
 
-- Most traffic never touches a relay. The emberhut.com relay is a flat-priced box, and a
+- Most traffic never touches a relay. The opensecond.ai relay is a flat-priced box, and a
   self-hoster runs the same binary or none.
 - The operator of a relay sees only the metadata of what goes through it: sessions are sealed
   end to end (ADR 0008). The route label still shows when the relay is in use.
@@ -834,7 +834,7 @@ Iroh gets an ADR of its own; end-to-end encryption has ADR 0008.
 - The contract grows by `GET /api/connect`, its probe, the link statement and two pairing
   fields. The relay's protocol has a reference of its own, versioned apart from this ADR.
 - The relay domain is one name with an ordinary certificate (ADR 0008); it needs no Public
-  Suffix List entry, so it can be changed later at the cost of every machine's `EMBERHUT_RELAY` and
+  Suffix List entry, so it can be changed later at the cost of every machine's `OPENSECOND_RELAY` and
   every device's relay route.
 - New dependencies, each added by the part that first uses it:
   - signing and hashing: `ed25519-dalek` and `data-encoding` (base32);
@@ -858,7 +858,7 @@ Each one has the recommendation this ADR assumes.
 2. **Plain HTTP on the local network.** Recommended: section 2's
    rule. Tokens go only to a local route granted for the current network, with the probe bound
    to the address. A phone needs location permission for a grant, and asks for it only when the
-   person wants the local network. The phone needs the `emberhut-network` native module either way,
+   person wants the local network. The phone needs the `opensecond-network` native module either way,
    for the VPN check. So the alternatives are weighed on what they cost beyond it:
    - **HTTPS on the local network now**, with a self-signed certificate on each machine pinned
      through the probe. It removes plain HTTP, the grants and the location permission. But
@@ -874,7 +874,7 @@ Each one has the recommendation this ADR assumes.
    way in.
 4. **When end-to-end encryption lands.** Resolved by ADR 0008: with the relay's first release.
    The relay never carries readable traffic, for anyone.
-5. **Limits per account on the emberhut.com relay.** Recommended: 5 machines per account, and
+5. **Limits per account on the opensecond.ai relay.** Recommended: 5 machines per account, and
    50 GB relayed a month, past which the machine is slowed rather than cut off. Direct routes
    are never limited.
 6. **Where the first relay box runs.** Recommended: one region near most of the first people,

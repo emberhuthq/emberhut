@@ -53,7 +53,7 @@ function buildSamplePdfDataUrl(): string {
 2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 420 260] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj
 4 0 obj << /Length 64 >> stream
-BT /F1 14 Tf 36 180 Td (Emberhut Embedded PDF Preview) Tj ET
+BT /F1 14 Tf 36 180 Td (OpenSecond Embedded PDF Preview) Tj ET
 endstream endobj
 5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
 xref

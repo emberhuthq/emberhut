@@ -1,9 +1,9 @@
-import { groupLabel, pairResults, quietTools, type CallPair } from "@emberhut/tool-lines";
+import { groupLabel, pairResults, quietTools, type CallPair } from "@opensecond/tool-lines";
 import type { SessionStep } from "@/api/types.ts";
 
 // A session's steps as a person reads them: what was said and the agent's own words as the main content, each tool call
 // one line with its result folded into it, a run of calls between words kept together. The rules for the words and the
-// details are @emberhut/tool-lines', shared with the phone.
+// details are @opensecond/tool-lines', shared with the phone.
 
 export type ToolCallItem = CallPair<SessionStep>;
 

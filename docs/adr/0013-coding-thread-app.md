@@ -16,14 +16,14 @@ token.
 
 ## Decision
 
-- **Behind a trait.** `CodingThreadApp` (emberhut-server `services::coding_app`) lists a machine's
+- **Behind a trait.** `CodingThreadApp` (opensecond-server `services::coding_app`) lists a machine's
   threads, reads a thread's items and sends a thread a message. `McpCodingApp` is the real one;
   tests use a fake, and the stand-in MCP endpoint in the server tests checks the real client's
   session, calls, token and refusals. With no machine configured the server uses `NoCodingApp`
   and polls nothing.
 - **Configured, not discovered.** Each machine is `--coding-app NAME=URL`
-  (`EMBERHUT_CODING_APP`, comma-separated); its bearer token is a line `NAME=TOKEN` of the file
-  `--coding-app-tokens` (`EMBERHUT_CODING_APP_TOKENS`), read at every call so a new token works
+  (`OPENSECOND_CODING_APP`, comma-separated); its bearer token is a line `NAME=TOKEN` of the file
+  `--coding-app-tokens` (`OPENSECOND_CODING_APP_TOKENS`), read at every call so a new token works
   without a restart. The server reads no other tool's credentials.
 - **One table.** Every thread, the runner's sessions and the app's, is a row of `threads` (keyed
   by machine and id, one column per field), and follows are rows of `followed_threads`. A poll
@@ -31,14 +31,14 @@ token.
   latest answer), forgets the ones a machine no longer lists, and keeps each machine's error in
   memory; an unreachable machine keeps its last list. A followed thread's end is returned to
   the caller (logged until the assistant's runtime takes such events).
-- **The client is the server's one HTTP client** (`emberhut-server`'s `http` module: reqwest on
+- **The client is the server's one HTTP client** (`opensecond-server`'s `http` module: reqwest on
   rustls with ring, as ADR 0011 sets out), async on the runtime like every other outside call.
   The MCP client is split by concern: `coding_app/transport.rs` (the session, the protocol
   header, JSON or event-stream answers), `tokens.rs` (the tokens file, read with tokio's file
   system calls at every call), and `answers.rs`, which reads the app's answers into serde types,
   so a field the app renames fails loudly instead of reading as empty.
 - **Wire names in one place.** The activity route's path, the state's running-threads key and the
-  app's own tool names are kept in one place each (`emberhut_api::wire`, with the serde key on
+  app's own tool names are kept in one place each (`opensecond_api::wire`, with the serde key on
   `State::t3_running`, and `services::coding_app::tool`).
 - **Left out, on purpose.** The server starts no app threads, so it renames none and strips no
   prefix from the running list, and it rewrites no thread's answer. Until rooms carry projects and

@@ -25,7 +25,7 @@ import { SystemHealthPopover } from "./SystemHealthPopover.tsx";
 import { useNavRoom } from "./liveAgentWork.ts";
 import { useShellCounts } from "./useShellCounts.ts";
 
-const GROUP_KEY_PREFIX = "emberhut:sidebar-group:";
+const GROUP_KEY_PREFIX = "opensecond:sidebar-group:";
 
 function readGroupOpen(id: string, fallback: boolean): boolean {
   try {

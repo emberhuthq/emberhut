@@ -20,7 +20,7 @@ export interface Meter {
   lines?: string[];
 }
 
-export const olderServerText = "Emberhut's server is on older code: this comes with its next update";
+export const olderServerText = "OpenSecond's server is on older code: this comes with its next update";
 
 /** The server answers 404 when it doesn't know /api/machines yet. */
 export const isOlderServer = (error: unknown): boolean => error instanceof ApiError && error.status === 404;
@@ -150,7 +150,7 @@ export function meters(machine: Machine, limits: MachineThresholds): Meter[] {
   return out;
 }
 
-/** A session on the machine: its title without "Emberhut · ", and what it's doing on which account. */
+/** A session on the machine: its title without "OpenSecond · ", and what it's doing on which account. */
 export function sessionRow(session: MachineSession, now: Date = new Date()): { title: string; subtitle: string } {
   const account = session.accountName ?? session.account;
   const use = [

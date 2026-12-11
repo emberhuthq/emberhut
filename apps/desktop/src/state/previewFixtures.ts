@@ -2,7 +2,7 @@ import type { PluginDescriptor } from "@/api/types/plugins.ts";
 import type {
   Approval,
   ChatMsg,
-  EmberhutState,
+  OpenSecondState,
   Issue,
   Live,
   PinnedMessage,
@@ -38,7 +38,7 @@ export const PREVIEW_REPORT_HTML = `<!doctype html>
 </head>
 <body>
   <h1>Electron + Rust Hut Runtime Profile</h1>
-  <p class="muted">Single BrowserWindow shell paired with local emberhut-server sidecar over loopback SSE v3.</p>
+  <p class="muted">Single BrowserWindow shell paired with local opensecond-server sidecar over loopback SSE v3.</p>
   <div class="grid">
     <div class="card"><div class="kpi">1</div><div class="label">BrowserWindow</div></div>
     <div class="card"><div class="kpi">60 fps</div><div class="label">Text Stream Pacing</div></div>
@@ -56,7 +56,7 @@ export const PREVIEW_REPORT_HTML = `<!doctype html>
 </html>`;
 
 export const PREVIEW_ROOMS: readonly RoomRow[] = [
-  { id: 1, name: "Emberhut", unread: 0, needs: 2, busy: false, active: true, goal: 1 },
+  { id: 1, name: "OpenSecond", unread: 0, needs: 2, busy: false, active: true, goal: 1 },
   {
     id: 2,
     name: "Desktop Shell",
@@ -398,7 +398,7 @@ export const PREVIEW_ROOM_TARGET: RoomTargetPage = {
   ],
 };
 
-export function buildPreviewState(roomId = 1, demoMode: string | null = null): EmberhutState {
+export function buildPreviewState(roomId = 1, demoMode: string | null = null): OpenSecondState {
   const showLiveDemo = demoMode === "live" || demoMode === "queue";
   // `?demo=idle`: nothing of the assistant's is running, so the live pill stays away.
   const idle = demoMode === "idle";
@@ -538,7 +538,7 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
         doing: "Testing quoting & message queue",
         account: "primary",
         accountName: "Work Account",
-        cwd: "~/Documents/emberhut",
+        cwd: "~/Documents/opensecond",
         branch: "feat/electron-desktop-phase2-chat",
         ask: null,
         last: "Passing 27/27 Phase 1 checks",
@@ -606,7 +606,7 @@ function previewDeviceSessions(): RunnerSession[] {
       status: "running",
       updatedAt: ago(1),
       doing: "Running: pnpm test contrast",
-      cwd: "~/Documents/emberhut",
+      cwd: "~/Documents/opensecond",
       since: ago(9),
       direct: false,
       tasks: [306],
@@ -621,7 +621,7 @@ function previewDeviceSessions(): RunnerSession[] {
       status: "running",
       updatedAt: ago(3),
       doing: "Editing tokens.css",
-      cwd: "~/code/emberhut",
+      cwd: "~/code/opensecond",
       since: ago(5),
       direct: true,
       tasks: [],

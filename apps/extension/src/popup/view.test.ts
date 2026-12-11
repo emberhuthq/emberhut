@@ -29,9 +29,9 @@ describe("the popup's words", () => {
     expect(headline({ ...base, paired: false })).toBe("Not paired yet");
   });
 
-  it("says whether Emberhut drives, and what is always blocked", () => {
-    expect(driving({ ...base, driving: true })).toBe("Emberhut is driving in this Chrome now.");
-    expect(driving(base)).toBe("Emberhut may work in this Chrome whenever it needs to.");
+  it("says whether OpenSecond drives, and what is always blocked", () => {
+    expect(driving({ ...base, driving: true })).toBe("OpenSecond is driving in this Chrome now.");
+    expect(driving(base)).toBe("OpenSecond may work in this Chrome whenever it needs to.");
     expect(builtIn(base)).toBe("Always blocked: 1password.com, and chrome:// pages.");
   });
 });

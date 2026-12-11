@@ -3,7 +3,7 @@
 - Status: Proposed; amended by [ADR 0023](0023-browser-extension.md)
 - Date: 2026-11-26
 - Amended by: [ADR 0023](0023-browser-extension.md): the extension is in the repository, in
-  TypeScript, with a fixed id; it speaks the protocol in `emberhut_api::chrome::extension` and is
+  TypeScript, with a fixed id; it speaks the protocol in `opensecond_api::chrome::extension` and is
   updated from the owner's server through a folder the Mac helper keeps.
 
 ## Context
@@ -45,7 +45,7 @@ areas' and are built in parallel.
   hand-offs, file places) live in the browser service over it.
 - `services::browser::cdp::CdpEngine` is the real one, our own CDP client over a WebSocket
   (`tokio-tungstenite`), on a `CdpLink`: `DirectLink` reaches a Chrome by its `DevTools` address
-  (`EMBERHUT_BROWSER_CDP`, `http://host:port` or the browser's `ws://`), one flat session per tab;
+  (`OPENSECOND_BROWSER_CDP`, `http://host:port` or the browser's `ws://`), one flat session per tab;
   the extension's link sends each command through `chrome.debugger` in that tab. The tree comes from
   `Accessibility.getFullAXTree`, written as lines (`- button "Save" [ref=e12]`, children indented)
   with refs kept per tab; steps find an element again by its ref (`DOM.resolveNode`). Clicks and
@@ -62,7 +62,7 @@ areas' and are built in parallel.
 
 - Masking (keys by shape, field values that are keys, password values blanked), blocked sites,
   folding a big tree, the final-step and secret-field words, file types and places are pure
-  rules in `emberhut_core::browser`.
+  rules in `opensecond_core::browser`.
 - **Blocked sites on every surface.** `browser_open` and a new tab refuse a blocked site's
   address, and after each tool's step (a click, a key, a redirect) a tab that reached one, or
   a browser or extension page, is closed and let go of, as the extension does in the owner's
@@ -88,7 +88,7 @@ areas' and are built in parallel.
   kept either way, and so is the Mac's (`mac/logs`). Both folders are in the backup.
 - The owner's hold on the browser outlives a restart (the `browserHold` setting).
 - The live view itself is served by the browser's machine. `GET /api/browser/session` gives its
-  address (`EMBERHUT_BROWSER_VIEW`) and the password for what the device may do, from the secrets
+  address (`OPENSECOND_BROWSER_VIEW`) and the password for what the device may do, from the secrets
   `browser-view` and `browser-control`; the user is `owner`.
 
 ### The owner's Chrome profiles
@@ -97,11 +97,11 @@ areas' and are built in parallel.
   `chrome_tasks` (a task's own browser: a profile, or 0 for the server's) are tables;
   `ChromeService::set_task_browser` is what the tasks area's `task_create` / `task_update`
   `browser` argument calls.
-- The extension's protocol is `emberhut_api::chrome::extension` (`services::chrome::wire` on the
+- The extension's protocol is `opensecond_api::chrome::extension` (`services::chrome::wire` on the
   server). Amended by [ADR 0023](0023-browser-extension.md): the extension is in the repository
-  (`apps/extension`). `GET /chrome/emberhut-extension.zip` serves a build artifact from
-  `EMBERHUT_CHROME_EXTENSION_ZIP`, and the version every profile should run is read from that zip's
-  `manifest.json`. Pairing links point at `EMBERHUT_CHROME_URL`, else the public URL. The pairing
+  (`apps/extension`). `GET /chrome/opensecond-extension.zip` serves a build artifact from
+  `OPENSECOND_CHROME_EXTENSION_ZIP`, and the version every profile should run is read from that zip's
+  `manifest.json`. Pairing links point at `OPENSECOND_CHROME_URL`, else the public URL. The pairing
   page and the socket need no app session: a link's code, or the profile's own token, is the key.
 - Since the socket needs no session, it reads little before it knows the profile: its first
   message (the pairing or the hello) must come within 10 seconds and be at most 8 KiB (a bigger
@@ -145,7 +145,7 @@ areas' and are built in parallel.
 
 ## Consequences
 
-- With `EMBERHUT_BROWSER_CDP` unset the browser tools say no browser is set up; nothing else
+- With `OPENSECOND_BROWSER_CDP` unset the browser tools say no browser is set up; nothing else
   changes. The browser's machine runs its own Chrome and live view; the server only connects.
 - Our CDP client covers what the tools use, not Playwright's whole surface: no auto-waiting for
   an element to hold still, no frames inside frames. A page that needs those is handed to the

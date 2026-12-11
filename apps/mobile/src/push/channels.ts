@@ -36,8 +36,8 @@ const BASE_CHANNEL_DEFS: readonly {
 }[] = [
   {
     suffix: "",
-    name: "Emberhut",
-    description: "Emberhut's messages and what needs you",
+    name: "OpenSecond",
+    description: "OpenSecond's messages and what needs you",
     importance: "high",
     soundPreset: "default",
     sound: "default",
@@ -46,7 +46,7 @@ const BASE_CHANNEL_DEFS: readonly {
   },
   {
     suffix: "_passive",
-    name: "Emberhut (Passive)",
+    name: "OpenSecond (Passive)",
     description: "Quiet room updates delivered without waking the screen",
     importance: "low",
     soundPreset: "default",
@@ -56,7 +56,7 @@ const BASE_CHANNEL_DEFS: readonly {
   },
   {
     suffix: "_urgent",
-    name: "Emberhut (Time-Sensitive)",
+    name: "OpenSecond (Time-Sensitive)",
     description: "Urgent room alerts and needs-you requests",
     importance: "max",
     soundPreset: "default",
@@ -66,7 +66,7 @@ const BASE_CHANNEL_DEFS: readonly {
   },
   {
     suffix: "_silent",
-    name: "Emberhut (Silent)",
+    name: "OpenSecond (Silent)",
     description: "Silent notifications without sound or vibration",
     importance: "low",
     soundPreset: null,
@@ -76,7 +76,7 @@ const BASE_CHANNEL_DEFS: readonly {
   },
   {
     suffix: "_chime",
-    name: "Emberhut (Chime)",
+    name: "OpenSecond (Chime)",
     description: "Room alerts using the Chime tone",
     importance: "high",
     soundPreset: "chime",
@@ -86,7 +86,7 @@ const BASE_CHANNEL_DEFS: readonly {
   },
   {
     suffix: "_ember",
-    name: "Emberhut (Ember)",
+    name: "OpenSecond (Ember)",
     description: "Room alerts using the Ember tone",
     importance: "high",
     soundPreset: "ember",
@@ -96,7 +96,7 @@ const BASE_CHANNEL_DEFS: readonly {
   },
   {
     suffix: "_pulse",
-    name: "Emberhut (Pulse)",
+    name: "OpenSecond (Pulse)",
     description: "Room alerts using the Pulse tone",
     importance: "high",
     soundPreset: "pulse",
@@ -106,7 +106,7 @@ const BASE_CHANNEL_DEFS: readonly {
   },
   {
     suffix: "_glass",
-    name: "Emberhut (Glass)",
+    name: "OpenSecond (Glass)",
     description: "Room alerts using the Glass tone",
     importance: "high",
     soundPreset: "glass",
@@ -116,7 +116,7 @@ const BASE_CHANNEL_DEFS: readonly {
   },
   {
     suffix: "_knock",
-    name: "Emberhut (Knock)",
+    name: "OpenSecond (Knock)",
     description: "Room alerts using the Knock tone",
     importance: "high",
     soundPreset: "knock",
@@ -237,7 +237,7 @@ export function createAndroidChannelSyncState(): AndroidChannelSyncState {
   return { fingerprints: new Map<string, string>() };
 }
 
-/** Registers all 9 server-matched Android base channels (`emberhut`, `emberhut_passive`, `emberhut_urgent`, `emberhut_silent`, preset tones). */
+/** Registers all 9 server-matched Android base channels (`opensecond`, `opensecond_passive`, `opensecond_urgent`, `opensecond_silent`, preset tones). */
 export async function syncBaseAndroidChannels(
   setChannel: SetAndroidChannel,
   words: Dialect = dialect,

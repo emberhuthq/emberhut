@@ -3,7 +3,7 @@
 - Status: Proposed; `openai` and `openai-compatible` run through the bridge of
   [ADR 0029](0029-openai-bridge.md)
 - Date: 2026-11-27
-- Amends: [ADR 0014](0014-agent-runtime-and-wake-rule.md)'s accounts (`EMBERHUT_AGENT_ACCOUNTS`),
+- Amends: [ADR 0014](0014-agent-runtime-and-wake-rule.md)'s accounts (`OPENSECOND_AGENT_ACCOUNTS`),
   which stay the first choice
 
 ## Context
@@ -46,7 +46,7 @@ endpoint, set with `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, its models w
   nothing saved, the environment is left as it was, so a server configured through it keeps
   working. A session started on another provider restarts on the new one at its next turn, on
   the same conversation.
-- **Accounts first.** While accounts are configured (`EMBERHUT_AGENT_ACCOUNTS`), they are
+- **Accounts first.** While accounts are configured (`OPENSECOND_AGENT_ACCOUNTS`), they are
   seeded into the `"server-claude"` failover pool (`/api/pools`) with automatic failover and
   transcript relinking between them; the saved single provider (`/api/agent/provider`) isn't used,
   and the apps are told so (`inUse: false`, and the setup checklist).
@@ -59,7 +59,7 @@ endpoint, set with `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, its models w
   a rate-limit notice or an error result is never read as an account out of usage; the turn
   fails with the usual note.
 - **No default command.** A saved provider doesn't turn the agent on: without
-  `EMBERHUT_AGENT_COMMAND` the server still runs the silent assistant, which is chosen at start-up,
+  `OPENSECOND_AGENT_COMMAND` the server still runs the silent assistant, which is chosen at start-up,
   and the checklist's `provider` item is `off`. Running `claude` from the `PATH` of a server that
   never asked for an agent would surprise its owner.
 - **Nothing unattended without something to think with.** With no account configured, a turn

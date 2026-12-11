@@ -17,7 +17,7 @@ import {
   YamuxSession,
   type WebSocketLike,
   type YamuxStream,
-} from "@emberhut/connect";
+} from "@opensecond/connect";
 import { afterEach, describe, expect, it } from "vitest";
 import { CredentialStore, normalizeServerKey, vaultStorage } from "./credentials.ts";
 import { handleHomeRequest, SealedHomes, sealedPairSession } from "./sealedHomes.ts";
@@ -282,11 +282,11 @@ describe("SealedHomes: Desktop's sealed relay client", () => {
     const home = fakeHome();
     const homes = homesFor(vault, home);
 
-    const paired = await homes.pair({ relayUrl: home.relayUrl, code: ` ${CODE} `, name: "Emberhut Desktop", model: "desktop" });
+    const paired = await homes.pair({ relayUrl: home.relayUrl, code: ` ${CODE} `, name: "OpenSecond Desktop", model: "desktop" });
     expect(paired.machineId).toBe(home.machineId);
     const session = sealedPairSession(paired.machineId, paired.tokens, new Date("2030-01-01T00:00:00Z"));
     expect(session).toMatchObject({
-      serverUrl: `emberhut-home://${home.machineId}`,
+      serverUrl: `opensecond-home://${home.machineId}`,
       accessToken: "sealed-access",
       refreshToken: "sealed-refresh",
       deviceId: 12,
@@ -295,7 +295,7 @@ describe("SealedHomes: Desktop's sealed relay client", () => {
 
     // The device key, the install id and the Home's pin live in the vault as secrets, never as servers.
     expect(vault.listServers()).toEqual([]);
-    expect(vault.getSecret("emberhut.device.identity.v1")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(vault.getSecret("opensecond.device.identity.v1")).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(JSON.parse(vault.getSecret(`connect.home.${home.machineId}.v1`)!)).toMatchObject({
       machineId: home.machineId,
       pinnedKeyB64: encodeBase64Url(home.publicKey),
@@ -343,7 +343,9 @@ describe("SealedHomes: Desktop's sealed relay client", () => {
     const vault = tempVault();
     const home = fakeHome();
     const homes = homesFor(vault, home);
-    await expect(homes.pair({ relayUrl: home.relayUrl, code: "WXYZ-WXYZ", name: "Emberhut Desktop", model: "desktop" })).rejects.toThrow();
+    await expect(
+      homes.pair({ relayUrl: home.relayUrl, code: "WXYZ-WXYZ", name: "OpenSecond Desktop", model: "desktop" }),
+    ).rejects.toThrow();
     expect(await homes.isPaired(home.machineId)).toBe(false);
     const res = await handleHomeRequest(homes, appRequest(home.machineId, "/api/state"));
     expect(res.status).toBe(503);
@@ -379,7 +381,7 @@ describe("SealedHomes: Desktop's sealed relay client", () => {
     const homes = homesFor(vault, home, fetchImpl);
     const session = await homes.pairSession({ relayUrl: home.relayUrl, code: CODE, directUrls: [direct] });
     expect(session).toMatchObject({
-      serverUrl: `emberhut-home://${home.machineId}`,
+      serverUrl: `opensecond-home://${home.machineId}`,
       accessToken: "sealed-access",
       machineId: home.machineId,
     });
@@ -403,13 +405,13 @@ describe("CredentialStore: sealed Homes and the last server", () => {
   it("keys a sealed Home by its scheme and machine id, and keeps secrets and the last server out of the server list", () => {
     const vault = tempVault();
     const id = "b".repeat(32);
-    expect(normalizeServerKey(`emberhut-home://${id}/`)).toBe(`emberhut-home://${id}`);
-    vault.setSession({ serverUrl: `emberhut-home://${id}`, accessToken: "a", machineId: id });
+    expect(normalizeServerKey(`opensecond-home://${id}/`)).toBe(`opensecond-home://${id}`);
+    vault.setSession({ serverUrl: `opensecond-home://${id}`, accessToken: "a", machineId: id });
     vault.setSecret("connect.install.v1", "install");
-    vault.setLastServer(`emberhut-home://${id}/`);
-    expect(vault.listServers()).toEqual([`emberhut-home://${id}`]);
-    expect(vault.getSession(`emberhut-home://${id}`)?.accessToken).toBe("a");
-    expect(vault.getLastServer()).toBe(`emberhut-home://${id}`);
+    vault.setLastServer(`opensecond-home://${id}/`);
+    expect(vault.listServers()).toEqual([`opensecond-home://${id}`]);
+    expect(vault.getSession(`opensecond-home://${id}`)?.accessToken).toBe("a");
+    expect(vault.getLastServer()).toBe(`opensecond-home://${id}`);
     expect(vault.getSecret("connect.install.v1")).toBe("install");
 
     // Secrets are encrypted like the sessions.

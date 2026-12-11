@@ -1,55 +1,55 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/emberhut-lockup-on-dark.svg">
-    <img src="assets/brand/emberhut-lockup-on-light.svg" alt="Emberhut" width="360">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/opensecond-lockup-on-dark.svg">
+    <img src="assets/brand/opensecond-lockup-on-light.svg" alt="OpenSecond" width="360">
   </picture>
 </p>
 
-# Emberhut
+# OpenSecond
 
 [![status: alpha](https://img.shields.io/badge/status-alpha-b83d0c)](#status)
 
-**Emberhut** is an open-source personal assistant you run yourself: a desktop app, **Emberhut**
-(Electron + React/TypeScript in `apps/desktop`), and the server it talks to, written in Rust. Website: [emberhut.com](https://emberhut.com).
+**OpenSecond** is an open-source personal assistant you run yourself: a desktop app, **OpenSecond**
+(Electron + React/TypeScript in `apps/desktop`), and the server it talks to, written in Rust. Website: [opensecond.ai](https://opensecond.ai).
 
 ## Status
 
 **Alpha**: early and changing fast; expect rough edges. Your data stays on your own hut. What works today
-and what's coming is in [Getting started](https://emberhut.com/docs/getting-started/). Downloads are on
-[GitHub Releases](https://github.com/emberhuthq/emberhut/releases) and
-[emberhut.com/download](https://emberhut.com/download/). Report issues in
-[GitHub Issues](https://github.com/emberhuthq/emberhut/issues); security issues as [SECURITY.md](SECURITY.md) says.
+and what's coming is in [Getting started](https://opensecond.ai/docs/getting-started/). Downloads are on
+[GitHub Releases](https://github.com/opensecond/opensecond/releases) and
+[opensecond.ai/download](https://opensecond.ai/download/). Report issues in
+[GitHub Issues](https://github.com/opensecond/opensecond/issues); security issues as [SECURITY.md](SECURITY.md) says.
 
 ## Docs
 
-The docs are at [emberhut.com/docs](https://emberhut.com/docs/), built from [`docs/`](docs/README.md) in this
+The docs are at [opensecond.ai/docs](https://opensecond.ai/docs/), built from [`docs/`](docs/README.md) in this
 repository:
 
-- [Getting started](https://emberhut.com/docs/getting-started/), [Install](https://emberhut.com/docs/install/)
-  and [the command line](https://emberhut.com/docs/cli/), `emberhut`, for your ember from the terminal
-- Using it: [huts and runners](https://emberhut.com/docs/huts/), [rooms](https://emberhut.com/docs/rooms/),
-  [tasks](https://emberhut.com/docs/tasks/), [memory](https://emberhut.com/docs/memory/),
-  [connections](https://emberhut.com/docs/connections/)
-- How it's built: [architecture](https://emberhut.com/docs/architecture/), [the API](https://emberhut.com/docs/api/)
-  and the [decision records](https://emberhut.com/docs/adr/)
-- [Contributing](CONTRIBUTING.md) and [writing docs and research](https://emberhut.com/docs/writing/)
+- [Getting started](https://opensecond.ai/docs/getting-started/), [Install](https://opensecond.ai/docs/install/)
+  and [the command line](https://opensecond.ai/docs/cli/), `opensecond`, for your ember from the terminal
+- Using it: [huts and runners](https://opensecond.ai/docs/huts/), [rooms](https://opensecond.ai/docs/rooms/),
+  [tasks](https://opensecond.ai/docs/tasks/), [memory](https://opensecond.ai/docs/memory/),
+  [connections](https://opensecond.ai/docs/connections/)
+- How it's built: [architecture](https://opensecond.ai/docs/architecture/), [the API](https://opensecond.ai/docs/api/)
+  and the [decision records](https://opensecond.ai/docs/adr/)
+- [Contributing](CONTRIBUTING.md) and [writing docs and research](https://opensecond.ai/docs/writing/)
 
-Research write-ups from the project are at [emberhut.com/research](https://emberhut.com/research/), from
+Research write-ups from the project are at [opensecond.ai/research](https://opensecond.ai/research/), from
 [`research/`](research/README.md). The easiest way to write one: tell your ember the topic and your notes, and a
 coding session drafts the piece in this format as a pull request for you to edit. To start one yourself,
-`cargo xtask research new "<title>"`; [how to write a research piece](https://emberhut.com/research/how-to-write/).
+`cargo xtask research new "<title>"`; [how to write a research piece](https://opensecond.ai/research/how-to-write/).
 
 ## Build
 
 ```sh
 cargo build --workspace                                      # Rust server, core, CLI, and xtask
-cargo run -p emberhut-server                                 # the server
+cargo run -p opensecond-server                                 # the server
 pnpm install --frozen-lockfile
-pnpm --filter @emberhut/desktop run dev:electron    # the desktop app
+pnpm --filter @opensecond/desktop run dev:electron    # the desktop app
 ```
 
-The repository is also a Nix flake: `nix run github:emberhuthq/emberhut#emberhut-server`, a NixOS module for the server
-and the runner, and a Home Manager module; see [NixOS and Nix](https://emberhut.com/docs/nixos/).
+The repository is also a Nix flake: `nix run github:opensecond/opensecond#opensecond-server`, a NixOS module for the server
+and the runner, and a Home Manager module; see [NixOS and Nix](https://opensecond.ai/docs/nixos/).
 
 The Rust and Node/pnpm toolchains and the quality bar every change passes are in
 [CONTRIBUTING.md](CONTRIBUTING.md); the repository's layout is in [docs/architecture.md](docs/architecture.md).

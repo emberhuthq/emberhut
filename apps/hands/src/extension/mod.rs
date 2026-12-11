@@ -1,6 +1,6 @@
 //! The browser extension's folder, which Chrome loads unpacked and the helper keeps up to date:
 //! `GET /extension` says which version is there, `POST /extension/install` puts a new zip in
-//! place. A zip is checked whole (Emberhut's extension id, every entry inside the folder, no links,
+//! place. A zip is checked whole (OpenSecond's extension id, every entry inside the folder, no links,
 //! the size limits), unpacked into a new folder beside the old one, and swapped into place in
 //! one rename, so Chrome never sees half an extension.
 
@@ -69,7 +69,7 @@ impl ExtensionFolder {
     ///
     /// # Errors
     ///
-    /// [`ExtensionError::Refused`] for a zip that isn't Emberhut's extension or isn't safe to
+    /// [`ExtensionError::Refused`] for a zip that isn't OpenSecond's extension or isn't safe to
     /// unpack; [`ExtensionError::Io`] when the folder can't be written. Either way the folder
     /// is left as it was.
     pub fn install(&self, zip: &[u8]) -> Result<Installed, ExtensionError> {

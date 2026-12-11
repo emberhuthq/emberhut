@@ -1,4 +1,4 @@
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { MemoryConfigView, MemorySummaryResponse, PluginLiveEvent } from "@/api/types.ts";
 import { createPluginSummaryStore, usePluginSummary, type PluginSummarySnapshot } from "@/plugins/createPluginSummaryStore.ts";
 
@@ -22,7 +22,7 @@ export function setMemoryConfigInCache(config: MemoryConfigView): void {
 }
 
 /** Fetches the latest Memory summary using `client`, deduplicating concurrent requests. */
-export function refreshMemorySummary(client: EmberhutApiClient): Promise<void> {
+export function refreshMemorySummary(client: OpenSecondApiClient): Promise<void> {
   return memoryStore.refresh(client);
 }
 

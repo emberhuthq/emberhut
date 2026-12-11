@@ -1,0 +1,786 @@
+//! One session primitive (ADR 0044): every piece of agent work, a worker the server runs for an
+//! assistant task, a runner session the assistant opened for a task, or the person's own session
+//! on a machine, is a session described by the same [`SessionSpec`]: the device it runs on, the
+//! folder it works in, and its [`ExecutionPolicy`]. The policy, not the program that happens to
+//! host the session, decides its guard rails and its tools.
+//!
+//! The apps read the work going on as one list, [`unify`]: each task with something live on it
+//! and each session no such task covers, a session linked to a task folded into that task's
+//! entry, so a task worked by a session shows once, with the session's device and line.
+
+use jiff::{SignedDuration, Timestamp};
+
+use crate::RoomId;
+use crate::task::TaskId;
+use crate::task::wire::{RUNNER_SESSION_PREFIX, WORKER_SESSION_PREFIX};
+use crate::tree::RoomTree;
+
+/// The rules a session runs under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ExecutionPolicy {
+    /// Unattended work for one of the assistant's tasks: the worker endpoint's tools
+    /// (`POST /mcp/worker`), outward commands refused, and every shell command through the gate
+    /// (`POST /ultra/gate`).
+    Guarded,
+    /// A coding session the assistant opened for a task on a runner: full access in its folder,
+    /// the runner sessions' short list of tools (`POST /mcp/runner`), scoped to its tasks.
+    Coding,
+    /// The person's own session: they are at the keys; its questions come to them.
+    Direct,
+}
+
+impl ExecutionPolicy {
+    /// Its word on the wire.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Guarded => "guarded",
+            Self::Coding => "coding",
+            Self::Direct => "direct",
+        }
+    }
+
+    /// The policy `word` names; anything else is `None`.
+    #[must_use]
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "guarded" => Some(Self::Guarded),
+            "coding" => Some(Self::Coding),
+            "direct" => Some(Self::Direct),
+            _ => None,
+        }
+    }
+
+    /// Whether every shell command of the session goes through the gate first.
+    #[must_use]
+    pub const fn gated(self) -> bool {
+        matches!(self, Self::Guarded)
+    }
+
+    /// The server's MCP endpoint the session's agent reaches, each with a token kind of its own.
+    #[must_use]
+    pub const fn mcp_path(self) -> &'static str {
+        match self {
+            Self::Guarded => "/mcp/worker",
+            Self::Coding | Self::Direct => "/mcp/runner",
+        }
+    }
+}
+
+/// Where a session runs.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Device {
+    /// A child process of the server itself.
+    Server,
+    /// A runner on a machine (a hut), by its name.
+    Hut(String),
+}
+
+/// One session: what it is for, where it runs and under which rules.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionSpec {
+    /// Its rules.
+    pub policy: ExecutionPolicy,
+    /// Where it runs.
+    pub device: Device,
+    /// The folder it works in, when one was chosen.
+    pub workspace: Option<String>,
+    /// The task it works for.
+    pub task: Option<TaskId>,
+}
+
+impl SessionSpec {
+    /// A worker for `task`: on the server, or on a hut when its thread is pinned to one.
+    #[must_use]
+    pub fn worker(task: TaskId, hut: Option<String>, workspace: Option<String>) -> Self {
+        Self {
+            policy: ExecutionPolicy::Guarded,
+            device: hut.map_or(Device::Server, Device::Hut),
+            workspace,
+            task: Some(task),
+        }
+    }
+
+    /// A runner's session on `machine`: the person's own when `direct`, else a coding session
+    /// the assistant opened.
+    #[must_use]
+    pub fn runner_session(
+        machine: String,
+        direct: bool,
+        workspace: Option<String>,
+        task: Option<TaskId>,
+    ) -> Self {
+        Self {
+            policy: if direct {
+                ExecutionPolicy::Direct
+            } else {
+                ExecutionPolicy::Coding
+            },
+            device: Device::Hut(machine),
+            workspace,
+            task,
+        }
+    }
+
+    /// Whether the session lives on when the server restarts. A runner keeps its sessions'
+    /// processes (and resumes them after its own restart); a child of the server is ended with
+    /// it, and only its task's session id lets the next worker resume the conversation.
+    #[must_use]
+    pub fn survives_server_restart(&self) -> bool {
+        matches!(self.device, Device::Hut(_))
+    }
+}
+
+/// Whether a worker may take `task`'s work now. One task, one live session: a session linked
+/// to the task holds it (`session_holds`), whatever the task's `tracked` flag says, so marking a
+/// task tracked is never needed to keep a worker off a task a session works on; `tracked` keeps
+/// its own meaning, work done outside OpenSecond altogether.
+#[must_use]
+pub const fn worker_may_take(tracked: bool, session_holds: bool) -> bool {
+    !tracked && !session_holds
+}
+
+/// Where a piece of work stands, as the apps show it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ExecutionState {
+    /// A turn runs now.
+    Running,
+    /// Sent, waiting to start.
+    Queued,
+    /// Waiting on the person.
+    Waiting,
+    /// Just finished: its plan is all done, or it was closed a short while ago.
+    Finished,
+}
+
+impl ExecutionState {
+    /// Its word on the wire.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Queued => "queued",
+            Self::Waiting => "waiting",
+            Self::Finished => "finished",
+        }
+    }
+
+    /// Running or queued: work under way.
+    #[must_use]
+    pub const fn is_live(self) -> bool {
+        matches!(self, Self::Running | Self::Queued)
+    }
+
+    /// Its place in the list: under way first, then waiting on the person, then finished.
+    const fn rank(self) -> u8 {
+        match self {
+            Self::Running | Self::Queued => 0,
+            Self::Waiting => 1,
+            Self::Finished => 2,
+        }
+    }
+}
+
+/// How long a task closed as done stays in the list, as just finished.
+pub const FINISHED_SHOWN: SignedDuration = SignedDuration::from_mins(30);
+
+/// What a task says of itself, for [`task_state`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TaskFacts<'a> {
+    /// Its status word (`todo`, `working`, `waiting`, `done`, `canceled`).
+    pub status: &'a str,
+    /// Its live state's word, when it has one (`running`, `queued`, ...).
+    pub live: Option<&'a str>,
+    /// Put away.
+    pub archived: bool,
+    /// The assistant's task (not the person's own).
+    pub assistant: bool,
+    /// Its plan's steps done and counted.
+    pub plan: Option<(u32, u32)>,
+    /// When it was closed as done.
+    pub done_at: Option<Timestamp>,
+}
+
+/// Where a task's work stands, or `None` when nothing about it is live: running or queued while
+/// a turn of its own runs (a plan all done is finished, ready for review, not running); waiting
+/// when the assistant's task asks the person; finished when the assistant's task's plan is all
+/// done, or it was done less than [`FINISHED_SHOWN`] ago. Never the backlog: a task not
+/// started, parked or stalled is not work going on.
+#[must_use]
+pub fn task_state(facts: &TaskFacts<'_>, now: Timestamp) -> Option<ExecutionState> {
+    if facts.status == "canceled" || facts.archived {
+        return None;
+    }
+    let complete = facts
+        .plan
+        .is_some_and(|(done, total)| total > 0 && done >= total);
+    if facts.status == "done" {
+        let recent = facts
+            .done_at
+            .is_some_and(|at| now.duration_since(at) < FINISHED_SHOWN);
+        return (facts.assistant && recent).then_some(ExecutionState::Finished);
+    }
+    if facts.status == "waiting" || facts.live == Some("waiting") {
+        return facts.assistant.then_some(ExecutionState::Waiting);
+    }
+    match facts.live {
+        Some("running") if !complete => Some(ExecutionState::Running),
+        Some("queued") if !complete => Some(ExecutionState::Queued),
+        _ if complete && facts.assistant => Some(ExecutionState::Finished),
+        _ => None,
+    }
+}
+
+/// The room a task's work belongs to: the top room its thread sits in
+/// ([`RoomTree::root_room`]: a thread's nearest ancestor that is not a thread), else its
+/// project's room, else Main. A thread room the tree doesn't know says nothing about where the
+/// work lives.
+#[must_use]
+pub fn task_room(tree: &RoomTree, thread: Option<RoomId>, project_room: Option<RoomId>) -> RoomId {
+    match thread {
+        Some(thread) if tree.get(thread).is_some() => tree.root_room(thread),
+        _ => project_room.unwrap_or(RoomId::MAIN),
+    }
+}
+
+/// A task, for [`unify`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskWork {
+    /// Its id.
+    pub task: TaskId,
+    /// Its key (`T-12`).
+    pub key: String,
+    /// Its title.
+    pub title: String,
+    /// Its parent task.
+    pub parent: Option<TaskId>,
+    /// The room it belongs to ([`task_room`]).
+    pub room: RoomId,
+    /// Where its work stands ([`task_state`]); `None`: nothing live, kept so a session linked
+    /// to it is shown under its title.
+    pub state: Option<ExecutionState>,
+    /// The assistant's task.
+    pub assistant: bool,
+    /// Its live run is a worker's.
+    pub worker: bool,
+    /// The session of its live run (`r-…`, `w-…`).
+    pub session: Option<String>,
+    /// The machine of its live run.
+    pub machine: Option<String>,
+    /// That machine in words.
+    pub place: Option<String>,
+    /// Its plan's current step.
+    pub step: Option<String>,
+    /// What its run is doing now.
+    pub doing: Option<String>,
+    /// Its plan's steps done and counted.
+    pub plan: Option<(u32, u32)>,
+    /// Since when its state holds.
+    pub since: Option<Timestamp>,
+    /// When it last changed.
+    pub updated: Timestamp,
+}
+
+/// A runner session, for [`unify`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionWork {
+    /// Its id (`r-…`).
+    pub id: String,
+    /// The machine it runs on.
+    pub machine: String,
+    /// That machine in words.
+    pub place: String,
+    /// Its title.
+    pub title: String,
+    /// The room it belongs to (its thread's host room, else its own).
+    pub room: RoomId,
+    /// The tasks it works on.
+    pub tasks: Vec<TaskId>,
+    /// The person's own.
+    pub direct: bool,
+    /// Where it stands: running, queued or waiting on the person; `None`: nothing live.
+    pub state: Option<ExecutionState>,
+    /// What it is doing now.
+    pub doing: Option<String>,
+    /// Since when its turn runs.
+    pub since: Option<Timestamp>,
+    /// When it last changed.
+    pub updated: Timestamp,
+}
+
+/// One piece of work going on, waiting on the person, or just finished.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Execution {
+    /// Its id in the list: `task:<id>`, or `session:<id>` for a session no task covers.
+    pub id: String,
+    /// The rules it runs under.
+    pub policy: ExecutionPolicy,
+    /// Where it stands.
+    pub state: ExecutionState,
+    /// Its task.
+    pub task: Option<TaskId>,
+    /// Its task's key.
+    pub key: Option<String>,
+    /// The session doing it (`r-…`, `w-…`), when one is.
+    pub session: Option<String>,
+    /// The room it belongs to.
+    pub room: RoomId,
+    /// Its title.
+    pub title: String,
+    /// What it is on now: its plan's current step, else its session's live line.
+    pub step: Option<String>,
+    /// The machine it runs on.
+    pub machine: Option<String>,
+    /// That machine in words.
+    pub place: Option<String>,
+    /// Its plan's steps done and counted.
+    pub plan: Option<(u32, u32)>,
+    /// Since when its state holds.
+    pub since: Option<Timestamp>,
+    /// When it last changed.
+    pub updated: Timestamp,
+}
+
+fn some_text(text: Option<&str>) -> Option<String> {
+    text.map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+}
+
+/// The policy of a task's work with no session folded in: a worker's run is guarded; a runner
+/// session's run is a coding session; else the assistant's task is a worker's to do (guarded)
+/// and the person's is their own.
+fn task_policy(task: &TaskWork) -> ExecutionPolicy {
+    match task.session.as_deref() {
+        _ if task.worker => ExecutionPolicy::Guarded,
+        Some(session) if session.starts_with(RUNNER_SESSION_PREFIX) => ExecutionPolicy::Coding,
+        Some(session) if session.starts_with(WORKER_SESSION_PREFIX) => ExecutionPolicy::Guarded,
+        _ if task.assistant => ExecutionPolicy::Guarded,
+        _ => ExecutionPolicy::Direct,
+    }
+}
+
+/// A task's entry, and whether it shows on its own (a task with no live state shows only once a
+/// session folds into it).
+fn task_entry(t: TaskWork) -> (Execution, bool) {
+    let policy = task_policy(&t);
+    let shown = t.state.is_some();
+    let step = some_text(t.step.as_deref()).or_else(|| some_text(t.doing.as_deref()));
+    (
+        Execution {
+            id: format!("task:{}", t.task.get()),
+            policy,
+            state: t.state.unwrap_or(ExecutionState::Finished),
+            task: Some(t.task),
+            key: Some(t.key),
+            session: t.session,
+            room: t.room,
+            title: t.title,
+            step,
+            machine: t.machine,
+            place: t.place,
+            plan: t.plan.filter(|(_, total)| *total > 0),
+            since: t.since,
+            updated: t.updated,
+        },
+        shown,
+    )
+}
+
+/// The policy of a session's own work.
+const fn session_policy(direct: bool) -> ExecutionPolicy {
+    if direct {
+        ExecutionPolicy::Direct
+    } else {
+        ExecutionPolicy::Coding
+    }
+}
+
+/// Folds the live session `s` (at `state`) into its task's `entry`. The task's own state wins
+/// (it asks the person, its plan is all done), except that a session under way makes a task
+/// with nothing live, or only finished, run.
+fn fold(entry: &mut Execution, shown: &mut bool, s: SessionWork, state: ExecutionState) {
+    if !*shown || (state.is_live() && entry.state == ExecutionState::Finished) {
+        entry.state = state;
+    }
+    *shown = true;
+    entry.policy = session_policy(s.direct);
+    entry.session = Some(s.id);
+    entry.machine = Some(s.machine);
+    entry.place = Some(s.place).filter(|p| !p.is_empty());
+    if entry.step.is_none() {
+        entry.step = some_text(s.doing.as_deref());
+    }
+    entry.since = entry.since.or(s.since);
+    entry.updated = entry.updated.max(s.updated);
+}
+
+/// A live session's own entry, for one no listed task covers.
+fn session_entry(s: SessionWork, state: ExecutionState) -> Execution {
+    Execution {
+        id: format!("session:{}", s.id),
+        policy: session_policy(s.direct),
+        state,
+        task: s.tasks.first().copied(),
+        key: None,
+        step: some_text(s.doing.as_deref()),
+        session: Some(s.id),
+        room: s.room,
+        title: s.title,
+        machine: Some(s.machine),
+        place: Some(s.place).filter(|p| !p.is_empty()),
+        plan: None,
+        since: s.since,
+        updated: s.updated,
+    }
+}
+
+/// Everything going on, one entry per piece of work: each task with a live state
+/// ([`TaskWork::state`]) and each live session, a session linked to a listed task folded into
+/// that task's entry (its device, its live line when the task has none, its policy, and running
+/// when it runs), so a task worked by a session shows once. A subtask is left out when its
+/// parent is listed (the parent's entry stands for its family), unless it runs while its parent
+/// only waits or has finished. Under way first, then waiting on the person, then finished; the
+/// most recently changed first within each.
+#[must_use]
+pub fn unify(tasks: Vec<TaskWork>, sessions: Vec<SessionWork>) -> Vec<Execution> {
+    let listed: Vec<(TaskId, ExecutionState)> = tasks
+        .iter()
+        .filter_map(|t| t.state.map(|state| (t.task, state)))
+        .collect();
+    let folded = |t: &TaskWork| {
+        t.parent.is_some_and(|p| {
+            listed.iter().any(|(id, parent)| {
+                *id == p && (parent.is_live() || !t.state.is_some_and(ExecutionState::is_live))
+            })
+        })
+    };
+    let mut out: Vec<(Execution, bool)> = tasks
+        .into_iter()
+        .filter(|t| !folded(t))
+        .map(task_entry)
+        .collect();
+    let mut seen: Vec<String> = Vec::new();
+    for s in sessions {
+        let Some(state) = s.state else { continue };
+        if seen.contains(&s.id) {
+            continue;
+        }
+        seen.push(s.id.clone());
+        let at = s
+            .tasks
+            .iter()
+            .find_map(|task| out.iter().position(|(e, _)| e.task == Some(*task)));
+        match at.and_then(|at| out.get_mut(at)) {
+            Some((entry, shown)) => fold(entry, shown, s, state),
+            None => out.push((session_entry(s, state), true)),
+        }
+    }
+    let mut out: Vec<Execution> = out
+        .into_iter()
+        .filter_map(|(e, shown)| shown.then_some(e))
+        .collect();
+    out.sort_by(|a, b| {
+        a.state
+            .rank()
+            .cmp(&b.state.rank())
+            .then(b.updated.cmp(&a.updated))
+    });
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(minutes: i64) -> Timestamp {
+        Timestamp::UNIX_EPOCH
+            .checked_add(SignedDuration::from_mins(minutes))
+            .unwrap_or(Timestamp::UNIX_EPOCH)
+    }
+
+    fn facts(status: &'static str, live: Option<&'static str>) -> TaskFacts<'static> {
+        TaskFacts {
+            status,
+            live,
+            archived: false,
+            assistant: true,
+            plan: None,
+            done_at: None,
+        }
+    }
+
+    fn task(id: i64, state: Option<ExecutionState>) -> TaskWork {
+        TaskWork {
+            task: TaskId::new(id),
+            key: format!("T-{id}"),
+            title: format!("Task {id}"),
+            parent: None,
+            room: RoomId::MAIN,
+            state,
+            assistant: true,
+            worker: false,
+            session: None,
+            machine: None,
+            place: None,
+            step: None,
+            doing: None,
+            plan: None,
+            since: None,
+            updated: at(id),
+        }
+    }
+
+    fn session(id: &str, tasks: &[i64], state: Option<ExecutionState>) -> SessionWork {
+        SessionWork {
+            id: id.to_owned(),
+            machine: "pc".to_owned(),
+            place: "Linux PC".to_owned(),
+            title: format!("Session {id}"),
+            room: RoomId::new(7),
+            tasks: tasks.iter().copied().map(TaskId::new).collect(),
+            direct: false,
+            state,
+            doing: Some("Running: cargo test".to_owned()),
+            since: Some(at(1)),
+            updated: at(50),
+        }
+    }
+
+    #[test]
+    fn each_policy_says_its_rules() {
+        for policy in [
+            ExecutionPolicy::Guarded,
+            ExecutionPolicy::Coding,
+            ExecutionPolicy::Direct,
+        ] {
+            assert_eq!(ExecutionPolicy::parse(policy.as_str()), Some(policy));
+        }
+        assert_eq!(ExecutionPolicy::parse("ultra"), None);
+        assert!(ExecutionPolicy::Guarded.gated());
+        assert!(!ExecutionPolicy::Coding.gated());
+        assert_eq!(ExecutionPolicy::Guarded.mcp_path(), "/mcp/worker");
+        assert_eq!(ExecutionPolicy::Direct.mcp_path(), "/mcp/runner");
+    }
+
+    #[test]
+    fn a_worker_on_the_server_dies_with_it_and_a_runner_session_lives_on() {
+        let on_server = SessionSpec::worker(TaskId::new(3), None, None);
+        assert_eq!(on_server.policy, ExecutionPolicy::Guarded);
+        assert!(!on_server.survives_server_restart());
+        let on_hut = SessionSpec::worker(TaskId::new(3), Some("pc".to_owned()), None);
+        assert!(on_hut.survives_server_restart());
+        assert_eq!(
+            on_hut.policy,
+            ExecutionPolicy::Guarded,
+            "a hut keeps the gate"
+        );
+        let coding = SessionSpec::runner_session("pc".to_owned(), false, None, None);
+        assert_eq!(coding.policy, ExecutionPolicy::Coding);
+        assert!(coding.survives_server_restart());
+        let mine =
+            SessionSpec::runner_session("mac".to_owned(), true, Some("api".to_owned()), None);
+        assert_eq!(mine.policy, ExecutionPolicy::Direct);
+    }
+
+    #[test]
+    fn a_session_holds_its_task_without_the_tracked_flag() {
+        assert!(worker_may_take(false, false));
+        assert!(!worker_may_take(false, true), "the link is the claim");
+        assert!(
+            !worker_may_take(true, false),
+            "work done outside stays outside"
+        );
+    }
+
+    #[test]
+    fn a_tasks_state_is_only_what_is_live() {
+        let now = at(100);
+        assert_eq!(
+            task_state(&facts("working", Some("running")), now),
+            Some(ExecutionState::Running)
+        );
+        assert_eq!(
+            task_state(&facts("todo", Some("queued")), now),
+            Some(ExecutionState::Queued)
+        );
+        assert_eq!(
+            task_state(&facts("waiting", None), now),
+            Some(ExecutionState::Waiting)
+        );
+        assert_eq!(task_state(&facts("working", Some("stalled")), now), None);
+        assert_eq!(task_state(&facts("todo", Some("todo")), now), None);
+        let complete = TaskFacts {
+            plan: Some((5, 5)),
+            ..facts("working", Some("running"))
+        };
+        assert_eq!(
+            task_state(&complete, now),
+            Some(ExecutionState::Finished),
+            "a plan all done is ready for review, not running"
+        );
+        let done = TaskFacts {
+            done_at: Some(at(80)),
+            ..facts("done", Some("done"))
+        };
+        assert_eq!(task_state(&done, now), Some(ExecutionState::Finished));
+        assert_eq!(task_state(&done, at(200)), None, "gone after half an hour");
+        let mine = TaskFacts {
+            assistant: false,
+            ..facts("waiting", None)
+        };
+        assert_eq!(task_state(&mine, now), None, "the person's own to-do");
+        let mine_running = TaskFacts {
+            assistant: false,
+            ..facts("working", Some("running"))
+        };
+        assert_eq!(
+            task_state(&mine_running, now),
+            Some(ExecutionState::Running),
+            "a session at work on the person's task is work going on"
+        );
+        let archived = TaskFacts {
+            archived: true,
+            ..facts("working", Some("running"))
+        };
+        assert_eq!(task_state(&archived, now), None);
+    }
+
+    #[test]
+    fn work_belongs_to_the_room_its_thread_sits_in() {
+        use crate::tree::TreeNode;
+        let node = |id: i64, parent: Option<i64>, task: Option<i64>| TreeNode {
+            id: RoomId::new(id),
+            parent: parent.map(RoomId::new),
+            task: task.map(TaskId::new),
+            anchor: None,
+        };
+        // A project's room under Main (every room's parent is Main), its thread, a subtask's.
+        let tree = RoomTree::new([
+            node(1, None, None),
+            node(14, Some(1), None),
+            node(17, Some(14), Some(5348)),
+            node(18, Some(17), Some(5349)),
+        ]);
+        assert_eq!(
+            task_room(&tree, Some(RoomId::new(18)), None),
+            RoomId::new(14)
+        );
+        assert_eq!(
+            task_room(&tree, Some(RoomId::new(17)), None),
+            RoomId::new(14)
+        );
+        assert_eq!(
+            task_room(&tree, None, Some(RoomId::new(14))),
+            RoomId::new(14),
+            "no thread: its project's room"
+        );
+        assert_eq!(
+            task_room(&tree, Some(RoomId::new(99)), Some(RoomId::new(14))),
+            RoomId::new(14)
+        );
+        assert_eq!(task_room(&tree, None, None), RoomId::MAIN);
+    }
+
+    #[test]
+    fn a_session_on_a_task_shows_once_as_that_task() {
+        let mut t = task(5, Some(ExecutionState::Running));
+        t.session = Some("r-ab12".to_owned());
+        t.plan = Some((2, 7));
+        t.room = RoomId::new(4);
+        let list = unify(
+            vec![t],
+            vec![session("r-ab12", &[5], Some(ExecutionState::Running))],
+        );
+        assert_eq!(list.len(), 1, "{list:?}");
+        let e = &list[0];
+        assert_eq!(e.id, "task:5");
+        assert_eq!(e.policy, ExecutionPolicy::Coding);
+        assert_eq!(e.room, RoomId::new(4), "the task's room, not the session's");
+        assert_eq!(e.step.as_deref(), Some("Running: cargo test"));
+        assert_eq!(e.place.as_deref(), Some("Linux PC"));
+        assert_eq!(e.plan, Some((2, 7)));
+        assert_eq!(e.session.as_deref(), Some("r-ab12"));
+    }
+
+    #[test]
+    fn a_running_session_makes_its_quiet_task_run() {
+        let list = unify(
+            vec![task(5, None)],
+            vec![session("r-1", &[5], Some(ExecutionState::Running))],
+        );
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].state, ExecutionState::Running);
+        assert_eq!(list[0].title, "Task 5", "under its task's title");
+        let waiting = unify(
+            vec![task(5, Some(ExecutionState::Waiting))],
+            vec![session("r-1", &[5], Some(ExecutionState::Running))],
+        );
+        assert_eq!(
+            waiting[0].state,
+            ExecutionState::Waiting,
+            "the task's ask wins"
+        );
+    }
+
+    #[test]
+    fn a_session_no_task_covers_shows_on_its_own() {
+        let mut mine = session("r-9", &[], Some(ExecutionState::Running));
+        mine.direct = true;
+        let list = unify(
+            vec![task(5, Some(ExecutionState::Running))],
+            vec![
+                mine,
+                session("r-9", &[], Some(ExecutionState::Running)),
+                session("r-10", &[], None),
+            ],
+        );
+        assert_eq!(
+            list.len(),
+            2,
+            "deduped, and idle sessions left out: {list:?}"
+        );
+        let direct = list.iter().find(|e| e.id == "session:r-9");
+        assert_eq!(direct.map(|e| e.policy), Some(ExecutionPolicy::Direct));
+        assert_eq!(direct.map(|e| e.room), Some(RoomId::new(7)));
+        assert_eq!(
+            list.iter().find(|e| e.id == "task:5").map(|e| e.policy),
+            Some(ExecutionPolicy::Guarded),
+            "an assistant's task with no session is a worker's"
+        );
+    }
+
+    #[test]
+    fn under_way_comes_first_and_a_family_shows_once() {
+        let mut kid = task(8, Some(ExecutionState::Running));
+        kid.parent = Some(TaskId::new(6));
+        let mut worker = task(9, Some(ExecutionState::Running));
+        worker.worker = true;
+        worker.session = Some("w-9".to_owned());
+        let list = unify(
+            vec![
+                task(2, Some(ExecutionState::Finished)),
+                task(3, Some(ExecutionState::Waiting)),
+                task(6, Some(ExecutionState::Running)),
+                kid,
+                worker,
+            ],
+            Vec::new(),
+        );
+        let ids: Vec<&str> = list.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["task:9", "task:6", "task:3", "task:2"]);
+        assert_eq!(list[0].policy, ExecutionPolicy::Guarded);
+        let mut kid = task(8, Some(ExecutionState::Running));
+        kid.parent = Some(TaskId::new(3));
+        let list = unify(
+            vec![task(3, Some(ExecutionState::Waiting)), kid],
+            Vec::new(),
+        );
+        assert_eq!(
+            list.len(),
+            2,
+            "a subtask at work under a parent that only waits shows"
+        );
+        assert_eq!(list[0].id, "task:8");
+    }
+}

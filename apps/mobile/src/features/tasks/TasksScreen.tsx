@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { OWNER, taskKey } from "@/api";
-import { EMBERHUT_DOWNLOAD_URL } from "@/config";
+import { OPENSECOND_DOWNLOAD_URL } from "@/config";
 import { ConnectionPill } from "@/features/connection/ConnectionPill";
 import { inBackground } from "@/log";
 import type { TabScreenProps } from "@/navigation/types";
@@ -9,7 +9,7 @@ import { syncQueueStore } from "@/services";
 import { selectActionGone } from "@/state/actions";
 import { useActions, useConnection, useLite, usePrefs, useSession, useSyncQueue } from "@/state/hooks";
 import { offlineReason } from "@/state/connection";
-import { useEmberhutState, useTasks } from "@/state/queries";
+import { useOpenSecondState, useTasks } from "@/state/queries";
 import type { QueuedCaptureItem } from "@/state/syncQueue";
 import { useTheme } from "@/theme";
 import { Button, EmptyState, ErrorState, Icon, Loading, Screen, Section, Text, TextField, usePullRefresh } from "@/ui";
@@ -25,7 +25,7 @@ import { useDebounced } from "./useDebounced";
  */
 export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
   const { colors, spacing } = useTheme();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const pull = usePullRefresh(state.refetch);
   const offline = useConnection(offlineReason);
   const hasServer = useSession((s) => s.serverUrl !== null);
@@ -88,7 +88,7 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
                     <Button
                       label="Download for computer"
                       variant="plain"
-                      onPress={() => inBackground(Linking.openURL(EMBERHUT_DOWNLOAD_URL), "TasksScreen: download")}
+                      onPress={() => inBackground(Linking.openURL(OPENSECOND_DOWNLOAD_URL), "TasksScreen: download")}
                     />
                   </View>
                 ) : undefined
@@ -132,7 +132,7 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
 export function Found({ query }: { query: string }) {
   const found = useTasks({ q: query, limit: 50, owner: OWNER });
   const gone = useActions(selectActionGone);
-  const projects = useEmberhutState().data?.projects;
+  const projects = useOpenSecondState().data?.projects;
   if (found.isPending) return <Loading />;
   if (found.isError)
     return <ErrorState message={found.error.message} onRetry={() => inBackground(found.refetch(), "TasksScreen: refetch")} />;

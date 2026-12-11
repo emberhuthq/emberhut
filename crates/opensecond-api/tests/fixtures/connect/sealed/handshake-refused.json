@@ -1,0 +1,122 @@
+{
+  "cases": [
+    {
+      "deviceConfig": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "pinned": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0",
+        "relayHost": "relay.example"
+      },
+      "error": "handshake",
+      "name": "a changed message 1",
+      "side": "device",
+      "toDevice": "656d62680100ca51131725808f09032c8e02f6301c1f62094f5fe37b9fdb7e3051b49fe0ab8c15579deca9386ff2660df2fc444a480c0ad72188d4cdf4ee5bb052e5a41c91a7dcfe49c4b245707b28e07d25a69d2cc0940a1fb9c7dcb96271665ac8ec1e8bf8e55619bb1ed592461b5a3a6009a63da6389f8dee71d6a60d27352f134d494b2882481aaa1fe014614ac714aebc3da47888eb06367997c9ce980865254e3ea9c30adad1dd0d0022af7617ee258c589b06c8817291980e8e3fae4ad58c4a8c22aebc9bb5e330933859b30a82"
+    },
+    {
+      "deviceConfig": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "pinned": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0",
+        "relayHost": "relay.example"
+      },
+      "error": "handshake",
+      "name": "another relay domain in the machine's prologue",
+      "side": "device",
+      "toDevice": "656d62680100ca51131725808f09032c8e02f6301c1f62094f5fe37b9fdb7e3051b49fe0ab8c158920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f5630baed9e0470b90b4e9b929359129685a7ceaea7a67784d07f3691238372679aac0eb15c9bfed23b4507b2e8ae0ab65e8cb4256442d45d42f36b02026265d7f40ed8ccff0e04e382a3e71377a0d5dbb4f15dc3925b4a9841a69f50cfd2a2c418d5b150835d1de27091918761224ed8d20046c24ef5f1f51790962f525abeb0337e2807c87ee47b9f6189"
+    },
+    {
+      "deviceConfig": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "pinned": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0",
+        "relayHost": "relay.example"
+      },
+      "error": "handshake",
+      "name": "another machine id in the machine's prologue",
+      "side": "device",
+      "toDevice": "656d62680100ca51131725808f09032c8e02f6301c1f62094f5fe37b9fdb7e3051b49fe0ab8c158920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f569804f39172120ef647e96493a30ae30fa7ceaea7a67784d07f3691238372679aac0eb15c9bfed23b4507b2e8ae0ab65e8cb4256442d45d42f36b02026265d7f40ed8ccff0e04e382a3e71377a0d5dbb4f15dc3925b4a9841a69f50cfd2a2c418d5b150835d1de27091918761224ed8d20046c24ef5f1f5179096fcb2abf70a38ac8ff1c3e368d3807f51"
+    },
+    {
+      "deviceConfig": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "pinned": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0",
+        "relayHost": "relay.example"
+      },
+      "error": "machine-key",
+      "name": "an identity key that isn't pinned (and doesn't give the id)",
+      "side": "device",
+      "toDevice": "656d62680100ca51131725808f09032c8e02f6301c1f62094f5fe37b9fdb7e3051b49fe0ab8c158920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa1683a12d5b7504c99e7dc141b74b4526e9abf542b5d616bf88066acdad154466708cb4256442d45d422b63b4b148ee3d6531f47bddba207fbdeb8f978b2ce22f873ab0dfd28dfbb7a0109fb512176249b47f056fe6d2c4d8c8be7c90765c99b8f2f6c4ad0877704119909677ddc725b7d160508177eefce0fe1d9a"
+    },
+    {
+      "deviceConfig": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "pinned": null,
+        "relayHost": "relay.example"
+      },
+      "error": "machine-key",
+      "name": "an identity key that doesn't give the route's id, before pairing",
+      "side": "device",
+      "toDevice": "656d62680100ca51131725808f09032c8e02f6301c1f62094f5fe37b9fdb7e3051b49fe0ab8c158920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa1683a12d5b7504c99e7dc141b74b4526e9abf542b5d616bf88066acdad154466708cb4256442d45d422b63b4b148ee3d6531f47bddba207fbdeb8f978b2ce22f873ab0dfd28dfbb7a0109fb512176249b47f056fe6d2c4d8c8be7c90765c99b8f2f6c4ad0877704119909677ddc725b7d160508177eefce0fe1d9a"
+    },
+    {
+      "deviceConfig": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "pinned": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0",
+        "relayHost": "relay.example"
+      },
+      "error": "statement",
+      "name": "a bad signature",
+      "side": "device",
+      "toDevice": "656d62680100ca51131725808f09032c8e02f6301c1f62094f5fe37b9fdb7e3051b49fe0ab8c158920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa16a7ceaea7a67784d07f3691238372679aac0eb15c9bfed23b4507b2e8ae0ab65e8cb4256442d45d42f36b02026265d7f40ed8ccff0e04e382a3e71377a1d5dbb4f15dc3925b4a9841a69f50cfd2a2c418d5b150835d1de27091918761224ed8d20046c24ef5f1f517909636dfc01cdd42a5e568edd5fdb403ad5d"
+    },
+    {
+      "deviceConfig": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "pinned": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0",
+        "relayHost": "relay.example"
+      },
+      "error": "statement",
+      "name": "an expired statement",
+      "side": "device",
+      "toDevice": "656d62680100ca51131725808f09032c8e02f6301c1f62094f5fe37b9fdb7e3051b49fe0ab8c158920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa16a7ceaea7a67784d07f3691238372679aac0eb15c9bfed23b4507b2e8ae0ab65e8cb4256452aa62c2c52dcf7884435626f479317093bbf7150c70722207e6f877505dd24ae402c044ff2cf71dc46c3c6cc61ed091a7fdb0b36ee5d54598251701daf582b92bc1c6159096ae20b3a8f800efb20cd1f6f8b1f153f2"
+    },
+    {
+      "deviceConfig": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "pinned": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0",
+        "relayHost": "relay.example"
+      },
+      "error": "protocol",
+      "name": "a hello with malformed extensions",
+      "side": "device",
+      "toDevice": "656d62680100cd51131725808f09032c8e02f6301c1f62094f5fe37b9fdb7e3051b49fe0ab8c158920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa16a7ceaea7a67784d07f3691238372679aac0eb15c9bfed23b4507b2e8ae0ab65e8cb4256442d45d42f36b02026265d7f40ed8ccff0e04e382a3e71377a0d5dbb4f15dc3925b4a9841a69f50cfd2a2c418d5b150835d1de27091918761224ed8d20046c24ef5f1f5179095a84332ea0332acd245fa04a78045e37384e00c"
+    },
+    {
+      "deviceConfig": {
+        "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+        "pinned": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0",
+        "relayHost": "relay.example"
+      },
+      "error": "protocol",
+      "name": "an oversize frame",
+      "side": "device",
+      "toDevice": "656d6268011001"
+    },
+    {
+      "name": "a message 1 of the wrong length",
+      "result": "the machine ends the stream, with no record",
+      "side": "machine",
+      "toMachine": "656d6268010021090909090909090909090909090909090909090909090909090909090909090909"
+    },
+    {
+      "name": "plain HTTP on the stream",
+      "result": "the machine ends the stream, with no record",
+      "side": "machine",
+      "toMachine": "474554202f20485454502f312e310d0a0d0a"
+    }
+  ],
+  "config": {
+    "keys": "keys.json",
+    "now": 1795561073000,
+    "relayDomain": "relay.example",
+    "staticExpires": 1795733873000
+  },
+  "description": "Each refused handshake and what it gives. A device case: the device started from keys.json (its ephemeral fixed) with deviceConfig receives toDevice (the machine's preamble and message 2, made by a machine with keys.json's ephemeral) and fails with error. A machine case: a machine from keys.json receives toMachine."
+}

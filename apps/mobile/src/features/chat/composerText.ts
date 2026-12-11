@@ -14,7 +14,7 @@ export function appendSaid(typed: string, said: string): string {
   return typed === "" || /\s$/.test(typed) ? typed + said : `${typed} ${said}`;
 }
 
-/** What the send button does: send, stop Emberhut's answer (nothing typed while it works), or nothing yet. */
+/** What the send button does: send, stop OpenSecond's answer (nothing typed while it works), or nothing yet. */
 export function sendAction(input: { text: string; files: number; sending: boolean; working: boolean }): "send" | "stop" | "wait" | "none" {
   if (input.sending) return "wait";
   if (input.text.trim() !== "" || input.files > 0) return "send";

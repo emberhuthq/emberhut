@@ -19,17 +19,17 @@ use crate::say;
 
 /// The desktop app's settings, as `apps/desktop/scripts/accountBuildEnv.ts` reads them.
 pub(crate) const DESKTOP: [&str; 5] = [
-    "EMBERHUT_ACCOUNT_ISSUER",
-    "EMBERHUT_ACCOUNT_CLIENT_ID",
-    "EMBERHUT_DIRECTORY_URL",
-    "EMBERHUT_RELAY_DOMAIN",
-    "EMBERHUT_ASSOCIATED_DOMAIN",
+    "OPENSECOND_ACCOUNT_ISSUER",
+    "OPENSECOND_ACCOUNT_CLIENT_ID",
+    "OPENSECOND_DIRECTORY_URL",
+    "OPENSECOND_RELAY_DOMAIN",
+    "OPENSECOND_ASSOCIATED_DOMAIN",
 ];
 
 /// The mobile app's, as `apps/mobile/src/config/account.ts` reads them.
 pub(crate) const MOBILE: [&str; 2] = [
-    "EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY",
-    "EXPO_PUBLIC_EMBERHUT_DIRECTORY_URL",
+    "EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY",
+    "EXPO_PUBLIC_OPENSECOND_DIRECTORY_URL",
 ];
 
 /// The files Expo loads variables from for a release build, in `apps/mobile`.
@@ -197,15 +197,15 @@ mod tests {
     fn the_variables_come_from_gh_for_the_repository() {
         assert_eq!(
             describe(&variables_command()),
-            "gh variable list --json name,value --repo emberhuthq/emberhut"
+            "gh variable list --json name,value --repo opensecond/opensecond"
         );
         let repo = parse_variables(
-            r#"[{"name":"EMBERHUT_ACCOUNT_ISSUER","value":"https://auth.example.com"},{"name":"X","updatedAt":"t"}]"#,
+            r#"[{"name":"OPENSECOND_ACCOUNT_ISSUER","value":"https://auth.example.com"},{"name":"X","updatedAt":"t"}]"#,
         );
         assert_eq!(
             repo,
             BTreeMap::from([(
-                "EMBERHUT_ACCOUNT_ISSUER".to_owned(),
+                "OPENSECOND_ACCOUNT_ISSUER".to_owned(),
                 "https://auth.example.com".to_owned()
             )])
         );
@@ -216,33 +216,33 @@ mod tests {
     fn the_environment_wins_and_the_repository_fills_the_rest() {
         let repo = parse_variables(
             r#"[
-              {"name":"EMBERHUT_ACCOUNT_ISSUER","value":"https://auth.example.com"},
-              {"name":"EMBERHUT_ACCOUNT_CLIENT_ID","value":"example-client"},
-              {"name":"EMBERHUT_DIRECTORY_URL","value":"https://relay.example.com"},
-              {"name":"EMBERHUT_RELAY_DOMAIN","value":" "}
+              {"name":"OPENSECOND_ACCOUNT_ISSUER","value":"https://auth.example.com"},
+              {"name":"OPENSECOND_ACCOUNT_CLIENT_ID","value":"example-client"},
+              {"name":"OPENSECOND_DIRECTORY_URL","value":"https://relay.example.com"},
+              {"name":"OPENSECOND_RELAY_DOMAIN","value":" "}
             ]"#,
         );
         let env = env_of(&[
-            ("EMBERHUT_ACCOUNT_ISSUER", "https://self.example.org "),
-            ("EMBERHUT_RELAY_DOMAIN", ""),
-            ("EMBERHUT_ASSOCIATED_DOMAIN", "example.org"),
+            ("OPENSECOND_ACCOUNT_ISSUER", "https://self.example.org "),
+            ("OPENSECOND_RELAY_DOMAIN", ""),
+            ("OPENSECOND_ASSOCIATED_DOMAIN", "example.org"),
         ]);
         assert_eq!(
             resolve(&DESKTOP, env, &repo),
             Resolved {
                 values: vec![
                     (
-                        "EMBERHUT_ACCOUNT_ISSUER",
+                        "OPENSECOND_ACCOUNT_ISSUER",
                         "https://self.example.org".to_owned()
                     ),
-                    ("EMBERHUT_ACCOUNT_CLIENT_ID", "example-client".to_owned()),
+                    ("OPENSECOND_ACCOUNT_CLIENT_ID", "example-client".to_owned()),
                     (
-                        "EMBERHUT_DIRECTORY_URL",
+                        "OPENSECOND_DIRECTORY_URL",
                         "https://relay.example.com".to_owned()
                     ),
-                    ("EMBERHUT_ASSOCIATED_DOMAIN", "example.org".to_owned()),
+                    ("OPENSECOND_ASSOCIATED_DOMAIN", "example.org".to_owned()),
                 ],
-                missing: vec!["EMBERHUT_RELAY_DOMAIN"],
+                missing: vec!["OPENSECOND_RELAY_DOMAIN"],
             }
         );
     }
@@ -254,15 +254,18 @@ mod tests {
 
         std::fs::write(
             dir.path().join(".env.local"),
-            "# set\nexport EXPO_PUBLIC_EMBERHUT_DIRECTORY_URL = \"https://relay.example.com\"\n\
-             EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY=\n",
+            "# set\nexport EXPO_PUBLIC_OPENSECOND_DIRECTORY_URL = \"https://relay.example.com\"\n\
+             EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY=\n",
         )
         .unwrap();
         assert_eq!(
             mobile_missing(dir.path(), env_of(&[])),
-            vec!["EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY"]
+            vec!["EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY"]
         );
-        let with_key = env_of(&[("EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY", "example-key")]);
+        let with_key = env_of(&[(
+            "EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY",
+            "example-key",
+        )]);
         assert_eq!(mobile_missing(dir.path(), with_key), Vec::<&str>::new());
     }
 }

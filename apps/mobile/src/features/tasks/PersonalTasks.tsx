@@ -1,7 +1,7 @@
 import { useNavigation } from "@react-navigation/native";
 import { useMemo, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { ApiError, OWNER, type EmberhutState, type Issue } from "@/api";
+import { ApiError, OWNER, type OpenSecondState, type Issue } from "@/api";
 import { emberName } from "@/features/ember/name";
 import { openRoom } from "@/navigation/openTask";
 import { actionsStore, prefsStore, syncQueueStore } from "@/services";
@@ -26,7 +26,7 @@ import {
 } from "./personal";
 
 export interface PersonalTasksProps {
-  state: EmberhutState;
+  state: OpenSecondState;
   gone: ReadonlySet<number>;
   /** Home can't take a new task now: Quick Add saves it on the phone instead. */
   queueMode: boolean;
@@ -161,7 +161,7 @@ export function PersonalTasks({ state, gone, queueMode, homeName }: PersonalTask
 }
 
 /** Each task's project as its row shows it: the name and the goal's dot colour. */
-function useProjectFor(state: EmberhutState) {
+function useProjectFor(state: OpenSecondState) {
   const { scheme } = useTheme();
   const palette = goalColors(scheme);
   return (task: Issue) => {
@@ -176,7 +176,7 @@ function useProjectFor(state: EmberhutState) {
  * Quick Add: type and press Enter, and the task is yours at once, with its project, Today and its effort when you picked
  * them. While Home sleeps it waits on the phone.
  */
-export function QuickAdd({ state, queueMode, homeName }: { state: EmberhutState | undefined; queueMode: boolean; homeName: string }) {
+export function QuickAdd({ state, queueMode, homeName }: { state: OpenSecondState | undefined; queueMode: boolean; homeName: string }) {
   const { spacing } = useTheme();
   const apply = useApplySettings();
   const [title, setTitle] = useState("");

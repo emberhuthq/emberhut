@@ -1,8 +1,8 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { NewTaskView, ParsedFilter, TaskQueryAnswer, TaskQueryRequest, TaskView, TaskViewPatch, TaskViews } from "../types";
 
 /** Filters, smart views and saved views over the Tasks list. */
-export function taskViewEndpoints(http: EmberhutHttp) {
+export function taskViewEndpoints(http: OpenSecondHttp) {
   return {
     /** POST /api/tasks/query: the tasks a filter keeps, sorted, how many in all, and each value's count. */
     query(request: TaskQueryRequest, signal?: AbortSignal): Promise<TaskQueryAnswer> {

@@ -1,4 +1,4 @@
-import { OWNER, type Day, type EmberhutState, type Goal, type Issue, type Project, type RoomRow } from "@/api";
+import { OWNER, type Day, type OpenSecondState, type Goal, type Issue, type Project, type RoomRow } from "@/api";
 import { daysFromToday, deadlineText, parseDay, parseInstant, shortDate, weekday } from "@/format/time";
 import type { GoalPalette } from "@/theme";
 
@@ -47,7 +47,7 @@ export function openPersonalTasks(issues: readonly Issue[] | null | undefined, g
 }
 
 /** How many of your own tasks are open: the Tasks tab's count. */
-export function openPersonalCount(state: Pick<EmberhutState, "issues"> | undefined, gone?: ReadonlySet<number>): number {
+export function openPersonalCount(state: Pick<OpenSecondState, "issues"> | undefined, gone?: ReadonlySet<number>): number {
   return openPersonalTasks(state?.issues, gone).length;
 }
 

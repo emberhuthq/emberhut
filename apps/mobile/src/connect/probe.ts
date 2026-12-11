@@ -7,4 +7,4 @@ export {
   type ProbeCheck,
   type ProbeDecodeError,
   type ReadProbe,
-} from "@emberhut/connect";
+} from "@opensecond/connect";

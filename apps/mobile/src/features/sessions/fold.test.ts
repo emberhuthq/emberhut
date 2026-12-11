@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { PlanStep, SessionStep } from "@/api";
-import { detailText } from "@emberhut/tool-lines";
+import { detailText } from "@opensecond/tool-lines";
 import {
   calmItems,
   callFailed,

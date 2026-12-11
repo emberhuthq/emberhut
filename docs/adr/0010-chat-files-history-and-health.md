@@ -7,7 +7,7 @@
 
 ## Context
 
-The desktop app (through `emberhut-client`) and the mobile app make more calls than the server's
+The desktop app (through `opensecond-client`) and the mobile app make more calls than the server's
 first slice served: they page back through a room's chat (`GET /api/history`), attach files
 (`POST /api/uploads`, then the files with `POST /api/talk`), fetch them (`GET /uploads/…`, in
 byte ranges for video), and a supervisor asks whether the server answers (`GET /health`). The
@@ -44,7 +44,7 @@ arriving for 60 s, is given up. In every refusal the part written is deleted: a 
 never kept. The server-wide request timeout does not apply to an upload, since a phone's video takes
 minutes; the 60 s idle limit takes its place.
 
-The stored name is 8 random hex digits, `-`, and the name made safe (`emberhut_core::upload`),
+The stored name is 8 random hex digits, `-`, and the name made safe (`opensecond_core::upload`),
 so names do not collide and never leave the folder. The answer gives the file's absolute
 `path`, which the client sends back whole.
 

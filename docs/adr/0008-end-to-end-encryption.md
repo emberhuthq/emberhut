@@ -11,7 +11,7 @@
   machine's direct listeners answer the web app with CORS; the relay route and machine
   linking depend on the work below, and the gateway is built as a pipe; its open questions 1
   and 4 are resolved.
-- Amends: [ADR 0003](0003-monorepo-layout.md): one more crate joins the workspace, `emberhut-sealed`.
+- Amends: [ADR 0003](0003-monorepo-layout.md): one more crate joins the workspace, `opensecond-sealed`.
 - Specified in:
   - [sealed.md](../sealed.md): the sealed session protocol, version 1: handshake messages,
     payloads, records, the pairing exchange, error codes and vectors;
@@ -29,12 +29,12 @@ ADR 0007 gives a device several routes to a machine, with a relay as the route o
 As written there, the relay ends TLS and HTTP for every relayed request. It reads every path and
 header, so every access token; every body, so refresh tokens, pairing codes, messages and state.
 It is written to keep none of it, but that is a policy of the code it runs, not a property of the
-protocol. Whoever runs a relay can change the code: emberhut.com for its relay, a self-hoster for
+protocol. Whoever runs a relay can change the code: opensecond.ai for its relay, a self-hoster for
 theirs, and anyone who has broken into the box. A relay that can read tokens can also change
 requests and act as the device.
 
 ADR 0007 sketched end-to-end encryption for later (its section 4) and planned to open the
-emberhut.com relay to everyone only once it landed. A relay protocol that ends HTTP and a later one
+opensecond.ai relay to everyone only once it landed. A relay protocol that ends HTTP and a later one
 that doesn't would both have to be kept: clients that predate encryption would need the readable
 mode for as long as they exist, and a device can't tell from the outside which mode a relay is
 running. So the decision is taken before any relay ships.
@@ -60,7 +60,7 @@ What matters:
 - Native clients (the desktop, the phone, the CLI) carry their own code, so for them the
   guarantee rests on the keys alone. A browser runs whatever script its origin serves, so for a
   browser the guarantee can be no stronger than trust in whoever serves the web app's script,
-  emberhut.com included (section 6). The first release has no browser client.
+  opensecond.ai included (section 6). The first release has no browser client.
 - One protocol in Rust and TypeScript, held together by shared vectors.
 - Direct routes keep working exactly as ADR 0007 specifies.
 
@@ -82,7 +82,7 @@ What matters:
   without a list (from a pairing link, or the account's list) is tried at the client's highest
   version, and the machine's preamble refusal names the versions it speaks (sealed.md).
 - **What end to end means for a browser.** The session ends in the browser's script. Someone
-  using the web app trusts whoever serves that script (emberhut.com, for its copy), as well as the
+  using the web app trusts whoever serves that script (opensecond.ai, for its copy), as well as the
   machine. Section 6 says how far that trust goes and what bounds it.
 - **Direct routes are unchanged.** Loopback, `lan`, `vpn`, `public` and `ssh` routes follow ADR
   0007 exactly, including the plain-HTTP rule for tokens on loopback, VPN addresses and granted
@@ -90,7 +90,7 @@ What matters:
 - **Tokens still travel inside.** Every request in a device session carries the device's bearer
   token, as on a direct route (section 4).
 
-The emberhut.com relay can therefore be open to everyone from its first day: ADR 0007's open
+The opensecond.ai relay can therefore be open to everyone from its first day: ADR 0007's open
 question 4 is resolved.
 
 ### 2. The handshake
@@ -135,7 +135,7 @@ peer's static key from the handshake itself and checks the statement over it:
 - **The device's key.** The machine looks the identity key up among its active device rows. The
   row's key was stored at pairing, with proof that the device holds it (section 5), so a key the
   machine finds is a paired device's.
-- **The statement** is `statement("emberhut sealed static v1", [role, static key, expires])` in ADR
+- **The statement** is `statement("opensecond sealed static v1", [role, static key, expires])` in ADR
   0007's encoding (api.md), with the role `machine` or `device`. The prefix keeps it from being
   valid for any other purpose, and the role keeps a device's statement from passing as a
   machine's. sealed.md has the bytes.
@@ -145,7 +145,7 @@ peer's static key from the handshake itself and checks the statement over it:
   can't disagree on an edge case.
 - **A key agreement whose result is all zeros fails the handshake.** A peer that sends a
   low-order X25519 point would otherwise force a known shared secret. snow's own 25519 doesn't
-  check this, so `emberhut-sealed` hands snow a resolver that wraps snow's 25519 and fails such a
+  check this, so `opensecond-sealed` hands snow a resolver that wraps snow's 25519 and fails such a
   result; the TypeScript side checks it directly.
 
 **The cipher suite.**
@@ -162,14 +162,14 @@ peer's static key from the handshake itself and checks the statement over it:
   (the sketch's choice) would save almost nothing, and SHA-256 leaves one hash in the system.
 
 **The prologue** binds the session to what the device meant to reach:
-`statement("emberhut sealed prologue v1", [machine id, route kind, route host])`.
+`statement("opensecond sealed prologue v1", [machine id, route kind, route host])`.
 
 - The version is in the prefix, so a session can't be completed under another version than both
   sides think they speak.
 - The machine id: a session the relay routes to another machine fails, even before the keys are
   checked.
 - The route: version 1 has only the `relay` kind, with the relay domain as host. The device takes
-  it from its route URL, the machine from `EMBERHUT_RELAY`. A server that forwards a device's bytes
+  it from its route URL, the machine from `OPENSECOND_RELAY`. A server that forwards a device's bytes
   through another relay name fails, as a forwarded probe fails ADR 0007's binding.
 
 Both sides mix the prologue in before message 1. A mismatch surfaces on the device at message 2,
@@ -196,12 +196,12 @@ be converted.
 **Implementations.** The project never writes its own cryptography where a mature, widely used
 implementation exists.
 
-- **Rust: `snow` 0.10**, in `emberhut-sealed`, with default features off and only its pure-Rust
+- **Rust: `snow` 0.10**, in `opensecond-sealed`, with default features off and only its pure-Rust
   resolver's `use-curve25519`, `use-chacha20poly1305`, `use-sha2` and `use-getrandom`: no
   AES-GCM, no BLAKE2, no ring, and not its `std` feature, which in 0.10 also turns on ring and
   BLAKE2. snow is the Rust implementation of Noise in production use, tested against the
   community's cacophony vectors, and its code is reviewed by people who use it: its one advisory,
-  RUSTSEC-2024-0011, was found and fixed in 0.9.5. `emberhut-sealed` uses its `HandshakeState` and
+  RUSTSEC-2024-0011, was found and fixed in 0.9.5. `opensecond-sealed` uses its `HandshakeState` and
   `TransportState` for this one protocol name, with its own resolver wrapper for the zero check
   above.
 - **The cost is a second set of primitives in the build.** snow 0.10 is built on
@@ -341,13 +341,13 @@ compressed beside text someone else chose, and lengths reveal nothing about it.
 
 ### 4. `Sealed<D: Dial>` and `Sealed<L: Listener>`
 
-**`emberhut-sealed`** is a new crate that does no I/O: the handshake (on snow), the hellos, the
+**`opensecond-sealed`** is a new crate that does no I/O: the handshake (on snow), the hellos, the
 records, CPace and the pairing exchange, and their errors, as state machines over bytes.
-emberhut-client and emberhut-server drive it; the relay never depends on it. The static-key statement is
-in `emberhut-identity`, with the other statements.
+opensecond-client and opensecond-server drive it; the relay never depends on it. The static-key statement is
+in `opensecond-identity`, with the other statements.
 
 **The client: `Sealed<D: Dial>` is a `Transport`.** ADR 0007 sketched `Sealed<T: Transport>`.
-ADR 0007's `Transport` (now built in emberhut-client) is one request in, one answer out:
+ADR 0007's `Transport` (now built in opensecond-client) is one request in, one answer out:
 `send(&self, Request<'_>, Timeouts) -> Result<Answer, TransportError>`, with the answer's body a
 blocking `Read`. A sealed session is the wrong shape to sit behind that as a parameter:
 
@@ -375,7 +375,7 @@ pub trait Dial: Send + Sync + fmt::Debug {
 }
 ```
 
-**The threading model: one I/O thread per session, and no runtime.** emberhut-client stays blocking,
+**The threading model: one I/O thread per session, and no runtime.** opensecond-client stays blocking,
 with no async runtime (ADR 0001):
 
 - **The I/O thread** owns the stream, in non-blocking mode, registered with a `mio::Poll`
@@ -499,7 +499,7 @@ the group (RFC 9496's element derivation from 64 uniform bytes, not RFC 9380's
   no cofactor to clear, and takes a channel identifier and a session id, which bind it to the
   sealed session (below). The draft publishes test vectors for the ristretto255 suite (its
   appendix B.3), which both implementations run.
-- **Written in `emberhut-sealed`, on curve25519-dalek 5's ristretto255 and sha2 0.11.** The protocol
+- **Written in `opensecond-sealed`, on curve25519-dalek 5's ristretto255 and sha2 0.11.** The protocol
   is a generator, two scalar multiplications with their checks, and a hash: about a hundred
   lines over the group's own operations, which are curve25519-dalek's. No mature CPace
   implementation exists in Rust: the crates are young, or follow older drafts. So this is the
@@ -559,7 +559,7 @@ The reasons for its shape:
 
 **Pairing on direct routes** keeps `POST /api/auth/pair` with the code, as ADR 0002 and 0007
 specify, with one added rule: a `publicKey` in the request must come with `keySignature`, the
-device key's signature over `statement("emberhut device key v1", [machine id, code hash])`. The
+device key's signature over `statement("opensecond device key v1", [machine id, code hash])`. The
 machine checks it against this request's code hash before it looks the code up. A bad one gets
 400, counts on the wrong-code brake like a wrong code, and uses nothing up; the key is stored
 only when the signature verifies.
@@ -572,23 +572,23 @@ hash ties it to this pairing.
 ### 6. Browsers
 
 **What a browser can be promised.** Encryption in a page is only as trustworthy as the script
-that does it. A browser user trusts whoever serves the web app's script: emberhut.com for its copy,
+that does it. A browser user trusts whoever serves the web app's script: opensecond.ai for its copy,
 or a self-hoster for theirs. Whoever controls that script (its operator, or anyone who breaks
 into its hosting or its build) can read the traffic of every machine that browser reaches
 through the app, while the person uses it. Nothing below removes that; it keeps the trust to that
 one origin, and makes changes to its script visible. The first release has no browser client
 (part 15 in ADR 0007's table is later).
 
-**The web app has an origin of its own, `https://app.emberhut.com`, which serves only its bundles.**
+**The web app has an origin of its own, `https://app.opensecond.ai`, which serves only its bundles.**
 
 - No machine page, no account page, no site page and no third-party script runs there: no
   Clerk script loads on it. The site, `/pair` and the desktop's `/oauth/callback` stay on
-  `https://emberhut.com`.
+  `https://opensecond.ai`.
 - Script served through a relay or by a machine never runs there: the relay serves no pages, and
   a machine's HTML is shown in a frame on another site (below).
 - **Published bundle hashes are the chosen check.** Each release of the web app is built
   reproducibly from the repository, and the hashes of its bundles are published with the
-  release. Anyone can compare them with what `app.emberhut.com` serves, so a changed bundle can be
+  release. Anyone can compare them with what `app.opensecond.ai` serves, so a changed bundle can be
   seen, though not stopped, by people who look. Browser-enforced pinning (signed or isolated web
   bundles) is later work; it isn't available across browsers for an ordinary origin today. A
   self-hoster can serve the same bundles from an origin of their own, and then trusts only
@@ -601,17 +601,17 @@ already treats Clerk as an OAuth 2.0 and OpenID Connect provider (ADR 0007, sect
 web app does the same:
 
 - The web app is a public OAuth application of its own at Clerk (no client secret), with
-  Clerk's consent screen and exactly one redirect URI, `https://app.emberhut.com/oauth/callback`.
+  Clerk's consent screen and exactly one redirect URI, `https://app.opensecond.ai/oauth/callback`.
   A second application, rather than a second redirect on the desktop's, keeps ADR 0007's rule:
   each application has one HTTPS redirect, which only the origin or app it names can receive.
 - Sign-in is a top-level redirect to Clerk's authorization endpoint (from its OIDC discovery),
   with PKCE (`S256`, a 32-byte verifier), a random `state` and the scopes `openid` and
-  `offline_access`. Back on `app.emberhut.com`, the app checks `state` and exchanges the code and
+  `offline_access`. Back on `app.opensecond.ai`, the app checks `state` and exchanges the code and
   the verifier at the token endpoint with `fetch`. Setup checks that Clerk's token endpoint
   answers CORS for that origin. If it doesn't, the directory offers a code-exchange endpoint
   that forwards the code and the verifier, and later `refresh_token` grants, to Clerk's token
   endpoint and returns its answer. It forwards only to that endpoint, only for the web client
-  id and its one redirect URI, and answers CORS only for `https://app.emberhut.com`.
+  id and its one redirect URI, and answers CORS only for `https://app.opensecond.ai`.
   That is acceptable for a public client: there is no secret to keep, PKCE still binds the code
   to the app that started the sign-in, and the directory is the one service those tokens are
   for.
@@ -630,7 +630,7 @@ web app does the same:
   minutes.
 - No Clerk script and no token frame exist on any page the app loads. What Clerk controls is the
   tokens it issues, and those reach only the directory.
-- The directory allows CORS from `https://app.emberhut.com` only (directory.md).
+- The directory allows CORS from `https://app.opensecond.ai` only (directory.md).
 
 **How the browser carries HTTP inside Noise.**
 
@@ -687,7 +687,7 @@ and never sends it a key or token.
   img-src 'self' blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' https: wss:;
   frame-src https://<the viewer's site>; worker-src 'self'; object-src 'none'; base-uri 'none';
   form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script';
-  trusted-types emberhut`. `connect-src` allows `https:` and `wss:` to any host: the app's own direct
+  trusted-types opensecond`. `connect-src` allows `https:` and `wss:` to any host: the app's own direct
   routes are `https` URLs of the person's machines (a public name, a VPN's HTTPS name), a person
   may add any self-hosted relay, and Clerk's token endpoint and the directory are `https` too.
   None of them can be listed ahead of time. What crosses is sealed, or goes to an `https` route
@@ -709,7 +709,7 @@ and never sends it a key or token.
 **A browser without that app gets no relay route.** Opening a relay URL in a browser shows no
 machine page: the relay serves none. The web app's direct routes stay as ADR 0007 says: only
 `https` ones, since a page on an HTTPS origin can't fetch plain `http`. The machine's direct
-listeners answer them with CORS for `https://app.emberhut.com` and a self-hoster's own origins
+listeners answer them with CORS for `https://app.opensecond.ai` and a self-hoster's own origins
 (api.md, "CORS on direct listeners"), which part 2 builds.
 
 The native clients keep their identity keys where they keep their tokens: the desktop beside its
@@ -725,7 +725,7 @@ directory's API. That removes from ADR 0007's relay:
 
 - ending HTTP/1.1 and HTTP/2 for clients, ALPN `h2`, and translating RFC 8441 WebSockets;
 - routing by `Host`, and the 421 for connections reused across names;
-- writing `Forwarded`, removing `Emberhut-Auth` and `Emberhut-Relay-Error` from machine answers, and
+- writing `Forwarded`, removing `OpenSecond-Auth` and `OpenSecond-Relay-Error` from machine answers, and
   dropping `Set-Cookie` with `Domain`;
 - the per-request timeout, head-size limit and request counts;
 - the token hashes of the verified and pending budgets.
@@ -740,18 +740,18 @@ own (ADR 0007 section 3). A browser no longer loads a machine's origin through t
   domain" stays, and keeps its place in the signed statements, but it now names one host.
 - **One certificate for one name**, from any ACME client with any challenge (HTTP-01 or
   TLS-ALPN-01). DNS-01, a DNS provider's API credentials and a wildcard record are no longer
-  needed, for emberhut.com or for a self-hoster.
+  needed, for opensecond.ai or for a self-hoster.
 - **No Public Suffix List entry.** There is no machine site left to separate, and the slowest
   setup step (weeks of review, then months until browsers ship the list) goes.
 - **The machine id leaves DNS and SNI.** It is now in the path, inside TLS, so only the relay
   sees it on a relayed connection, not the network on the way. The id is still lowercase base32
   with no hyphen, so it remains safe as a label for anything that uses it as one.
-- **Still a registrable domain of its own** for the emberhut.com relay, not a name under emberhut.com.
-  The relay box is the most exposed host the project runs, and a host under emberhut.com would be
+- **Still a registrable domain of its own** for the opensecond.ai relay, not a name under opensecond.ai.
+  The relay box is the most exposed host the project runs, and a host under opensecond.ai would be
   same-site with the web app and the account pages. A compromised box could then serve pages
   that `SameSite` cookies treat as same-site, so the account pages' cookies would go with
   requests those pages make (cross-site request forgery that `SameSite` no longer stops); it
-  could set cookies for emberhut.com that the account pages then read (cookie tossing); and it would
+  could set cookies for opensecond.ai that the account pages then read (cookie tossing); and it would
   receive any cookie scoped to the parent domain. A domain of its own costs the same ≈ $1 a month
   as before. ADR 0007's open question 1 is resolved this way, without the Public Suffix List
   entry. A self-hoster's relay can use any name, under their own domain included, since it serves
@@ -798,11 +798,11 @@ sees none. It does the TLS work of every connection, which is counted when it is
   connections without a ticket and pairing connections on a small budget of their own, failed
   handshakes per client address, bytes per machine, and the same buffer ceilings. relay.md has
   the table.
-- **`Emberhut-Relay-Error` moves to close codes.** A browser can't read the status or headers of a
+- **`OpenSecond-Relay-Error` moves to close codes.** A browser can't read the status or headers of a
   refused WebSocket upgrade, so the relay accepts a well-formed upgrade and then closes with a
   code and a reason: `offline`, `limit`, `full`, `timeout`, `idle`, `reset`, `moving` and the rest
   (relay.md). Each code means one thing on both the uplink and device connections.
-  `Emberhut-Relay-Error` stays only on the relay's plain HTTP refusals before an upgrade.
+  `OpenSecond-Relay-Error` stays only on the relay's plain HTTP refusals before an upgrade.
 - **Planned restarts** send device connections a `drain` text message, as machines get one: the
   device opens a new session within the window and moves its requests to it.
 - **Observability** keeps aggregates only: connections by kind and close code, bytes each way,
@@ -817,7 +817,7 @@ parties ADR 0007 didn't list.
 
 | Who | Can | Can't |
 | --- | --- | --- |
-| A malicious relay: its operator (emberhut.com, or whoever runs one), or whoever has broken into the box | see the metadata of section 3 (which machine, the client's address, when, how long, bytes and record sizes, device or pairing, a ticket id); drop, delay or cut sessions; send forged `drain` messages and relay close codes, which make devices reconnect or try other routes; open handshakes and pairing attempts of its own, within the machine's limits and brake; as a stand-in machine for a device pairing without a link, try four guesses at that device's code per attempt | read or change tokens, requests, answers or pairing codes; replay, reorder or drop records unnoticed; act as the machine to a device (that needs the machine's identity key) or as a device to the machine (its identity and static keys); swap keys at pairing (the link's id, or the PAKE bound to the handshake hash); learn which device connects (XX sends the device's keys only to an authenticated machine); learn a code from a pairing attempt (one online guess per slot, braked on the machine); switch a session to a readable mode (there is none); forge a machine's `close`, so make a device sign out |
+| A malicious relay: its operator (opensecond.ai, or whoever runs one), or whoever has broken into the box | see the metadata of section 3 (which machine, the client's address, when, how long, bytes and record sizes, device or pairing, a ticket id); drop, delay or cut sessions; send forged `drain` messages and relay close codes, which make devices reconnect or try other routes; open handshakes and pairing attempts of its own, within the machine's limits and brake; as a stand-in machine for a device pairing without a link, try four guesses at that device's code per attempt | read or change tokens, requests, answers or pairing codes; replay, reorder or drop records unnoticed; act as the machine to a device (that needs the machine's identity key) or as a device to the machine (its identity and static keys); swap keys at pairing (the link's id, or the PAKE bound to the handshake hash); learn which device connects (XX sends the device's keys only to an authenticated machine); learn a code from a pairing attempt (one online guess per slot, braked on the machine); switch a session to a readable mode (there is none); forge a machine's `close`, so make a device sign out |
 | A malicious directory or account provider (Clerk, or anyone with the account's sign-in) | as ADR 0007: list, unlink, link a machine of its own; also list a machine under a false id or relay URL; in a browser, hand the web app account tokens of its choosing | get a device to pair with a machine of its choosing: pairing from the account's list runs the PAKE, so it completes only with the machine whose code the person typed; get into any machine; reach the web app's keys, device tokens or traffic: no Clerk script runs on the app's origin, which gets account tokens by OAuth with PKCE |
 | Someone with a device's identity key and its tokens (its files, or the unlocked device) | use its relay route as the device until it is signed out, like its direct routes | keep it after sign-out: the machine forgets the key and closes the device's sessions at once; use the key alone (requests need a live token) or the tokens alone (the relay route needs the keys) |
 | Someone with only a static key, read from a process's memory | complete new handshakes as that side until its statement expires, at most about three days (as the machine, only where it also carries the device's connection) | read any session, past or present: session keys also come from ephemeral keys; act as a device without its tokens |
@@ -825,7 +825,7 @@ parties ADR 0007 didn't list.
 | Someone with a copy of `machine.key` | as ADR 0007: take the uplink (the real machine and the copy keep displacing each other with 4409), complete handshakes as the machine, and so collect the tokens and requests of devices that reach it through the relay while it holds the uplink | decrypt sessions it didn't take part in, past or present: their keys come from ephemeral keys (forward secrecy); recovery is a new key, as ADR 0007 says |
 | Someone with a copy of the machine's database | pair a device of their own through the relay with an outstanding code's hash, within its ten minutes, with no cracking (section 5) | use a used or expired code; use any token (they are stored hashed, ADR 0002) |
 | A compromised machine | read everything its own devices send it (it is the end point) | act as its devices towards other machines: it never holds their identity or static private keys, and a device's statement is useless without its static private key; run script in the web app's origin (its HTML runs on the viewer's site, sandboxed) |
-| The web app's origin: whoever controls the script `app.emberhut.com` serves (its operator, or anyone who compromises its hosting or build) | read the traffic of the machines a browser reaches through that app, and sign with the device keys held there, while the person uses it | reach native clients (desktop, phone), which carry their own code; take the keys out of a browser that holds them as non-extractable keys, and use them once the page is closed; change the bundles without the change showing against the published hashes; reach machines through browsers that don't load the app |
+| The web app's origin: whoever controls the script `app.opensecond.ai` serves (its operator, or anyone who compromises its hosting or build) | read the traffic of the machines a browser reaches through that app, and sign with the device keys held there, while the person uses it | reach native clients (desktop, phone), which carry their own code; take the keys out of a browser that holds them as non-extractable keys, and use them once the page is closed; change the bundles without the change showing against the published hashes; reach machines through browsers that don't load the app |
 | A flaw in an implementation: snow, our TypeScript Noise, or our CPace | whatever the flaw allows, up to reading or changing sessions, or pairing without the code | go unnoticed by the vectors: snow and the TypeScript state machine must produce the same bytes, and both CPace implementations must reproduce the draft's vectors, so a flaw that changes any output fails CI. A flaw that leaves the bytes right (a timing leak, a missing check on input no vector covers) is what review and the edge-case vectors (low-order points, non-canonical encodings, malformed frames) are for. snow is used as released, with its advisories followed by `cargo deny`; the in-house code is the small part that has no mature implementation |
 | The network between a device and the relay, or the relay and a machine | see that a device talks to a relay, and the sizes and timing of the TLS records | see the machine id (it is in the path, inside TLS); read or change anything inside |
 
@@ -834,7 +834,7 @@ parties ADR 0007 didn't list.
 - **The relay domain** costs what ADR 0007 planned, about $1 a month, without the Public Suffix
   List entry. The wildcard certificate becomes an ordinary one, still free.
 - **The web app's viewer site**, when the browser client ships, is one more registrable domain,
-  about $1 a month, with a static page on the emberhut.com site's hosting.
+  about $1 a month, with a static page on the opensecond.ai site's hosting.
 - **Traffic.** A record adds 21 bytes (its length, type byte, body length and tag) to at most
   16 KiB, and the inner yamux 12 bytes a frame: about 0.2% on large bodies. A 304 on the poll is
   about 0.5 KB with headers; the yamux frames and records around it add about 100 bytes. A
@@ -855,7 +855,7 @@ list, the relay route's URL, probe bindings, the relay's one host name and close
 ticket and device-key statements. Parts 2, 4, 5, 10 and 13 come after part 16, and part 13
 after parts 2 and 3 too. The relay route in part 4, the uplink and linking (part 7)
 and the phone's relay route (part 11) depend on it, through part 14 for TypeScript. The gateway
-(part 5) is built as the pipe of section 7 from its start, and needs nothing of `emberhut-sealed`.
+(part 5) is built as the pipe of section 7 from its start, and needs nothing of `opensecond-sealed`.
 No relay route ships before sealed sessions do. Machine linking may (ADR 0007, section 9):
 with no relay, a link only lists the machine in the account.
 
@@ -906,8 +906,8 @@ with no relay, a link only lists the machine in the account.
 
 ## Consequences
 
-- The relay can't read or change what it carries. People on any relay, the emberhut.com one
-  included, trust it only with metadata, and the emberhut.com relay can be open to everyone from its
+- The relay can't read or change what it carries. People on any relay, the opensecond.ai one
+  included, trust it only with metadata, and the opensecond.ai relay can be open to everyone from its
   first day.
 - Browser users also trust whoever serves the web app's script. Native clients don't.
 - The relay is simpler to build and run: a pipe for devices, one name, one ordinary certificate.
@@ -921,8 +921,8 @@ with no relay, a link only lists the machine in the account.
   client and an HTTP/1.1 codec. snow-generated vectors, cacophony's, CPace's draft vectors, ours,
   and an end-to-end test against a machine built from the same commit hold them together.
 - New dependencies, each added by the part that first uses it: `snow` 0.10 (minimal features,
-  section 2) and `hmac` 0.13 in `emberhut-sealed`, beside `curve25519-dalek` 5 and `sha2` 0.11 for
-  CPace, already in the tree; `mio`, `tungstenite`, `yamux` and `ureq-proto` in emberhut-client,
+  section 2) and `hmac` 0.13 in `opensecond-sealed`, beside `curve25519-dalek` 5 and `sha2` 0.11 for
+  CPace, already in the tree; `mio`, `tungstenite`, `yamux` and `ureq-proto` in opensecond-client,
   with rustls and `webpki-roots` as `Direct` has them; `@noble/ciphers`, `@noble/hashes` and
   `fflate` in TypeScript, beside `@noble/curves`. snow brings curve25519-dalek 4 and sha2 0.10
   beside the workspace's versions, accepted in `deny.toml` until snow moves.
@@ -958,7 +958,7 @@ Each one has the recommendation this ADR assumes.
 4. **Rotating identity keys without pairing again.** Recommended: not now; a machine's new key
    means pairing every device again (ADR 0007), and a device's new key means pairing that device
    again. The statement a hand-over will use is fixed now, so its encoding never changes:
-   `statement("emberhut key handover v1", [role, old public key, new public key, time])`, signed by
+   `statement("opensecond key handover v1", [role, old public key, new public key, time])`, signed by
    the old key (api.md). The flow that uses it is a later decision.
 5. **Browsers without WebCrypto X25519.** Recommended: allow them, with the static key in memory
    (section 6). Browsers without WebCrypto Ed25519 get no relay route.

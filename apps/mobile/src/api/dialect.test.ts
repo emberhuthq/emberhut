@@ -17,7 +17,7 @@ import {
   toServer,
   withTaskKeyPrefix,
   type DialectTable,
-  type EmberhutState,
+  type OpenSecondState,
   type Live,
 } from "@/api";
 import { fakeApi, json, memoryStorage, streamBody, tokens } from "@/test/fakes";
@@ -32,10 +32,10 @@ const words = createDialect(
         ["Waiting on the person", "Waiting on the owner"],
       ],
       keys: [["helperAccount", "assistantAccount"]],
-      headers: [["X-Other-Looking", "X-Emberhut-Looking"]],
+      headers: [["X-Other-Looking", "X-OpenSecond-Looking"]],
       prefixes: [
         ["K-", "T-"],
-        ["other://", "emberhut://"],
+        ["other://", "opensecond://"],
       ],
     }),
   ),
@@ -69,7 +69,7 @@ interface Cases {
   documents: Record<"read" | "write", [unknown, unknown][]>;
 }
 const cases = JSON.parse(
-  readFileSync(fileURLToPath(new URL("../../../../crates/emberhut-client/tests/fixtures/dialect.json", import.meta.url)), "utf8"),
+  readFileSync(fileURLToPath(new URL("../../../../crates/opensecond-client/tests/fixtures/dialect.json", import.meta.url)), "utf8"),
 ) as Cases;
 
 describe("the shared cases", () => {
@@ -112,8 +112,8 @@ describe("a dialect", () => {
       history: [{ who: "owner", text: "Waiting on the owner" }],
       action: "One yes on T-12, then T-13 (not SK-14)",
       token: "a1-K-2:K-3_K-4.K-5/K-6",
-      link: "emberhut://task/12",
-      body: "See emberhut://task/3 or [T-3](emberhut://task/3)",
+      link: "opensecond://task/12",
+      body: "See opensecond://task/3 or [T-3](opensecond://task/3)",
       persona: "personal",
       count: 3,
       done: null,
@@ -127,8 +127,8 @@ describe("a dialect", () => {
       helperAccount: "a-1",
       text: "a T-shirt",
     });
-    expect(words.writeText("emberhut://task/1")).toBe("other://task/1");
-    expect(words.readText("other://chat?room=4")).toBe("emberhut://chat?room=4");
+    expect(words.writeText("opensecond://task/1")).toBe("other://task/1");
+    expect(words.readText("other://chat?room=4")).toBe("opensecond://chat?room=4");
     expect(words.writeKey("assistantAccount")).toBe("helperAccount");
   });
 
@@ -140,8 +140,8 @@ describe("a dialect", () => {
 
   it("renames headers in any case", () => {
     expect(words.writeHeader(LOOKING_HEADER)).toBe("X-Other-Looking");
-    expect(words.writeHeader("x-emberhut-looking")).toBe("X-Other-Looking");
-    expect(words.readHeader("x-other-looking")).toBe("X-Emberhut-Looking");
+    expect(words.writeHeader("x-opensecond-looking")).toBe("X-Other-Looking");
+    expect(words.readHeader("x-other-looking")).toBe("X-OpenSecond-Looking");
     expect(words.writeHeader("If-None-Match")).toBe("If-None-Match");
   });
 });
@@ -159,7 +159,7 @@ describe("the API client, built with a dialect", () => {
     expect(server.to("/api/tasks/4/message")[0]!.body).toEqual({ text: "about K-3", files: [] });
 
     server.on("GET", "/api/state", () => json(200, { room: 1, chat: [], helperAccount: { on: "a-1" } }));
-    const state: EmberhutState = await api.state.get({ room: 1, looking: true });
+    const state: OpenSecondState = await api.state.get({ room: 1, looking: true });
     expect(server.to("/api/state")[0]!.headers["x-other-looking"]).toBe("1");
     expect(state.assistantAccount).toEqual({ on: "a-1" });
   });
@@ -188,7 +188,7 @@ describe("the API client, built with a dialect", () => {
   });
 
   it("sends a file address's token as it is", async () => {
-    const storage = memoryStorage({ "emberhut.refresh": "refresh-0", "emberhut.install": "i" });
+    const storage = memoryStorage({ "opensecond.refresh": "refresh-0", "opensecond.install": "i" });
     const { server, clock, auth, http } = fakeApi({ dialect: words, storage });
     server.on("POST", "/api/auth/refresh", () => json(200, { ...tokens(1, clock.now), access: "K-1" }));
     await auth.accessToken();
@@ -217,7 +217,7 @@ describe("a build's own task-key prefix", () => {
     ...empty,
     prefixes: [
       ["WK-", CONTRACT_TASK_KEY_PREFIX],
-      ["other://", "emberhut://"],
+      ["other://", "opensecond://"],
     ],
   };
   const own = createDialect(withTaskKeyPrefix(ownTable, CONTRACT_TASK_KEY_PREFIX, "WK-"));
@@ -250,9 +250,9 @@ describe("a build's own task-key prefix", () => {
   });
 
   it("keeps the keys of a server that spells them as the build does, both ways, and its other prefixes", () => {
-    expect(withTaskKeyPrefix(ownTable, CONTRACT_TASK_KEY_PREFIX, "WK-").prefixes).toEqual([["other://", "emberhut://"]]);
-    expect(own.readText("WK-4502 other://task/1")).toBe("WK-4502 emberhut://task/1");
-    expect(own.writeText("WK-4502 emberhut://task/1")).toBe("WK-4502 other://task/1");
+    expect(withTaskKeyPrefix(ownTable, CONTRACT_TASK_KEY_PREFIX, "WK-").prefixes).toEqual([["other://", "opensecond://"]]);
+    expect(own.readText("WK-4502 other://task/1")).toBe("WK-4502 opensecond://task/1");
+    expect(own.writeText("WK-4502 opensecond://task/1")).toBe("WK-4502 other://task/1");
   });
 
   it("changes nothing when the build shows the contract's prefix", () => {

@@ -181,7 +181,7 @@ export const pushStore = createPushStore({
   session: sessionStore,
 });
 // Whether Share Health is on, and when days last went up: this phone's own, not a secret.
-const healthKey = "emberhut.health";
+const healthKey = "opensecond.health";
 export const healthStore = createHealthStore({
   platform: appleHealth,
   send: (upload) => api.healthData.send(upload),
@@ -208,10 +208,10 @@ export const actionsStore = createActionsStore(api, {
 export const diaryStore = createDiaryStore({ notes: api.notes, storage: AsyncStorage, newId: Crypto.randomUUID });
 
 const extraLiteUrl =
-  typeof Constants.expoConfig?.extra?.emberhutLiteUrl === "string" ? Constants.expoConfig.extra.emberhutLiteUrl : undefined;
+  typeof Constants.expoConfig?.extra?.opensecondLiteUrl === "string" ? Constants.expoConfig.extra.opensecondLiteUrl : undefined;
 const configuredLiteUrl = resolveLiteUrl({
-  publicUrl: process.env.EXPO_PUBLIC_EMBERHUT_LITE_URL,
-  liteUrl: process.env.EMBERHUT_LITE_URL,
+  publicUrl: process.env.EXPO_PUBLIC_OPENSECOND_LITE_URL,
+  liteUrl: process.env.OPENSECOND_LITE_URL,
   extraUrl: extraLiteUrl,
 });
 const liteClient = createLiteClient({

@@ -1,4 +1,4 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type {
   Agent,
   AgentChange,
@@ -11,7 +11,7 @@ import type {
   TrustedRequestersPage,
 } from "../types/agents";
 
-export function agentEndpoints(http: EmberhutHttp) {
+export function agentEndpoints(http: OpenSecondHttp) {
   return {
     /** GET /api/agents: every agent, the default agent first. */
     async list(signal?: AbortSignal): Promise<Agent[]> {

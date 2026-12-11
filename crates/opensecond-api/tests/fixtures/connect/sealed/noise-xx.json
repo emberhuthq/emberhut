@@ -1,0 +1,79 @@
+{
+  "description": "Generated with snow 0.10: Noise_XX_25519_ChaChaPoly_SHA256 with keys.json's device (initiator) and machine (responder) static and ephemeral secrets, empty handshake payloads, then transport messages. In cacophony's format.",
+  "vectors": [
+    {
+      "handshake_hash": "3c630527f27b1e82eacc532277a2d6554477881a4786b3db1bead01552a8d9af",
+      "init_ephemeral": "099a2e8c3da26d19a63b3746c5f9a06318cbf764b318f739dfe0d403d9ea62eb",
+      "init_prologue": "6f70656e7365636f6e64207365616c65642070726f6c6f677565207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000572656c61790000000d72656c61792e6578616d706c65",
+      "init_static": "890da85f9d4308e5d667b5177a57329f474ce13f8586dbb907edcb850e4f378c",
+      "messages": [
+        {
+          "ciphertext": "9df568b44a2d77b8505dc7b24d2374ae5532691f605b04f6b3e925486ab90b68",
+          "payload": ""
+        },
+        {
+          "ciphertext": "51131725808f09032c8e02f6301c1f62094f5fe37b9fdb7e3051b49fe0ab8c158920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f56482f47ecb6a75de1534688ba2611fa1634b86d289b5da2de192eef1ff1b516cf",
+          "payload": ""
+        },
+        {
+          "ciphertext": "067b40cd584be13f912b707abcf081159cf32de006eb038e32c083beb20bd2b7793263a57980e9cbfbb0b5eeac2bceee267652c65c5eecb50aa183f9dd4195db",
+          "payload": ""
+        },
+        {
+          "ciphertext": "138b608ee55ff0f13660f39c0176768035c83a03a4ccd5f8212c67e5ecefa25340e311b2af767a3a",
+          "payload": "66697273742c2064657669636520746f206d616368696e65"
+        },
+        {
+          "ciphertext": "ffbae30a5fa2b8d720a3115cda91458d655642177f1666c053e59ff445e4d6813562ec64714d9805",
+          "payload": "66697273742c206d616368696e6520746f20646576696365"
+        },
+        {
+          "ciphertext": "d0a37a9423df339caff26ce078764dc3db8760290e1bd548187f6685f0d9bbf4b84ae5aff4c75ab362",
+          "payload": "7365636f6e642c2064657669636520746f206d616368696e65"
+        }
+      ],
+      "name": "with the sealed prologue",
+      "protocol_name": "Noise_XX_25519_ChaChaPoly_SHA256",
+      "resp_ephemeral": "c825a474b0af420a67cdda4112292b2468a37ac0c8302406342f652308e219b6",
+      "resp_prologue": "6f70656e7365636f6e64207365616c65642070726f6c6f677565207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000572656c61790000000d72656c61792e6578616d706c65",
+      "resp_static": "1fbd8e1542eff15ac26bacdedd1f921716e0b3dc703e3182a6dc64988d826e4d"
+    },
+    {
+      "handshake_hash": "c89ef0dff821e9945b68ba17b5f4ce635be9b440515ed4e833724f4920ea8493",
+      "init_ephemeral": "099a2e8c3da26d19a63b3746c5f9a06318cbf764b318f739dfe0d403d9ea62eb",
+      "init_prologue": "",
+      "init_static": "890da85f9d4308e5d667b5177a57329f474ce13f8586dbb907edcb850e4f378c",
+      "messages": [
+        {
+          "ciphertext": "9df568b44a2d77b8505dc7b24d2374ae5532691f605b04f6b3e925486ab90b68",
+          "payload": ""
+        },
+        {
+          "ciphertext": "51131725808f09032c8e02f6301c1f62094f5fe37b9fdb7e3051b49fe0ab8c158920fb96c990f44e298b85565737dbf16bd86857648c23889835023f54264f5641476e31a62b325368cdc5d36a8f92cb32c1ac426588c0ca3c7b62000d9e467e",
+          "payload": ""
+        },
+        {
+          "ciphertext": "067b40cd584be13f912b707abcf081159cf32de006eb038e32c083beb20bd2b79536a88eb9d93390d9bba339fb6920ebd7b596485969e27ee931b464400473b7",
+          "payload": ""
+        },
+        {
+          "ciphertext": "138b608ee55ff0f13660f39c0176768035c83a03a4ccd5f8212c67e5ecefa25340e311b2af767a3a",
+          "payload": "66697273742c2064657669636520746f206d616368696e65"
+        },
+        {
+          "ciphertext": "ffbae30a5fa2b8d720a3115cda91458d655642177f1666c053e59ff445e4d6813562ec64714d9805",
+          "payload": "66697273742c206d616368696e6520746f20646576696365"
+        },
+        {
+          "ciphertext": "d0a37a9423df339caff26ce078764dc3db8760290e1bd548187f6685f0d9bbf4b84ae5aff4c75ab362",
+          "payload": "7365636f6e642c2064657669636520746f206d616368696e65"
+        }
+      ],
+      "name": "without a prologue",
+      "protocol_name": "Noise_XX_25519_ChaChaPoly_SHA256",
+      "resp_ephemeral": "c825a474b0af420a67cdda4112292b2468a37ac0c8302406342f652308e219b6",
+      "resp_prologue": "",
+      "resp_static": "1fbd8e1542eff15ac26bacdedd1f921716e0b3dc703e3182a6dc64988d826e4d"
+    }
+  ]
+}

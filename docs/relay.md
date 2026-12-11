@@ -1,6 +1,6 @@
-# The emberhut relay protocol, version 1
+# The OpenSecond relay protocol, version 1
 
-This is the wire protocol between a machine (`emberhut-server`), the relay (`emberhut-relay`) and the
+This is the wire protocol between a machine (`opensecond-server`), the relay (`opensecond-relay`) and the
 devices that reach a machine through it. The decisions and their reasons are in
 [ADR 0007](adr/0007-connectivity.md), as amended by [ADR 0008](adr/0008-end-to-end-encryption.md);
 this page is the reference the implementations follow. The relay carries only sealed sessions
@@ -15,7 +15,7 @@ Related references:
 - the sealed sessions the relay carries: [sealed.md](sealed.md);
 - the account directory's API: [directory.md](directory.md).
 
-The types for the messages below are in `emberhut_api::relay`.
+The types for the messages below are in `opensecond_api::relay`.
 
 ## Names
 
@@ -39,7 +39,7 @@ relay URL gets a 404.
 
 The machine opens a WebSocket to `wss://<relay domain>/v1/uplink`, over HTTP/1.1.
 
-- `EMBERHUT_RELAY` is that URL. The relay domain is its host, in api.md's normal form, and the
+- `OPENSECOND_RELAY` is that URL. The relay domain is its host, in api.md's normal form, and the
   machine refuses a URL whose path isn't `/v1/uplink`.
 - It checks TLS against the web PKI roots, or against the CA a self-hosted relay is configured
   with.
@@ -56,7 +56,7 @@ The machine opens a WebSocket to `wss://<relay domain>/v1/uplink`, over HTTP/1.1
    "time": <ms>, "signature": "<64 bytes>"}`. Binary values are base64url without padding.
    `name` is the machine's name (api.md's rule): the machine trims and cuts it before it
    signs, and the relay refuses one that isn't so (4400). The signature covers the
-   `emberhut relay auth v1` statement over the relay domain, the nonce, `name` and `time`.
+   `opensecond relay auth v1` statement over the relay domain, the nonce, `name` and `time`.
 3. The relay derives the id from the key and checks the signature.
 4. It checks that `time` is within 5 minutes of its own clock. That catches a wrong clock
    before the machine signs link statements with it; the nonce alone provides freshness.
@@ -92,7 +92,7 @@ uplink and on device connections (below), and no code is used for two things.
 | --- | --- | --- | --- |
 | 4400 | bad handshake or unknown version | `reason` | tries again after an hour, and logs an error |
 | 4401 | the signature doesn't verify | `reason` | tries again after an hour, and logs an error |
-| 4403 | not allowed, or revoked | `reason` | tries again every 15 minutes, and at once after `emberhut-server link` |
+| 4403 | not allowed, or revoked | `reason` | tries again every 15 minutes, and at once after `opensecond-server link` |
 | 4408 | its clock is more than 5 minutes off | `time=<the relay's ms>` | logs the difference, and tries again after 60 s |
 | 4409 | replaced by a newer connection with the same id | `reason` | warns that another process holds the key, and tries again after 5 minutes |
 | 4410 | a handshake deadline was missed | `reason=timeout` | reconnects as after a drop (between 0 and 60 s, then 0 and 120 s), and logs a warning |
@@ -163,7 +163,7 @@ id>`, over HTTP/1.1, and running a sealed session on it (sealed.md).
 - **Before the upgrade**, the relay refuses with a plain HTTP answer: a path that isn't a
   well-formed id (32 characters from `a-z2-7`) gets 404, a request that isn't a WebSocket
   upgrade gets 426, a request head over 8 KiB gets 431, and a client address over the
-  failed-handshake limit gets 429. These answers carry `Emberhut-Relay-Error` (below). The relay
+  failed-handshake limit gets 429. These answers carry `OpenSecond-Relay-Error` (below). The relay
   refuses `permessage-deflate`: sealed bytes don't compress. It ignores `Origin`.
 - **Otherwise it accepts the upgrade**, whether or not the machine is connected, so that every
   later refusal is a close code, which a browser can read (it can't read a refused upgrade's
@@ -175,7 +175,7 @@ id>`, over HTTP/1.1, and running a sealed session on it (sealed.md).
   {"type": "ticket", "id": "<16 bytes>", "expires": <ms>, "signature": "<64 bytes>"}
   ```
 
-  The relay checks the `emberhut relay ticket v1` statement over the id in the path, its own relay
+  The relay checks the `opensecond relay ticket v1` statement over the id in the path, its own relay
   domain, the ticket id and `expires`, against the key the machine authenticated its uplink
   with. A ticket that is expired, retired or doesn't verify is ignored, and the connection
   counts as one without a ticket. A connection whose first message is binary has no ticket, and
@@ -223,7 +223,7 @@ logs.
 | 4503 | `offline` | no uplink for that id (after a handover's hold), or the uplink went away | the route fails; a race starts (connect.md) |
 | 4507 | `full` | the box's buffers stayed full for 5 s | waits 5 s, then tries the same route |
 
-Before an upgrade, the relay's plain HTTP refusals carry `Emberhut-Relay-Error: <word>` and the
+Before an upgrade, the relay's plain HTTP refusals carry `OpenSecond-Relay-Error: <word>` and the
 contract's error body (`{"error": "..."}`): 404 `unknown-path`, 426 `upgrade-required`, 431
 `too-large`, 429 `limit` with `Retry-After`. A device treats any refused upgrade as the route
 failing in this race.
@@ -274,7 +274,7 @@ counted per client address alone.
 | A device's WebSocket message | 64 KiB | 1009 |
 | Window per stream, each way | 256 KiB | the sender waits |
 | Buffered bytes per machine (the relay's copy buffers) | 4 MiB | its connections wait |
-| Buffered bytes per box | `EMBERHUT_RELAY_BUFFER_BUDGET` (default a quarter of memory) | connections wait, then 4507 `full` after 5 s |
+| Buffered bytes per box | `OPENSECOND_RELAY_BUFFER_BUDGET` (default a quarter of memory) | connections wait, then 4507 `full` after 5 s |
 | Request head of an upgrade | 8 KiB | 431 `too-large` (past 16 KiB the HTTP parser refuses on its own, with a bare 431) |
 | Uplink connections per machine id | 6 a minute | 4429 |
 | Machines connected per account | the account's cap | 4429 |
@@ -286,7 +286,7 @@ counted per client address alone.
 A planned restart moves every machine to the new process without failing a request:
 
 1. The new process starts with `--takeover`. It receives the old process's listening socket
-   over the handover socket (`EMBERHUT_RELAY_HANDOVER_SOCKET`, a Unix socket the serving
+   over the handover socket (`OPENSECOND_RELAY_HANDOVER_SOCKET`, a Unix socket the serving
    process listens on, passing it with `SCM_RIGHTS` through rustix's safe wrapper). Connections
    already queued are not reset, because the socket is the same one. Tickets are signed
    statements, so nothing else needs to pass between them. With no process serving on the
@@ -305,11 +305,11 @@ A planned restart moves every machine to the new process without failing a reque
 5. After 3 minutes the old process closes what is left with 4001 `moving`, and exits.
 
 A stop without a successor (`SIGTERM`) does the same with a shorter window,
-`EMBERHUT_RELAY_SHUTDOWN_GRACE` (30 s by default): `drain`, then 4001 `moving`, then exit.
+`OPENSECOND_RELAY_SHUTDOWN_GRACE` (30 s by default): `drain`, then 4001 `moving`, then exit.
 
 ## The front (for more than one box)
 
-`emberhut-relay --role front` sits on the relay domain's address, with boxes behind it.
+`opensecond-relay --role front` sits on the relay domain's address, with boxes behind it.
 
 - Every connection names the same host, so the front can't route by SNI. It ends TLS, reads the
   request head, and splices the connection, head included, to a box. It sees no
@@ -325,48 +325,48 @@ A stop without a successor (`SIGTERM`) does the same with a shorter window,
 
 ## Running the relay
 
-`emberhut-relay serve` runs one of three roles (`EMBERHUT_RELAY_ROLE`):
+`opensecond-relay serve` runs one of three roles (`OPENSECOND_RELAY_ROLE`):
 
 - `all` (the default): the gateway and the account directory in one process. The gateway asks
   the directory in-process which machines may connect, and hears its unlinks the same way. It
   takes the directory's settings (directory.md).
 - `gateway`: the gateway alone. It knows its machines from an allow list
-  (`EMBERHUT_RELAY_MACHINES`, a self-hosted relay), or from a directory in another process over
-  that directory's private interface (`EMBERHUT_RELAY_DIRECTORY_INTERNAL`).
-- `directory`: the directory alone; with `EMBERHUT_RELAY_INTERNAL_LISTEN`, it serves its private
+  (`OPENSECOND_RELAY_MACHINES`, a self-hosted relay), or from a directory in another process over
+  that directory's private interface (`OPENSECOND_RELAY_DIRECTORY_INTERNAL`).
+- `directory`: the directory alone; with `OPENSECOND_RELAY_INTERNAL_LISTEN`, it serves its private
   interface for gateways in other processes.
 
-**TLS.** With `EMBERHUT_RELAY_CERT` and `EMBERHUT_RELAY_KEY`, the relay ends TLS itself (ALPN
+**TLS.** With `OPENSECOND_RELAY_CERT` and `OPENSECOND_RELAY_KEY`, the relay ends TLS itself (ALPN
 `http/1.1` only) and listens on `[::]:443` unless told otherwise. It reads both files again
 when they change (it looks every 30 s, and at once on `SIGHUP`); a reload that fails keeps the
 certificate in use. Without them, it serves plain HTTP on `127.0.0.1:18980`, for a reverse
 proxy that ends TLS for the relay domain and passes every path to it, upgrades included.
 
 **Client addresses.** Limits count client addresses, so behind a proxy the relay reads the
-client's address from the header the proxy sets (`EMBERHUT_RELAY_CLIENT_ADDRESS_HEADER`:
+client's address from the header the proxy sets (`OPENSECOND_RELAY_CLIENT_ADDRESS_HEADER`:
 `x-forwarded-for`, the right-most address that isn't a trusted proxy's; `x-real-ip` or
 `cf-connecting-ip`, one address each; or `none`), and only on connections from
-`EMBERHUT_RELAY_TRUSTED_PROXIES`. Anywhere else the header is ignored, and the connection's own
+`OPENSECOND_RELAY_TRUSTED_PROXIES`. Anywhere else the header is ignored, and the connection's own
 address counts.
 
 | Variable | Default | What |
 | --- | --- | --- |
-| `EMBERHUT_RELAY_ROLE` | `all` | `all`, `gateway` or `directory` |
-| `EMBERHUT_RELAY_DOMAIN` | (required) | the relay domain |
-| `EMBERHUT_RELAY_LISTEN` | `[::]:443` with TLS, `127.0.0.1:18980` without | the address to serve on |
-| `EMBERHUT_RELAY_CERT`, `EMBERHUT_RELAY_KEY` | none | the certificate chain and key (PEM), when the relay ends TLS |
-| `EMBERHUT_RELAY_MACHINES` | none | `--role gateway`: the allow list, one machine id per line (`#` starts a comment), read again when it changes; an id taken off it is closed with 4403 |
-| `EMBERHUT_RELAY_DIRECTORY_INTERNAL` | none | `--role gateway`: the directory's private interface, `http://<private address>:<port>` |
-| `EMBERHUT_RELAY_INTERNAL_LISTEN` | none | `--role directory`: where its private interface listens, a private address |
-| `EMBERHUT_RELAY_TRUSTED_PROXIES` | `127.0.0.0/8,::1` | the proxies whose client-address header is believed |
-| `EMBERHUT_RELAY_CLIENT_ADDRESS_HEADER` | `x-forwarded-for` | the header they put it in |
-| `EMBERHUT_RELAY_METRICS` | none | where to serve the metrics, a private address |
-| `EMBERHUT_RELAY_BOX` | `relay` | this box's name, which the directory records for the machines it holds |
-| `EMBERHUT_RELAY_HANDOVER_SOCKET` | none | the Unix socket a planned restart passes the listening socket over |
-| `EMBERHUT_RELAY_BUFFER_BUDGET` | a quarter of memory | bytes the box holds in copy buffers |
-| `EMBERHUT_RELAY_SHUTDOWN_GRACE` | `30` | seconds a stop gives connections to move |
-| `EMBERHUT_RELAY_ACCOUNT_CAP` | `5` | machines connected per account (and linked, in the directory) |
-| `EMBERHUT_RELAY_LOG` | `info` | which log lines to write |
+| `OPENSECOND_RELAY_ROLE` | `all` | `all`, `gateway` or `directory` |
+| `OPENSECOND_RELAY_DOMAIN` | (required) | the relay domain |
+| `OPENSECOND_RELAY_LISTEN` | `[::]:443` with TLS, `127.0.0.1:18980` without | the address to serve on |
+| `OPENSECOND_RELAY_CERT`, `OPENSECOND_RELAY_KEY` | none | the certificate chain and key (PEM), when the relay ends TLS |
+| `OPENSECOND_RELAY_MACHINES` | none | `--role gateway`: the allow list, one machine id per line (`#` starts a comment), read again when it changes; an id taken off it is closed with 4403 |
+| `OPENSECOND_RELAY_DIRECTORY_INTERNAL` | none | `--role gateway`: the directory's private interface, `http://<private address>:<port>` |
+| `OPENSECOND_RELAY_INTERNAL_LISTEN` | none | `--role directory`: where its private interface listens, a private address |
+| `OPENSECOND_RELAY_TRUSTED_PROXIES` | `127.0.0.0/8,::1` | the proxies whose client-address header is believed |
+| `OPENSECOND_RELAY_CLIENT_ADDRESS_HEADER` | `x-forwarded-for` | the header they put it in |
+| `OPENSECOND_RELAY_METRICS` | none | where to serve the metrics, a private address |
+| `OPENSECOND_RELAY_BOX` | `relay` | this box's name, which the directory records for the machines it holds |
+| `OPENSECOND_RELAY_HANDOVER_SOCKET` | none | the Unix socket a planned restart passes the listening socket over |
+| `OPENSECOND_RELAY_BUFFER_BUDGET` | a quarter of memory | bytes the box holds in copy buffers |
+| `OPENSECOND_RELAY_SHUTDOWN_GRACE` | `30` | seconds a stop gives connections to move |
+| `OPENSECOND_RELAY_ACCOUNT_CAP` | `5` | machines connected per account (and linked, in the directory) |
+| `OPENSECOND_RELAY_LOG` | `info` | which log lines to write |
 
 The relay refuses to start with settings that don't fit its role, or with the metrics or the
 private interface on an address that isn't private. `deploy/relay/` has a container image,
@@ -389,14 +389,14 @@ is logged.
 with at most 80 KiB waiting; rustls keeps at most 64 KiB to write per connection. An idle uplink
 keeps no write buffer of its own between messages.
 
-**The load test.** `emberhut-relay-loadtest` (built with the crate, run by hand) checks the
+**The load test.** `opensecond-relay-loadtest` (built with the crate, run by hand) checks the
 capacity targets of ADR 0007, section 3, against a running relay:
 
 ```sh
-emberhut-relay-loadtest ids --machines 1000 > machines      # the relay's allow list
-EMBERHUT_RELAY_ROLE=gateway EMBERHUT_RELAY_MACHINES=machines EMBERHUT_RELAY_DOMAIN=relay.example \
-  EMBERHUT_RELAY_NO_HANDSHAKE_LIMIT=true emberhut-relay serve &
-emberhut-relay-loadtest run --domain relay.example --machines 1000 --relay-pid $! \
+opensecond-relay-loadtest ids --machines 1000 > machines      # the relay's allow list
+OPENSECOND_RELAY_ROLE=gateway OPENSECOND_RELAY_MACHINES=machines OPENSECOND_RELAY_DOMAIN=relay.example \
+  OPENSECOND_RELAY_NO_HANDSHAKE_LIMIT=true opensecond-relay serve &
+opensecond-relay-loadtest run --domain relay.example --machines 1000 --relay-pid $! \
   --devices 50 --rate 1000 --duration 20
 ```
 

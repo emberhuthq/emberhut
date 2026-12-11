@@ -1,4 +1,4 @@
-# 0024. Emberhut Hands: the Mac helper as its own app, in Rust over objc2
+# 0024. OpenSecond Hands: the Mac helper as its own app, in Rust over objc2
 
 - Status: Proposed
 - Date: 2026-11-26
@@ -23,10 +23,10 @@ Two questions: does the helper stay a separate app or fold into the desktop app
 
 ## Decision
 
-### A separate app, "Emberhut Hands"
+### A separate app, "OpenSecond Hands"
 
-Emberhut Hands is its own app bundle, `Emberhut Hands.app`, bundle id `com.emberhut.hands`, run at login by
-the launch agent `com.emberhut.hands` (kept alive, in the owner's graphical session only).
+OpenSecond Hands is its own app bundle, `OpenSecond Hands.app`, bundle id `ai.opensecond.hands`, run at login by
+the launch agent `ai.opensecond.hands` (kept alive, in the owner's graphical session only).
 
 - **The grants belong to the bundle that makes the calls.** macOS gives Accessibility, Screen
   Recording and the microphone to one signed bundle. Folded into the desktop app, those powers
@@ -39,11 +39,11 @@ the launch agent `com.emberhut.hands` (kept alive, in the owner's graphical sess
 - **The server reaches it the same way either way**: over HTTP, as ADR 0012 has it. Nothing on
   the server changes.
 - The cost is a second bundle to build, sign and install, and a second row in each privacy list
-  (only Emberhut Hands asks for these grants; the desktop app asks for none of them).
+  (only OpenSecond Hands asks for these grants; the desktop app asks for none of them).
 
 ### Rust over objc2, no Swift
 
-The helper is the binary crate `emberhut-hands` in `apps/hands`, written in Rust over objc2's
+The helper is the binary crate `opensecond-hands` in `apps/hands`, written in Rust over objc2's
 bindings. Every system call it needs has an Objective-C or C surface those crates bind:
 
 | Need | Framework (crate) |
@@ -71,7 +71,7 @@ bindings. Every system call it needs has an Objective-C or C surface those crate
 
 ### One seam, tested anywhere
 
-`emberhut_hands::desktop::Desktop` is every call the helper makes to the Mac (the apps, an
+`opensecond_hands::desktop::Desktop` is every call the helper makes to the Mac (the apps, an
 element's attributes and actions, input events, pictures, idle time, the lock, the bar). The
 requests, the rules and the HTTP layer sit above it, and the tests drive them with a fake
 desktop held in memory; the recorder's capture (`AudioSource`) and its sending (`Uploader`) are
@@ -93,7 +93,7 @@ seams of their own. `mac::MacDesktop` is the real one.
   callers on this Mac or in that address's range are answered, as the reference helper checked
   its callers' addresses. Every request also carries the bearer token, compared in constant
   time. The token is read from a file (never a flag, so it
-  isn't in the process list): `~/Library/Application Support/Emberhut/Hands/token` unless
+  isn't in the process list): `~/Library/Application Support/OpenSecond/Hands/token` unless
   `--token-file` says otherwise, written (owner-only) with a new random token on the first
   start; the server's `--mac-helper-token-file` holds the same token. A new token file is
   written whole under another name and linked into place, so a crash never leaves half a token;
@@ -105,7 +105,7 @@ seams of their own. `mac::MacDesktop` is the real one.
   `/record/stop`, `/record/status`, and, once a recording stops, each track to the server's `POST
   /api/calls/in` (the last with `last=1`), every ten seconds of each track to `POST
   /api/calls/live`, with a device token read from `--server-token-file`. A call not sent waits in
-  `~/Library/Application Support/Emberhut/Hands/calls` (owner-only) and is tried again every five
+  `~/Library/Application Support/OpenSecond/Hands/calls` (owner-only) and is tried again every five
   minutes; one the server refuses outright (a 4xx other than a timeout, too many requests or a
   refused sign-in, 401 and 403, which the owner can still fix), or that failed 48 times (about four
   hours), is set aside in `calls-unsent` (under a name of its own if one of the same id is there)
@@ -122,7 +122,7 @@ The server keeps these rules; the helper keeps them again, so a bug or a stolen 
 server's side still can't break them.
 
 - **Never a password.** A password field (role or subrole `AXSecureTextField`, or a text field
-  whose label says it wants a password or a code, by `emberhut_core::browser::is_secret_label`) is
+  whose label says it wants a password or a code, by `opensecond_core::browser::is_secret_label`) is
   never typed into, set or read: a snapshot lists it without its value (the reference helper
   read the value to show dots; this one never asks for it), and `/set` refuses it. Typing, in
   one app or on the whole screen, checks what has the keyboard focus before the text, and before
@@ -134,7 +134,7 @@ server's side still can't break them.
   has it, any other answer (an unsupported attribute, a timeout) is unknown. The refusal tells
   the agent to hand it to the owner. One request types at most 4,000 characters.
 - **Never Chrome.** Chrome and the browsers built on Chromium are refused by the app found (its
-  bundle id or name, by `emberhut_core::browser::mac_app_is_chromium`, the server's own rule), however
+  bundle id or name, by `opensecond_core::browser::mac_app_is_chromium`, the server's own rule), however
   they were named: the owner's Chrome is reached only through the extension.
 - **Never these apps**: other terminals, System Settings, Keychain Access, Passwords and password
   managers, Script Editor, Automator, Shortcuts, Activity Monitor, Disk Utility, Migration
@@ -142,8 +142,8 @@ server's side still can't break them.
   (CoreServicesUIAgent, the user notification center, the accessibility warning, the
   LocalAuthentication agent) and its controls (Control Center, the menu bar's system items), and the
   helper itself (the reference helper's lists, with more terminals, password managers and system
-  prompts); Terminal is only looked at; the Apple menu is never used. Emberhut's own desktop app
-  (`com.emberhut.desktop`) is never used either: that is where the owner answers the assistant's Go
+  prompts); Terminal is only looked at; the Apple menu is never used. OpenSecond's own desktop app
+  (`ai.opensecond.desktop`) is never used either: that is where the owner answers the assistant's Go
   ahead cards, so an assistant driving it could answer its own.
 - **The app rules hold on the whole screen too.** A step is refused while one of those apps (or
   Terminal) is in front, and a click is refused on a window such an app owns, or where the Mac
@@ -157,7 +157,7 @@ server's side still can't break them.
   agent move on once it is done.
 - **A bar with Stop.** While the whole screen is used, and while a call is recorded, a panel at the
   top of the main screen (above other windows, on every Space and over full-screen apps, never
-  taking the focus) says so ("Emberhut is using your screen: …", "Emberhut is recording: …") with Stop. A
+  taking the focus) says so ("OpenSecond is using your screen: …", "OpenSecond is recording: …") with Stop. A
   session starts only once the bar is up (the start waits up to 3 seconds and is refused otherwise),
   and the main thread always shows the latest state, worked out under one lock, so a late update
   never brings back an old bar. Stop ends both at once, in the middle of a step too: the input is
@@ -179,37 +179,37 @@ server's side still can't break them.
 - `POST /extension/install` takes the zip as the body (`Content-Type: application/zip`, at most
   20 MB) and answers `{"version", "path"}` or 400 `{"error"}`. The zip is refused unless its
   manifest's `key` gives the extension's fixed id (`extension::id::EXTENSION_ID`, the id
-  emberhut-api names), every entry is a plain file or folder inside the folder (no absolute paths,
+  opensecond-api names), every entry is a plain file or folder inside the folder (no absolute paths,
   no `..`, no links, nothing encrypted), and it unpacks to at most 100 MB in at most 5,000
   entries. A zip whose files sit in one top folder is taken from inside it.
-- It is unpacked into a new folder beside `~/Library/Application Support/Emberhut/Extension` and
+- It is unpacked into a new folder beside `~/Library/Application Support/OpenSecond/Extension` and
   swapped into place in one rename (an exchange with the old folder, which is then removed), so
   Chrome never loads half an extension; a failure leaves the old folder as it was.
 
 ### Building and installing
 
-`cargo xtask bundle-hands` builds `emberhut-hands`, assembles `target/bundle/Emberhut Hands.app`
+`cargo xtask bundle-hands` builds `opensecond-hands`, assembles `target/bundle/OpenSecond Hands.app`
 (`Info.plist`: no Dock icon, the microphone's purpose, macOS 15 or later), signs it with the
 hardened runtime and its entitlements (the microphone) ad hoc or with `--sign` /
-`EMBERHUT_SIGN_IDENTITY` as `bundle-macos` does, and zips it. `--install` puts it in
-`~/Applications/Emberhut Hands.app` (an app already there is replaced only when it is this helper),
-writes `~/Library/LaunchAgents/com.emberhut.hands.plist` (with `--listen`, `--server-url` and
+`OPENSECOND_SIGN_IDENTITY` as `bundle-macos` does, and zips it. `--install` puts it in
+`~/Applications/OpenSecond Hands.app` (an app already there is replaced only when it is this helper),
+writes `~/Library/LaunchAgents/ai.opensecond.hands.plist` (with `--listen`, `--server-url` and
 `--server-token-file`, made absolute, as its environment): the running agent is stopped first,
 the bundle swapped, and the agent started again with `launchctl` (tried a few times, as launchd
 may refuse a bootstrap right after a bootout); if the swap fails, the old helper is put back
 and started again. What the helper would refuse at start (a public `--listen` address, plain
 http to a public server) is refused at install time, by the same rules
-(`emberhut_core::private_network`). A Developer ID
+(`opensecond_core::private_network`). A Developer ID
 signature keeps the Mac's grants across rebuilds; an ad hoc one loses them at every build.
 
 ### Beside the reference helper, and rolling back
 
-Emberhut Hands installs beside the reference helper and touches nothing of it: a different bundle
+OpenSecond Hands installs beside the reference helper and touches nothing of it: a different bundle
 id, launch agent label, port (8794) and token file. The server moves to it by pointing
 `--mac-helper-url` and `--mac-helper-token-file` at it. Rolling back is unloading its launch
-agent (`launchctl bootout gui/$(id -u)/com.emberhut.hands`), removing `~/Applications/Emberhut
-Hands.app`, its plist, its folder `~/Library/Application Support/Emberhut/Hands` (token and unsent
-calls) and its log `~/Library/Logs/Emberhut Hands.log`, and turning it off in Privacy & Security;
+agent (`launchctl bootout gui/$(id -u)/ai.opensecond.hands`), removing `~/Applications/OpenSecond
+Hands.app`, its plist, its folder `~/Library/Application Support/OpenSecond/Hands` (token and unsent
+calls) and its log `~/Library/Logs/OpenSecond Hands.log`, and turning it off in Privacy & Security;
 the server points back at the reference helper. The extension's folder is left for the
 extension.
 
@@ -219,7 +219,7 @@ extension.
   HTTP layer, the zip checks, the recorder's logic); only a Mac exercises the objc2 calls, the
   bar and recording.
 - The owner grants Accessibility and Screen Recording (and the microphone, asked at the first
-  recording) to Emberhut Hands once.
+  recording) to OpenSecond Hands once.
 - The helper's routes are a private API between the server and the Mac, not the server's
   documented one: they are registered with axum directly, and no OpenAPI document lists them.
 - An agent that switches apps within 30 seconds of its last step waits, or calls `/release`

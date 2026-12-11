@@ -1,4 +1,4 @@
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { BriefingsConfigView, BriefingsSummaryResponse, PluginLiveEvent } from "@/api/types.ts";
 import { createPluginSummaryStore, usePluginSummary, type PluginSummarySnapshot } from "@/plugins/createPluginSummaryStore.ts";
 
@@ -22,7 +22,7 @@ export function setBriefingsConfigInCache(config: BriefingsConfigView): void {
 }
 
 /** Fetches the latest Briefings summary using `client`, deduplicating concurrent requests. */
-export function refreshBriefingsSummary(client: EmberhutApiClient): Promise<void> {
+export function refreshBriefingsSummary(client: OpenSecondApiClient): Promise<void> {
   return briefingsStore.refresh(client);
 }
 

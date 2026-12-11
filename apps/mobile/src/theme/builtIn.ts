@@ -12,7 +12,7 @@ import type {
 
 // The Monochrome preset as the server resolves it (version 3), the server's default (Light and Dark), with
 // Pure Black and Liquid Glass beside it and the earlier accent presets after them. What the app shows before
-// Emberhut has ever answered, so the first launch and offline theme switches match server theme v3 verbatim.
+// OpenSecond has ever answered, so the first launch and offline theme switches match server theme v3 verbatim.
 
 export const THEME_VERSION = 3;
 export const DEFAULT_PRESET = "monochrome";

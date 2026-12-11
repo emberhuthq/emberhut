@@ -10,14 +10,14 @@ import { agentSubtitle, foldedRooms, listSidebarRooms, openRooms, splitAgentRoom
 import { SpotlightDialog } from "./SpotlightDialog.tsx";
 import { collectSystemHealthIssues } from "./SystemHealthPopover.tsx";
 import { WorkspaceSidebar } from "./WorkspaceSidebar.tsx";
-import type { AgentRow, EmberhutState, RoomRow } from "@/api/types.ts";
+import type { AgentRow, OpenSecondState, RoomRow } from "@/api/types.ts";
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
 });
 
-describe("Desktop router & emberhut:// deep links", () => {
+describe("Desktop router & opensecond:// deep links", () => {
   it("defines route metadata and stable keys across all workspace pages plus connect and gallery", () => {
     expect(Object.keys(PHASE_ROUTE_META).length).toBeGreaterThanOrEqual(24);
     expect(routeKey({ kind: "room", roomId: 2 })).toBe("room:2");
@@ -32,19 +32,19 @@ describe("Desktop router & emberhut:// deep links", () => {
   });
 
   it("parses deep links across chat, tasks, approvals, sessions, calendar, diary, browser, and sends dark to Main chat", () => {
-    expect(parseDeepLink("emberhut://chat?room=3&text=hello%20world")).toEqual({
+    expect(parseDeepLink("opensecond://chat?room=3&text=hello%20world")).toEqual({
       route: { kind: "room", roomId: 3 },
       draftText: "hello world",
     });
-    expect(parseDeepLink("emberhut://task/42")).toEqual({ route: { kind: "task", taskId: 42 } });
-    expect(parseDeepLink("emberhut://approval/9")).toEqual({ route: { kind: "approval", approvalId: 9 } });
-    expect(parseDeepLink("emberhut://sessions")).toEqual({ route: { kind: "tasks" } });
-    expect(parseDeepLink("emberhut://session/r-1")).toEqual({ route: { kind: "session", sessionId: "r-1" } });
-    expect(parseDeepLink("emberhut://dark")).toEqual({ route: { kind: "room", roomId: 1 } });
-    expect(parseDeepLink("emberhut://with-agent")).toEqual({ route: { kind: "tasks", owner: "assistant" } });
-    expect(parseDeepLink("emberhut://my-tasks")).toEqual({ route: { kind: "tasks", owner: "owner" } });
-    expect(parseDeepLink("emberhut://tasks?owner=assistant")).toEqual({ route: { kind: "tasks", owner: "assistant" } });
-    expect(parseDeepLink("https://emberhut.com")).toBeNull();
+    expect(parseDeepLink("opensecond://task/42")).toEqual({ route: { kind: "task", taskId: 42 } });
+    expect(parseDeepLink("opensecond://approval/9")).toEqual({ route: { kind: "approval", approvalId: 9 } });
+    expect(parseDeepLink("opensecond://sessions")).toEqual({ route: { kind: "tasks" } });
+    expect(parseDeepLink("opensecond://session/r-1")).toEqual({ route: { kind: "session", sessionId: "r-1" } });
+    expect(parseDeepLink("opensecond://dark")).toEqual({ route: { kind: "room", roomId: 1 } });
+    expect(parseDeepLink("opensecond://with-agent")).toEqual({ route: { kind: "tasks", owner: "assistant" } });
+    expect(parseDeepLink("opensecond://my-tasks")).toEqual({ route: { kind: "tasks", owner: "owner" } });
+    expect(parseDeepLink("opensecond://tasks?owner=assistant")).toEqual({ route: { kind: "tasks", owner: "assistant" } });
+    expect(parseDeepLink("https://opensecond.ai")).toBeNull();
   });
 });
 
@@ -232,7 +232,7 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
 describe("WorkspaceSidebar external agent separation", () => {
   it("splits external agent rooms from regular project rooms and handles open/folded/thread rooms", () => {
     const rooms: RoomRow[] = [
-      { id: 1, name: "Emberhut", unread: 0, needs: 0, busy: false, active: true },
+      { id: 1, name: "OpenSecond", unread: 0, needs: 0, busy: false, active: true },
       { id: 2, name: "Desktop Shell", unread: 0, needs: 0, busy: false, active: true, project: 10 },
       { id: 3, name: "Paused Project", unread: 0, needs: 0, busy: false, active: false, status: "paused", project: 11 },
       { id: 4, name: "Archived Project", unread: 0, needs: 0, busy: false, active: false, status: "archived", project: 12 },
@@ -267,13 +267,13 @@ describe("WorkspaceSidebar external agent separation", () => {
 
   it("renders external agents in their own collapsible External Agents section and keeps room rows free of shortcut hints", () => {
     const store = createWorkspaceStore({ demoMode: null });
-    const baseState: EmberhutState = store.getState().state!;
+    const baseState: OpenSecondState = store.getState().state!;
 
     store.setState({
       state: {
         ...baseState,
         rooms: [
-          { id: 1, name: "Emberhut", unread: 0, needs: 0, busy: false, active: true },
+          { id: 1, name: "OpenSecond", unread: 0, needs: 0, busy: false, active: true },
           { id: 2, name: "Desktop Shell", unread: 0, needs: 0, busy: false, active: true, project: 10, goal: 2 },
           { id: 3, name: "Design System", unread: 0, needs: 0, busy: false, active: true, project: 11, goal: 4 },
           { id: 9, name: "Support Room", unread: 3, needs: 0, busy: false, active: true },
@@ -327,7 +327,7 @@ describe("WorkspaceSidebar external agent separation", () => {
 
   it("hides External Agents when only the main agent is configured; Agents live in Settings, not the sidebar", () => {
     const store = createWorkspaceStore({ demoMode: null });
-    const baseState: EmberhutState = store.getState().state!;
+    const baseState: OpenSecondState = store.getState().state!;
 
     store.setState({
       state: {
@@ -399,19 +399,19 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(routeTitle({ kind: "environment" }, null)).toBe("Connection Diagnostics");
     expect(routeTitle({ kind: "settings", pane: "connections" }, null)).toBe("Connections");
 
-    expect(parseDeepLink("emberhut://devices")).toEqual({ route: { kind: "machines" } });
-    expect(parseDeepLink("emberhut://machines")).toEqual({ route: { kind: "machines" } });
-    expect(parseDeepLink("emberhut://huts")).toEqual({ route: { kind: "machines" } });
-    expect(parseDeepLink("emberhut://working")).toEqual({ route: { kind: "jobs" } });
-    expect(parseDeepLink("emberhut://jobs")).toEqual({ route: { kind: "jobs" } });
-    expect(parseDeepLink("emberhut://activity")).toEqual({ route: { kind: "jobs" } });
-    expect(parseDeepLink("emberhut://scheduled")).toEqual({ route: { kind: "scheduled" } });
-    expect(parseDeepLink("emberhut://environments")).toEqual({ route: { kind: "environment" } });
-    expect(parseDeepLink("emberhut://environment/gmail")).toEqual({ route: { kind: "environment", environmentId: "gmail" } });
-    expect(parseDeepLink("emberhut://connections")).toEqual({ route: { kind: "settings", pane: "connections" } });
-    expect(parseDeepLink("emberhut://plugins")).toEqual({ route: { kind: "settings", pane: "connections" } });
-    expect(parseDeepLink("emberhut://settings/activity")).toEqual({ route: { kind: "settings", pane: "activity" } });
-    expect(parseDeepLink("emberhut://plugin/whatsapp")).toEqual({
+    expect(parseDeepLink("opensecond://devices")).toEqual({ route: { kind: "machines" } });
+    expect(parseDeepLink("opensecond://machines")).toEqual({ route: { kind: "machines" } });
+    expect(parseDeepLink("opensecond://huts")).toEqual({ route: { kind: "machines" } });
+    expect(parseDeepLink("opensecond://working")).toEqual({ route: { kind: "jobs" } });
+    expect(parseDeepLink("opensecond://jobs")).toEqual({ route: { kind: "jobs" } });
+    expect(parseDeepLink("opensecond://activity")).toEqual({ route: { kind: "jobs" } });
+    expect(parseDeepLink("opensecond://scheduled")).toEqual({ route: { kind: "scheduled" } });
+    expect(parseDeepLink("opensecond://environments")).toEqual({ route: { kind: "environment" } });
+    expect(parseDeepLink("opensecond://environment/gmail")).toEqual({ route: { kind: "environment", environmentId: "gmail" } });
+    expect(parseDeepLink("opensecond://connections")).toEqual({ route: { kind: "settings", pane: "connections" } });
+    expect(parseDeepLink("opensecond://plugins")).toEqual({ route: { kind: "settings", pane: "connections" } });
+    expect(parseDeepLink("opensecond://settings/activity")).toEqual({ route: { kind: "settings", pane: "activity" } });
+    expect(parseDeepLink("opensecond://plugin/whatsapp")).toEqual({
       route: { kind: "settings", pane: "connections", pluginId: "whatsapp" },
     });
 
@@ -486,7 +486,7 @@ describe("WorkspaceSidebar external agent separation", () => {
           new Response(
             JSON.stringify({
               room: 1,
-              rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+              rooms: [{ id: 1, name: "OpenSecond", active: true, unread: 0, needs: 0, busy: false }],
               on: true,
               busy: false,
               chat: [],
@@ -672,7 +672,7 @@ describe("Quiet shell geometry", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
     expect(store.getState().sidebarOpen).toBe(false);
-    expect(localStorage.getItem("emberhut:sidebar-open")).toBe("false");
+    expect(localStorage.getItem("opensecond:sidebar-open")).toBe("false");
     expect(frame).toHaveAttribute("data-state", "rail");
     expect(frame.style.width).toBe("52px");
     expect(screen.queryByTestId("workspace-sidebar")).not.toBeInTheDocument();
@@ -686,7 +686,7 @@ describe("Quiet shell geometry", () => {
 
     fireEvent.click(screen.getByTestId("rail-open-sidebar"));
     expect(store.getState().sidebarOpen).toBe(true);
-    expect(localStorage.getItem("emberhut:sidebar-open")).toBe("true");
+    expect(localStorage.getItem("opensecond:sidebar-open")).toBe("true");
     expect(screen.getByTestId("workspace-sidebar")).toBeInTheDocument();
   });
 
@@ -697,7 +697,7 @@ describe("Quiet shell geometry", () => {
       expect(readSidebarOpen()).toBe(false);
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
       expect(readSidebarOpen()).toBe(true);
-      localStorage.setItem("emberhut:sidebar-open", "false");
+      localStorage.setItem("opensecond:sidebar-open", "false");
       expect(readSidebarOpen()).toBe(false);
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: width });

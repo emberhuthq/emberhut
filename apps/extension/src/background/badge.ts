@@ -1,4 +1,4 @@
-// The toolbar icon: its badge (ON while Emberhut drives, II paused, ! when the owner is needed) and its title.
+// The toolbar icon: its badge (ON while OpenSecond drives, II paused, ! when the owner is needed) and its title.
 
 import { clock, pausedNow } from "../pause";
 import { attached } from "./held";
@@ -14,13 +14,13 @@ export async function badge(): Promise<void> {
   await chrome.action.setBadgeBackgroundColor({ color: handoff ? "#f59e0b" : paused ? "#6b7280" : "#2563eb" });
   await chrome.action.setTitle({
     title: !ready()
-      ? "Emberhut: not connected"
+      ? "OpenSecond: not connected"
       : handoff
-        ? `Emberhut needs you: ${handoff}`
+        ? `OpenSecond needs you: ${handoff}`
         : paused
-          ? `Emberhut: paused, back by itself at ${clock(paused.until)}`
+          ? `OpenSecond: paused, back by itself at ${clock(paused.until)}`
           : on
-            ? "Emberhut is driving in this Chrome"
-            : "Emberhut: ready",
+            ? "OpenSecond is driving in this Chrome"
+            : "OpenSecond: ready",
   });
 }

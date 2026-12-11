@@ -1,20 +1,20 @@
 ---
-description: How to add a page to the docs or a piece to the research, preview it, and get it on emberhut.com.
+description: How to add a page to the docs or a piece to the research, preview it, and get it on opensecond.ai.
 ---
 
 # Writing docs and research
 
 The docs and the research are Markdown files in this repository. A pull request that adds or changes one gets a
-preview link; merging it to `main` puts it on [emberhut.com](https://emberhut.com) a few minutes later. You never
+preview link; merging it to `main` puts it on [opensecond.ai](https://opensecond.ai) a few minutes later. You never
 touch the website's code to write.
 
 | You write | It appears at |
 | --- | --- |
-| `docs/getting-started.md` | `emberhut.com/docs/getting-started/` |
-| `docs/adr/0001-workspace-and-quality-bar.md` | `emberhut.com/docs/adr/0001-workspace-and-quality-bar/` |
-| `docs/README.md` | `emberhut.com/docs/` |
-| `research/2026-11-template/index.md` | `emberhut.com/research/2026-11-template/` |
-| `research/about.md` | `emberhut.com/research/about/` |
+| `docs/getting-started.md` | `opensecond.ai/docs/getting-started/` |
+| `docs/adr/0001-workspace-and-quality-bar.md` | `opensecond.ai/docs/adr/0001-workspace-and-quality-bar/` |
+| `docs/README.md` | `opensecond.ai/docs/` |
+| `research/2026-11-template/index.md` | `opensecond.ai/research/2026-11-template/` |
+| `research/about.md` | `opensecond.ai/research/about/` |
 
 ## Add a doc
 
@@ -62,7 +62,7 @@ into the right page:
 
 ```markdown
 See [Memory](memory.md) and [ADR 0016](adr/0016-memory-and-recall.md#recall).
-The server's settings are in [config.rs](../crates/emberhut-server/src/config.rs).
+The server's settings are in [config.rs](../crates/opensecond-server/src/config.rs).
 ```
 
 A link to a doc or a research piece goes to its page on the site; a link to anything else in the repository goes to
@@ -102,11 +102,11 @@ request's check does.
 
 ## Publish
 
-Merge the pull request. Every push to `main` that touches the site builds it and publishes it to emberhut.com, docs,
+Merge the pull request. Every push to `main` that touches the site builds it and publishes it to opensecond.ai, docs,
 research, feed, search and all.
 
 ## See also
 
 - [Contributing](../CONTRIBUTING.md): the rest of how changes land.
 - [About this research](../research/about.md): what the research studies and how it handles data.
-- [The template piece](../research/2026-11-template/index.md) and [its source](https://github.com/emberhuthq/emberhut/tree/main/research/2026-11-template).
+- [The template piece](../research/2026-11-template/index.md) and [its source](https://github.com/opensecond/opensecond/tree/main/research/2026-11-template).

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getDesktopBridge } from "@/platform/bridge.ts";
-import type { EmberhutBridge } from "@/shared/ipc.ts";
+import type { OpenSecondBridge } from "@/shared/ipc.ts";
 
 export interface SandboxedHtmlFrameProps {
   title: string;
@@ -9,8 +9,8 @@ export interface SandboxedHtmlFrameProps {
 }
 
 type FrameTargetState =
-  | { kind: "preview"; bridge: EmberhutBridge; html: string; url: string; token: string }
-  | { kind: "srcdoc"; bridge: EmberhutBridge; html: string }
+  | { kind: "preview"; bridge: OpenSecondBridge; html: string; url: string; token: string }
+  | { kind: "srcdoc"; bridge: OpenSecondBridge; html: string }
   | null;
 
 /** Renders untrusted HTML inside a script-sandboxed iframe backed by an isolated Electron preview origin when available. */

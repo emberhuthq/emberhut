@@ -1,10 +1,10 @@
 /**
  * What you call Ember ("Pip", "Juniper"): one name on every device, kept by the server per person (`POST
  * /api/ember/name`) and carried in the state as `emberName`. Without one it is "Ember". The rules here are the
- * server's (`emberhut_api::ember_name::clean_name`), so a name it would refuse is refused before it is sent.
+ * server's (`opensecond_api::ember_name::clean_name`), so a name it would refuse is refused before it is sent.
  */
 
-import { ApiError, type EmberName, type EmberNameReply, type EmberhutState } from "@/api";
+import { ApiError, type EmberName, type EmberNameReply, type OpenSecondState } from "@/api";
 
 /** What Ember is called when you gave it no name. */
 export const DEFAULT_EMBER_NAME = "Ember";
@@ -16,19 +16,19 @@ export const EMBER_NAME_MAX = 24;
 export const defaultEmberName: EmberName = { name: DEFAULT_EMBER_NAME, custom: false, at: null };
 
 /** Your own name for Ember in a state; undefined while it is the default (or the server is older). */
-export function customEmberName(state: Pick<EmberhutState, "emberName"> | undefined): string | undefined {
+export function customEmberName(state: Pick<OpenSecondState, "emberName"> | undefined): string | undefined {
   const ember = state?.emberName;
   if (!ember?.custom) return undefined;
   return ember.name.trim().toLowerCase() === "your ember" ? undefined : ember.name;
 }
 
 /** What Ember is called in a state: your name for it, or "Ember". */
-export function emberName(state: Pick<EmberhutState, "emberName"> | undefined): string {
+export function emberName(state: Pick<OpenSecondState, "emberName"> | undefined): string {
   return customEmberName(state) ?? DEFAULT_EMBER_NAME;
 }
 
 /** What Ember is called mid-sentence ("Message Juniper", "What Ember knows"): your name for it, or "Ember". */
-export function emberCalled(state: Pick<EmberhutState, "emberName"> | undefined): string {
+export function emberCalled(state: Pick<OpenSecondState, "emberName"> | undefined): string {
   return customEmberName(state) ?? DEFAULT_EMBER_NAME;
 }
 

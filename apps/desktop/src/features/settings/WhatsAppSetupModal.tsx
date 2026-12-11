@@ -292,12 +292,12 @@ export function WhatsAppSetupModal({
             </p>
             <div className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-1.5">
               <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-caption text-[var(--eh-text)] select-all">
-                EMBERHUT_WHATSAPP_URL=http://127.0.0.1:18995
+                OPENSECOND_WHATSAPP_URL=http://127.0.0.1:18995
               </code>
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => copyText("EMBERHUT_WHATSAPP_URL=http://127.0.0.1:18995", "WhatsApp env snippet")}
+                onClick={() => copyText("OPENSECOND_WHATSAPP_URL=http://127.0.0.1:18995", "WhatsApp env snippet")}
               >
                 Copy
               </Button>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { ClaudeCliStatus } from "@/api/types.ts";
 import { Badge, Button, Icon, Input, cn, useToast } from "@/design-system/index.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
@@ -10,7 +10,7 @@ const INSTALL_COMMAND_WIN = "irm https://claude.ai/install.ps1 | iex";
 export const CLAUDE_INSTALL_DOCS_URL = "https://docs.anthropic.com/en/docs/claude-code/getting-started";
 
 export interface ClaudeSubscriptionCardProps {
-  client: EmberhutApiClient | null;
+  client: OpenSecondApiClient | null;
   endpointUrl?: string | null;
   isPreview?: boolean;
   binaryPath: string;
@@ -466,7 +466,7 @@ export function ClaudeSubscriptionCard({
             </div>
             <p className="pl-6 text-[12px] text-[var(--eh-text-muted)]">
               {isLocalHost
-                ? "Install Claude Code, sign in with your Claude account, and Emberhut will detect it automatically."
+                ? "Install Claude Code, sign in with your Claude account, and OpenSecond will detect it automatically."
                 : "Install and sign in to Claude Code on your remote Home device, then click Re-check."}
             </p>
           </div>

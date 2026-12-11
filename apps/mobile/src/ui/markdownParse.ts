@@ -1,4 +1,4 @@
-// The markdown Emberhut and Claude write, read the way the reference client's chat reads it: paragraphs, lists, headings, quotes, fenced
+// The markdown OpenSecond and Claude write, read the way the reference client's chat reads it: paragraphs, lists, headings, quotes, fenced
 // code, tables and rules as blocks; bold, italics, code, links, bare addresses and task numbers inside them.
 
 import { CONTRACT_TASK_KEY_PREFIX, TASK_KEY_PREFIX } from "@/api/wire";
@@ -41,12 +41,12 @@ export interface Span {
   code?: boolean;
   math?: boolean;
   display?: boolean;
-  /** An address, or emberhut://task/<id> for a task number. */
+  /** An address, or opensecond://task/<id> for a task number. */
   link?: string;
 }
 
 export interface BlockOptions {
-  /** Two sentences a paragraph: a wall of text broken up, as the chat does with Emberhut's answers. */
+  /** Two sentences a paragraph: a wall of text broken up, as the chat does with OpenSecond's answers. */
   split?: boolean;
   /** A paragraph's lines stay on their own lines, as typed (your own messages); otherwise they join, as markdown does. */
   breaks?: boolean;
@@ -223,7 +223,7 @@ export function parseBlocks(text: string, options: BlockOptions = {}): Block[] {
 }
 
 export interface InlineOptions {
-  /** A task key (task 123's) links to its task (emberhut://task/123). */
+  /** A task key (task 123's) links to its task (opensecond://task/123). */
   taskRefs?: boolean;
 }
 
@@ -312,7 +312,7 @@ function scan(text: string, style: Style, taskRefs: boolean, out: Span[]): void 
       const ref = taskRef.exec(rest);
       if (ref) {
         flush();
-        out.push({ ...style, link: `emberhut://task/${ref[1]}`, text: ref[0] });
+        out.push({ ...style, link: `opensecond://task/${ref[1]}`, text: ref[0] });
         i += ref[0].length;
         continue;
       }

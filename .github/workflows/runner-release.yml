@@ -1,6 +1,6 @@
 name: Runner release
 
-# The runner's downloads (crates/emberhut-runner): one archive per platform, each holding a
+# The runner's downloads (crates/opensecond-runner): one archive per platform, each holding a
 # static binary, plus the two installers with the release's version written in. The release
 # workflow calls this with the release's version and puts every artifact it uploads on the draft
 # release; this workflow never touches a release itself. A pull request that changes the runner
@@ -8,7 +8,7 @@ name: Runner release
 # version with -dev.<run number>), their outputs kept as the run's artifacts only.
 #
 # Artifacts: runner-linux-x64, runner-linux-arm64, runner-macos-arm64, runner-macos-x64 and
-# runner-windows-x64, each holding only emberhut-runner-<version>-<os-arch>.tar.gz (.zip on
+# runner-windows-x64, each holding only opensecond-runner-<version>-<os-arch>.tar.gz (.zip on
 # Windows); and runner-installers, holding install-runner.sh and install-runner.ps1. No checksum
 # files: the release's publish stage hashes every asset into SHA256SUMS.
 
@@ -28,7 +28,7 @@ on:
   # alone (most Rust pull requests touch it) doesn't: the release builds run on every tag.
   pull_request:
     paths:
-      - crates/emberhut-runner/**
+      - crates/opensecond-runner/**
       - .github/workflows/runner-release.yml
   # Every week, so a dependency change that breaks only a release target shows before a tag.
   schedule:
@@ -76,7 +76,7 @@ jobs:
         run: |
           # A pull request, or a run of its own (the schedule, by hand), which gives no version.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] || [ -z "$INPUT_VERSION" ]; then
-            crate=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "emberhut-runner") | .version')
+            crate=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "opensecond-runner") | .version')
             version="${crate}-dev.${GITHUB_RUN_NUMBER}"
             dry_run=true
           else
@@ -130,8 +130,8 @@ jobs:
       VERSION: ${{ needs.plan.outputs.version }}
       TARGET: ${{ matrix.target }}
       NAME: ${{ matrix.name }}
-      # The binary's version (`emberhut-runner --version`, the health route) is the release's.
-      EMBERHUT_RUNNER_VERSION: ${{ needs.plan.outputs.version }}
+      # The binary's version (`opensecond-runner --version`, the health route) is the release's.
+      OPENSECOND_RUNNER_VERSION: ${{ needs.plan.outputs.version }}
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -175,21 +175,21 @@ jobs:
           # what stays, so the release's scan of the binaries finds nothing of the machine.
           CARGO_PROFILE_RELEASE_STRIP: symbols
         run: |
-          flags="--remap-path-prefix=$GITHUB_WORKSPACE=/emberhut --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+          flags="--remap-path-prefix=$GITHUB_WORKSPACE=/opensecond --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
           # Windows: the C runtime linked in, so the binary needs no redistributable.
           if [ "$RUNNER_OS" = Windows ]; then flags="$flags -C target-feature=+crt-static"; fi
           export RUSTFLAGS="$flags"
           if [ "$RUNNER_OS" = Linux ]; then
             zig version
-            cargo zigbuild --release -p emberhut-runner --locked --target "$TARGET"
+            cargo zigbuild --release -p opensecond-runner --locked --target "$TARGET"
           else
-            cargo build --release -p emberhut-runner --locked --target "$TARGET"
+            cargo build --release -p opensecond-runner --locked --target "$TARGET"
           fi
       - name: The binary runs and is static
         run: |
           exe=""
           if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
-          bin="target/$TARGET/release/emberhut-runner$exe"
+          bin="target/$TARGET/release/opensecond-runner$exe"
           case "$TARGET" in
             *-linux-musl)
               file "$bin"
@@ -207,11 +207,11 @@ jobs:
         run: |
           exe=""
           if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
-          dir="emberhut-runner-${VERSION}-${NAME}"
+          dir="opensecond-runner-${VERSION}-${NAME}"
           mkdir -p "dist/$dir"
-          cp "target/$TARGET/release/emberhut-runner$exe" "dist/$dir/"
+          cp "target/$TARGET/release/opensecond-runner$exe" "dist/$dir/"
           cp LICENSE-MIT LICENSE-APACHE "dist/$dir/"
-          if [ -f crates/emberhut-runner/README.md ]; then cp crates/emberhut-runner/README.md "dist/$dir/"; fi
+          if [ -f crates/opensecond-runner/README.md ]; then cp crates/opensecond-runner/README.md "dist/$dir/"; fi
           cd dist
           if [ "$RUNNER_OS" = Windows ]; then
             7z a -tzip -bd "$dir.zip" "$dir" > /dev/null
@@ -240,7 +240,7 @@ jobs:
           persist-credentials: false
       - name: Write the version in
         run: |
-          src=crates/emberhut-runner/install
+          src=crates/opensecond-runner/install
           out="$RUNNER_TEMP/installers"
           mkdir -p "$out"
           sed "s/^SCRIPT_VERSION=\"\"\$/SCRIPT_VERSION=\"$VERSION\"/" "$src/install-runner.sh" > "$out/install-runner.sh"

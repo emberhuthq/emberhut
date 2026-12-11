@@ -198,7 +198,7 @@ function rollupToneColor(trigger: RollupMeta["trigger"], colors: ReturnType<type
 }
 
 /**
- * Emberhut's answer: rendered as an open editorial canvas or a subtle framed bubble depending on the active chat
+ * OpenSecond's answer: rendered as an open editorial canvas or a subtle framed bubble depending on the active chat
  * layout choice, with trace and ref chips beneath it. Its height is its words' own: nothing sizes it but its content.
  */
 export const AssistantBubble = memo(function AssistantBubble({

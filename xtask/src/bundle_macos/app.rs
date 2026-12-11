@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use crate::workspace::Workspace;
 
 /// The product display name shown in Finder, disk images, and installer artifacts.
-pub(crate) const DISPLAY_NAME: &str = "Emberhut";
+pub(crate) const DISPLAY_NAME: &str = "OpenSecond";
 /// The cargo package of the hut, the server packaged beside the app.
-pub(crate) const SERVER_PACKAGE: &str = "emberhut-server";
+pub(crate) const SERVER_PACKAGE: &str = "opensecond-server";
 /// The hut's binary executable name.
-pub(crate) const SERVER_EXECUTABLE: &str = "emberhut-server";
+pub(crate) const SERVER_EXECUTABLE: &str = "opensecond-server";
 
 /// The paths macOS packaging reads and writes inside the workspace and its target directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,7 +61,7 @@ impl Layout {
     }
 }
 
-/// The disk image file name: `Emberhut-<version>-macos-<arch>.dmg`.
+/// The disk image file name: `OpenSecond-<version>-macos-<arch>.dmg`.
 #[must_use]
 pub(crate) fn dmg_name(version: &str, arch: &str) -> String {
     format!("{DISPLAY_NAME}-{version}-macos-{arch}.dmg")
@@ -76,8 +76,8 @@ mod tests {
 
     fn layout() -> Layout {
         Layout::new(Workspace::new(
-            "/work/emberhut".into(),
-            "/work/emberhut/target".into(),
+            "/work/opensecond".into(),
+            "/work/opensecond/target".into(),
         ))
     }
 
@@ -85,20 +85,20 @@ mod tests {
     fn disk_image_names_and_paths_match_release_layout() {
         assert_eq!(
             dmg_name("0.1.0-alpha.1", "arm64"),
-            "Emberhut-0.1.0-alpha.1-macos-arm64.dmg"
+            "OpenSecond-0.1.0-alpha.1-macos-arm64.dmg"
         );
         assert_eq!(
             dmg_name("0.1.0-alpha.1", "x64"),
-            "Emberhut-0.1.0-alpha.1-macos-x64.dmg"
+            "OpenSecond-0.1.0-alpha.1-macos-x64.dmg"
         );
         let layout = layout();
         assert_eq!(
             layout.universal_dir("dist"),
-            Path::new("/work/emberhut/target/universal-apple-darwin/dist")
+            Path::new("/work/opensecond/target/universal-apple-darwin/dist")
         );
         assert_eq!(
             layout.server_dir(),
-            Path::new("/work/emberhut/target/bundle/server")
+            Path::new("/work/opensecond/target/bundle/server")
         );
     }
 }

@@ -8,7 +8,7 @@ import { CURRENT_USER_DATA_DIR, LEGACY_USER_DATA_DIR, migrateLegacyUserData, typ
 const tempDirs: string[] = [];
 
 function makeTempAppData(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "emberhut-userdata-migration-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opensecond-userdata-migration-"));
   tempDirs.push(dir);
   return dir;
 }

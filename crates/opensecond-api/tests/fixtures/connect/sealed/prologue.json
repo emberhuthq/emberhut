@@ -1,0 +1,47 @@
+{
+  "cases": [
+    {
+      "bytes": "6f70656e7365636f6e64207365616c65642070726f6c6f677565207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000572656c61790000000d72656c61792e6578616d706c65",
+      "host": "relay.example",
+      "input": "relay.example",
+      "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "why": "the relay domain"
+    },
+    {
+      "bytes": "6f70656e7365636f6e64207365616c65642070726f6c6f677565207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000572656c61790000000d72656c61792e6578616d706c65",
+      "host": "relay.example",
+      "input": "relay.example:443",
+      "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "why": "the default port is dropped"
+    },
+    {
+      "bytes": "6f70656e7365636f6e64207365616c65642070726f6c6f677565207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000572656c61790000001272656c61792e6578616d706c653a38343433",
+      "host": "relay.example:8443",
+      "input": "relay.example:8443",
+      "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "why": "another port is kept"
+    },
+    {
+      "bytes": "6f70656e7365636f6e64207365616c65642070726f6c6f677565207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000572656c61790000000d72656c61792e6578616d706c65",
+      "host": "relay.example",
+      "input": "Relay.Example",
+      "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "why": "uppercase input, lowercased"
+    },
+    {
+      "bytes": "6f70656e7365636f6e64207365616c65642070726f6c6f677565207631000000002037617032357679326b7a7363346d7434776262377471366b64656e6b7936376f0000000572656c617900000015786e2d2d62636865722d6b76612e6578616d706c65",
+      "host": "xn--bcher-kva.example",
+      "input": "bücher.example",
+      "machineId": "7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
+      "why": "an IDNA name, as its A-label"
+    },
+    {
+      "bytes": "6f70656e7365636f6e64207365616c65642070726f6c6f677565207631000000002061616161626262626363636364646464656565656666666667676767686868680000000572656c61790000001172656c61792e6578616d706c652e6f7267",
+      "host": "relay.example.org",
+      "input": "relay.example.org",
+      "machineId": "aaaabbbbccccddddeeeeffffgggghhhh",
+      "why": "sealed.md's example"
+    }
+  ],
+  "description": "statement(\"opensecond sealed prologue v1\", [machine id, \"relay\", route host]): the Noise prologue. The host is the relay domain in api.md's host normal form with wss treated as https (lowercase, IDNA A-labels, the port dropped when it is 443)."
+}

@@ -16,7 +16,7 @@ describe("talk store", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("sends the text, its files and the quote, and holds it until Emberhut answers", async () => {
+  it("sends the text, its files and the quote, and holds it until OpenSecond answers", async () => {
     const { server, store, sent } = setup();
     server.on("POST", "/api/talk", () => json(200, { ok: true, started: true }));
     const file = { name: "a.png", url: "/uploads/a.png", kind: "image" as const, path: "/srv/uploads/a.png" };

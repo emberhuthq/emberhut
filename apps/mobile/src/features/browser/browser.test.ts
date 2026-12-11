@@ -29,21 +29,21 @@ describe("who drives", () => {
   });
 
   it("says it over the page", () => {
-    expect(statusText(info({ control: "owner", device: "" }), "me")).toBe("Emberhut asked you to take over");
+    expect(statusText(info({ control: "owner", device: "" }), "me")).toBe("OpenSecond asked you to take over");
     expect(statusText(info({ control: "owner", device: "me" }), "me")).toBe("You're driving");
     expect(statusText(info({ control: "owner", device: "ipad" }), "me")).toBe("Driving on your other device");
     expect(statusText(info(), "me")).toBe("Watching");
-    expect(statusText(info({ driver: "Emberhut", task: 12 }), "me")).toBe(`Emberhut is driving · ${taskKey(12)}`);
+    expect(statusText(info({ driver: "OpenSecond", task: 12 }), "me")).toBe(`OpenSecond is driving · ${taskKey(12)}`);
     expect(statusText(info({ driver: "A worker" }), "me")).toBe("A worker is driving");
   });
 
   it("puts a line in the chat only while it waits on you", () => {
     expect(handoffLine(info({ control: "owner", device: "", handoff: "log in to the bank" }), "me")).toBe(
-      "Emberhut handed you the browser: log in to the bank",
+      "OpenSecond handed you the browser: log in to the bank",
     );
-    expect(handoffLine(info({ control: "owner", device: "" }), "me")).toBe("Emberhut handed you the browser");
+    expect(handoffLine(info({ control: "owner", device: "" }), "me")).toBe("OpenSecond handed you the browser");
     expect(handoffLine(info({ control: "owner", device: "me", handoff: "the captcha" }), "me")).toBe(
-      "Emberhut handed you the browser: the captcha",
+      "OpenSecond handed you the browser: the captcha",
     );
     expect(handoffLine(info({ control: "owner", device: "me" }), "me")).toBeNull();
     expect(handoffLine(info({ control: "owner", device: "ipad", handoff: "x" }), "me")).toBeNull();

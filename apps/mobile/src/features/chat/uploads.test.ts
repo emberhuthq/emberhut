@@ -97,7 +97,7 @@ describe("the camera", () => {
   it("says the camera isn't allowed, and offers Settings, without opening it", async () => {
     const launch = vi.fn();
     const denied = await capture({ hasCamera: true, permission: async () => ({ granted: false, canAskAgain: false }), launch });
-    expect(denied).toEqual({ failure: "Emberhut isn't allowed to use the camera. You can allow it in Settings.", settings: true });
+    expect(denied).toEqual({ failure: "OpenSecond isn't allowed to use the camera. You can allow it in Settings.", settings: true });
     expect(launch).not.toHaveBeenCalled();
   });
 
@@ -137,7 +137,7 @@ describe("the document scanner", () => {
       failure: "This device can't scan documents.",
     });
     expect(await scan({ hasScanner: true, permission: async () => ({ granted: false, canAskAgain: false }), scan: vi.fn() }, now)).toEqual({
-      failure: "Emberhut isn't allowed to use the camera. You can allow it in Settings.",
+      failure: "OpenSecond isn't allowed to use the camera. You can allow it in Settings.",
       settings: true,
     });
   });

@@ -13,7 +13,7 @@ import type { RootScreenProps } from "@/navigation/types";
 import { api, prefsStore } from "@/services";
 import { needsRows, needsSummary } from "@/features/needsYou/model";
 import { useActions, usePrefs, useRoomNotificationsStore } from "@/state/hooks";
-import { useEmberhutState } from "@/state/queries";
+import { useOpenSecondState } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { selectRoomNotificationPrefs } from "@/state/roomNotifications";
 import { minTap, useTheme } from "@/theme";
@@ -53,7 +53,7 @@ export function RoomsScreen({ navigation }: RootScreenProps<"Rooms">) {
   const room = usePrefs((s) => s.room);
   const showAgents = usePrefs((s) => s.showAgents);
   const agentsPlace = usePrefs((s) => s.agentsPlace);
-  const state = useEmberhutState(room);
+  const state = useOpenSecondState(room);
   const [pausedOpen, setPausedOpen] = useState(false);
   const [menu, setMenu] = useState<RoomRow | null>(null);
   const client = useQueryClient();
@@ -74,7 +74,7 @@ export function RoomsScreen({ navigation }: RootScreenProps<"Rooms">) {
     const total = state.data?.needs ? needsSummary(state.data, gone).total : null;
     return roomNeedsTo(split, total, mainRoomOf(all, state.data?.agents ?? []));
   }, [all, state.data, gone]);
-  if (state.data === undefined) return <Loading label="Reaching Emberhut" />;
+  if (state.data === undefined) return <Loading label="Reaching OpenSecond" />;
   const rooms = split.rooms;
   const paused = foldedRooms(rooms);
   const sections = roomsSections(showAgents, agentsPlace).flatMap((key): ListSection[] => {
@@ -214,7 +214,7 @@ function FoldHeader({ title, open, onPress }: { title: string; open: boolean; on
 }
 
 /**
- * One room: its mark and name (bold with a dot while unread, a pulse while Emberhut works there), when, its last line, what
+ * One room: its mark and name (bold with a dot while unread, a pulse while OpenSecond works there), when, its last line, what
  * needs you. An agent's room has the agent's mark and, under its name, who it works for (Off while disabled).
  */
 function RoomLine({

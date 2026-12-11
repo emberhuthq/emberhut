@@ -16,8 +16,8 @@ const NOOP_HUT = {
   url: "http://127.0.0.1:18990",
   port: 18990,
   binaryPath: null,
-  dataDir: "~/.local/share/emberhut/hut",
-  logPath: "~/.local/state/emberhut/hut.log",
+  dataDir: "~/.local/share/opensecond/hut",
+  logPath: "~/.local/state/opensecond/hut.log",
   keep: { whenClosed: false, atLogin: false },
   error: null,
 };
@@ -48,7 +48,7 @@ function mockFetch(handler: (pathname: string, method: string, body: unknown) =>
         new Response(
           JSON.stringify({
             room: 1,
-            rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+            rooms: [{ id: 1, name: "OpenSecond", active: true, unread: 0, needs: 0, busy: false }],
             on: true,
             busy: false,
             chat: [],

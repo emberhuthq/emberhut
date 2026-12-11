@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AuthSession, StorageError, type AuthEvent } from "@/api";
 import { fakeApi, flakyStorage, json, memoryStorage, tokens } from "@/test/fakes";
 
-const signedIn = () => memoryStorage({ "emberhut.refresh": "refresh-0", "emberhut.install": "install-a", "emberhut.device": "7" });
+const signedIn = () => memoryStorage({ "opensecond.refresh": "refresh-0", "opensecond.install": "install-a", "opensecond.device": "7" });
 
 describe("AuthSession", () => {
   it("renews an expired access token with the refresh token and install id, and keeps the rotated refresh token", async () => {
@@ -12,7 +12,7 @@ describe("AuthSession", () => {
 
     expect(await auth.accessToken()).toBe("access-1");
     expect(server.to("/api/auth/refresh")[0]?.body).toEqual({ refresh: "refresh-0", install: "install-a" });
-    expect(storage.items.get("emberhut.refresh")).toBe("refresh-1");
+    expect(storage.items.get("opensecond.refresh")).toBe("refresh-1");
 
     // Valid for an hour: no renewal until it is nearly out, then the new refresh token goes.
     clock.now += 30 * 60_000;
@@ -49,8 +49,8 @@ describe("AuthSession", () => {
 
     expect(await auth.accessToken()).toBeNull();
     expect(auth.signedIn).toBe(false);
-    expect(storage.items.has("emberhut.refresh")).toBe(false);
-    expect(storage.items.get("emberhut.install")).toBe("install-a");
+    expect(storage.items.has("opensecond.refresh")).toBe(false);
+    expect(storage.items.get("opensecond.install")).toBe("install-a");
     expect(events).toEqual([{ kind: "signedOut", reason: "expired" }]);
   });
 
@@ -59,11 +59,13 @@ describe("AuthSession", () => {
     const events: AuthEvent[] = [];
     auth.subscribe((e) => events.push(e));
     let gate = true;
-    server.on("POST", "/api/auth/refresh", () => (gate ? json(401, { error: "not Emberhut's device" }) : json(200, tokens(1, clock.now))));
+    server.on("POST", "/api/auth/refresh", () =>
+      gate ? json(401, { error: "not OpenSecond's device" }) : json(200, tokens(1, clock.now)),
+    );
 
     expect(await auth.accessToken()).toBeNull();
     expect(auth.signedIn).toBe(true);
-    expect(storage.items.get("emberhut.refresh")).toBe("refresh-0");
+    expect(storage.items.get("opensecond.refresh")).toBe("refresh-0");
     expect(events).toEqual([{ kind: "refused" }]);
     gate = false;
     expect(await auth.accessToken()).toBe("access-1");
@@ -87,7 +89,7 @@ describe("AuthSession", () => {
     release();
     await abandoned;
 
-    expect(storage.items.get("emberhut.refresh")).toBe("refresh-1");
+    expect(storage.items.get("opensecond.refresh")).toBe("refresh-1");
     await api.tasks.get(5);
     expect(server.to("/api/auth/refresh")).toHaveLength(1);
     expect(server.to("/api/tasks/5").at(-1)?.headers.authorization).toBe("Bearer access-1");
@@ -140,8 +142,8 @@ describe("AuthSession", () => {
 
     expect(await auth.pair(" 4F7K-92QX ", { name: "Pixel 8", model: "Pixel 8" })).toEqual({ ok: true });
     expect(server.to("/api/auth/pair")[0]?.body).toEqual({ code: "4F7K-92QX", install: "install-1", name: "Pixel 8", model: "Pixel 8" });
-    expect(storage.items.get("emberhut.refresh")).toBe("refresh-1");
-    expect(storage.items.get("emberhut.install")).toBe("install-1");
+    expect(storage.items.get("opensecond.refresh")).toBe("refresh-1");
+    expect(storage.items.get("opensecond.install")).toBe("install-1");
     expect(auth.device).toBe(7);
     expect(events).toEqual([{ kind: "signedIn", device: 7 }]);
     expect(await auth.accessToken()).toBe("access-1");
@@ -159,7 +161,7 @@ describe("AuthSession", () => {
     const { storage, auth } = fakeApi();
     const first = await auth.installId();
     expect(await auth.installId()).toBe(first);
-    expect(storage.items.get("emberhut.install")).toBe(first);
+    expect(storage.items.get("opensecond.install")).toBe(first);
   });
 
   it("signs out locally and forgets the session but not the install", async () => {
@@ -167,11 +169,11 @@ describe("AuthSession", () => {
     await auth.load();
     await auth.signOut();
     expect(auth.signedIn).toBe(false);
-    expect([...storage.items.keys()]).toEqual(["emberhut.install"]);
+    expect([...storage.items.keys()]).toEqual(["opensecond.install"]);
   });
 
   it("reads secure storage again after a failed read, and says what failed", async () => {
-    const { storage, state } = flakyStorage({ "emberhut.refresh": "refresh-0", "emberhut.install": "install-a" });
+    const { storage, state } = flakyStorage({ "opensecond.refresh": "refresh-0", "opensecond.install": "install-a" });
     const { server, clock, auth } = fakeApi({ storage });
     server.on("POST", "/api/auth/refresh", () => json(200, tokens(1, clock.now)));
     await expect(auth.accessToken()).rejects.toBeInstanceOf(StorageError);
@@ -181,12 +183,12 @@ describe("AuthSession", () => {
   });
 
   it("keeps a renewed session in memory when the Keychain won't take it, and logs why", async () => {
-    const { storage, state } = flakyStorage({ "emberhut.refresh": "refresh-0", "emberhut.install": "install-a" });
+    const { storage, state } = flakyStorage({ "opensecond.refresh": "refresh-0", "opensecond.install": "install-a" });
     state.failing = false;
     const logged: string[] = [];
     const { server, clock } = fakeApi();
     const auth = new AuthSession({
-      baseUrl: () => "http://emberhut.test:18990",
+      baseUrl: () => "http://opensecond.test:18990",
       fetch: server.fetch,
       storage,
       newId: () => "install-b",
@@ -202,7 +204,7 @@ describe("AuthSession", () => {
   });
 
   it("reads again after a storage that throws before it ever awaits", async () => {
-    const storage = memoryStorage({ "emberhut.refresh": "refresh-0", "emberhut.install": "install-a" });
+    const storage = memoryStorage({ "opensecond.refresh": "refresh-0", "opensecond.install": "install-a" });
     let broken = true;
     const getItem = storage.getItem;
     storage.getItem = (key) => {

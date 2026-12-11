@@ -5,8 +5,8 @@
 
 ## Context
 
-emberhut needs a server for its apps: one HTTP/SSE contract that the desktop, mobile and web
-apps all speak. The contract is `docs/api.md` and the types in `crates/emberhut-api`; this ADR is
+opensecond needs a server for its apps: one HTTP/SSE contract that the desktop, mobile and web
+apps all speak. The contract is `docs/api.md` and the types in `crates/opensecond-api`; this ADR is
 about everything behind it. The server is in Rust, like the desktop app and the shared crates, so
 the contract's types are one set of Rust types on both sides: a field the server renames or a
 shape it changes breaks the client's build, not a user's session, and the domain rules are
@@ -27,34 +27,34 @@ get wrong (typed all the way down), and easy to test.
 ### Crates, and which way they depend
 
 ```
-emberhut-server ──► emberhut-db ──► emberhut-core
+opensecond-server ──► opensecond-db ──► opensecond-core
      │  └──────────────────────► │
-     └──► emberhut-api
+     └──► opensecond-api
 ```
 
-- **`emberhut-core`**: the domain rules with no I/O and no workspace dependencies: tokens and their
+- **`opensecond-core`**: the domain rules with no I/O and no workspace dependencies: tokens and their
   hashes, session lifetimes and rotation rules, pairing codes (making, showing, normalising,
   checking) and the wrong-code brake, rooms and messages, `ETag`s. Time and randomness come in
   through two traits, `Clock` and `RandomSource`, so every rule is unit-tested at any instant
   with any bytes.
-- **`emberhut-db`**: the SeaORM entities, the migrations, and stores (`SessionStore`,
-  `PairingStore`, `RoomStore`, `MessageStore`) that take and return `emberhut-core` types. It is the
+- **`opensecond-db`**: the SeaORM entities, the migrations, and stores (`SessionStore`,
+  `PairingStore`, `RoomStore`, `MessageStore`) that take and return `opensecond-core` types. It is the
   only crate that knows the schema, and its entities are private to it. Anything that changes
   more than one row is one store method and one transaction.
-- **`emberhut-server`**: a library with a thin `main.rs`. Services (`AuthService`,
+- **`opensecond-server`**: a library with a thin `main.rs`. Services (`AuthService`,
   `PairingService`, later the state, live and talk services) take their stores, `Clock` and
-  `RandomSource` in `new()` and apply `emberhut-core`'s rules. They are wired once, in
+  `RandomSource` in `new()` and apply `opensecond-core`'s rules. They are wired once, in
   `AppState::new`, which `main` (and every test) calls. No DI container: constructor injection,
   with a trait only where a test swaps the dependency (the clock, randomness, the assistant).
   Modules: `config`, `error`, `app` (state, middleware), `routes`, `services`, `telemetry`,
   `shutdown`; the slice adds `auth`, `pairing`, `state`, `live` and `talk` handlers.
-- The server uses `emberhut-api`'s request and response types and defines no copies of them.
+- The server uses `opensecond-api`'s request and response types and defines no copies of them.
   Until the contract lands on `main`, `ApiError`'s private body types and `config::AuthMode`
-  stand in for emberhut-api's `ErrorBody`, `AuthReply` and `AuthMode`; the first slice renders
-  through emberhut-api's types and maps the mode to its type. Core's ids convert to and from `i64`
-  (`From` both ways, as emberhut-api's do), so the boundary is `api::RoomId::from(i64::from(id))`
-  (the orphan rule rules out a direct `From` between two foreign types), with emberhut-api imported
-  as `use emberhut_api as api;` where both crates have a type of the same name.
+  stand in for opensecond-api's `ErrorBody`, `AuthReply` and `AuthMode`; the first slice renders
+  through opensecond-api's types and maps the mode to its type. Core's ids convert to and from `i64`
+  (`From` both ways, as opensecond-api's do), so the boundary is `api::RoomId::from(i64::from(id))`
+  (the orphan rule rules out a direct `From` between two foreign types), with opensecond-api imported
+  as `use opensecond_api as api;` where both crates have a type of the same name.
 
 ### HTTP: axum on tokio, middleware from tower-http
 
@@ -86,13 +86,13 @@ reaches a client. `429` carries `Retry-After`.
 ### OpenAPI: the server describes itself
 
 The router is built with utoipa-axum (`OpenApiRouter` and `routes!`), every handler carries
-`#[utoipa::path]`, and `emberhut-api` derives `ToSchema`/`IntoParams` behind its `openapi`
+`#[utoipa::path]`, and `opensecond-api` derives `ToSchema`/`IntoParams` behind its `openapi`
 feature, which the server turns on. The document is therefore assembled from the routes the
 server really serves, and cannot list one it doesn't. The server:
 
 - exposes a function returning the document, and serves it at `GET /api/openapi.json`;
-- commits it as `crates/emberhut-server/openapi.json`, checked by a snapshot test
-  (`openapi_document_is_up_to_date`, rewritten when `EMBERHUT_BLESS=1`), with utoipa's
+- commits it as `crates/opensecond-server/openapi.json`, checked by a snapshot test
+  (`openapi_document_is_up_to_date`, rewritten when `OPENSECOND_BLESS=1`), with utoipa's
   `preserve_order` and a fixed pretty-print so the file is deterministic;
 - bans `axum::Router::route` and `axum::Router::route_service`, and utoipa-axum's own
   `OpenApiRouter::route` and `route_service` (which take a route without its document), with
@@ -107,17 +107,17 @@ server really serves, and cannot list one it doesn't. The server:
 
 ### Validation
 
-`emberhut-api` derives `garde::Validate` on request types behind its `validate` feature. The server
+`opensecond-api` derives `garde::Validate` on request types behind its `validate` feature. The server
 reads JSON bodies with a `Valid<T>` extractor that runs the validation before the handler and
 answers a failure with the error body (400) and its reasons. As the contract has it, an empty body
 reads as `{}` and the content type is not checked. Otherwise the server is on the side of saying no
 clearly: a body that isn't JSON is a 400, not a 500 with the parser's message; a room in a body that
-isn't positive is a 400 (emberhut-api's rule); a field over emberhut-api's length limits is refused
+isn't positive is a 400 (opensecond-api's rule); a field over opensecond-api's length limits is refused
 rather than cut. The sign-in routes answer a failed validation in their own `AuthReply` shape (a
 missing or blank code: 400 "Type the pairing code."; a refresh body that names no token: 401 "Sign
 in again.", as for any unknown token). Pairing reads its body as `docs/api.md` does: the code first,
 by its type (missing, not text or blank is "Type the pairing code.", whatever else the body holds);
-`install`, `name` and `model` may be left out or null (emberhut-api defaults them), and an empty
+`install`, `name` and `model` may be left out or null (opensecond-api defaults them), and an empty
 `install` means none, so the device gets a new row (on a refresh too). While the brake is on, a
 request without a usable code gets the brake's 429; a typed code longer than any code is a wrong
 code (401, counted on the brake). A body over axum's limit (2 MB) is 413 with the error body (in the
@@ -126,12 +126,12 @@ parser's or the rules' error as their source) until the answer is written. A roo
 (`?room=`) is read leniently, as the contract says: missing, not a positive whole number, or not an
 existing room means Main. Lenient normalising of what the server takes (a blank device name replaced
 by "A device", a typed code's dashes and case ignored) is a domain rule and lives in
-`emberhut-core`.
+`opensecond-core`.
 
 ### Data: SeaORM 2 on SQLite, migrations at start-up
 
 **No SQL in application code.** The SQL lives in migrations, which make the schema; everything
-else uses SeaORM's typed query builder through `emberhut-db`'s stores.
+else uses SeaORM's typed query builder through `opensecond-db`'s stores.
 
 | | SeaORM 2 (chosen) | Diesel 2 |
 | --- | --- | --- |
@@ -153,7 +153,7 @@ SeaORM keeps a later move to Postgres open.
 
 How the database is used:
 
-- `emberhut_db::Database::connect` opens the file (making it if needed) with foreign keys on, the
+- `opensecond_db::Database::connect` opens the file (making it if needed) with foreign keys on, the
   write-ahead log (readers don't wait for the writer), `synchronous = NORMAL` and a 5 s busy
   timeout, then applies the migrations the file lacks. A database URL is checked first: only a
   writable file is taken (an in-memory database would lose every session once its connections
@@ -177,21 +177,21 @@ How the database is used:
 - Transactions that write start with `BEGIN IMMEDIATE`, so two writers queue on the busy
   timeout instead of one failing when its read turns into a write.
 - Instants are stored as integer milliseconds since the epoch: they compare and sort exactly in
-  SQL. Ids are newtypes in `emberhut-core` (`DeviceId`, `RoomId`, `MessageId`, `PairingCodeId`)
-  and plain integers only inside `emberhut-db`.
+  SQL. Ids are newtypes in `opensecond-core` (`DeviceId`, `RoomId`, `MessageId`, `PairingCodeId`)
+  and plain integers only inside `opensecond-db`.
 - The first schema: `devices` (one row per app install), `sessions` (at most one row per
   device: the hashes of its current tokens and of the pair they replaced), `pairing_codes`,
   `rooms` (Main, id 1, is made by the migration) and `messages`.
 
 ### Configuration
 
-clap with derive and `env`: every setting is a flag with an `EMBERHUT_*` variable
-(`EMBERHUT_DATABASE_URL`, `EMBERHUT_LISTEN`, `EMBERHUT_AUTH_MODE`, `EMBERHUT_REQUEST_TIMEOUT`,
-`EMBERHUT_SHUTDOWN_GRACE`, `EMBERHUT_LOG`), parsed into typed values (`SocketAddr`, a checked
+clap with derive and `env`: every setting is a flag with an `OPENSECOND_*` variable
+(`OPENSECOND_DATABASE_URL`, `OPENSECOND_LISTEN`, `OPENSECOND_AUTH_MODE`, `OPENSECOND_REQUEST_TIMEOUT`,
+`OPENSECOND_SHUTDOWN_GRACE`, `OPENSECOND_LOG`), parsed into typed values (`SocketAddr`, a checked
 `DatabaseUrl`, `Duration`s within bounds, a checked log filter), so a bad value stops the
 server before it opens anything. clap rather than figment or config: one source of truth for
 flags, variables, defaults and `--help`, and the command line is needed anyway.
-`emberhut-server` serves; `emberhut-server pair` prints a pairing code. There are no secrets to
+`opensecond-server` serves; `opensecond-server pair` prints a pairing code. There are no secrets to
 configure: the server makes its own and keeps only their hashes. Settings are read at start-up;
 changing one (the auth mode included) takes a restart, so the mode a running server enforces is
 the one its start-up log shows.
@@ -199,7 +199,7 @@ the one its start-up log shows.
 ### Logs
 
 `tracing`, written by `tracing-subscriber` as one line per event on standard error (coloured
-only on a terminal), filtered by `EMBERHUT_LOG` (`EnvFilter` syntax, default `info`). Each request's
+only on a terminal), filtered by `OPENSECOND_LOG` (`EnvFilter` syntax, default `info`). Each request's
 lines carry its span (method, path and request id) and end with a line giving its status and
 latency. A client's own `x-request-id` is used only when it is at most 64 visible ASCII
 characters; otherwise the server makes one, since the id goes into the logs. sqlx logs every
@@ -217,7 +217,7 @@ restarting."), drops the turns still queued (each with a log line; their message
 chat, unanswered), and keeps its running turns (and the assistant's own task) in a
 `TaskTracker`, which the shutdown waits on. Each `Turn` carries a child of the shutdown
 token, so a long turn can save what it has and end within the grace.
-Connections and running turns together get the grace period (`EMBERHUT_SHUTDOWN_GRACE`, 10 s);
+Connections and running turns together get the grace period (`OPENSECOND_SHUTDOWN_GRACE`, 10 s);
 then the server stops regardless, and the database pool is closed. The `OpenAPI` document is
 made before the server listens: one that cannot be written stops the start.
 
@@ -268,18 +268,18 @@ made before the server listens: one that cannot be written stops the start.
   The cost of a shared brake: anyone who can reach `/api/auth/pair` can keep pairing stopped with
   five requests every ten minutes. Signed-in devices are unaffected, and pairing can wait.
 - **Who may make a code:** a signed-in device (`POST /api/auth/pair/new`), or
-  `emberhut-server pair` on the server's own machine, which is how the first device gets in (with
-  Docker, `docker exec <container> emberhut-server pair`): shell access to the server's machine is the
-  root of trust. `pair` opens the server's database only if it is there, is emberhut's, and its
+  `opensecond-server pair` on the server's own machine, which is how the first device gets in (with
+  Docker, `docker exec <container> opensecond-server pair`): shell access to the server's machine is the
+  root of trust. `pair` opens the server's database only if it is there, is opensecond's, and its
   schema is up to date, so it can neither make a code in a new, empty database the server does
   not know nor migrate the schema under a running server; it prints which database it used. It
   decides before it writes anything: the file is first opened read-only, with no setting that
   persists in it (the journal mode), and its migrations are read without creating their table.
-  A SQLite file that is not emberhut's is refused and left byte for byte as it was. A request without
+  A SQLite file that is not opensecond's is refused and left byte for byte as it was. A request without
   a session never makes a code, in either mode: a session made from it would outlive a later
   switch to enforcing.
-- **No shared server key in this slice.** `emberhut-server pair` is how a code is made without
-  a device, and the programs' routes are not in emberhut yet. When they come (a later ADR), each
+- **No shared server key in this slice.** `opensecond-server pair` is how a code is made without
+  a device, and the programs' routes are not in OpenSecond yet. When they come (a later ADR), each
   program gets its own key, made by the server's command line, stored as its SHA-256 and looked
   up by it like a token, so it can be revoked on its own.
 - **Modes:** `enforce` (the default) answers a request that needs a session and has none with 401
@@ -312,7 +312,7 @@ read as one to a subscriber that was behind, which a client cannot tell apart an
 answer written so far (`writing`). A stream
 subscribes to its room, sends
 the room's current value first, then every change, each as one SSE event `data: <JSON>` of
-`emberhut-api`'s `LiveEvent`, and `data: null` when a turn ends (nothing is being written). A
+`opensecond-api`'s `LiveEvent`, and `data: null` when a turn ends (nothing is being written). A
 comment line `: ping` every 15 s (axum's `KeepAlive`) keeps proxies from closing a quiet
 stream. The stream ends when the client goes or the server starts shutting down. It is sent
 with `Cache-Control: no-cache` and `X-Accel-Buffering: no`, and never compressed. A test checks
@@ -355,10 +355,10 @@ The state is built per request from one snapshot (`SnapshotStore`), read in a si
 transaction so its parts agree: every room's line (unread replies since it was
 seen, the last thing said, busy and doing from the live values), the room's newest 60
 messages with their quotes, `earlier`, `unread`, and `auth` (the mode and the signed-in
-devices; `bound` means a device has signed in, since emberhut binds no outside identity). What
+devices; `bound` means a device has signed in, since opensecond binds no outside identity). What
 the server has nothing for yet is empty or null in the contract's shape: tasks, work,
 sessions, projects and goals are empty lists, `ui` hides goals and projects (the default),
-`account` has every field null, `theme` is null. `x-emberhut-looking` marks
+`account` has every field null, `theme` is null. `x-opensecond-looking` marks
 the room on screen for 10 s (`Presence`); there are no notifications yet to hold back, so it
 changes nothing else. Each room's line still costs two queries inside that transaction; at a
 handful of rooms that is nothing, and a summary table (with the revision counter above) is the
@@ -366,18 +366,18 @@ next step if it ever shows.
 
 ### Tests
 
-- `emberhut-core`: unit tests of every rule, with `ManualClock` and chosen instants, and a scripted
+- `opensecond-core`: unit tests of every rule, with `ManualClock` and chosen instants, and a scripted
   `RandomSource` where the exact bytes matter (the unbiased mapping onto the code alphabet).
-- `emberhut-db`: integration tests (one test binary, a module per store) against a real SQLite file
+- `opensecond-db`: integration tests (one test binary, a module per store) against a real SQLite file
   per test, migrations applied; unit tests that take every migration down and up again, that a
   migration failing half-way leaves nothing behind, that two processes can start on a new file
   at once, and that every connection has the settings it was given. Concurrency is tested on a
   multi-threaded runtime: two pools writing one file, one code redeemed by many at once.
-- `emberhut-server`: unit tests of the error mapping and the middleware (timeout, panic), and an
+- `opensecond-server`: unit tests of the error mapping and the middleware (timeout, panic), and an
   integration test binary that builds the whole app in-process over a fresh database with a
   `ManualClock`, and drives it through `tower::ServiceExt::oneshot` or a real socket on
   `127.0.0.1:0`. In the slice: an integration test for every route; contract tests that the JSON
-  the server sends deserialises into `emberhut-api`'s types and matches the contract's fixtures; and
+  the server sends deserialises into `opensecond-api`'s types and matches the contract's fixtures; and
   the OpenAPI tests above. A manual run listens on 18990, inside the development container only.
 
 ### Alternatives
@@ -385,18 +385,18 @@ next step if it ever shows.
 - **actix-web**: fast and mature, but its own runtime and service model sit outside the tower
   ecosystem the middleware above comes from, and utoipa-axum has no equal there.
 - **poem** (with poem-openapi): tidy, but a much smaller community, and its OpenAPI story would
-  replace utoipa, which `emberhut-api`'s optional derives are built on.
+  replace utoipa, which `opensecond-api`'s optional derives are built on.
 - **Diesel, sqlx, Postgres**: see the data section.
 
 ## Consequences
 
 - One self-contained binary over one SQLite file: backups are a copy of the file (or
   `VACUUM INTO`), and there is no second service to run.
-- Every rule is in `emberhut-core` and tested without I/O; every query is in `emberhut-db` and tested
+- Every rule is in `opensecond-core` and tested without I/O; every query is in `opensecond-db` and tested
   against a real database; the server is wiring and HTTP.
 - SeaORM and `sea-orm-migration` are the heaviest dependencies. `sea-orm-migration` 2.0.4 takes
   SeaORM with its default features (chrono, time, uuid, rust_decimal, JSON, streams and
-  sea-schema), which emberhut-db does not ask for; features unify across the build, so a separate
+  sea-schema), which opensecond-db does not ask for; features unify across the build, so a separate
   migration crate would not help. Accepted for now: builds are slower for it, and the gain is no
   SQL in application code. The fix belongs upstream (`sea-orm-migration` depending on SeaORM with
   `default-features = false`), and the extras can go when it lands.

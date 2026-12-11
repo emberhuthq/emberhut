@@ -53,7 +53,7 @@ export function RunOnDeviceDialog({ open, onOpenChange, taskId, taskTitle }: Run
   const [roomId, setRoomId] = useState<string>("");
 
   const [machine, setMachine] = useState<string>(machines[0]?.id ?? "workstation-1");
-  const [cwd, setCwd] = useState<string>(isPreview ? "~/workspace/emberhut" : "");
+  const [cwd, setCwd] = useState<string>(isPreview ? "~/workspace/opensecond" : "");
   const [folders, setFolders] = useState<FolderEntry[]>(() => (isPreview ? PREVIEW_FOLDER_LISTING.folders : []));
   const [isGitRepo, setIsGitRepo] = useState<boolean>(isPreview);
   const [branches, setBranches] = useState<Branches>(() => (isPreview ? PREVIEW_BRANCHES : EMPTY_BRANCHES));

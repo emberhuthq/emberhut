@@ -10,7 +10,7 @@ describe("HtmlPreviewStore", () => {
     const registration = store.register(html);
 
     expect(registration.token).toMatch(/^[0-9a-f]{32}$/);
-    expect(registration.url).toBe(`emberhut-preview://${registration.token}/index.html`);
+    expect(registration.url).toBe(`opensecond-preview://${registration.token}/index.html`);
     expect(store.size).toBe(1);
     expect(store.byteSize).toBe(Buffer.byteLength(html, "utf8"));
     expect(store.get(registration.token)).toBe(html);
@@ -71,17 +71,17 @@ describe("HtmlPreviewStore", () => {
 describe("extractPreviewTokenFromUrl", () => {
   it("accepts canonical preview URLs with optional hash or query and rejects malformed paths", () => {
     const token = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    expect(extractPreviewTokenFromUrl(`emberhut-preview://${token}/index.html`)).toBe(token);
-    expect(extractPreviewTokenFromUrl(`emberhut-preview://${token.toUpperCase()}/index.html#stage`)).toBe(token);
-    expect(extractPreviewTokenFromUrl(`emberhut-preview://${token}/index.html?view=1`)).toBe(token);
+    expect(extractPreviewTokenFromUrl(`opensecond-preview://${token}/index.html`)).toBe(token);
+    expect(extractPreviewTokenFromUrl(`opensecond-preview://${token.toUpperCase()}/index.html#stage`)).toBe(token);
+    expect(extractPreviewTokenFromUrl(`opensecond-preview://${token}/index.html?view=1`)).toBe(token);
 
     expect(extractPreviewTokenFromUrl(`https://${token}/index.html`)).toBeNull();
-    expect(extractPreviewTokenFromUrl(`emberhut-preview://${token}/favicon.ico`)).toBeNull();
-    expect(extractPreviewTokenFromUrl(`emberhut-preview://${token}/../etc/passwd`)).toBeNull();
-    expect(extractPreviewTokenFromUrl(`emberhut-preview://${token}/`)).toBeNull();
-    expect(extractPreviewTokenFromUrl(`emberhut-preview://user:pass@${token}/index.html`)).toBeNull();
-    expect(extractPreviewTokenFromUrl(`emberhut-preview://${token}:8080/index.html`)).toBeNull();
-    expect(extractPreviewTokenFromUrl(`emberhut-preview://short/index.html`)).toBeNull();
+    expect(extractPreviewTokenFromUrl(`opensecond-preview://${token}/favicon.ico`)).toBeNull();
+    expect(extractPreviewTokenFromUrl(`opensecond-preview://${token}/../etc/passwd`)).toBeNull();
+    expect(extractPreviewTokenFromUrl(`opensecond-preview://${token}/`)).toBeNull();
+    expect(extractPreviewTokenFromUrl(`opensecond-preview://user:pass@${token}/index.html`)).toBeNull();
+    expect(extractPreviewTokenFromUrl(`opensecond-preview://${token}:8080/index.html`)).toBeNull();
+    expect(extractPreviewTokenFromUrl(`opensecond-preview://short/index.html`)).toBeNull();
     expect(extractPreviewTokenFromUrl("not a url")).toBeNull();
   });
 });
@@ -112,7 +112,7 @@ describe("handleHtmlPreviewRequest", () => {
     expect(postRes.headers.get("content-security-policy")).toBe(HTML_PREVIEW_CONTENT_SECURITY_POLICY);
     expect(postRes.headers.get("x-content-type-options")).toBe("nosniff");
 
-    const badPathRes = handleHtmlPreviewRequest(store, { url: `emberhut-preview://${token}/secret.js`, method: "GET" });
+    const badPathRes = handleHtmlPreviewRequest(store, { url: `opensecond-preview://${token}/secret.js`, method: "GET" });
     expect(badPathRes.status).toBe(404);
     expect(badPathRes.headers.get("content-security-policy")).toBe(HTML_PREVIEW_CONTENT_SECURITY_POLICY);
 

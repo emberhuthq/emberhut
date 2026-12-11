@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { usePrefs } from "@/state/hooks";
-import { useEmberhutState } from "@/state/queries";
+import { useOpenSecondState } from "@/state/queries";
 
 /**
  * Whether the server keeps task plans (state.ui.taskPlans): then Tasks are the work running, each with its plan, and
@@ -8,7 +8,7 @@ import { useEmberhutState } from "@/state/queries";
  * change under you as the app starts.
  */
 export function useTaskPlans(): boolean {
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const kept = usePrefs((s) => s.taskPlans);
   const setKept = usePrefs((s) => s.setTaskPlans);
   const said = state.data ? state.data.ui?.taskPlans === true : undefined;

@@ -1,0 +1,73 @@
+{
+  "checks": [
+    {
+      "expect": "ok",
+      "hello": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0000001a21a146168b7c7fdea67991ac91dae7fb3c3eaa8a19519774c8058c3cf83ab3a6a636d167a4a38f3e3962c35a80a4e4dd5a1027e9059eabb90ea8844ef8574e0a33d9e9a090000",
+      "name": "the machine's, now",
+      "now": 1795561073000,
+      "role": "machine",
+      "static": "c9d29ef4bf83c68d2c4441887739edfa4eeb4541aaf13b699d9814d4e1edc640"
+    },
+    {
+      "expect": "signature",
+      "hello": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0000001a21a146168b7c7fdea67991ac91dae7fb3c3eaa8a19519774c8058c3cf83ab3a6a636d167a4a38f3e3962c35a80a4e4dd5a1027e9059eabb90ea8844ef8574e0a33d9e9a090000",
+      "name": "role swapped",
+      "now": 1795561073000,
+      "role": "device",
+      "static": "c9d29ef4bf83c68d2c4441887739edfa4eeb4541aaf13b699d9814d4e1edc640"
+    },
+    {
+      "expect": "signature",
+      "hello": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0000001a21a1461686fcf4b594d12f0582282c89177ce349edd71f3b00c6f37fc4846262ab5dc399bfc38163e53ecb804a0fa72b02edb44287607ac87945f24cf73f68fe5bf1f2e070000",
+      "name": "signed by another key",
+      "now": 1795561073000,
+      "role": "machine",
+      "static": "c9d29ef4bf83c68d2c4441887739edfa4eeb4541aaf13b699d9814d4e1edc640"
+    },
+    {
+      "expect": "ok",
+      "hello": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0000001a21a146168b7c7fdea67991ac91dae7fb3c3eaa8a19519774c8058c3cf83ab3a6a636d167a4a38f3e3962c35a80a4e4dd5a1027e9059eabb90ea8844ef8574e0a33d9e9a090000",
+      "name": "just inside the leeway",
+      "now": 1795820272999,
+      "role": "machine",
+      "static": "c9d29ef4bf83c68d2c4441887739edfa4eeb4541aaf13b699d9814d4e1edc640"
+    },
+    {
+      "expect": "expired",
+      "hello": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0000001a21a146168b7c7fdea67991ac91dae7fb3c3eaa8a19519774c8058c3cf83ab3a6a636d167a4a38f3e3962c35a80a4e4dd5a1027e9059eabb90ea8844ef8574e0a33d9e9a090000",
+      "name": "expired past the leeway",
+      "now": 1795820273000,
+      "role": "machine",
+      "static": "c9d29ef4bf83c68d2c4441887739edfa4eeb4541aaf13b699d9814d4e1edc640"
+    },
+    {
+      "expect": "tooFarAhead",
+      "hello": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0000001a21f3abd6997d70b9e7420b14ffc6a91b2a64b3669d042af7c945c46bc24ece1fd946fc7adad4044fb19abf8c2f3341c2d88bf0ddcf1565dc029da10b79589408157ff5e0e0000",
+      "name": "expiring more than 72 hours ahead",
+      "now": 1795561073000,
+      "role": "machine",
+      "static": "c9d29ef4bf83c68d2c4441887739edfa4eeb4541aaf13b699d9814d4e1edc640"
+    }
+  ],
+  "description": "statement(\"opensecond sealed static v1\", [role, static public key, expires]) for both roles, signed by keys.json's identity keys, and a verifier's checks of a hello (docs/sealed.md): the signature under the hello's identity key for the expected role and the handshake's static key; expires + 24 h later than now; expires at most 72 h after now. expect: ok, signature, expired, tooFarAhead.",
+  "statements": [
+    {
+      "bytes": "6f70656e7365636f6e64207365616c65642073746174696320763100000000076d616368696e6500000020c9d29ef4bf83c68d2c4441887739edfa4eeb4541aaf13b699d9814d4e1edc64000000008000001a21a146168",
+      "expires": 1795733873000,
+      "identity": "7c453f885bb40e8f7efe410931acd0b3b82056cdbb7edc6792c04950f8f2d6b0",
+      "name": "the machine's",
+      "role": "machine",
+      "signature": "b7c7fdea67991ac91dae7fb3c3eaa8a19519774c8058c3cf83ab3a6a636d167a4a38f3e3962c35a80a4e4dd5a1027e9059eabb90ea8844ef8574e0a33d9e9a09",
+      "static": "c9d29ef4bf83c68d2c4441887739edfa4eeb4541aaf13b699d9814d4e1edc640"
+    },
+    {
+      "bytes": "6f70656e7365636f6e64207365616c6564207374617469632076310000000006646576696365000000204ff25941c9cffd2b7be68ed9aea5da54240aa3e31d8a5b87e3bd163ef0a3f27600000008000001a21a146168",
+      "expires": 1795733873000,
+      "identity": "973bef744abec764eb30db9102d0ccee45ae2c5ce3677fb9e699c893975737e1",
+      "name": "the device's",
+      "role": "device",
+      "signature": "3c501663c8686c743f73dbf562c242188abae1bc84113a77ce1d80f2103ed13ad0dd158a824cd1bd3521abc9d9c45c82c0e7e38108d93bf3db66702f4994840f",
+      "static": "4ff25941c9cffd2b7be68ed9aea5da54240aa3e31d8a5b87e3bd163ef0a3f276"
+    }
+  ]
+}

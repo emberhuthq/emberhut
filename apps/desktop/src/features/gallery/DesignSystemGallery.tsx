@@ -70,7 +70,7 @@ export async function probeLocalHut(port: number): Promise<boolean> {
 }
 \`\`\`
 
-Read the specification in [Emberhut Docs](https://emberhut.com).`;
+Read the specification in [OpenSecond Docs](https://opensecond.ai).`;
 
 /** Interactive Design System Gallery showcasing every token, primitive, state, and keyboard affordance. */
 export function DesignSystemGallery() {
@@ -146,10 +146,10 @@ export function DesignSystemGallery() {
       <div className="sticky top-0 z-30 border-b border-[var(--eh-border)] bg-[var(--eh-bg)]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-3 px-6 py-3">
           <div className="flex items-center gap-3">
-            <LivingEmberMark size={28} state="working" alt="Emberhut Design System" />
+            <LivingEmberMark size={28} state="working" alt="OpenSecond Design System" />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-body font-semibold tracking-[-0.015em]">Emberhut Design System</h1>
+                <h1 className="text-body font-semibold tracking-[-0.015em]">OpenSecond Design System</h1>
                 <Badge tone="accent" dot>
                   {scheme === "dark" ? "Dark" : "Light"} · {choice.preset}
                 </Badge>
@@ -422,7 +422,7 @@ export function DesignSystemGallery() {
                 checked={switchKeepLit}
                 onCheckedChange={setSwitchKeepLit}
                 label="Keep local hut lit"
-                description="Keeps emberhut-server active when the desktop window closes."
+                description="Keeps opensecond-server active when the desktop window closes."
               />
               <Switch checked={switchCompact} onCheckedChange={setSwitchCompact} label="Compact sidebar density" />
               <div className="flex flex-wrap gap-6 border-t border-[var(--eh-border-subtle)] pt-3">
@@ -557,7 +557,7 @@ export function DesignSystemGallery() {
                     onClick={() => setSelectedRow("needs")}
                   />
                   <ListRow
-                    title="Emberhut"
+                    title="OpenSecond"
                     subtitle="Streaming reply · Tool trace open"
                     leading={<LivingEmberMark size={18} state="working" />}
                     unread

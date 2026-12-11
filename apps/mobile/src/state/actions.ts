@@ -1,5 +1,5 @@
 import { createStore } from "zustand/vanilla";
-import type { EmberhutApi, SettingsChange } from "@/api";
+import type { OpenSecondApi, SettingsChange } from "@/api";
 import { inBackground } from "@/log";
 
 /** How long a tap on a task waits, undoable, before it is sent. */
@@ -53,10 +53,10 @@ export interface ActionsOptions {
 
 /**
  * A tap on a task shows at once: the task leaves every list, a toast offers Undo, and only after the undo window is the
- * change sent. Held rather than sent and reversed, because an answer can't be taken back once Emberhut has it. A refusal
+ * change sent. Held rather than sent and reversed, because an answer can't be taken back once OpenSecond has it. A refusal
  * brings the task back with the server's reason.
  */
-export function createActionsStore(api: EmberhutApi, options: ActionsOptions = {}) {
+export function createActionsStore(api: OpenSecondApi, options: ActionsOptions = {}) {
   const held = new Map<number, { change: SettingsChange; failure: string }>();
   let nextId = 1;
 

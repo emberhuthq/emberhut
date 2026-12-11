@@ -1,4 +1,4 @@
-# Contributing to Emberhut
+# Contributing to OpenSecond
 
 Thanks for helping. This page is the whole process.
 
@@ -16,13 +16,13 @@ For the TypeScript side (`apps/desktop`, `apps/mobile`, `apps/web`, `apps/extens
 read it; `engines` takes 22.18 or a later 22, which runs `app.config.ts`'s TypeScript imports, and
 `@types/node` matches that floor) and the pnpm version pinned in `package.json` (`npm install -g
 pnpm@<that version>`, or `corepack enable` on Node versions that still ship corepack), then
-`pnpm install --frozen-lockfile`. Run `pnpm --filter @emberhut/desktop run dev:electron`
-to launch the Electron desktop app, and `pnpm --filter @emberhut/desktop run electron:install`
+`pnpm install --frozen-lockfile`. Run `pnpm --filter @opensecond/desktop run dev:electron`
+to launch the Electron desktop app, and `pnpm --filter @opensecond/desktop run electron:install`
 if Electron's binary wasn't downloaded during install.
 
 On Windows you need the Visual Studio Build Tools with the "Desktop development with C++"
-workload (MSVC and the Windows SDK) to compile the Rust crates (`emberhut-server`, `emberhut-runner`,
-`emberhut-cli`).
+workload (MSVC and the Windows SDK) to compile the Rust crates (`opensecond-server`, `opensecond-runner`,
+`opensecond-cli`).
 
 On macOS the Xcode command line tools are enough for the Rust crates and the Mac helper (`apps/hands`).
 
@@ -70,7 +70,7 @@ workflow; how a release is cut is in [docs/releasing.md](docs/releasing.md).
   `benches/` starts with a `//!` line, and helpers shared between tests are `pub(crate)`.
 - Keep modules small and focused: one module hides one decision.
 - New behaviour comes with tests. Changes to the HTTP contract come with a contract test
-  in `crates/emberhut-api/tests` and in the server.
+  in `crates/opensecond-api/tests` and in the server.
 - A decision that is hard to reverse gets an ADR in `docs/adr`.
 
 ## Commits
@@ -100,8 +100,8 @@ feature and its technical reasons, and nothing else:
   public project may be named as prior art.
 
 The contract's wire words (a header name, a JSON value, a link scheme, a file name) are values,
-not prose: each crate or app keeps them in one place (`emberhut-api`'s `wire` module,
-`emberhut-core`'s `memory::wire` and `task::wire`, `apps/desktop/src/api/`, the mobile
+not prose: each crate or app keeps them in one place (`opensecond-api`'s `wire` module,
+`opensecond-core`'s `memory::wire` and `task::wire`, `apps/desktop/src/api/`, the mobile
 app's `src/api/wire.ts`), each with a doc comment saying what it names.
 
 CI enforces part of this on the files of each commit: `.gitleaks-public.toml` has rules for
@@ -114,7 +114,7 @@ A pull request's title and body are short and public-facing: what changes for a 
 developer, why, and how to test it, in five to ten lines. The template
 (`.github/pull_request_template.md`) has that shape. Commit messages follow the same rule.
 
-- No details of private builds or forks of Emberhut: how one talks to its own server, its own
+- No details of private builds or forks of OpenSecond: how one talks to its own server, its own
   settings or names, or a move to or from another server.
 - No security internals beyond what a reviewer of the change needs. How tokens, codes or keys
   are made, kept or checked, and how release credentials are laid out, belong in `SECURITY.md`

@@ -10,7 +10,7 @@ import { Badge, Button, Chip, Icon, IconButton, Input, ProgressBar, cn, type Ico
 import type { PluginSlotComponentProps } from "@/plugins/registry.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
-const FOCUS_RAIL_OPEN_EVENT = "emberhut:focus-rail-open";
+const FOCUS_RAIL_OPEN_EVENT = "opensecond:focus-rail-open";
 
 const SECTION_LABEL = "text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]";
 // The rail is the card's inspector: it shares the card's ground and stands apart by its hairline alone.
@@ -75,7 +75,7 @@ function ReadingNotice({ status }: { status: FocusExtractionStatusView }) {
   const lite = status.configuredMode === "auto_lite";
   const open = () => {
     // The Built-in AI & Privacy card reads this mark once, then scrolls into view and glows.
-    if (!lite) sessionStorage.setItem("emberhut:reveal", "builtin-ai");
+    if (!lite) sessionStorage.setItem("opensecond:reveal", "builtin-ai");
     store.getState().navigate({ kind: "settings", pane: lite ? "account" : "privacy" });
   };
   return (

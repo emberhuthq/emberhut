@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { EmberhutApiClient } from "@/api/client.ts";
+import { OpenSecondApiClient } from "@/api/client.ts";
 import type {
   Approval,
   AreaTree,
@@ -17,7 +17,7 @@ import type {
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 /** Returns a memoized API client when connected to a live server, or `null` in preview mode. */
-export function usePhase3Client(): EmberhutApiClient | null {
+export function usePhase3Client(): OpenSecondApiClient | null {
   const store = useWorkspaceStoreApi();
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const activeUrl = useWorkspace((s) => s.activeUrl);
@@ -28,7 +28,7 @@ export function usePhase3Client(): EmberhutApiClient | null {
     // The workspace's own client renews the session on a 401; a page's copy would keep sending a dead token.
     const shared = store.getState().getClient();
     if (shared && shared.getBaseUrl() === activeUrl.replace(/\/+$/, "")) return shared;
-    return new EmberhutApiClient({ baseUrl: activeUrl, accessToken });
+    return new OpenSecondApiClient({ baseUrl: activeUrl, accessToken });
   }, [store, connectionMode, activeUrl, accessToken]);
 }
 
@@ -205,14 +205,14 @@ export const PREVIEW_DECISIONS_BY_TASK: Record<number, Decision> = {
     recommend: 0,
     options: ["Send release note", "Hold for next build"],
     draft:
-      "Emberhut Desktop Electron preview (build 0.2.0) is ready for testing:\n- Flagship streaming chat with Chronicle Spine and live plan dock\n- Native text-selection quoting, pinned messages, and message queue\n- Productivity views for Needs You, Tasks, Sessions, and Approvals",
+      "OpenSecond Desktop Electron preview (build 0.2.0) is ready for testing:\n- Flagship streaming chat with Chronicle Spine and live plan dock\n- Native text-selection quoting, pinned messages, and message queue\n- Productivity views for Needs You, Tasks, Sessions, and Approvals",
   },
   207: {
     question: "Confirm code-signing keychain profile name on the macOS build runner.",
     kind: "do",
     context: "Phase 5 notarization pipeline needs the Team ID and notarization profile alias.",
     asked: new Date(Date.now() - 3 * 3600_000).toISOString(),
-    options: ["Set keychain profile to emberhut-notary", "Keep dry-run unsigned packaging for now"],
+    options: ["Set keychain profile to opensecond-notary", "Keep dry-run unsigned packaging for now"],
   },
   208: {
     question: "Choose default retention window for offline SQLite frame snapshots.",
@@ -633,7 +633,7 @@ export const PREVIEW_AREAS: AreaTree[] = [
     pid: 12,
     name: "Sidecar & Release Signing",
     status: "active",
-    goal: "Zero-config local emberhut-server spawn & clean shutdown",
+    goal: "Zero-config local opensecond-server spawn & clean shutdown",
     state: "needs_you",
     counts: { done: 0, working: 0, needsYou: 2, notStarted: 0 },
     questions: [],
@@ -728,7 +728,7 @@ export const PREVIEW_SESSIONS: RunnerSession[] = [
     doing: "Implementing Task Detail Plan",
     account: "primary",
     accountName: "Work Account",
-    cwd: "~/workspace/emberhut",
+    cwd: "~/workspace/opensecond",
     branch: "feat/desktop-views",
     ask: null,
     last: "Verified Vitest grouping rules",
@@ -752,7 +752,7 @@ export const PREVIEW_SESSIONS: RunnerSession[] = [
     doing: null,
     account: "backup",
     accountName: "Research Account",
-    cwd: "~/workspace/emberhut",
+    cwd: "~/workspace/opensecond",
     branch: "main",
     ask: null,
     last: "AA contrast passed",
@@ -804,7 +804,7 @@ export const PREVIEW_TASK_PAGES: Record<number, TaskPage> = {
         kind: "report",
         name: "sse-handoff-trace.json",
         caption: "SSE trace",
-        url: "https://emberhut.com/docs/desktop-sse-v3",
+        url: "https://opensecond.ai/docs/desktop-sse-v3",
         at: new Date(Date.now() - 30 * 60_000).toISOString(),
       },
     ],
@@ -887,7 +887,7 @@ export const PREVIEW_TASK_PAGES: Record<number, TaskPage> = {
           id: 5,
           title: "Run Vitest and headless Playwright verification",
           state: "todo",
-          link: "https://emberhut.com/docs/testing",
+          link: "https://opensecond.ai/docs/testing",
           updated: new Date(Date.now() - 12 * 60_000).toISOString(),
         },
         {
@@ -971,7 +971,7 @@ export const PREVIEW_SESSION_TRANSCRIPTS: Record<string, SessionTranscript> = {
       title: "Port core productivity views",
       status: "running",
       running: true,
-      cwd: "~/workspace/emberhut",
+      cwd: "~/workspace/opensecond",
       project: "Desktop Shell",
       account: "primary",
       accountName: "Work Account",
@@ -1057,7 +1057,7 @@ export const PREVIEW_SESSION_TRANSCRIPTS: Record<string, SessionTranscript> = {
       title: "Paper Light contrast audit",
       status: "idle",
       running: false,
-      cwd: "~/workspace/emberhut",
+      cwd: "~/workspace/opensecond",
       project: "Design System",
       account: "backup",
       accountName: "Research Account",
@@ -1093,10 +1093,10 @@ export const PREVIEW_APPROVALS: Approval[] = [
     kind: "send",
     target: "#desktop-beta-testers (Release Channel)",
     summary: "Post v0.2 Electron preview release notes and download checksums",
-    text: `Emberhut Desktop Electron v0.2.0 (macOS arm64 / Linux AppImage) is ready for preview testing.\n\nHighlights:\n- Chronicle Spine streaming & live Plan Dock\n- Text-selection quoting, Pinned Messages, and FIFO Queue / Interrupt controls\n- Needs You board, Tasks hierarchy, Live Sessions, and Approvals inbox`,
+    text: `OpenSecond Desktop Electron v0.2.0 (macOS arm64 / Linux AppImage) is ready for preview testing.\n\nHighlights:\n- Chronicle Spine streaming & live Plan Dock\n- Text-selection quoting, Pinned Messages, and FIFO Queue / Interrupt controls\n- Needs You board, Tasks hierarchy, Live Sessions, and Approvals inbox`,
     files: [
       {
-        name: "emberhut-desktop-0.2.0-arm64.dmg",
+        name: "opensecond-desktop-0.2.0-arm64.dmg",
         size: 84_934_656,
         sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       },
@@ -1158,8 +1158,8 @@ export const PREVIEW_FOLDERS: FolderRoots = {
   machine: "workstation-1",
   home: "~/workspace",
   documents: "~/Documents",
-  recent: [{ path: "~/workspace/emberhut", name: "emberhut", git: true, used: new Date(Date.now() - 10 * 60_000).toISOString() }],
-  projects: [{ name: "emberhut", path: "~/workspace/emberhut" }],
+  recent: [{ path: "~/workspace/opensecond", name: "opensecond", git: true, used: new Date(Date.now() - 10 * 60_000).toISOString() }],
+  projects: [{ name: "opensecond", path: "~/workspace/opensecond" }],
 };
 
 export const PREVIEW_FOLDER_LISTING: FolderListing = {
@@ -1167,11 +1167,11 @@ export const PREVIEW_FOLDER_LISTING: FolderListing = {
   home: "~/workspace",
   path: "~/workspace",
   git: false,
-  folders: [{ path: "~/workspace/emberhut", name: "emberhut", git: true }],
+  folders: [{ path: "~/workspace/opensecond", name: "opensecond", git: true }],
 };
 
 export const PREVIEW_BRANCHES: Branches = {
-  repo: "~/workspace/emberhut",
+  repo: "~/workspace/opensecond",
   current: "main",
   branches: ["main", "feat/desktop-views"],
 };

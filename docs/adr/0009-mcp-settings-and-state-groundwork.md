@@ -7,7 +7,7 @@
 
 The server has three places that every feature area plugs into:
 
-- **Its MCP endpoint** (`POST`, at the path `emberhut_api::wire::mcp::ROOM_PATH` names): the tools a room's agent session calls (about a
+- **Its MCP endpoint** (`POST`, at the path `opensecond_api::wire::mcp::ROOM_PATH` names): the tools a room's agent session calls (about a
   hundred: tasks, check-ins, facts, messages, the browser...). It is the MCP Streamable HTTP
   transport, stateless: one JSON-RPC message per request, `initialize`, `tools/list` and
   `tools/call`, the caller let in by its room session's own token (401 `unknown caller`
@@ -24,18 +24,18 @@ The server has three places that every feature area plugs into:
 
 The server's areas are built in parallel, one part each. The three places must take an
 area's addition as a small, additive change, so the parts merge without stepping on each other,
-and the server's design (ADR 0002: constructor injection, typed errors, no SQL outside emberhut-db)
+and the server's design (ADR 0002: constructor injection, typed errors, no SQL outside opensecond-db)
 must hold in each.
 
 ## Decision
 
 ### The MCP endpoint
 
-- **Route.** `POST` at `emberhut_api::paths::MCP_ROOM` (`/mcp/emberhut`: agent
-  configurations name it) in `routes/mcp.rs`; the protocol in `crates/emberhut-server/src/mcp/`;
-  the JSON-RPC and MCP types in `emberhut-api`'s `mcp` module, with the server's name
-  (`emberhut_api::mcp::SERVER_NAME`, `emberhut`) and version `1`. The endpoint's wire words are
-  kept in one place, `emberhut_api::wire::mcp`.
+- **Route.** `POST` at `opensecond_api::paths::MCP_ROOM` (`/mcp/opensecond`: agent
+  configurations name it) in `routes/mcp.rs`; the protocol in `crates/opensecond-server/src/mcp/`;
+  the JSON-RPC and MCP types in `opensecond-api`'s `mcp` module, with the server's name
+  (`opensecond_api::mcp::SERVER_NAME`, `opensecond`) and version `1`. The endpoint's wire words are
+  kept in one place, `opensecond_api::wire::mcp`.
 - **Answers are `application/json`.** The transport lets a server answer a request either as JSON or
   as a one-event SSE stream. A stateless server never has anything to stream, every MCP client must
   take both, and JSON is simpler to test and to read in a log, so this server answers JSON. A
@@ -67,7 +67,7 @@ must hold in each.
   for per-room lists later (some rooms may get fewer tools). A tool's own
   refusal is an error result with its text; a failure underneath is logged with its causes and
   reaches the agent as its message.
-- **Tool calls run inside the server's request timeout** (`EMBERHUT_REQUEST_TIMEOUT`). A tool that
+- **Tool calls run inside the server's request timeout** (`OPENSECOND_REQUEST_TIMEOUT`). A tool that
   waits longer (waiting on a worker, a browser) must either
   answer early and report later, or come with its own decision about the timeout.
 - **The first tool, `theme`,** reads the theme choice,
@@ -100,10 +100,10 @@ in the constructor, as ADR 0002 has it, rather than the state reaching into the 
 ### Settings, the theme and what the app hides
 
 - The `settings` table (one JSON value per key, the contract's shape for each key),
-  the activity log and the events table are emberhut-db stores; an area declares its keys once with
+  the activity log and the events table are opensecond-db stores; an area declares its keys once with
   their type (`SettingKey<T>`).
 - The theme choice is the setting `theme` (`{ preset, appearance, accent, at }`); its colours are
-  worked out by `emberhut-core`'s theme rules on each request. `POST /api/theme` reads a change
+  worked out by `opensecond-core`'s theme rules on each request. `POST /api/theme` reads a change
   leniently (a preset or an appearance in any case, with spaces around; an accent as `#RGB` or
   `#RRGGBB`, `null` or blank for the preset's own) and answers its refusals in its words; an empty
   change saves the choice again with a new `at`. The per-person themes of the family area

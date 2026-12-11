@@ -19,8 +19,8 @@ const NOOP_HUT = {
   url: "http://127.0.0.1:18990",
   port: 18990,
   binaryPath: null,
-  dataDir: "~/.local/share/emberhut/hut",
-  logPath: "~/.local/state/emberhut/hut.log",
+  dataDir: "~/.local/share/opensecond/hut",
+  logPath: "~/.local/state/opensecond/hut.log",
   keep: { whenClosed: false, atLogin: false },
   error: null,
 };
@@ -70,7 +70,7 @@ function createMockHubFetch(opts: MockServerOptions = {}) {
   const waChats = opts.waState?.chats ?? [];
   let switchesMcp = opts.mcpServers ?? [
     {
-      name: "emberhut",
+      name: "opensecond",
       state: "connected" as const,
       error: null,
       source: "built-in",
@@ -91,7 +91,7 @@ function createMockHubFetch(opts: MockServerOptions = {}) {
         new Response(
           JSON.stringify({
             room: 1,
-            rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+            rooms: [{ id: 1, name: "OpenSecond", active: true, unread: 0, needs: 0, busy: false }],
             on: true,
             busy: false,
             chat: [],
@@ -395,7 +395,7 @@ describe("Plugins & Connections Hub, 1-Click WhatsApp QR, MCP Catalog & Deep Lin
             kind: "group",
             name: "Core Team",
             status: "allowed",
-            room: "Emberhut",
+            room: "OpenSecond",
             topics: "releases",
           },
         ],
@@ -484,7 +484,7 @@ describe("Plugins & Connections Hub, 1-Click WhatsApp QR, MCP Catalog & Deep Lin
     await waitFor(() => {
       expect(screen.getByTestId("whatsapp-link-error")).toHaveTextContent("the WhatsApp daemon isn't running");
     });
-    expect(screen.getByTestId("whatsapp-daemon-guidance")).toHaveTextContent("EMBERHUT_WHATSAPP_URL");
+    expect(screen.getByTestId("whatsapp-daemon-guidance")).toHaveTextContent("OPENSECOND_WHATSAPP_URL");
 
     fireEvent.click(within(screen.getByTestId("whatsapp-link-error")).getByRole("button", { name: "Use phone pairing code" }));
     expect(screen.getByLabelText("Assistant WhatsApp number (with country code)")).toBeInTheDocument();
@@ -557,26 +557,26 @@ describe("Plugins & Connections Hub, 1-Click WhatsApp QR, MCP Catalog & Deep Lin
     store.getState().dispose();
   });
 
-  it("parses emberhut://plugins and emberhut://plugin/<id> without breaking emberhut://connect?code=...", async () => {
-    expect(parseDeepLink("emberhut://plugins")).toEqual({
+  it("parses opensecond://plugins and opensecond://plugin/<id> without breaking opensecond://connect?code=...", async () => {
+    expect(parseDeepLink("opensecond://plugins")).toEqual({
       route: { kind: "settings", pane: "connections" },
     });
-    expect(parseDeepLink("emberhut://plugin/whatsapp")).toEqual({
+    expect(parseDeepLink("opensecond://plugin/whatsapp")).toEqual({
       route: { kind: "settings", pane: "connections", pluginId: "whatsapp" },
     });
-    expect(parseDeepLink("emberhut://plugin/github")).toEqual({
+    expect(parseDeepLink("opensecond://plugin/github")).toEqual({
       route: { kind: "settings", pane: "connections", pluginId: "github" },
     });
-    expect(parseDeepLink("emberhut://plugin/brave-search")).toEqual({
+    expect(parseDeepLink("opensecond://plugin/brave-search")).toEqual({
       route: { kind: "settings", pane: "connections", pluginId: "brave-search" },
     });
-    expect(parseDeepLink("emberhut://plugin/custom-mcp")).toEqual({
+    expect(parseDeepLink("opensecond://plugin/custom-mcp")).toEqual({
       route: { kind: "settings", pane: "connections", pluginId: "custom-mcp" },
     });
-    expect(parseDeepLink("emberhut://settings/plugins/linear")).toEqual({
+    expect(parseDeepLink("opensecond://settings/plugins/linear")).toEqual({
       route: { kind: "settings", pane: "connections", pluginId: "linear" },
     });
-    expect(parseDeepLink("emberhut://connect?code=PAIR-1234")).toEqual({
+    expect(parseDeepLink("opensecond://connect?code=PAIR-1234")).toEqual({
       route: { kind: "connect" },
     });
 
@@ -594,8 +594,8 @@ describe("Plugins & Connections Hub, 1-Click WhatsApp QR, MCP Catalog & Deep Lin
       </ThemeProvider>,
     );
 
-    // Trigger emberhut://plugin/whatsapp deep link -> Settings -> Plugins & Connections -> WhatsApp QR modal
-    expect(store.getState().handleDeepLink("emberhut://plugin/whatsapp")).toBe(true);
+    // Trigger opensecond://plugin/whatsapp deep link -> Settings -> Plugins & Connections -> WhatsApp QR modal
+    expect(store.getState().handleDeepLink("opensecond://plugin/whatsapp")).toBe(true);
     expect(store.getState().route).toEqual({ kind: "settings", pane: "connections", pluginId: "whatsapp" });
 
     expect(await screen.findByTestId("settings-pane-connections")).toBeInTheDocument();
@@ -609,12 +609,12 @@ describe("Plugins & Connections Hub, 1-Click WhatsApp QR, MCP Catalog & Deep Lin
     await waitFor(() => {
       expect(screen.queryByTestId("whatsapp-setup-modal")).not.toBeInTheDocument();
     });
-    expect(store.getState().handleDeepLink("emberhut://plugin/whatsapp")).toBe(true);
+    expect(store.getState().handleDeepLink("opensecond://plugin/whatsapp")).toBe(true);
     expect(await screen.findByTestId("whatsapp-setup-modal")).toBeInTheDocument();
 
-    // Trigger emberhut://plugin/github -> auto-opens GitHub MCP setup modal
+    // Trigger opensecond://plugin/github -> auto-opens GitHub MCP setup modal
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(store.getState().handleDeepLink("emberhut://plugin/github")).toBe(true);
+    expect(store.getState().handleDeepLink("opensecond://plugin/github")).toBe(true);
     expect(await screen.findByTestId("mcp-plugin-setup-modal")).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("GitHub · MCP Plugin Setup");
 

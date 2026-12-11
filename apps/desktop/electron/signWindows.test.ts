@@ -83,8 +83,8 @@ function configuredEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     AZURE_CLIENT_ID: "test-client",
     AZURE_CLIENT_SECRET: "test-secret",
     AZURE_SIGNING_ENDPOINT: "https://eus.codesigning.azure.net",
-    AZURE_SIGNING_ACCOUNT: "emberhut-signing",
-    AZURE_SIGNING_PROFILE: "emberhut-public",
+    AZURE_SIGNING_ACCOUNT: "opensecond-signing",
+    AZURE_SIGNING_PROFILE: "opensecond-public",
     AZURE_SIGNTOOL_PATH: "/mock/signtool.exe",
     AZURE_SIGNING_DLIB_PATH: "/mock/Azure.CodeSigning.Dlib.dll",
     ...overrides,
@@ -97,7 +97,7 @@ describe("Windows Azure Trusted Signing script", () => {
 
     const runProcess = vi.fn<() => ProcessResult>();
     const log = vi.fn();
-    const result = await signWindows.signFileWithAzure("/mock/Emberhut.exe", {
+    const result = await signWindows.signFileWithAzure("/mock/OpenSecond.exe", {
       env: {},
       runProcess,
       log,
@@ -142,7 +142,7 @@ describe("Windows Azure Trusted Signing script", () => {
   });
 
   it("writes metadata.json, runs signtool with expected arguments, and cleans up temp dir on success and failure", async () => {
-    const tempDirsBefore = new Set(fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith("emberhut-azsign-")));
+    const tempDirsBefore = new Set(fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith("opensecond-azsign-")));
     let capturedMetadata = "";
     let capturedMetadataPath = "";
 
@@ -165,13 +165,13 @@ describe("Windows Azure Trusted Signing script", () => {
         "/mock/Azure.CodeSigning.Dlib.dll",
         "/dmdf",
         capturedMetadataPath,
-        "/mock/Emberhut.exe",
+        "/mock/OpenSecond.exe",
       ]);
       return { status: 0, stdout: "Successfully signed", stderr: "" };
     });
 
     const log = vi.fn();
-    const signed = await signWindows.signFileWithAzure("/mock/Emberhut.exe", {
+    const signed = await signWindows.signFileWithAzure("/mock/OpenSecond.exe", {
       hash: "sha256",
       env: configuredEnv(),
       existsSync: () => true,
@@ -181,13 +181,13 @@ describe("Windows Azure Trusted Signing script", () => {
 
     expect(signed).toEqual({
       signed: true,
-      filePath: "/mock/Emberhut.exe",
+      filePath: "/mock/OpenSecond.exe",
       digestAlgorithm: "SHA256",
     });
     expect(JSON.parse(capturedMetadata)).toEqual({
       Endpoint: "https://eus.codesigning.azure.net",
-      CodeSigningAccountName: "emberhut-signing",
-      CertificateProfileName: "emberhut-public",
+      CodeSigningAccountName: "opensecond-signing",
+      CertificateProfileName: "opensecond-public",
       ExcludeCredentials: [...signWindows.EXCLUDED_CREDENTIALS],
     });
     expect(fs.existsSync(path.dirname(capturedMetadataPath))).toBe(false);
@@ -199,7 +199,7 @@ describe("Windows Azure Trusted Signing script", () => {
       return { status: 1, stderr: "403 Forbidden test-secret", stdout: "" };
     });
     await expect(
-      signWindows.signFileWithAzure("/mock/Emberhut.exe", {
+      signWindows.signFileWithAzure("/mock/OpenSecond.exe", {
         env: configuredEnv(),
         existsSync: () => true,
         runProcess: failingRun,
@@ -208,7 +208,7 @@ describe("Windows Azure Trusted Signing script", () => {
     ).rejects.toThrow(/403 Forbidden \[REDACTED\]/);
     expect(fs.existsSync(path.dirname(failedMetadataPath))).toBe(false);
 
-    const tempDirsAfter = new Set(fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith("emberhut-azsign-")));
+    const tempDirsAfter = new Set(fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith("opensecond-azsign-")));
     expect(tempDirsAfter).toEqual(tempDirsBefore);
   });
 
@@ -225,7 +225,7 @@ describe("Windows Azure Trusted Signing script", () => {
       return { status: 0, stdout: "Signed", stderr: "" };
     });
 
-    const ok = await signWindows.signFileWithAzure("/mock/Emberhut.exe", {
+    const ok = await signWindows.signFileWithAzure("/mock/OpenSecond.exe", {
       env: configuredEnv(),
       existsSync: () => true,
       runProcess: transientThenPass,
@@ -243,7 +243,7 @@ describe("Windows Azure Trusted Signing script", () => {
     }));
     const sleepAuth = vi.fn(() => Promise.resolve());
     await expect(
-      signWindows.signFileWithAzure("/mock/Emberhut.exe", {
+      signWindows.signFileWithAzure("/mock/OpenSecond.exe", {
         env: configuredEnv(),
         existsSync: () => true,
         runProcess: authFail,
@@ -284,17 +284,17 @@ describe("Windows Azure Trusted Signing script", () => {
 
   it("verifies Authenticode signatures with signtool verify /pa /v", () => {
     const runPass = vi.fn(() => ({ status: 0, stdout: "Successfully verified", stderr: "" }));
-    const verified = signWindows.verifyFileSignature("/mock/Emberhut.exe", {
+    const verified = signWindows.verifyFileSignature("/mock/OpenSecond.exe", {
       env: { AZURE_SIGNTOOL_PATH: "/mock/signtool.exe" },
       existsSync: () => true,
       runProcess: runPass,
     });
-    expect(verified).toEqual({ verified: true, filePath: "/mock/Emberhut.exe" });
-    expect(runPass).toHaveBeenCalledWith("/mock/signtool.exe", ["verify", "/pa", "/v", "/mock/Emberhut.exe"], expect.any(Object));
+    expect(verified).toEqual({ verified: true, filePath: "/mock/OpenSecond.exe" });
+    expect(runPass).toHaveBeenCalledWith("/mock/signtool.exe", ["verify", "/pa", "/v", "/mock/OpenSecond.exe"], expect.any(Object));
 
     const runFail = vi.fn(() => ({ status: 1, stderr: "SignTool Error: No signature found.", stdout: "" }));
     expect(() =>
-      signWindows.verifyFileSignature("/mock/Emberhut.exe", {
+      signWindows.verifyFileSignature("/mock/OpenSecond.exe", {
         env: { AZURE_SIGNTOOL_PATH: "/mock/signtool.exe" },
         existsSync: () => true,
         runProcess: runFail,
@@ -308,8 +308,8 @@ describe("Windows Azure Trusted Signing script", () => {
       delete process.env[key];
     }
     try {
-      await expect(signWindows.sign({ path: "/mock/Emberhut.exe", hash: "sha256" })).resolves.toEqual({ signed: false });
-      await expect(signWindows.default({ path: "/mock/Emberhut.exe", hash: "sha256" })).resolves.toEqual({ signed: false });
+      await expect(signWindows.sign({ path: "/mock/OpenSecond.exe", hash: "sha256" })).resolves.toEqual({ signed: false });
+      await expect(signWindows.default({ path: "/mock/OpenSecond.exe", hash: "sha256" })).resolves.toEqual({ signed: false });
     } finally {
       process.env = originalEnv;
     }

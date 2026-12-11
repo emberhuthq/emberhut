@@ -53,7 +53,7 @@ $("pair").addEventListener("click", () => {
 });
 $("later").addEventListener("click", () => {
   ask({ kind: "dismiss" }).then(
-    () => finished("Not paired. Open the link from the Emberhut app again whenever you want to."),
+    () => finished("Not paired. Open the link from the OpenSecond app again whenever you want to."),
     (e: unknown) => ($("err").textContent = messageOf(e)),
   );
 });

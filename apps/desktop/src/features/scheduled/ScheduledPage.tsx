@@ -109,8 +109,8 @@ export function ScheduledPage({ embedded = false }: ScheduledPageProps = {}) {
       if (detail) setQuietHours(detail);
       else setQuietHours(loadQuietHours());
     };
-    window.addEventListener("emberhut:quiet-hours-changed", onChanged);
-    return () => window.removeEventListener("emberhut:quiet-hours-changed", onChanged);
+    window.addEventListener("opensecond:quiet-hours-changed", onChanged);
+    return () => window.removeEventListener("opensecond:quiet-hours-changed", onChanged);
   }, []);
 
   const loadScheduled = useCallback(async () => {

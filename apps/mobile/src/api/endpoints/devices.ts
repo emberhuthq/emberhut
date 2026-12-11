@@ -1,9 +1,9 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { PairingCode, PushAddress, Reply } from "../types";
 
-export function deviceEndpoints(http: EmberhutHttp) {
+export function deviceEndpoints(http: OpenSecondHttp) {
   return {
-    /** This phone's push token (FCM on Android, APNs on an iPhone), so Emberhut reaches it with the app closed. */
+    /** This phone's push token (FCM on Android, APNs on an iPhone), so OpenSecond reaches it with the app closed. */
     registerPush(address: PushAddress): Promise<Reply> {
       return http.post<Reply>("/api/devices", address);
     },

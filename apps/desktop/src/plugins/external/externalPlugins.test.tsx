@@ -93,7 +93,7 @@ function createMockExternalFetch(opts: { probeReturnsCircuitOpen?: boolean; malf
       return Promise.resolve(
         jsonResp({
           room: 1,
-          rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+          rooms: [{ id: 1, name: "OpenSecond", active: true, unread: 0, needs: 0, busy: false }],
           on: true,
           busy: false,
           chat: [],

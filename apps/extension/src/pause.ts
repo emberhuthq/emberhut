@@ -1,4 +1,4 @@
-// The owner's brake: Pause lets go of every tab at once and keeps Emberhut out for 10 minutes (or less, from the app), or
+// The owner's brake: Pause lets go of every tab at once and keeps OpenSecond out for 10 minutes (or less, from the app), or
 // until the owner hands back; then it comes back by itself. Nothing has to be pressed to resume.
 
 /** The longest pause, and the one the popup and the page's pill give. */
@@ -8,7 +8,7 @@ export const PAUSE_MS = 10 * 60_000;
 export interface Pause {
   why: string;
   until: number;
-  /** Pressed while the owner had the browser from a hand-off: it ends when Emberhut takes the browser back too. */
+  /** Pressed while the owner had the browser from a hand-off: it ends when OpenSecond takes the browser back too. */
   turn: boolean;
 }
 

@@ -148,7 +148,7 @@ export function parsePushMetadata(data: unknown, trigger?: unknown, words: Diale
   return { link, roomId, roomName, roomIcon, channelId, thread, priority, sound };
 }
 
-/** Resolves a deep link from parsed push metadata, falling back to `emberhut://chat?room=<id>` when only `room_id` is set. */
+/** Resolves a deep link from parsed push metadata, falling back to `opensecond://chat?room=<id>` when only `room_id` is set. */
 export function roomLinkFromMetadata(meta: PushNotificationMetadata | null): string | null {
   if (!meta) return null;
   if (meta.link) return meta.link;

@@ -21,6 +21,6 @@ describe("pairing offers", () => {
     expect(linkAction(link, { server: null, token: null }, ["https://other.example"])).toBe("ignore");
     const pathed = { server: "https://other.example/a/b", code: "WXYZ-2345" };
     expect(linkAction(pathed, { server: null, token: null }, [originOf(link.server)])).toBe("ignore");
-    expect(originOf("https://other.example:8443/emberhut")).toBe("https://other.example:8443");
+    expect(originOf("https://other.example:8443/opensecond")).toBe("https://other.example:8443");
   });
 });

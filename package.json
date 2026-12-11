@@ -1,15 +1,15 @@
 {
-  "name": "emberhut",
+  "name": "opensecond",
   "private": true,
-  "description": "The emberhut pnpm workspace: the desktop, mobile, and web apps and the TypeScript packages they share",
+  "description": "The OpenSecond pnpm workspace: the desktop, mobile, and web apps and the TypeScript packages they share",
   "license": "MIT OR Apache-2.0",
   "packageManager": "pnpm@12.23.0",
   "engines": {
     "node": "^22.18.0"
   },
   "scripts": {
-    "desktop:dev": "pnpm --filter @emberhut/desktop run dev",
-    "desktop:build": "pnpm --filter @emberhut/desktop run build",
-    "desktop:check": "pnpm --filter @emberhut/desktop run check"
+    "desktop:dev": "pnpm --filter @opensecond/desktop run dev",
+    "desktop:build": "pnpm --filter @opensecond/desktop run build",
+    "desktop:check": "pnpm --filter @opensecond/desktop run check"
   }
 }

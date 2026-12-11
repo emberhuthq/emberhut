@@ -59,7 +59,7 @@ pub fn admit<E>(
     }
     let left = HOLD.saturating_sub(since).as_secs().max(1);
     Err(Fail::clash(format!(
-        "Emberhut Hands is using {held_name} in the background, and uses one app at a time. Finish \
+        "OpenSecond Hands is using {held_name} in the background, and uses one app at a time. Finish \
          there first: {name} can be used {left} s after the last step in {held_name}, or as \
          soon as {held_name} quits.",
         held_name = held.name

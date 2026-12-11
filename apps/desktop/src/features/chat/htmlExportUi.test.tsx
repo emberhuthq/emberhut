@@ -5,26 +5,26 @@ import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { FileViewerHost } from "@/features/fileViewer/FileViewerModal.tsx";
 import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
-import type { EmberhutBridge, ExportHtmlToPdfRequest, ExportHtmlToPdfResult, SaveFileRequest, SaveFileResult } from "@/shared/ipc.ts";
+import type { OpenSecondBridge, ExportHtmlToPdfRequest, ExportHtmlToPdfResult, SaveFileRequest, SaveFileResult } from "@/shared/ipc.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { ReportSplitPane } from "./ReportSplitPane.tsx";
 
-const originalBridge = typeof window !== "undefined" ? window.emberhut : undefined;
+const originalBridge = typeof window !== "undefined" ? window.opensecond : undefined;
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   if (typeof window !== "undefined") {
     if (originalBridge) {
-      window.emberhut = originalBridge;
+      window.opensecond = originalBridge;
     } else {
-      delete window.emberhut;
+      delete window.opensecond;
     }
   }
 });
 
-function makeBridgeMock(filesOverrides: Partial<EmberhutBridge["files"]> = {}): EmberhutBridge {
+function makeBridgeMock(filesOverrides: Partial<OpenSecondBridge["files"]> = {}): OpenSecondBridge {
   const base = getDesktopBridge();
   return {
     ...base,
@@ -111,7 +111,7 @@ describe("ReportSplitPane & FileViewerHost HTML Export Menu", () => {
       .mockResolvedValueOnce({ saved: false, canceled: true });
     const revealPath = vi.fn().mockResolvedValue(true);
 
-    window.emberhut = makeBridgeMock({ exportHtmlToPdf, revealPath });
+    window.opensecond = makeBridgeMock({ exportHtmlToPdf, revealPath });
 
     const store = createWorkspaceStore({ demoMode: "report" });
     renderWithStore(
@@ -171,7 +171,7 @@ describe("ReportSplitPane & FileViewerHost HTML Export Menu", () => {
       .mockResolvedValueOnce({ saved: true, path: "/tmp/report.html" })
       .mockResolvedValueOnce({ saved: true, path: "/tmp/report.md" });
 
-    window.emberhut = makeBridgeMock({ saveFile });
+    window.opensecond = makeBridgeMock({ saveFile });
 
     const store = createWorkspaceStore({ demoMode: "report" });
     renderWithStore(
@@ -223,7 +223,7 @@ describe("ReportSplitPane & FileViewerHost HTML Export Menu", () => {
     const saveFile = vi
       .fn<(request: SaveFileRequest) => Promise<SaveFileResult>>()
       .mockResolvedValue({ saved: true, path: "/tmp/runtime-profile.md" });
-    window.emberhut = makeBridgeMock({ exportHtmlToPdf, saveFile });
+    window.opensecond = makeBridgeMock({ exportHtmlToPdf, saveFile });
 
     const store = createWorkspaceStore({ demoMode: "preview" });
     const htmlFile = PREVIEW_SAMPLE_FILES.find((f) => f.name.endsWith(".html"))!;
@@ -270,7 +270,7 @@ describe("ReportSplitPane & FileViewerHost HTML Export Menu", () => {
 
   it("supports data:text/html URLs in FileViewerHost and shows danger toast if export rejects", async () => {
     const saveFile = vi.fn().mockRejectedValueOnce(new Error("Permission denied"));
-    window.emberhut = makeBridgeMock({ saveFile });
+    window.opensecond = makeBridgeMock({ saveFile });
 
     const store = createWorkspaceStore({ demoMode: null });
     const inlineHtml = "<!doctype html><html><body><h1>Inline Summary</h1><p>Works offline.</p></body></html>";

@@ -165,7 +165,7 @@ describe("meters", () => {
       claude: 10,
       claudeRss: 2 * GB,
       rss: 0.1 * GB,
-      cap: { name: "emberhut-runner.service", used: used * GB, high: 36 * GB, max: 44 * GB, by: "work.slice" },
+      cap: { name: "opensecond-runner.service", used: used * GB, high: 36 * GB, max: 44 * GB, by: "work.slice" },
     });
     const cap = byKey(machine({ runner: runner(27.3) })).cap!;
     expect(cap.value).toBe("27.3 of 44.0 GB");
@@ -179,7 +179,7 @@ describe("meters", () => {
 describe("sessionRow", () => {
   const session = (extra: Partial<MachineSession> = {}): MachineSession => ({
     id: "r-example",
-    title: "Emberhut · Live capacity of every machine",
+    title: "OpenSecond · Live capacity of every machine",
     status: "running",
     running: true,
     doing: "Editing machines.ts",
@@ -191,7 +191,7 @@ describe("sessionRow", () => {
     ...extra,
   });
 
-  it("drops Emberhut's prefix and says what it's doing on which account", () => {
+  it("drops OpenSecond's prefix and says what it's doing on which account", () => {
     expect(sessionRow(session())).toEqual({
       title: "Live capacity of every machine",
       subtitle: "Running · Editing machines.ts · AWS Bedrock",

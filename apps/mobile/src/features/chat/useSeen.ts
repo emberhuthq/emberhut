@@ -6,7 +6,7 @@ import { api } from "@/services";
 import { queryKeys } from "@/state/query";
 
 /**
- * Emberhut's answers you have on screen are seen: once when the room opens with unread ones, and again for each new answer
+ * OpenSecond's answers you have on screen are seen: once when the room opens with unread ones, and again for each new answer
  * that arrives while you're looking. The room's badge then clears on your other devices too.
  */
 export function useSeen(room: number, unread: boolean, latest: number | undefined) {

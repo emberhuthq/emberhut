@@ -173,7 +173,7 @@ export const PREVIEW_AREAS: readonly AreaTree[] = [
     tree: [
       {
         id: 207,
-        title: "Register emberhut:// protocol",
+        title: "Register opensecond:// protocol",
         owner: "assistant",
         status: "done",
         state: "done",
@@ -215,7 +215,7 @@ export const PREVIEW_REPORT: Report = {
     },
   ],
   done: [
-    { id: 207, title: "Register emberhut:// protocol", owner: "assistant", project: "Desktop Shell" },
+    { id: 207, title: "Register opensecond:// protocol", owner: "assistant", project: "Desktop Shell" },
     { id: 404, title: "Sign off on ADR 0040", owner: "owner", project: "Desktop Shell" },
   ],
 };
@@ -250,7 +250,7 @@ export const PREVIEW_USAGE: readonly UsageRow[] = [
 export const PREVIEW_AUTH_DEVICES: readonly AuthDevice[] = [
   {
     id: 1,
-    name: "Emberhut Desktop (Electron)",
+    name: "OpenSecond Desktop (Electron)",
     model: "desktop",
     created: localTimeIso(-14, 9, 0),
     lastSeen: new Date(Date.now() - 30_000).toISOString(),
@@ -396,8 +396,8 @@ export const PREVIEW_JOBS: JobsPage = {
       memory: 640 * 1024 * 1024,
       last: { text: "Running component tests", at: new Date(Date.now() - 25_000).toISOString(), from: "log" },
       active: new Date(Date.now() - 15_000).toISOString(),
-      cwd: "~/Documents/emberhut/apps/desktop",
-      command: "pnpm --filter @emberhut/desktop run check",
+      cwd: "~/Documents/opensecond/apps/desktop",
+      command: "pnpm --filter @opensecond/desktop run check",
       ports: [5173, 18990],
       stop: true,
       clear: false,
@@ -407,7 +407,7 @@ export const PREVIEW_JOBS: JobsPage = {
       machine: "workstation-1",
       place: "Linux PC",
       kind: "launchd",
-      name: "emberhut-nightly-index.service",
+      name: "opensecond-nightly-index.service",
       title: "Nightly symbol index",
       what: "Timer unit",
       task: null,
@@ -421,8 +421,8 @@ export const PREVIEW_JOBS: JobsPage = {
       memory: 180 * 1024 * 1024,
       last: { text: "Timed out waiting for lock", at: new Date(Date.now() - 178 * 60_000).toISOString(), from: "log" },
       active: new Date(Date.now() - 178 * 60_000).toISOString(),
-      cwd: "~/Documents/emberhut",
-      command: "emberhut-server index",
+      cwd: "~/Documents/opensecond",
+      command: "opensecond-server index",
       ports: [],
       stop: false,
       clear: true,
@@ -432,8 +432,8 @@ export const PREVIEW_JOBS: JobsPage = {
       machine: "workstation-1",
       place: "Linux PC",
       kind: "server",
-      name: "emberhut-hut.service",
-      title: "Local Emberhut server",
+      name: "opensecond-hut.service",
+      title: "Local OpenSecond server",
       what: "Server",
       task: null,
       tasks: [],
@@ -443,8 +443,8 @@ export const PREVIEW_JOBS: JobsPage = {
       cpuTime: 320,
       memory: 112e6,
       active: new Date(Date.now() - 5_000).toISOString(),
-      cwd: "~/.local/share/emberhut/hut",
-      command: "emberhut-server serve",
+      cwd: "~/.local/share/opensecond/hut",
+      command: "opensecond-server serve",
       ports: [18990],
       stop: false,
       clear: false,
@@ -676,7 +676,7 @@ export const PREVIEW_DARK_ROOM: DarkRoom = {
 
 export const PREVIEW_BROWSER: BrowserInfo = {
   connected: true,
-  url: "https://docs.emberhut.com/architecture/adr-0040",
+  url: "https://docs.opensecond.ai/architecture/adr-0040",
   title: "ADR 0040 — Electron Desktop",
   driver: "Ember",
   task: 204,
@@ -685,7 +685,7 @@ export const PREVIEW_BROWSER: BrowserInfo = {
   at: new Date().toISOString(),
   chromeUI: false,
   device: null,
-  tabs: [{ id: 1, url: "https://docs.emberhut.com/architecture/adr-0040", title: "ADR 0040", active: true }],
+  tabs: [{ id: 1, url: "https://docs.opensecond.ai/architecture/adr-0040", title: "ADR 0040", active: true }],
   fileRequest: null,
 };
 
@@ -740,7 +740,7 @@ export const PREVIEW_SWITCHES: SwitchPage = {
   live: true,
   mcp: [
     {
-      name: "emberhut-core",
+      name: "opensecond-core",
       state: "connected",
       error: null,
       source: "built-in",

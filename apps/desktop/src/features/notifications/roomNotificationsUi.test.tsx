@@ -4,14 +4,14 @@ import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { SettingsPrivacyPane } from "@/features/settings/SettingsPrivacyUpdatesShortcutsPanes.tsx";
 import { WorkspaceHeader } from "@/features/shell/WorkspaceHeader.tsx";
 import { WorkspaceSidebar } from "@/features/shell/WorkspaceSidebar.tsx";
-import type { EmberhutBridge, NotificationPayload } from "@/shared/ipc.ts";
+import type { OpenSecondBridge, NotificationPayload } from "@/shared/ipc.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  Reflect.deleteProperty(window, "emberhut");
+  Reflect.deleteProperty(window, "opensecond");
 });
 
 function renderWithStore(node: React.ReactNode, customize?: (store: ReturnType<typeof createWorkspaceStore>) => void) {
@@ -35,7 +35,7 @@ describe("Per-room notification UI & Settings overview", () => {
 
     fireEvent.click(screen.getByTestId("room-notifications-trigger"));
     expect(screen.getByTestId("room-notification-modal")).toBeInTheDocument();
-    expect(screen.getByTestId("room-notif-preview-title")).toHaveTextContent("Emberhut");
+    expect(screen.getByTestId("room-notif-preview-title")).toHaveTextContent("OpenSecond");
     expect(screen.getByTestId("room-notif-preview-body")).toHaveTextContent("Build finished and ready for your review.");
 
     // Switch mode to Muted and pick 8 hours preset
@@ -63,10 +63,10 @@ describe("Per-room notification UI & Settings overview", () => {
     expect(screen.getByTestId("room-notif-preview-title")).toHaveTextContent("Core Alerts");
     expect(screen.getByTestId("room-notif-preview-body")).toHaveTextContent("New message");
 
-    // Preview Hidden redacts title to Emberhut
+    // Preview Hidden redacts title to OpenSecond
     fireEvent.click(screen.getAllByRole("combobox")[1]!);
     fireEvent.click(screen.getByRole("option", { name: /^Hidden/i }));
-    expect(screen.getByTestId("room-notif-preview-title")).toHaveTextContent("Emberhut");
+    expect(screen.getByTestId("room-notif-preview-title")).toHaveTextContent("OpenSecond");
 
     // Restore Room name only and configure Badge glyph + color
     fireEvent.click(screen.getAllByRole("combobox")[1]!);
@@ -163,7 +163,7 @@ describe("Per-room notification UI & Settings overview", () => {
 
   it("dispatches customized test notification via Electron bridge and renders sidebar room icon badges and mute indicator", async () => {
     const dispatched: NotificationPayload[] = [];
-    Object.defineProperty(window, "emberhut", {
+    Object.defineProperty(window, "opensecond", {
       configurable: true,
       value: {
         shell: {
@@ -175,7 +175,7 @@ describe("Per-room notification UI & Settings overview", () => {
           openExternal: () => Promise.resolve(true),
           requestMicrophone: () => Promise.resolve("granted"),
         },
-      } satisfies Partial<EmberhutBridge>,
+      } satisfies Partial<OpenSecondBridge>,
     });
 
     const { store } = renderWithStore(
@@ -203,7 +203,7 @@ describe("Per-room notification UI & Settings overview", () => {
     expect(dispatched[0]).toMatchObject({
       title: "Desktop Shell",
       body: "Build finished and ready for your review.",
-      deepLink: "emberhut://room/2",
+      deepLink: "opensecond://room/2",
       silent: false,
       urgency: "critical",
       sound: "chime",

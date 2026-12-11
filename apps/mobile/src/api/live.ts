@@ -1,7 +1,7 @@
 import { agentEvent } from "./agentSteps";
 import { ApiError } from "./errors";
 import type { Query } from "./fetch";
-import type { EmberhutHttp } from "./http";
+import type { OpenSecondHttp } from "./http";
 import { parseSse, type SseMessage } from "./sse";
 import type {
   ApprovalsEvent,
@@ -29,7 +29,7 @@ export interface StreamOptions {
 }
 
 /** One connection to a server-sent event stream, its messages until it ends or goes quiet. */
-async function* openStream(http: EmberhutHttp, path: string, query: Query, options: StreamOptions): AsyncGenerator<SseMessage> {
+async function* openStream(http: OpenSecondHttp, path: string, query: Query, options: StreamOptions): AsyncGenerator<SseMessage> {
   const idle = new AbortController();
   const abort = () => idle.abort();
   options.signal.addEventListener("abort", abort);
@@ -137,7 +137,7 @@ function isRoomContextUsage(value: unknown): value is RoomContextUsage {
 }
 
 /** Decodes one named v2 SSE event payload into a typed [`RoomStreamEvent`]. */
-export function decodeRoomStreamEvent(http: EmberhutHttp, event: string, data: string): RoomStreamEvent | undefined {
+export function decodeRoomStreamEvent(http: OpenSecondHttp, event: string, data: string): RoomStreamEvent | undefined {
   switch (event) {
     case SNAPSHOT_EVENT: {
       const payload = parseJson<LiveSnapshot>(http, data);
@@ -187,12 +187,12 @@ export function decodeRoomStreamEvent(http: EmberhutHttp, event: string, data: s
 }
 
 /**
- * A room's live stream while Emberhut works (GET /api/live?v=3): handles v2/v3 incremental events
+ * A room's live stream while OpenSecond works (GET /api/live?v=3): handles v2/v3 incremental events
  * (`snapshot`, `delta`, `think`, `step`, `plan`, `subagent`, `chat_message`, `turn_end`), legacy
  * unnamed v1 `LiveEvent` frames, and `approvals` updates.
  */
 export function followRoomLive(
-  http: EmberhutHttp,
+  http: OpenSecondHttp,
   room: number,
   onLive: (live: Live | null) => void,
   options: RoomLiveOptions,
@@ -246,7 +246,7 @@ export function followRoomLive(
  * one seen, so nothing comes twice. With `agent`, only that sub-agent's own steps reach `onEvent` (agentEvent).
  */
 export function followSession(
-  http: EmberhutHttp,
+  http: OpenSecondHttp,
   id: string,
   from: { after: number; agent?: string },
   onEvent: (event: SessionLiveEvent) => void,
@@ -273,7 +273,7 @@ export function followSession(
 }
 
 /** An event's data, in the app's words; undefined when it isn't JSON. */
-function parseJson<T>(http: EmberhutHttp, data: string): T | undefined {
+function parseJson<T>(http: OpenSecondHttp, data: string): T | undefined {
   try {
     return http.dialect.read(JSON.parse(data)) as T;
   } catch {

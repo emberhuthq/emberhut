@@ -45,9 +45,9 @@ describe("the account directory", () => {
 
   it("unlinks a machine by its id", async () => {
     const { sent, directory } = setup(() => new Response(null, { status: 204 }));
-    await directory.unlink("3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c");
+    await directory.unlink("7ap25vy2kzsc4mt4wbb7tq6kdenky67o");
     expect(sent[0]).toMatchObject({
-      url: "https://relay.example/v1/machines/3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
+      url: "https://relay.example/v1/machines/7ap25vy2kzsc4mt4wbb7tq6kdenky67o",
       init: { method: "DELETE" },
     });
   });

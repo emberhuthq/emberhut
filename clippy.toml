@@ -3,10 +3,10 @@ allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-print-in-tests = true
 # Product and protocol names that are not code: ".." keeps clippy's own list.
-doc-valid-idents = ["WhatsApp", "iMessage", "CPace", "TestFlight", ".."]
+doc-valid-idents = ["OpenSecond", "WhatsApp", "iMessage", "CPace", "TestFlight", ".."]
 
 # The API describes itself: every route goes through utoipa-axum's router, so the OpenAPI
-# document cannot miss one (ADR 0002). Only emberhut-server depends on utoipa-axum; the Mac helper
+# document cannot miss one (ADR 0002). Only opensecond-server depends on utoipa-axum; the Mac helper
 # (apps/hands) serves a private API with axum and says so where it registers its routes.
 [[disallowed-methods]]
 path = "axum::Router::route"

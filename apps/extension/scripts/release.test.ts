@@ -20,7 +20,7 @@ describe("the release", () => {
   });
 
   it("packs only what the extension runs", () => {
-    for (const ok of ["background.js", "popup.html", "manifest.json", "icons/emberhut-16.png"]) expect(packProblem(ok)).toBeNull();
+    for (const ok of ["background.js", "popup.html", "manifest.json", "icons/opensecond-16.png"]) expect(packProblem(ok)).toBeNull();
     for (const no of ["background.js.map", "src/main.ts", ".DS_Store", "icons/.keep", "old.zip", "key.pem", "notes.md"])
       expect(packProblem(no)).not.toBeNull();
   });
@@ -48,8 +48,8 @@ describe("the release", () => {
 
   it("numbers a release build from the tag, rising from alpha to the final release", () => {
     const at = (version: string, build: string): Record<string, unknown> =>
-      JSON.parse(releaseManifest('{"name":"Emberhut","version":"0.1.0"}', version, build)) as Record<string, unknown>;
-    expect(at("0.1.0-alpha.1", "10001")).toEqual({ name: "Emberhut", version: "0.1.0.1", version_name: "0.1.0-alpha.1" });
+      JSON.parse(releaseManifest('{"name":"OpenSecond","version":"0.1.0"}', version, build)) as Record<string, unknown>;
+    expect(at("0.1.0-alpha.1", "10001")).toEqual({ name: "OpenSecond", version: "0.1.0.1", version_name: "0.1.0-alpha.1" });
     expect(at("0.1.0-beta.2", "10034").version).toBe("0.1.0.34");
     expect(at("0.1.0-rc.1", "10065").version).toBe("0.1.0.65");
     expect(at("0.1.0", "10099").version).toBe("0.1.0.99");

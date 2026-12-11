@@ -102,7 +102,7 @@ export function createLiteStore(deps: LiteDeps) {
         },
       }),
       {
-        name: "emberhut.lite",
+        name: "opensecond.lite",
         version: 1,
         storage: createJSONStorage(() => deps.storage),
         // Chat history is stateless; only the mobile-first onboarding flag persists on-device.

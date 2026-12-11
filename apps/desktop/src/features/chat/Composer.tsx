@@ -272,7 +272,7 @@ export function Composer({
       if (micStatus === "denied" || micStatus === "restricted") {
         pushToast({
           title: "Microphone access denied",
-          description: "Allow microphone access for Emberhut in system privacy settings.",
+          description: "Allow microphone access for OpenSecond in system privacy settings.",
           tone: "danger",
         });
         return;

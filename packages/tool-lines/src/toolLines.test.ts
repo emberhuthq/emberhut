@@ -34,7 +34,7 @@ describe("toolLine", () => {
   });
 
   it("names a command by what it runs, without its cd, wrappers or heredoc", () => {
-    expect(toolLine(tool(1, "Bash", "cd /work/app && cargo test -p emberhut-api"))).toBe("Ran cargo test -p emberhut-api");
+    expect(toolLine(tool(1, "Bash", "cd /work/app && cargo test -p opensecond-api"))).toBe("Ran cargo test -p opensecond-api");
     expect(toolLine(tool(1, "Bash", "timeout 60 FOO=1 git status"))).toBe("Ran git status");
     expect(toolLine(tool(1, "Bash", "ls ~/builds | tail -3"))).toBe("Listed ~/builds");
     expect(toolLine(tool(1, "Bash", "cd /x && python3 - <<'EOF'\nimport os\nprint(1)\nEOF", { doing: "Running: Count the rows" }))).toBe(
@@ -59,7 +59,7 @@ describe("toolLine", () => {
     expect(toolLine(tool(1, "Edit", "/work/a.ts", { diff: "- x\n+ y\n+ z" }))).toBe("Edited a.ts +2 −1");
     expect(toolLine(tool(1, "Write", "/work/new.ts"))).toBe("Created new.ts");
     expect(toolLine(tool(1, "WebFetch", "https://example.com/docs/page"))).toBe("Read example.com");
-    expect(toolLine(tool(1, "mcp__emberhut__plan_step", ""))).toBe("Used plan_step");
+    expect(toolLine(tool(1, "mcp__opensecond__plan_step", ""))).toBe("Used plan_step");
   });
 
   it("masks a key's path even in the line", () => {

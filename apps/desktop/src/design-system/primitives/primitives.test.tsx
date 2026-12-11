@@ -220,7 +220,7 @@ describe("Design System primitives", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 
-    const md = `Hello **Emberhut** [safe](https://emberhut.com) [blocked](javascript:alert(1))
+    const md = `Hello **OpenSecond** [safe](https://opensecond.ai) [blocked](javascript:alert(1))
 
 <script>window.__xss = true</script>
 
@@ -229,7 +229,7 @@ const port = 18990;
 \`\`\``;
 
     render(withProviders(<Markdown source={md} />));
-    expect(screen.getByRole("link", { name: "safe" })).toHaveAttribute("href", "https://emberhut.com");
+    expect(screen.getByRole("link", { name: "safe" })).toHaveAttribute("href", "https://opensecond.ai");
     expect(screen.queryByRole("link", { name: "blocked" })).not.toBeInTheDocument();
     expect((window as unknown as { __xss?: boolean }).__xss).toBeUndefined();
 
@@ -274,7 +274,7 @@ const port = 18990;
 
     const link42 = screen.getByTestId("task-ref-42");
     expect(link42).toHaveTextContent(k1);
-    expect(link42).toHaveAttribute("href", "emberhut://task/42");
+    expect(link42).toHaveAttribute("href", "opensecond://task/42");
     expect(link42).toHaveAttribute("title", "Fix chat folding");
 
     expect(screen.getByTestId("task-ref-77")).toHaveTextContent(k2);
@@ -294,8 +294,8 @@ const port = 18990;
 
     fireEvent.click(link42);
     fireEvent.click(screen.getByTestId("task-ref-108"));
-    expect(onOpenLink).toHaveBeenNthCalledWith(1, "emberhut://task/42");
-    expect(onOpenLink).toHaveBeenNthCalledWith(2, "emberhut://task/108");
+    expect(onOpenLink).toHaveBeenNthCalledWith(1, "opensecond://task/42");
+    expect(onOpenLink).toHaveBeenNthCalledWith(2, "opensecond://task/108");
   });
 
   it("renders LivingEmberMark states cleanly", () => {

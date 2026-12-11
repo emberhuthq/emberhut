@@ -85,7 +85,7 @@ export async function decodeHeicToPng(bytes: Uint8Array, options: DecodeHeicOpti
   const platform = options.platform ?? process.platform;
   const runner = options.runner ?? defaultCommandRunner;
   const tempRoot = options.tempRoot ?? os.tmpdir();
-  const tempDir = fs.mkdtempSync(path.join(tempRoot, "emberhut-heic-"));
+  const tempDir = fs.mkdtempSync(path.join(tempRoot, "opensecond-heic-"));
 
   try {
     try {

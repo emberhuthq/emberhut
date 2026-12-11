@@ -4,7 +4,7 @@ import { plainAllowed, transportProblem } from "./transport";
 describe("the hut's link", () => {
   it("takes https anywhere", () => {
     expect(transportProblem("https://hut.example.com")).toBeNull();
-    expect(transportProblem("https://192.168.1.10:8443/emberhut")).toBeNull();
+    expect(transportProblem("https://192.168.1.10:8443/opensecond")).toBeNull();
   });
 
   it("takes plain http only on this computer or a Tailscale address", () => {

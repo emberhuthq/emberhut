@@ -54,7 +54,7 @@ pub(crate) enum Channel {
 }
 
 impl Channel {
-    /// The channel's name, as `EMBERHUT_CHANNEL` carries it.
+    /// The channel's name, as `OPENSECOND_CHANNEL` carries it.
     #[must_use]
     pub(crate) fn name(self) -> &'static str {
         match self {
@@ -174,7 +174,7 @@ impl Tag {
         })
     }
 
-    /// The version without the `v`: `0.1.0-alpha.1` (`EMBERHUT_VERSION`).
+    /// The version without the `v`: `0.1.0-alpha.1` (`OPENSECOND_VERSION`).
     #[must_use]
     pub(crate) fn version(&self) -> String {
         match self.stage {
@@ -197,20 +197,20 @@ impl Tag {
         format!("v{}", self.version())
     }
 
-    /// The GitHub release's title: `Emberhut 0.1.0 alpha 1`, `Emberhut 0.1.0 beta 2`,
-    /// `Emberhut 0.1.0 RC 1` or `Emberhut 0.1.0`.
+    /// The GitHub release's title: `OpenSecond 0.1.0 alpha 1`, `OpenSecond 0.1.0 beta 2`,
+    /// `OpenSecond 0.1.0 RC 1` or `OpenSecond 0.1.0`.
     #[must_use]
     pub(crate) fn title(&self) -> String {
         let base = self.base();
         match self.stage {
-            Stage::Alpha(n) => format!("Emberhut {base} alpha {n}"),
-            Stage::Beta(n) => format!("Emberhut {base} beta {n}"),
-            Stage::Rc(n) => format!("Emberhut {base} RC {n}"),
-            Stage::Final => format!("Emberhut {base}"),
+            Stage::Alpha(n) => format!("OpenSecond {base} alpha {n}"),
+            Stage::Beta(n) => format!("OpenSecond {base} beta {n}"),
+            Stage::Rc(n) => format!("OpenSecond {base} RC {n}"),
+            Stage::Final => format!("OpenSecond {base}"),
         }
     }
 
-    /// The build number (`EMBERHUT_BUILD`): `X*1_000_000 + Y*10_000 + Z*100` plus the stage's
+    /// The build number (`OPENSECOND_BUILD`): `X*1_000_000 + Y*10_000 + Z*100` plus the stage's
     /// number ([`Stage::number`]). It rises with every later tag and is the same on a rebuild of
     /// the same tag.
     #[must_use]
@@ -275,16 +275,16 @@ pub(crate) fn previous<'a>(tag: &Tag, tags: impl IntoIterator<Item = &'a str>) -
 #[must_use]
 pub(crate) fn env_lines(tag: &Tag, previous: Option<&Tag>) -> Vec<String> {
     vec![
-        format!("EMBERHUT_VERSION={}", tag.version()),
-        format!("EMBERHUT_BUILD={}", tag.build()),
-        format!("EMBERHUT_CHANNEL={}", tag.channel().name()),
-        format!("EMBERHUT_PRERELEASE={}", tag.prerelease()),
-        format!("EMBERHUT_MSI_VERSION={}", tag.msi_version()),
+        format!("OPENSECOND_VERSION={}", tag.version()),
+        format!("OPENSECOND_BUILD={}", tag.build()),
+        format!("OPENSECOND_CHANNEL={}", tag.channel().name()),
+        format!("OPENSECOND_PRERELEASE={}", tag.prerelease()),
+        format!("OPENSECOND_MSI_VERSION={}", tag.msi_version()),
         format!(
-            "EMBERHUT_PREVIOUS_TAG={}",
+            "OPENSECOND_PREVIOUS_TAG={}",
             previous.map_or_else(String::new, Tag::name)
         ),
-        format!("EMBERHUT_TITLE={}", tag.title()),
+        format!("OPENSECOND_TITLE={}", tag.title()),
     ]
 }
 
@@ -318,17 +318,17 @@ mod tests {
             (
                 "v0.1.0-alpha.1",
                 Channel::Alpha,
-                "Emberhut 0.1.0 alpha 1",
+                "OpenSecond 0.1.0 alpha 1",
                 true,
             ),
             (
                 "v0.1.0-beta.2",
                 Channel::Beta,
-                "Emberhut 0.1.0 beta 2",
+                "OpenSecond 0.1.0 beta 2",
                 true,
             ),
-            ("v0.1.0-rc.1", Channel::Rc, "Emberhut 0.1.0 RC 1", true),
-            ("v0.1.0", Channel::Stable, "Emberhut 0.1.0", false),
+            ("v0.1.0-rc.1", Channel::Rc, "OpenSecond 0.1.0 RC 1", true),
+            ("v0.1.0", Channel::Stable, "OpenSecond 0.1.0", false),
         ];
         for (name, channel, title, prerelease) in cases {
             let parsed = tag(name);
@@ -448,19 +448,19 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "EMBERHUT_VERSION=0.1.0-alpha.2",
-                "EMBERHUT_BUILD=10002",
-                "EMBERHUT_CHANNEL=alpha",
-                "EMBERHUT_PRERELEASE=true",
-                "EMBERHUT_MSI_VERSION=0.1.2",
-                "EMBERHUT_PREVIOUS_TAG=v0.1.0-alpha.1",
-                "EMBERHUT_TITLE=Emberhut 0.1.0 alpha 2",
+                "OPENSECOND_VERSION=0.1.0-alpha.2",
+                "OPENSECOND_BUILD=10002",
+                "OPENSECOND_CHANNEL=alpha",
+                "OPENSECOND_PRERELEASE=true",
+                "OPENSECOND_MSI_VERSION=0.1.2",
+                "OPENSECOND_PREVIOUS_TAG=v0.1.0-alpha.1",
+                "OPENSECOND_TITLE=OpenSecond 0.1.0 alpha 2",
             ]
         );
         let first = env_lines(&tag("v0.1.0"), None);
-        assert_eq!(first[2], "EMBERHUT_CHANNEL=stable");
-        assert_eq!(first[3], "EMBERHUT_PRERELEASE=false");
-        assert_eq!(first[5], "EMBERHUT_PREVIOUS_TAG=");
-        assert_eq!(first[6], "EMBERHUT_TITLE=Emberhut 0.1.0");
+        assert_eq!(first[2], "OPENSECOND_CHANNEL=stable");
+        assert_eq!(first[3], "OPENSECOND_PRERELEASE=false");
+        assert_eq!(first[5], "OPENSECOND_PREVIOUS_TAG=");
+        assert_eq!(first[6], "OPENSECOND_TITLE=OpenSecond 0.1.0");
     }
 }

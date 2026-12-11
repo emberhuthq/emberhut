@@ -145,7 +145,7 @@ export function buildConnectionsHubItems(input: ConnectionsHubInput): Connection
   const waState = input.whatsapp;
   let waStatus: ConnectionStatus = "not_configured";
   let waHasError = false;
-  let waDetail = "WhatsApp daemon is not configured on this Hut yet (EMBERHUT_WHATSAPP_URL).";
+  let waDetail = "WhatsApp daemon is not configured on this Hut yet (OPENSECOND_WHATSAPP_URL).";
   if (waState) {
     if (waState.state === "open") {
       waStatus = "connected";
@@ -203,7 +203,7 @@ export function buildConnectionsHubItems(input: ConnectionsHubInput): Connection
 
   let macStatusMapped: ConnectionStatus = "not_configured";
   let macHasError = false;
-  let macDetail = macSetup?.detail ?? "No Mac helper configured (EMBERHUT_MAC_HELPER_URL).";
+  let macDetail = macSetup?.detail ?? "No Mac helper configured (OPENSECOND_MAC_HELPER_URL).";
   if (input.macStatus?.online) {
     macStatusMapped = "connected";
     macDetail = input.macStatus.locked ? "Online; Mac screen is locked." : "Online and ready for app & screen actions.";

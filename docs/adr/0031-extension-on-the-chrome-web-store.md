@@ -9,10 +9,10 @@
 ## Context
 
 ADR 0023 kept the extension off the Chrome Web Store: every profile loaded it unpacked from a folder
-the Mac helper kept in step with the owner's server. That works for the people who build Emberhut,
+the Mac helper kept in step with the owner's server. That works for the people who build OpenSecond,
 and badly for anyone else: Load unpacked needs Developer mode, Chrome warns about developer-mode
 extensions, the folder needs the Mac helper to stay current, and a profile on Windows or Linux has
-no helper at all. Emberhut is self-hosted, so there is no Emberhut server to point an update URL
+no helper at all. OpenSecond is self-hosted, so there is no OpenSecond server to point an update URL
 at, and Chrome honours off-store installs only on managed machines.
 
 ## Decision
@@ -23,11 +23,11 @@ at, and Chrome honours off-store installs only on managed machines.
   with that one extension; the hut's address still comes only from pairing (ADR 0023), so the
   listing holds no server and no account.
 - The store item keeps the id the manifest's `key` gives (`omnhmmnnbibfdohdhcbcomdhbgpehfnj`,
-  `emberhut_api::chrome::extension::ID`): its first upload carried the matching private key, which
+  `opensecond_api::chrome::extension::ID`): its first upload carried the matching private key, which
   is how the store adopts an existing id. The store refuses a `key` in an uploaded manifest, so the
   store's zip leaves it out; the zip for loading unpacked keeps it, so a developer's build has the
   same id and pairs the same way.
-- `emberhut_api::chrome::extension::STORE_PAGE` is the listing's address. The hut's pairing page
+- `opensecond_api::chrome::extension::STORE_PAGE` is the listing's address. The hut's pairing page
   (`/chrome/pair`) sends a profile without the extension there; loading a build unpacked is a
   developers' note under it.
 
@@ -51,7 +51,7 @@ at, and Chrome honours off-store installs only on managed machines.
 
 - **The fewest permissions.** `debugger` (the DevTools commands the hut's browser engine sends its
   own tabs), `tabs` (the tabs' addresses, to keep to its own tabs, check blocked sites and see a
-  pairing link), `tabGroups` (its "Emberhut" group), `webNavigation` (letting go of a tab before a
+  pairing link), `tabGroups` (its "OpenSecond" group), `webNavigation` (letting go of a tab before a
   navigation to a blocked site commits), `storage` and `alarms`. No host permissions and no content
   scripts. `notifications` is optional: the popup asks for it when the person turns it on. The
   profile's Google account is no longer read (`identity` is gone); the person names the profile
@@ -61,8 +61,8 @@ at, and Chrome honours off-store installs only on managed machines.
   says what it sends to the hut (the addresses, text and screenshots of the pages in its tab
   group), that the hut clicks, types and runs script there, that the hut passes what a task needs
   to the AI model the person chose, and what never leaves; pairing waits for its Pair. Cancel on
-  Chrome's debugging bar pauses Emberhut, as its own Pause does.
-- **An encrypted link.** The pages Emberhut works in travel to the hut, so the extension pairs
+  Chrome's debugging bar pauses OpenSecond, as its own Pause does.
+- **An encrypted link.** The pages OpenSecond works in travel to the hut, so the extension pairs
   only over https, or plain http to this computer (loopback, which never leaves it) or a Tailscale
   address (100.64.0.0/10, fd7a:115c:a1e0::/48), which WireGuard encrypts.
 - **No remote code in the extension.** Its own pages and worker run only the packaged files, under
@@ -78,10 +78,10 @@ at, and Chrome honours off-store installs only on managed machines.
   bytes are the same and that the store's zip has no `key`, source map or dotfile, and keeps
   them as the run's artifact.
 - A release ([ADR 0032](0032-github-releases.md)) builds them in `release.yml` and puts them on
-  its draft beside the apps. Its EMBERHUT_VERSION and EMBERHUT_BUILD number the manifest
+  its draft beside the apps. Its OPENSECOND_VERSION and OPENSECOND_BUILD number the manifest
   `X.Y.Z.S` (S rising from alpha to the final release) with the tag's version as `version_name`,
   so each release is newer than the last in Chrome and on the store.
-- Store installs are updated by Chrome. The extension ignores the hut's `emberhut.update` when
+- Store installs are updated by Chrome. The extension ignores the hut's `opensecond.update` when
   Chrome installed it from the store (its manifest then has an `update_url`); the Mac helper's
   folder stays for unpacked builds.
 

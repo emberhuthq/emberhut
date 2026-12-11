@@ -42,7 +42,7 @@ export interface EventLine {
   text: string;
 }
 
-/** The server writes what it told Emberhut as "- [kind] text" lines. */
+/** The server writes what it told OpenSecond as "- [kind] text" lines. */
 export function eventLines(text: string): EventLine[] {
   return text.split("\n").flatMap((raw) => {
     const m = /^- \[(\w+)\] (.*)$/.exec(raw);

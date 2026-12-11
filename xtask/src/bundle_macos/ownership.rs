@@ -34,10 +34,10 @@ mod tests {
     #[test]
     fn plutil_answers_count_only_when_it_succeeds_with_output() {
         assert_eq!(
-            identifier_from_plutil(true, "com.emberhut.hands\n").as_deref(),
-            Some("com.emberhut.hands")
+            identifier_from_plutil(true, "ai.opensecond.hands\n").as_deref(),
+            Some("ai.opensecond.hands")
         );
         assert_eq!(identifier_from_plutil(true, "\n"), None);
-        assert_eq!(identifier_from_plutil(false, "com.emberhut.hands\n"), None);
+        assert_eq!(identifier_from_plutil(false, "ai.opensecond.hands\n"), None);
     }
 }

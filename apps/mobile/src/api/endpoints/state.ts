@@ -1,6 +1,6 @@
 import { ApiError, reasonOf } from "../errors";
-import type { EmberhutHttp } from "../http";
-import type { EmberhutState } from "../types";
+import type { OpenSecondHttp } from "../http";
+import type { OpenSecondState } from "../types";
 import { LOOKING_HEADER } from "../wire";
 
 export interface StateRequest {
@@ -14,10 +14,10 @@ export interface StateRequest {
  * GET /api/state with its ETag: an unchanged state comes back as 304 with nothing to download or parse, and the same
  * object as before is returned, so nothing re-renders. Tags are kept per room: one room's says nothing about another's.
  */
-export function stateEndpoints(http: EmberhutHttp) {
-  const held = new Map<number, { etag: string; state: EmberhutState }>();
+export function stateEndpoints(http: OpenSecondHttp) {
+  const held = new Map<number, { etag: string; state: OpenSecondState }>();
   return {
-    async get({ room, looking, signal }: StateRequest): Promise<EmberhutState> {
+    async get({ room, looking, signal }: StateRequest): Promise<OpenSecondState> {
       const last = held.get(room);
       const headers: Record<string, string> = {};
       if (last) headers["If-None-Match"] = last.etag;
@@ -26,7 +26,7 @@ export function stateEndpoints(http: EmberhutHttp) {
       if (response.status === 304 && last) return last.state;
       const body = await http.readBody(response);
       if (!response.ok || body === undefined) throw new ApiError(response.status, reasonOf(body) ?? `HTTP ${response.status}`, body);
-      const state = body as EmberhutState;
+      const state = body as OpenSecondState;
       const etag = response.headers.get("ETag");
       if (etag) held.set(room, { etag, state });
       else held.delete(room);

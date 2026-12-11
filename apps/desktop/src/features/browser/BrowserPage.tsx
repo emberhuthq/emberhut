@@ -5,7 +5,7 @@ import { PREVIEW_BROWSER } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
-const BROWSER_DEVICE_KEY = "emberhut.browser.deviceId";
+const BROWSER_DEVICE_KEY = "opensecond.browser.deviceId";
 
 function getOrCreateBrowserDevice(): string {
   if (typeof window !== "undefined") {

@@ -1,9 +1,9 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { Issue, TaskMessageRequest, TaskMessageResult, TaskPage, TasksPage, TasksQuery } from "../types";
 import { TASK_PATH } from "../wire";
 import { fileForSend } from "./chat";
 
-export function taskEndpoints(http: EmberhutHttp) {
+export function taskEndpoints(http: OpenSecondHttp) {
   return {
     /** Tasks from the whole list, done and archived ones too, newest first. */
     async list(query: TasksQuery = {}): Promise<Issue[]> {
@@ -27,7 +27,7 @@ export function taskEndpoints(http: EmberhutHttp) {
     rename(id: number, title: string): Promise<Issue> {
       return http.patch<Issue>(`${TASK_PATH}${id}`, { title });
     },
-    /** Your reply on a task's page: it goes to the task (its worker, its session or Emberhut in its room), not the chat. */
+    /** Your reply on a task's page: it goes to the task (its worker, its session or OpenSecond in its room), not the chat. */
     message(id: number, request: TaskMessageRequest): Promise<TaskMessageResult> {
       return http.post<TaskMessageResult>(
         `/api/tasks/${id}/message`,

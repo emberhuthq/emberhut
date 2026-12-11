@@ -24,21 +24,21 @@ describe("live view scripts", () => {
     vi.advanceTimersByTime(2000);
     vi.useRealTimers();
     // Both modes carry it: the view and the driver.
-    expect(injected("control", null)).toContain('"emberhut-stream"');
+    expect(injected("control", null)).toContain('"opensecond-stream"');
     expect(posted).toEqual([
-      { type: "emberhut-stream", chunks: 0, open: false },
-      { type: "emberhut-stream", chunks: 0, open: true },
-      { type: "emberhut-stream", chunks: 42, open: true },
-      { type: "emberhut-stream", chunks: 42, open: false },
+      { type: "opensecond-stream", chunks: 0, open: false },
+      { type: "opensecond-stream", chunks: 0, open: true },
+      { type: "opensecond-stream", chunks: 42, open: true },
+      { type: "opensecond-stream", chunks: 42, open: false },
     ]);
   });
 
   it("gives the view the screen's size, and the driver the keys and touch", () => {
     const view = injected("view", { width: 1920, height: 1080 });
     expect(view).toContain("width: 1920, height: 1080");
-    expect(view).not.toContain("__emberhutKey");
+    expect(view).not.toContain("__opensecondKey");
     const control = injected("control", { width: 1920, height: 1080 });
-    expect(control).toContain("window.__emberhutKey");
+    expect(control).toContain("window.__opensecondKey");
     expect(control).toContain("touchstart");
     expect(control).not.toContain("stream_resolution");
     expect(screenSize(800, 600)).toContain("width: 800, height: 600");
@@ -60,9 +60,9 @@ describe("live view scripts", () => {
 
   it("quotes what goes into the page", () => {
     expect(keyScript("Enter", "Enter", 13)).toBe(
-      'window.__emberhutKey && __emberhutKey("Enter", "Enter", 13, {"ctrl":false,"shift":false}); true;',
+      'window.__opensecondKey && __opensecondKey("Enter", "Enter", 13, {"ctrl":false,"shift":false}); true;',
     );
-    expect(pasteScript('a"b')).toBe('window.__emberhutPaste && __emberhutPaste("a\\"b"); true;');
+    expect(pasteScript('a"b')).toBe('window.__opensecondPaste && __opensecondPaste("a\\"b"); true;');
   });
 
   it("turns the typing row's edits into keys", () => {

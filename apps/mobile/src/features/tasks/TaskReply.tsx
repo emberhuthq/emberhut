@@ -5,7 +5,7 @@ import { OWNER, type Issue, type TaskMoment } from "@/api";
 import { emberCalled, emberName, shortEmberName } from "@/features/ember/name";
 import { parseInstant, weekdayClock } from "@/format/time";
 import { api } from "@/services";
-import { useEmberhutState } from "@/state/queries";
+import { useOpenSecondState } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Card, Chip, Collapsible, Icon, Text, TextField } from "@/ui";
 import { exchange, replyNote } from "./taskPage";
@@ -32,7 +32,7 @@ export function TaskReply({
   const { colors, spacing } = useTheme();
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
-  const called = shortEmberName(emberCalled(useEmberhutState().data), 16);
+  const called = shortEmberName(emberCalled(useOpenSecondState().data), 16);
   const send = useMutation({
     mutationFn: (said: string) => api.tasks.message(task.id, { text: said, files: [] }),
     onSuccess: (result) => {
@@ -82,7 +82,7 @@ export function Moment({ moment }: { moment: TaskMoment }) {
   const { spacing } = useTheme();
   const at = parseInstant(moment.at);
   const mine = moment.who === OWNER;
-  const ember = shortEmberName(emberName(useEmberhutState().data), 12);
+  const ember = shortEmberName(emberName(useOpenSecondState().data), 12);
   return (
     <View style={{ flexDirection: "row", gap: spacing.sm, alignItems: "flex-start" }}>
       <Chip label={mine ? "You" : ember} tone={mine ? "working" : "warning"} />

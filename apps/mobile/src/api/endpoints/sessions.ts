@@ -1,4 +1,4 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type {
   Branches,
   FolderListing,
@@ -23,7 +23,7 @@ import { fileForSend } from "./chat";
 
 const base = (id: string) => `/api/runner/sessions/${encodeURIComponent(id)}`;
 
-export function sessionEndpoints(http: EmberhutHttp) {
+export function sessionEndpoints(http: OpenSecondHttp) {
   return {
     async list(filter: { task?: number; room?: number; direct?: boolean } = {}): Promise<RunnerSession[]> {
       const page = await http.get<{ sessions: RunnerSession[] }>("/api/runner/sessions", {

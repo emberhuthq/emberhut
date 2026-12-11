@@ -29,7 +29,7 @@ export interface ComposerProps {
   onClearQuotes?: () => void;
   /** The server can turn speech into text. */
   dictation?: boolean;
-  /** Emberhut is answering: with nothing typed, the button stops it. */
+  /** OpenSecond is answering: with nothing typed, the button stops it. */
   working?: boolean;
   /** Configured behavior when sending while working (`queue` vs `interrupt`). */
   busySendMode?: BusySendMode;
@@ -63,7 +63,7 @@ export interface TurnSend {
 
 /**
  * The message box, as iOS's Messages has it: one rounded glass field that grows with the words, attach on its left, and
- * on its right dictation, always there (start typing, then switch to speaking), then send, or stop while Emberhut answers.
+ * on its right dictation, always there (start typing, then switch to speaking), then send, or stop while OpenSecond answers.
  * No band of its own around it.
  */
 export function Composer({
@@ -80,7 +80,7 @@ export function Composer({
   working = false,
   busySendMode = "queue",
   onStop,
-  stopLabel = "Stop Emberhut",
+  stopLabel = "Stop OpenSecond",
   onSend,
   disabled = false,
   hidden = false,

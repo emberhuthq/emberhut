@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
-import { callInput, detailText } from "@emberhut/tool-lines";
+import { callInput, detailText } from "@opensecond/tool-lines";
 import { ASSISTANT, OWNER, type SessionStep } from "@/api";
 import { Attachments } from "@/features/chat/Attachments";
 import { useTheme } from "@/theme";
@@ -8,7 +8,7 @@ import { Collapsible, Icon, Text, type IconName } from "@/ui";
 import { CodeBlock, DiffBlock, LongText } from "./Blocks";
 import { brief, foldedLabel, insideItems, toolLine, whoSaid, type ToolCall } from "./transcript";
 
-/** A message to it (yours, Emberhut's, the runner's) in a tinted box, or Claude's words. */
+/** A message to it (yours, OpenSecond's, the runner's) in a tinted box, or Claude's words. */
 export function SaidView({ step, queued, onLink }: { step: SessionStep; queued: boolean; onLink: (url: string) => void }) {
   const { colors, radius, spacing } = useTheme();
   if (step.kind !== "user") return <LongText text={step.text ?? ""} onLink={onLink} />;

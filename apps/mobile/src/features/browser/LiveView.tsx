@@ -67,7 +67,7 @@ export function LiveView({
       <View style={styles.center}>
         {!failed && <ActivityIndicator color="#FFFFFF" />}
         <Text variant="callout" style={styles.note}>
-          {failed ? "Emberhut's browser isn't running yet." : "Connecting to Emberhut's browser…"}
+          {failed ? "OpenSecond's browser isn't running yet." : "Connecting to OpenSecond's browser…"}
         </Text>
       </View>
     );
@@ -108,7 +108,7 @@ export function LiveView({
         // The page's own answer (react-native-webview reports only the main frame's): a 401 or a 502 says so.
         onHttpError={(e) => setProblem({ url: session.url!, text: liveViewFailure(session.url!, e.nativeEvent.statusCode, Platform.OS) })}
         style={styles.page}
-        accessibilityLabel={session.mode === "control" ? "Emberhut's browser, you're driving" : "Emberhut's browser, live"}
+        accessibilityLabel={session.mode === "control" ? "OpenSecond's browser, you're driving" : "OpenSecond's browser, live"}
       />
       {retried > 0 && !watch.pictures && (
         <View style={[StyleSheet.absoluteFill, styles.center]}>
@@ -126,7 +126,7 @@ export function LiveView({
 function readReport(data: string): { chunks: number; open: boolean } | null {
   try {
     const m = JSON.parse(data) as { type?: unknown; chunks?: unknown; open?: unknown };
-    return m.type === "emberhut-stream" && typeof m.chunks === "number" && typeof m.open === "boolean"
+    return m.type === "opensecond-stream" && typeof m.chunks === "number" && typeof m.open === "boolean"
       ? { chunks: m.chunks, open: m.open }
       : null;
   } catch {

@@ -2,7 +2,7 @@ import type { Author } from "../wire";
 import type { Day, Instant } from "./common";
 
 /**
- * One note of the diary (`emberhut_api::notes::Note`): yours (`who` is OWNER) or the assistant's own entry for its day
+ * One note of the diary (`opensecond_api::notes::Note`): yours (`who` is OWNER) or the assistant's own entry for its day
  * (`who` is ASSISTANT), which no client can change.
  */
 export interface Note {

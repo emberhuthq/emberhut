@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { taskKey, type AgentNow, type EmberhutState, type RunnerSession } from "@/api";
+import { taskKey, type AgentNow, type OpenSecondState, type RunnerSession } from "@/api";
 import {
   agentsByTask,
   effortName,
@@ -20,7 +20,7 @@ const session = (id: string, status: string, updatedAt: string, extra: Partial<R
     id,
     status,
     updatedAt,
-    title: `Emberhut · ${id}`,
+    title: `OpenSecond · ${id}`,
     tasks: [],
     direct: false,
     machine: "machine-a",
@@ -54,7 +54,7 @@ describe("groupSessions", () => {
         session("d", "queued", "2026-11-24T10:00:00Z"),
       ],
       agentsNow: [agent("lead-5", 5, true, "d")],
-    } as unknown as EmberhutState;
+    } as unknown as OpenSecondState;
     const g = groupSessions(state);
     expect(g.running.map((s) => s.id)).toEqual(["b"]);
     expect(g.recent.map((s) => s.id)).toEqual(["a", "c"]);
@@ -65,7 +65,7 @@ describe("groupSessions", () => {
     const state = {
       mySessions: [session("mine", "running", "2026-11-24T09:00:00Z", { direct: true, machine: "machine-b", accountName: "AWS Bedrock" })],
       sessions: [
-        session("emberhut", "running", "2026-11-24T09:00:00Z", { accountName: "Personal Claude" }),
+        session("opensecond", "running", "2026-11-24T09:00:00Z", { accountName: "Personal Claude" }),
         session("old", "completed", "2026-11-24T08:00:00Z", { accountName: "AWS Bedrock" }),
         session("lead", "running", "2026-11-24T09:00:00Z"),
       ],
@@ -73,10 +73,10 @@ describe("groupSessions", () => {
         { ...agent("lead-5", 5, true, "lead"), kind: "lead", machine: "machine-a", accountName: "AWS Bedrock" },
         { ...agent("agent-1", 5, false, "lead"), kind: "helper", machine: "machine-a", accountName: "AWS Bedrock" },
       ],
-    } as unknown as EmberhutState;
+    } as unknown as OpenSecondState;
     const g = groupSessions(state, { workers: ["helper", "direct"] });
     expect([g.agents.map((a) => a.id), g.running.map((s) => s.id), g.recent.map((s) => s.id)]).toEqual([["agent-1"], ["mine"], []]);
-    expect(g.hidden).toBe(3); // an ultra run's lead and Emberhut's two sessions; that agent's own session is its agent row, never counted twice
+    expect(g.hidden).toBe(3); // an ultra run's lead and OpenSecond's two sessions; that agent's own session is its agent row, never counted twice
     const bedrock = groupSessions(state, { accounts: ["AWS Bedrock"], machines: ["machine-a"] });
     expect([bedrock.agents.length, bedrock.running.length, bedrock.recent.map((s) => s.id)]).toEqual([2, 0, ["old"]]);
     expect(bedrock.picks.machines.map((p) => [p.key, p.count])).toEqual([
@@ -113,7 +113,7 @@ describe("sessionsByTask", () => {
     const state = {
       sessions: [session("a", "running", "2026-11-24T09:00:00Z", { tasks: [3] }), session("b", "completed", "2026-11-24T08:00:00Z")],
       issues: [{ id: 3, title: "Three" }],
-    } as unknown as EmberhutState;
+    } as unknown as OpenSecondState;
     const g = groupSessions(state);
     expect(g.byTask.map((t) => [t.title, t.running.length])).toEqual([["Three", 1]]);
     expect(g.noTask.map((s) => s.id)).toEqual(["b"]);
@@ -122,13 +122,13 @@ describe("sessionsByTask", () => {
 
 describe("rows", () => {
   it("reads short", () => {
-    expect(shortTitle("Emberhut · Fix the build")).toBe("Fix the build");
+    expect(shortTitle("OpenSecond · Fix the build")).toBe("Fix the build");
     expect(
       sessionMeta(session("a", "completed", "", { tasks: [12, 13], project: "Garden", place: "Studio", accountName: "Personal" })),
     ).toBe(`${taskKey(12)}, ${taskKey(13)} · Garden · Studio · Personal`);
-    expect(shortPath("/home/ada/Documents/emberhut")).toBe("~/Documents/emberhut");
+    expect(shortPath("/home/ada/Documents/opensecond")).toBe("~/Documents/opensecond");
     expect(shortPath("/Users/someone/code")).toBe("~/code");
-    expect(shortPath("/srv/emberhut")).toBe("/srv/emberhut");
+    expect(shortPath("/srv/opensecond")).toBe("/srv/opensecond");
   });
 
   it("shows what it asks while it waits, else what it said, plain", () => {

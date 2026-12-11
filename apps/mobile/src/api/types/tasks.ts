@@ -21,7 +21,7 @@ export interface TaskLive {
   /** What its run is doing right now, when known (a worker's line, or its session's). */
   doing?: string | null;
   since?: Instant | null;
-  /** Emberhut was woken twice and changed nothing. */
+  /** OpenSecond was woken twice and changed nothing. */
   alarm: boolean;
   inferred?: boolean | null;
   run?: {
@@ -63,7 +63,7 @@ export interface DecisionChoice {
   fields?: { k: string; v: string }[] | null;
   /** A short number: a score, a price. */
   badge?: string | null;
-  /** Emberhut's reason when it is the pick. */
+  /** OpenSecond's reason when it is the pick. */
   why?: string | null;
   /** What your tap starts. */
   then?: string | null;
@@ -81,10 +81,10 @@ export interface Decision {
   brief?: string[] | null;
   /** What each answer does, in the order of `options`. */
   notes?: string[] | null;
-  /** Emberhut's pick: an index into `options`. */
+  /** OpenSecond's pick: an index into `options`. */
   recommend?: number | null;
   asked?: Instant | null;
-  /** When Emberhut last made sure it still holds. */
+  /** When OpenSecond last made sure it still holds. */
   checked?: Instant | null;
   context?: string | null;
   /** One card per option, in the same order. */
@@ -99,7 +99,7 @@ export interface XReplyOption {
   intent_url?: string;
 }
 
-/** An X post to reply to and the replies Emberhut suggests (artifact kind "x_reply"). Keys are snake_case on the wire. */
+/** An X post to reply to and the replies OpenSecond suggests (artifact kind "x_reply"). Keys are snake_case on the wire. */
 export interface XReply {
   post_url: string;
   post_id: string;
@@ -302,14 +302,14 @@ export interface Plan {
   summary: PlanSummary;
 }
 
-/** A task (its key built by `taskKey`), yours or Emberhut's. Fields marked "fetched alone" come only from GET /api/tasks/<id>. */
+/** A task (its key built by `taskKey`), yours or OpenSecond's. Fields marked "fetched alone" come only from GET /api/tasks/<id>. */
 export interface Issue {
   id: number;
   /** Its key, as `taskKey(212)` builds it. */
   key: string;
   title: string;
   body?: string | null;
-  /** The owner (OWNER) or Emberhut (ASSISTANT); a string, so an unknown one still reads. */
+  /** The owner (OWNER) or OpenSecond (ASSISTANT); a string, so an unknown one still reads. */
   owner: string;
   status: TaskStatus;
   goal?: number | null;
@@ -350,7 +350,7 @@ export interface Issue {
   /** A finding's state: landed, partly, not_landed, superseded, unchecked. */
   landed?: string | null;
   fixedBy?: number | null;
-  /** Emberhut's estimate, free text ("about 2 hours"). */
+  /** OpenSecond's estimate, free text ("about 2 hours"). */
   eta?: string | null;
   /** Ultra mode: its run fans out to sub-agents. */
   ultra?: boolean | null;
@@ -405,7 +405,7 @@ export interface TasksPage {
   tasks: Issue[];
 }
 
-/** POST /api/tasks/<id>/message: your reply on a task's page goes to its worker, its session or Emberhut in its room. */
+/** POST /api/tasks/<id>/message: your reply on a task's page goes to its worker, its session or OpenSecond in its room. */
 export interface TaskMessageRequest {
   text: string;
   files: ChatFile[];

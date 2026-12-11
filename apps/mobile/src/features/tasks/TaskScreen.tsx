@@ -7,7 +7,7 @@ import { openChat } from "@/navigation/openChat";
 import { openRoom, resolveThreadRoom } from "@/navigation/openTask";
 import type { RootScreenProps } from "@/navigation/types";
 import { actionsStore, prefsStore } from "@/services";
-import { useApplySettings, useEmberhutState, useTask } from "@/state/queries";
+import { useApplySettings, useOpenSecondState, useTask } from "@/state/queries";
 import { useTheme } from "@/theme";
 import {
   ActionSheet,
@@ -72,7 +72,7 @@ import { Details, Finding, Findings, Folded, History, SinceAsked, Subtasks } fro
 export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
   const { id } = route.params;
   const { colors, spacing } = useTheme();
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const fromState = state.data?.issues?.find((t) => t.id === id);
   const page = useTask(id);
   const pull = usePullRefresh(page.refetch);

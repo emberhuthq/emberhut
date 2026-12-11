@@ -1,14 +1,14 @@
 ---
-description: Install Emberhut, give your ember a home, choose what it thinks with, and pair your phone.
+description: Install OpenSecond, give your ember a home, choose what it thinks with, and pair your phone.
 ---
 
 # Getting started
 
-Emberhut is an open-source personal assistant you run yourself. Your assistant, your ember, lives
+OpenSecond is an open-source personal assistant you run yourself. Your assistant, your ember, lives
 on a computer you own (the hut), and you talk to it from the desktop app and the phone app. This
 page takes you from download to your first message.
 
-> **Emberhut is in alpha.** Expect rough edges and changes between releases. Your data stays on
+> **OpenSecond is in alpha.** Expect rough edges and changes between releases. Your data stays on
 > your own hut.
 
 ## What works today
@@ -34,16 +34,16 @@ page takes you from download to your first message.
 
 ## Install
 
-Every build is a release on [GitHub](https://github.com/emberhuthq/emberhut/releases), and the
-[download page](https://emberhut.com/download/) picks the right file for you.
+Every build is a release on [GitHub](https://github.com/opensecond/opensecond/releases), and the
+[download page](https://opensecond.ai/download/) picks the right file for you.
 
-- **macOS:** open `Emberhut-V-macos-arm64.dmg` (Apple silicon) or `Emberhut-V-macos-x64.dmg`
-  (Intel) and drag Emberhut onto Applications.
-- **Windows:** run `Emberhut-V-windows-x64.exe`. The installer isn't code-signed yet, so check it
+- **macOS:** open `OpenSecond-V-macos-arm64.dmg` (Apple silicon) or `OpenSecond-V-macos-x64.dmg`
+  (Intel) and drag OpenSecond onto Applications.
+- **Windows:** run `OpenSecond-V-windows-x64.exe`. The installer isn't code-signed yet, so check it
   against `SHA256SUMS` first, and choose **More info**, then **Run anyway** if SmartScreen stops it.
-- **The hut on its own:** unpack the `emberhut-server` archive for your system.
+- **The hut on its own:** unpack the `opensecond-server` archive for your system.
 
-[Installing Emberhut](install.md) has every file, how to check a download's signature, and how
+[Installing OpenSecond](install.md) has every file, how to check a download's signature, and how
 updates work.
 
 ## First run
@@ -62,7 +62,7 @@ Each stage is one row of big cards to choose from.
    checked before it's saved, and it stays on the hut.
 3. **Reach: how does your phone reach it?** Three ways in, tried in order: your home Wi-Fi,
    [Tailscale](https://tailscale.com) (only your own devices, nothing open to the internet), and
-   the Emberhut Relay, which is coming and stays off unless you turn it on. The Tailscale card
+   the OpenSecond Relay, which is coming and stays off unless you turn it on. The Tailscale card
    says when your hut is on your tailnet, with its address there, or offers **Set up Tailscale**.
    Scan the QR code with your phone. See [Pairing a phone](#pairing-a-phone).
 4. **Extras.** **Your ember is lit**, with **Say hello**, and boxes for what can wait: its name
@@ -76,29 +76,29 @@ Choose **Say hello** to open the Main room and send your first message.
 With the hut inside the app, the first step turns on two switches: **Stays lit when the window is
 closed** and **Lights up when you log in**. Change them from **Change** on the hut's card. On macOS
 the hut then runs as a launch agent, and on Linux as a systemd user unit. On Windows it runs only
-while Emberhut is open for now. [Huts and runners](huts.md) has the details.
+while OpenSecond is open for now. [Huts and runners](huts.md) has the details.
 
 ### Running the hut on its own
 
 On a computer that stays on, start the hut, then make a pairing code in a second terminal:
 
 ```sh
-EMBERHUT_AGENT_COMMAND=claude ./emberhut-server   # serve; Claude Code must be installed
-./emberhut-server pair                            # a code that works once, for ten minutes
+OPENSECOND_AGENT_COMMAND=claude ./opensecond-server   # serve; Claude Code must be installed
+./opensecond-server pair                            # a code that works once, for ten minutes
 ```
 
 In the desktop app, choose **An always-on hut** and type the code. By default
 the hut listens on `127.0.0.1:18990`, so only its own computer reaches it. To reach it from other
-devices, listen on an address they can reach (`--listen`, or `EMBERHUT_LISTEN`), such as your
+devices, listen on an address they can reach (`--listen`, or `OPENSECOND_LISTEN`), such as your
 home network or a VPN, or give it an HTTPS address of your own. [connect.md](connect.md) explains
-the routes, and `emberhut-server --help` lists every setting.
+the routes, and `opensecond-server --help` lists every setting.
 
 ## Pairing a phone
 
 Every device gets in by pairing: a one-time code that works once, for ten minutes.
 
 1. In the desktop app, open **Settings › Devices** and choose **Pair another device**, or use the
-   QR code in the setup's **Reach** stage. On the hut's computer, `emberhut-server pair` works too.
+   QR code in the setup's **Reach** stage. On the hut's computer, `opensecond-server pair` works too.
 2. In the phone app, scan the QR code, paste the pairing link, or type the hut's address and the
    code.
 
@@ -127,12 +127,12 @@ that profile. Gmail (read-only) and Slack take a few more steps on the hut.
 - [Memory](memory.md): what your ember remembers, and how to correct or forget it.
 - [Connections](connections.md): Gmail, Slack, Chrome, your Mac and more.
 
-Found a bug? Report it in [GitHub Issues](https://github.com/emberhuthq/emberhut/issues). Report
+Found a bug? Report it in [GitHub Issues](https://github.com/opensecond/opensecond/issues). Report
 security issues as [SECURITY.md](../SECURITY.md) says.
 
 ## See also
 
-- [Installing Emberhut](install.md)
+- [Installing OpenSecond](install.md)
 - [How a client picks a route](connect.md)
 - [Architecture](architecture.md)
 - [ADR 0030: the hut inside the app](adr/0030-the-hut-inside-the-app.md)

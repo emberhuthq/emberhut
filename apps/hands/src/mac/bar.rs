@@ -36,7 +36,7 @@ define_class!(
     /// Stop's target: calls [`ON_STOP`] off the main thread, so the bar never waits.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "EmberhutHandsStopTarget"]
+    #[name = "OpenSecondHandsStopTarget"]
     struct StopTarget;
 
     impl StopTarget {

@@ -40,7 +40,7 @@ export interface AccountSignInProps {
 }
 
 /**
- * Signing in to or creating an emberhut.com account: Apple, Google, or GitHub SSO, a code Clerk emails (automatically
+ * Signing in to or creating an opensecond.ai account: Apple, Google, or GitHub SSO, a code Clerk emails (automatically
  * switching between sign-in and sign-up when needed), or a passkey when the build has them. Clerk's own screens aren't
  * used; these are the app's. Your account lets you set up your environment and list your huts, and nothing more.
  */

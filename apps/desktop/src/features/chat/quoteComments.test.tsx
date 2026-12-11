@@ -70,7 +70,7 @@ describe("per-quote comments", () => {
 
   it("edits and clears each tray quote's comment in place, and comments alone can be sent", async () => {
     const store = createWorkspaceStore({ demoMode: "preview" });
-    renderWithStore(<Composer roomId={1} roomName="Emberhut" isWorking={false} voiceSupported={false} />, store);
+    renderWithStore(<Composer roomId={1} roomName="OpenSecond" isWorking={false} voiceSupported={false} />, store);
     act(() => {
       store.getState().addReplyTarget(1, target(102, "first clause"));
       store.getState().addReplyTarget(1, target(103, "second clause"));
@@ -187,7 +187,7 @@ describe("per-quote comments", () => {
     renderWithStore(
       <MessageList
         roomId={1}
-        roomName="Emberhut"
+        roomName="OpenSecond"
         authorLabel="Ember"
         messages={messages}
         pinnedIds={new Set()}

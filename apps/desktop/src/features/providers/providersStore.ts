@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react";
-import type { EmberhutApiClient } from "@/api/client.ts";
+import type { OpenSecondApiClient } from "@/api/client.ts";
 import type { ProviderInstance, ProviderPatch, ProvidersPage } from "@/api/types.ts";
 import { instanceKey } from "./providerModel.ts";
 
 /** Where the providers page comes from: a server's client, or Preview Mode's fixtures. */
 export interface ProvidersSource {
-  client: EmberhutApiClient | null;
+  client: OpenSecondApiClient | null;
   preview: boolean;
 }
 

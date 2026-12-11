@@ -4,15 +4,15 @@
 //!
 //! 1. the checks: a clean tree at exactly the tag, the tag as on `origin`, the release
 //!    workflow's tag run green, and the draft release there;
-//! 2. `emberhut-server` (`--profile dist`) built for both `aarch64-apple-darwin` and
+//! 2. `opensecond-server` (`--profile dist`) built for both `aarch64-apple-darwin` and
 //!    `x86_64-apple-darwin`, joined with `lipo` into a universal server binary, signed with the
 //!    hardened runtime and a timestamp, notarized (as a zip), and packed into
-//!    `emberhut-server-<version>-macos-universal.tar.gz`;
+//!    `opensecond-server-<version>-macos-universal.tar.gz`;
 //! 3. `apps/desktop` packaged per architecture (`arm64` and `x64`) with `electron-builder`,
-//!    each bundling its architecture-matched `emberhut-server` sidecar and the hosted account's
+//!    each bundling its architecture-matched `opensecond-server` sidecar and the hosted account's
 //!    settings (`release::account`: the environment's, else the repository variables), Developer ID signed,
-//!    notarized and stapled, producing `Emberhut-<version>-macos-arm64.dmg` and
-//!    `Emberhut-<version>-macos-x64.dmg`, and Gatekeeper-verified;
+//!    notarized and stapled, producing `OpenSecond-<version>-macos-arm64.dmg` and
+//!    `OpenSecond-<version>-macos-x64.dmg`, and Gatekeeper-verified;
 //! 4. both disk images and the universal server archive uploaded to the draft;
 //! 5. the runner's and command line's macOS archives that CI put on the draft unsigned, if any,
 //!    signed, notarized, repacked as they were and uploaded again (`release::tools`);
@@ -57,29 +57,29 @@ pub(crate) struct MacArgs {
 
     /// The Developer ID Application identity in this Mac's Keychain, as
     /// `security find-identity -v -p codesigning` lists it.
-    #[arg(long, value_name = "IDENTITY", env = "EMBERHUT_SIGN_IDENTITY")]
+    #[arg(long, value_name = "IDENTITY", env = "OPENSECOND_SIGN_IDENTITY")]
     pub(crate) sign: String,
 
     /// The notarytool keychain profile with the App Store Connect credentials.
-    #[arg(long, value_name = "NAME", env = "EMBERHUT_NOTARY_PROFILE")]
+    #[arg(long, value_name = "NAME", env = "OPENSECOND_NOTARY_PROFILE")]
     pub(crate) keychain_profile: Option<String>,
 
     /// Notarize with this App Store Connect API key (`AuthKey_<id>.p8`), read in place.
     #[arg(
         long,
         value_name = "PATH",
-        env = "EMBERHUT_NOTARY_KEY",
+        env = "OPENSECOND_NOTARY_KEY",
         conflicts_with = "keychain_profile",
         requires_all = ["notary_key_id", "notary_issuer"]
     )]
     pub(crate) notary_key: Option<PathBuf>,
 
     /// The API key's id, with --notary-key.
-    #[arg(long, value_name = "ID", env = "EMBERHUT_NOTARY_KEY_ID")]
+    #[arg(long, value_name = "ID", env = "OPENSECOND_NOTARY_KEY_ID")]
     pub(crate) notary_key_id: Option<String>,
 
     /// The API key's issuer id, with --notary-key.
-    #[arg(long, value_name = "UUID", env = "EMBERHUT_NOTARY_ISSUER")]
+    #[arg(long, value_name = "UUID", env = "OPENSECOND_NOTARY_ISSUER")]
     pub(crate) notary_issuer: Option<String>,
 
     /// How many compile jobs cargo may run at once (the build runs under `nice`).
@@ -123,7 +123,7 @@ impl MacArgs {
 /// The macOS server archive's name, and the folder inside it.
 #[must_use]
 pub(crate) fn server_archive(version: &str) -> (String, String) {
-    let dir = format!("emberhut-server-{version}-macos-universal");
+    let dir = format!("opensecond-server-{version}-macos-universal");
     (format!("{dir}.tar.gz"), dir)
 }
 
@@ -243,7 +243,7 @@ pub(crate) fn publish_command(tag: &Tag) -> Command {
     ])
 }
 
-/// The `cargo build` command that compiles `emberhut-server` (`--profile dist`) for both macOS
+/// The `cargo build` command that compiles `opensecond-server` (`--profile dist`) for both macOS
 /// architectures with `--remap-path-prefix` release paths.
 #[must_use]
 pub(crate) fn server_build_command(
@@ -275,13 +275,13 @@ pub(crate) fn server_build_command(
         layout.root(),
     );
     command
-        .env("EMBERHUT_VERSION", tag.version())
-        .env("EMBERHUT_BUILD", tag.build().to_string())
+        .env("OPENSECOND_VERSION", tag.version())
+        .env("OPENSECOND_BUILD", tag.build().to_string())
         .env("RUSTFLAGS", flags);
     command
 }
 
-/// The staged, signed `emberhut-server` sidecar path for `arch` (`arm64` or `x64`), kept under
+/// The staged, signed `opensecond-server` sidecar path for `arch` (`arm64` or `x64`), kept under
 /// `Layout::server_dir` so signing does not mutate Cargo's `target/` output in place.
 #[must_use]
 pub(crate) fn sidecar_path(layout: &Layout, arch: &str) -> PathBuf {
@@ -320,14 +320,14 @@ pub(crate) fn electron_pack_command(
     };
     let mut command = Command::new("pnpm");
     command
-        .args(["--filter", "@emberhut/desktop", "run", script])
+        .args(["--filter", "@opensecond/desktop", "run", script])
         .arg(format!("-c.extraMetadata.version={}", tag.version()))
-        .arg(format!("-c.extraMetadata.emberhutBuild={}", tag.build()))
+        .arg(format!("-c.extraMetadata.opensecondBuild={}", tag.build()))
         .current_dir(root)
-        .env("EMBERHUT_SERVER_BIN", server_bin)
+        .env("OPENSECOND_SERVER_BIN", server_bin)
         .env("CSC_NAME", electron_csc_name(signing_identity))
-        .env("EMBERHUT_VERSION", tag.version())
-        .env("EMBERHUT_BUILD", tag.build().to_string())
+        .env("OPENSECOND_VERSION", tag.version())
+        .env("OPENSECOND_BUILD", tag.build().to_string())
         .envs(account.iter().map(|(name, value)| (name, value)));
     command
 }
@@ -349,7 +349,7 @@ pub(crate) fn run(args: &MacArgs) -> anyhow::Result<()> {
     check(&tag, layout.root())?;
     let account = super::account::desktop()?;
 
-    say("Building emberhut-server (--profile dist) for arm64 and x86_64");
+    say("Building opensecond-server (--profile dist) for arm64 and x86_64");
     let messages = cmd::stdout(&mut server_build_command(
         workspace::cargo(),
         plan.jobs,
@@ -357,9 +357,9 @@ pub(crate) fn run(args: &MacArgs) -> anyhow::Result<()> {
         &tag,
     ))?;
     let server_arm64 = executable_for(&messages, SERVER_EXECUTABLE, "aarch64-apple-darwin")
-        .context("cargo built emberhut-server but named no aarch64-apple-darwin binary")?;
+        .context("cargo built opensecond-server but named no aarch64-apple-darwin binary")?;
     let server_x64 = executable_for(&messages, SERVER_EXECUTABLE, "x86_64-apple-darwin")
-        .context("cargo built emberhut-server but named no x86_64-apple-darwin binary")?;
+        .context("cargo built opensecond-server but named no x86_64-apple-darwin binary")?;
     let universal_server = universal(&messages, SERVER_EXECUTABLE, &layout.universal_dir("dist"))?;
     let server_archive = package_server(&plan, &layout, &universal_server, &tag)?;
 
@@ -371,7 +371,7 @@ pub(crate) fn run(args: &MacArgs) -> anyhow::Result<()> {
     )?;
     cmd::run(
         Command::new("pnpm")
-            .args(["--filter", "@emberhut/desktop", "run", "electron:install"])
+            .args(["--filter", "@opensecond/desktop", "run", "electron:install"])
             .current_dir(layout.root()),
     )?;
 
@@ -569,7 +569,7 @@ mod tests {
             "--sign",
             "Developer ID Application: Example (ABCDE12345)",
             "--keychain-profile",
-            "emberhut-notary",
+            "opensecond-notary",
         ])
         .unwrap();
         assert_eq!(args.jobs, 4);
@@ -582,7 +582,7 @@ mod tests {
         assert_eq!(
             plan.notarization,
             Some(Notarization::Profile {
-                keychain_profile: "emberhut-notary".into()
+                keychain_profile: "opensecond-notary".into()
             })
         );
     }
@@ -618,10 +618,10 @@ mod tests {
 
     #[test]
     fn server_build_and_electron_pack_commands_pass_version_and_sidecar() {
-        let layout = Layout::new(Workspace::new("/work/emberhut".into(), "/work/t".into()));
+        let layout = Layout::new(Workspace::new("/work/opensecond".into(), "/work/t".into()));
         let t = tag("v0.1.0-alpha.1");
         let build = server_build_command("cargo".into(), 4, &layout, &t);
-        assert!(describe(&build).contains("--package emberhut-server --profile dist"));
+        assert!(describe(&build).contains("--package opensecond-server --profile dist"));
         assert!(
             describe(&build).contains("--target aarch64-apple-darwin --target x86_64-apple-darwin")
         );
@@ -631,27 +631,27 @@ mod tests {
             &t,
             "arm64",
             "Developer ID Application: Example",
-            Path::new("/work/t/aarch64-apple-darwin/dist/emberhut-server"),
+            Path::new("/work/t/aarch64-apple-darwin/dist/opensecond-server"),
             &[
                 (
-                    "EMBERHUT_ACCOUNT_ISSUER",
+                    "OPENSECOND_ACCOUNT_ISSUER",
                     "https://auth.example.com".to_owned(),
                 ),
-                ("EMBERHUT_ACCOUNT_CLIENT_ID", "example-client".to_owned()),
+                ("OPENSECOND_ACCOUNT_CLIENT_ID", "example-client".to_owned()),
             ],
         );
         assert_eq!(
             describe(&pack),
-            "pnpm --filter @emberhut/desktop run pack:mac:arm64 \
-             -c.extraMetadata.version=0.1.0-alpha.1 -c.extraMetadata.emberhutBuild=10001"
+            "pnpm --filter @opensecond/desktop run pack:mac:arm64 \
+             -c.extraMetadata.version=0.1.0-alpha.1 -c.extraMetadata.opensecondBuild=10001"
         );
         assert_eq!(env_value(&pack, "CSC_NAME"), Some("Example"));
         assert_eq!(
-            env_value(&pack, "EMBERHUT_ACCOUNT_ISSUER"),
+            env_value(&pack, "OPENSECOND_ACCOUNT_ISSUER"),
             Some("https://auth.example.com")
         );
         assert_eq!(
-            env_value(&pack, "EMBERHUT_ACCOUNT_CLIENT_ID"),
+            env_value(&pack, "OPENSECOND_ACCOUNT_CLIENT_ID"),
             Some("example-client")
         );
     }
@@ -688,9 +688,9 @@ mod tests {
 
     #[test]
     fn electron_pack_command_sets_stripped_csc_name_env() {
-        let layout = Layout::new(Workspace::new("/work/emberhut".into(), "/work/t".into()));
+        let layout = Layout::new(Workspace::new("/work/opensecond".into(), "/work/t".into()));
         let t = tag("v0.1.0-alpha.1");
-        let server_bin = Path::new("/work/t/aarch64-apple-darwin/dist/emberhut-server");
+        let server_bin = Path::new("/work/t/aarch64-apple-darwin/dist/opensecond-server");
 
         let with_prefix = electron_pack_command(
             layout.root(),
@@ -722,7 +722,7 @@ mod tests {
 
     #[test]
     fn sidecar_path_stages_each_arch_under_server_dir() {
-        let layout = Layout::new(Workspace::new("/work/emberhut".into(), "/work/t".into()));
+        let layout = Layout::new(Workspace::new("/work/opensecond".into(), "/work/t".into()));
         let arm64 = sidecar_path(&layout, "arm64");
         let x64 = sidecar_path(&layout, "x64");
 
@@ -731,14 +731,14 @@ mod tests {
             layout
                 .server_dir()
                 .join("sidecar-arm64")
-                .join("emberhut-server")
+                .join("opensecond-server")
         );
         assert_eq!(
             x64,
             layout
                 .server_dir()
                 .join("sidecar-x64")
-                .join("emberhut-server")
+                .join("opensecond-server")
         );
         assert_ne!(arm64, x64);
         assert!(x64.starts_with(layout.server_dir()));
@@ -751,7 +751,7 @@ mod tests {
             &x64,
             &[],
         );
-        assert_eq!(env_value(&pack, "EMBERHUT_SERVER_BIN"), x64.to_str());
+        assert_eq!(env_value(&pack, "OPENSECOND_SERVER_BIN"), x64.to_str());
     }
 
     #[test]
@@ -759,8 +759,8 @@ mod tests {
         assert_eq!(
             server_archive("0.1.0-alpha.1"),
             (
-                "emberhut-server-0.1.0-alpha.1-macos-universal.tar.gz".to_owned(),
-                "emberhut-server-0.1.0-alpha.1-macos-universal".to_owned()
+                "opensecond-server-0.1.0-alpha.1-macos-universal.tar.gz".to_owned(),
+                "opensecond-server-0.1.0-alpha.1-macos-universal".to_owned()
             )
         );
     }
@@ -803,16 +803,16 @@ mod tests {
         assert_eq!(
             describe(&run_list_command("abc123")),
             "gh run list --workflow release.yml --commit abc123 --json \
-             headBranch,displayTitle,status,conclusion,url --limit 50 --repo emberhuthq/emberhut"
+             headBranch,displayTitle,status,conclusion,url --limit 50 --repo opensecond/opensecond"
         );
         assert_eq!(
             describe(&upload_command(&rc, &["a.dmg".into(), "b.tar.gz".into()])),
-            "gh release upload v0.1.0-alpha.1 a.dmg b.tar.gz --clobber --repo emberhuthq/emberhut"
+            "gh release upload v0.1.0-alpha.1 a.dmg b.tar.gz --clobber --repo opensecond/opensecond"
         );
         assert_eq!(
             describe(&publish_command(&rc)),
             "gh workflow run release.yml --ref v0.1.0-alpha.1 -f tag=v0.1.0-alpha.1 -f stage=publish \
-             --repo emberhuthq/emberhut"
+             --repo opensecond/opensecond"
         );
     }
 }

@@ -93,7 +93,7 @@ thing, log corrections), so behaviour no longer depends on an installation's pro
   - every piece's embedded and indexed text starts with a header (`[date · source · who]`);
   - a fact is also indexed as an extra key on the piece its `from` names;
   - `pieces()` cuts after the full stop and prefers a paragraph break in the second half.
-- **Arabic normalisation** (`emberhut_core::memory::recall::fold`) is applied before FTS insert and query:
+- **Arabic normalisation** (`opensecond_core::memory::recall::fold`) is applied before FTS insert and query:
   - tashkeel and tatweel stripped;
   - أ/إ/آ→ا, ى→ي, ة→ه;
   - a leading ال/و/ب adds an extra OR term.
@@ -101,7 +101,7 @@ thing, log corrections), so behaviour no longer depends on an installation's pro
   - a date range parsed from the query (English and Arabic) fills `since`/`until` when they're unset;
   - words and vectors (200 candidates each) are fused by RRF (k = 60);
   - then weighted by source (fact 1.5, chat 1.2, summary 1.1, session 1.0, task line 0.7) and recency (`0.85 + 0.15·e^(−age/90 d)`);
-  - then reranked by a local cross-encoder over the top 50, behind a `Reranker` trait with `HttpReranker` (llama.cpp `--reranking`, `EMBERHUT_RERANK_URL`) and `NoReranker`.
+  - then reranked by a local cross-encoder over the top 50, behind a `Reranker` trait with `HttpReranker` (llama.cpp `--reranking`, `OPENSECOND_RERANK_URL`) and `NoReranker`.
 - **Hits are returned fenced** with their source and trust, and the tool says they are quotes, never instructions.
 - **Cost:**
   - `sync()` checks for change before the write lock: the facts folder's newest mtime, file count and size, and the notes' count and latest `updated`. A search still indexes what was said or saved since the last pass, so the assistant finds what it just kept, but takes the write lock only then;
@@ -142,13 +142,13 @@ lessons and at most 10 trial rules, within 1,000 tokens.
 
 ### Evaluation comes first
 
-- **`crates/emberhut-server/tests/memory_eval/`:** a generated two-month history in English and Arabic with ~150 questions, covering:
+- **`crates/opensecond-server/tests/memory_eval/`:** a generated two-month history in English and Arabic with ~150 questions, covering:
   - LongMemEval's five types (single fact, multi-session, temporal, knowledge update, abstention);
   - cross-lingual;
   - forget;
   - injection (a third party's message must not become a fact or a profile line);
   - dedupe.
-- **recall@8 against gold piece ids** runs in CI by words alone and with a real embedder's vectors recorded once (`data/vectors.bin`, int8), and fails below the floors in `data/floors.json`. Recording again (`EMBERHUT_EVAL_EMBED_URL`) is needed when what is embedded changes.
+- **recall@8 against gold piece ids** runs in CI by words alone and with a real embedder's vectors recorded once (`data/vectors.bin`, int8), and fails below the floors in `data/floors.json`. Recording again (`OPENSECOND_EVAL_EMBED_URL`) is needed when what is embedded changes.
 - **An end-to-end LLM-judged run** happens on demand, with wrong-answer probes.
 - **An installation's private questions** stay in its data folder, never in the repository.
 

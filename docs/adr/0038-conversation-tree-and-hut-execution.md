@@ -30,7 +30,7 @@ runner session (ADR 0017, 0018), which the room only hears about when it ends. T
 follow. The assistant pushes a quick edit or a check into a task so it doesn't block the room,
 and the conversation turns into "I started a task, I'll tell you when it's done". Or it does the work
 inline, and the room shows a single working line with at most 20 steps
-(`emberhut_api::live::MAX_STEPS`). The line disappears when the turn ends
+(`opensecond_api::live::MAX_STEPS`). The line disappears when the turn ends
 (`LiveEvent::Idle`). Neither way lets the person see which files were read, which commands ran
 or what changed. Brainstorming needs a back-and-forth with the agent's work in view, not a
 ticket.
@@ -74,7 +74,7 @@ Main                          the supervisor: routines, the wake rule, every tas
   `TaskStore` creates the thread room in the same transaction as the task when the task is
   branched from a message. A subtask's thread has its parent task's thread as its parent, so the
   task tree and the room tree agree.
-- **Rules in the core.** `emberhut_core::tree` holds the rules: a room's ancestors, which nodes
+- **Rules in the core.** `opensecond_core::tree` holds the rules: a room's ancestors, which nodes
   a node may read, the context budget below. A node is never its own ancestor, and a thread's
   parent is a room or a thread, never a thread of another room's tree.
 
@@ -100,7 +100,7 @@ blocks or asks. A card is plain text the person can read and edit, and every cha
 the node's history (masked like a task's notes, ADR 0018).
 
 **Context flows down.** When a node's session starts, or resumes after a compaction, its prompt
-gets, in order and within a budget (`emberhut_core::tree::Budget`, 8 000 characters by default):
+gets, in order and within a budget (`opensecond_core::tree::Budget`, 8 000 characters by default):
 
 1. its parent's card and Main's card (the profile and memory blocks stay as they are, ADR 0034);
 2. for a thread, its anchor message and the messages that message replies to;
@@ -260,7 +260,7 @@ conversation can't move between machines with its CLI session (below).
 
 **The deltas.**
 
-- **API (`emberhut-api`).**
+- **API (`opensecond-api`).**
   - `RoomTarget` (`auto`, or `{ machine, cwd, worktree }`) and its badge in the state
     (`roomTarget`: label, machine, folder, online, own), beside the composer picker selection
     (`/api/rooms/{id}/picker`).
@@ -269,17 +269,17 @@ conversation can't move between machines with its CLI session (below).
   - `NewSession` gains `kind` (`room`; absent is today's session), `room`, `system` (appended
     to the agent's system prompt), `mcp` (the server's MCP entry: URL and header names, no
     token), `token` (the room token, set by the runner in the agent's environment as
-    `EMBERHUT_MCP_TOKEN`, never on its command line or in the config it writes), `resume` (the
+    `OPENSECOND_MCP_TOKEN`, never on its command line or in the config it writes), `resume` (the
     room's session id on that hut) and `permission` (`ask` for the owner's turns, `dontAsk` for
     unattended ones). `SendToSession` gains `token` so that a token issued after a server
     restart reaches the session.
   - `LiveStep` gains `detail`; `Message` gains `trace`, the summary. `GET
     /api/messages/{id}/trace`.
-- **Database (`emberhut-db`).** Migrations: `rooms.parent`, `rooms.task`, `rooms.anchor`;
+- **Database (`opensecond-db`).** Migrations: `rooms.parent`, `rooms.task`, `rooms.anchor`;
   `room_links`; `room_cards`; `message_traces`. The target and the room's hut session are
   settings, as the model and the session already are: `roomTarget:<room>`, and
   `agentSession:<room>` holds `{ machine, session }` for a room on a hut.
-- **Server (`emberhut-server`).**
+- **Server (`opensecond-server`).**
   - `services::hut_turns::HutAssistant` implements `Assistant`, and `EngineSwitch` chooses it
     for a room whose target is a hut. A turn starts the room's runner session the first time,
     or sends to it, through `LinkedRunners` (the runner's own connection first, ADR 0017). It
@@ -297,7 +297,7 @@ conversation can't move between machines with its CLI session (below).
   - The idle rule of ADR 0014 holds: a room session on a hut that has been idle for 30 minutes is
     stopped and resumed with its next turn. Sessions on a hut count against that hut's capacity
     (the `machines` rules), not against the server's cap.
-- **Runner (`emberhut-runner`).** A `room` session is a session like any other, run by the same
+- **Runner (`opensecond-runner`).** A `room` session is a session like any other, run by the same
   `Engine`, with three differences: it takes its system prompt, MCP entry and token from the
   request (the `Launch` already has `append_system_prompt`, `mcp_servers` and `set_env`); with
   `ask` its questions and permission prompts go to the app through the owner's-session path
@@ -359,27 +359,27 @@ Each phase ships on its own, behind no flag. A server and apps a phase apart sti
 fields are optional, and an older app shows a task's page and ignores the target and the trace.
 
 1. **The room's hut target and the inline trace.**
-   - `emberhut-api`: `RoomTarget`, the state's `roomTarget`, `NewSession`'s room fields,
+   - `opensecond-api`: `RoomTarget`, the state's `roomTarget`, `NewSession`'s room fields,
      `LiveStep.detail`, `Message.trace`.
-   - `emberhut-db`: `message_traces`.
-   - `emberhut-core`: the target's rules (`auto`, offline).
-   - `emberhut-server`: `HutAssistant`, `/mcp/hut`, the trace's persistence and masking.
-   - `emberhut-runner`: `room` sessions.
+   - `opensecond-db`: `message_traces`.
+   - `opensecond-core`: the target's rules (`auto`, offline).
+   - `opensecond-server`: `HutAssistant`, `/mcp/hut`, the trace's persistence and masking.
+   - `opensecond-runner`: `room` sessions.
    - `apps/desktop` and `apps/mobile`: the target chip and picker, and the collapsible trace
      under answers.
    - Rooms only; threads don't exist yet.
 2. **Task threads, and steering inside them.**
-   - `emberhut-db`: `rooms.parent`, `task` and `anchor`.
-   - `emberhut-server`: `TaskStore` creating the thread, workers writing their answers and traces
+   - `opensecond-db`: `rooms.parent`, `task` and `anchor`.
+   - `opensecond-server`: `TaskStore` creating the thread, workers writing their answers and traces
      into it, the thread's composer reaching the worker, "Branch as task" and "Track as task".
    - Apps: the anchor's thread line, the thread view (plan on top, trace, composer), the task
      page opening its thread, Sessions as a filter.
    - Threads inherit their parent's target, so a worker can run on a hut through the same
      `room` session.
 3. **Sideways links, cards and roll-ups.**
-   - `emberhut-db`: `room_links` and `room_cards`.
-   - `emberhut-core::tree`: who reads what, and the budget.
-   - `emberhut-server`: the context assembled at a session's start, `card_set`, `link_set`,
+   - `opensecond-db`: `room_links` and `room_cards`.
+   - `opensecond-core::tree`: who reads what, and the budget.
+   - `opensecond-server`: the context assembled at a session's start, `card_set`, `link_set`,
      `link_drop` and `node_read`, roll-up messages and `link` events, and same-task memory
      retired.
    - Apps: a node's card and links in its details, and roll-ups with their thread chip.

@@ -108,7 +108,7 @@ import {
   YamuxFrameType,
 } from "./index";
 
-const FIXTURES_DIR = path.resolve(import.meta.dirname, "../../../crates/emberhut-api/tests/fixtures/connect");
+const FIXTURES_DIR = path.resolve(import.meta.dirname, "../../../crates/opensecond-api/tests/fixtures/connect");
 
 function loadJson<T>(relativePath: string): T {
   const fullPath = path.join(FIXTURES_DIR, relativePath);
@@ -1136,9 +1136,9 @@ describe("connect top-level fixtures", () => {
 
     const encodeStatementByPrefix = (prefix: string, inp: Record<string, string | number>): Uint8Array => {
       switch (prefix) {
-        case "emberhut machine id v1":
+        case "opensecond machine id v1":
           return machineIdStatement(toFieldBytes(inp.publicKey!));
-        case "emberhut probe v1":
+        case "opensecond probe v1":
           return probeStatement({
             nonce: toFieldBytes(inp.nonce!, false),
             machineId: String(inp.machineId),
@@ -1147,53 +1147,53 @@ describe("connect top-level fixtures", () => {
             local: String(inp.local),
             host: String(inp.host),
           });
-        case "emberhut relay auth v1":
+        case "opensecond relay auth v1":
           return relayAuthStatement({
             relayDomain: String(inp.relayDomain),
             nonce: toFieldBytes(inp.nonce!, false),
             name: String(inp.name),
             timeMs: Number(inp.time),
           });
-        case "emberhut relay ticket v1":
+        case "opensecond relay ticket v1":
           return relayTicketStatement({
             machineId: String(inp.machineId),
             relayDomain: String(inp.relayDomain),
             ticket: toFieldBytes((inp.ticketId ?? inp.id ?? inp.ticket)!, false),
             expiresMs: Number(inp.expires),
           });
-        case "emberhut link v1":
+        case "opensecond link v1":
           return linkStatement({
             userId: String(inp.account),
             relayDomain: String(inp.relayDomain),
             name: String(inp.name),
             timeMs: Number(inp.time),
           });
-        case "emberhut unlink v1":
+        case "opensecond unlink v1":
           return unlinkStatement({
             machineId: String(inp.machineId),
             relayDomain: String(inp.relayDomain),
             timeMs: Number(inp.time),
           });
-        case "emberhut device key v1":
+        case "opensecond device key v1":
           return deviceKeyStatement(String(inp.machineId), toFieldBytes(inp.codeHash!, true));
-        case "emberhut key handover v1":
+        case "opensecond key handover v1":
           return keyHandoverStatement(
             String(inp.role) as "device" | "machine",
             toFieldBytes((inp.old ?? inp.oldPublicKey)!, false),
             toFieldBytes((inp.new ?? inp.newPublicKey)!, false),
             Number(inp.time),
           );
-        case "emberhut sealed static v1":
+        case "opensecond sealed static v1":
           return sealedStaticStatement(
             String(inp.role) as "device" | "machine",
             toFieldBytes((inp.static ?? inp.staticKey)!, true),
             Number(inp.expires),
           );
-        case "emberhut sealed prologue v1":
+        case "opensecond sealed prologue v1":
           return sealedPrologue(String(inp.machineId), String(inp.kind), String(inp.host));
-        case "emberhut sealed pair v1":
+        case "opensecond sealed pair v1":
           return sealedPairChannel(String(inp.machineId));
-        case "emberhut sealed confirm v1":
+        case "opensecond sealed confirm v1":
           return sealedConfirmInput(String(inp.role) as "device" | "machine", Number(inp.slot), toFieldBytes(inp.handshakeHash!, true));
         default:
           return statement(prefix, []);
@@ -1398,7 +1398,7 @@ describe("connect top-level fixtures", () => {
     }
     expect(formatCloseReason({ reason: "limit", retry: 30 })).toBe("reason=limit;retry=30");
 
-    const sampleId = "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c";
+    const sampleId = "7ap25vy2kzsc4mt4wbb7tq6kdenky67o";
     expect(parseRelayUrl(`wss://${relay.relayDomain}/v1/sealed/${sampleId}`)?.machineId).toBe(sampleId);
     expect(constantTimeEqual(utf8Encode("ab"), utf8Encode("ab"))).toBe(true);
     expect(RecordCipher).toBeDefined();

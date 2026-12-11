@@ -7,7 +7,7 @@ import { inBackground } from "@/log";
 import { openTask, resolveThreadRoom } from "@/navigation/openTask";
 import type { RootScreenProps } from "@/navigation/types";
 import { prefsStore } from "@/services";
-import { useAgents, useApproval, useEmberhutState } from "@/state/queries";
+import { useAgents, useApproval, useOpenSecondState } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, EmptyState, ErrorState, ListRow, Loading, Screen, Section, Text, usePullRefresh } from "@/ui";
 import { Outcome, Payload } from "./ApprovalParts";
@@ -34,7 +34,7 @@ function ApprovalPage({ id, navigation }: { id: number; navigation: RootScreenPr
   const { spacing } = useTheme();
   const query = useApproval(id);
   const pull = usePullRefresh(query.refetch);
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const agents = state.data?.agents ?? [];
   const settings = useAgents();
   const decision = useDecision(id);

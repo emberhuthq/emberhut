@@ -21,7 +21,7 @@ interface InlineRenderContext {
   resolveTaskTitle?: (taskId: number) => string | undefined;
 }
 
-const ALLOWED_URL_RE = /^(https?:\/\/|mailto:|emberhut:\/\/|\/|#)/i;
+const ALLOWED_URL_RE = /^(https?:\/\/|mailto:|opensecond:\/\/|\/|#)/i;
 const TASK_REF_BEFORE_BLOCKED_RE = /[\p{L}\p{N}_/-]/u;
 const TASK_REF_RE = /(?:OT|T)-(\d+)(?![\p{L}\p{N}_])/gu;
 
@@ -52,7 +52,7 @@ function renderTextWithTaskRefs(text: string, keyPrefix: string, ctx: InlineRend
     if (idx > cursor) {
       nodes.push(text.slice(cursor, idx));
     }
-    const href = `emberhut://task/${taskId}`;
+    const href = `opensecond://task/${taskId}`;
     const taskTitle = ctx.resolveTaskTitle?.(taskId);
     nodes.push(
       <a

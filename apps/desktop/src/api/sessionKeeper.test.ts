@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, EmberhutApiClient } from "./client.ts";
+import { ApiError, OpenSecondApiClient } from "./client.ts";
 import { SessionKeeper, type KeptTokens } from "./sessionKeeper.ts";
 
 const BASE = "http://127.0.0.1:18990";
@@ -52,7 +52,7 @@ describe("a request refused for a stale session", () => {
     const h = hut(() => Promise.resolve(json(200, RENEWED)));
     const renewed: KeptTokens[] = [];
     const keeper = keeperFor(h, { onRenewed: (t) => renewed.push(t) });
-    const client = new EmberhutApiClient({ baseUrl: BASE, auth: keeper, fetchImpl: h.fetchImpl });
+    const client = new OpenSecondApiClient({ baseUrl: BASE, auth: keeper, fetchImpl: h.fetchImpl });
 
     await expect(client.getTheme()).resolves.toEqual({ appearance: "dark" });
 
@@ -69,7 +69,7 @@ describe("a request refused for a stale session", () => {
   it("sends one renewal for requests refused together", async () => {
     let release: (res: Response) => void = () => undefined;
     const h = hut(() => new Promise<Response>((resolve) => (release = resolve)));
-    const client = new EmberhutApiClient({ baseUrl: BASE, auth: keeperFor(h), fetchImpl: h.fetchImpl });
+    const client = new OpenSecondApiClient({ baseUrl: BASE, auth: keeperFor(h), fetchImpl: h.fetchImpl });
 
     const all = Promise.all([client.getTheme(), client.getTheme(), client.getTheme()]);
     await vi.waitFor(() => expect(h.refreshes()).toBe(1));
@@ -81,7 +81,7 @@ describe("a request refused for a stale session", () => {
   it("leaves a 401 without signIn alone: the device isn't let in, the session isn't stale", async () => {
     const h = hut(() => Promise.resolve(json(200, RENEWED)));
     const fetchImpl = vi.fn(() => Promise.resolve(json(401, { error: "not on the allowed network" }))) as unknown as typeof fetch;
-    const client = new EmberhutApiClient({ baseUrl: BASE, auth: keeperFor(h), fetchImpl });
+    const client = new OpenSecondApiClient({ baseUrl: BASE, auth: keeperFor(h), fetchImpl });
 
     await expect(client.getTheme()).rejects.toBeInstanceOf(ApiError);
     expect(h.refreshes()).toBe(0);
@@ -91,7 +91,7 @@ describe("a request refused for a stale session", () => {
     const h = hut(() => Promise.resolve(json(401, REFUSED)));
     const onSignedOut = vi.fn();
     const keeper = keeperFor(h, { onSignedOut });
-    const client = new EmberhutApiClient({ baseUrl: BASE, auth: keeper, fetchImpl: h.fetchImpl });
+    const client = new OpenSecondApiClient({ baseUrl: BASE, auth: keeper, fetchImpl: h.fetchImpl });
 
     await expect(client.getTheme()).rejects.toMatchObject({ status: 401 });
     await expect(client.getTheme()).rejects.toMatchObject({ status: 401 });
@@ -105,7 +105,7 @@ describe("a request refused for a stale session", () => {
     let reachable = false;
     const h = hut(() => (reachable ? Promise.resolve(json(200, RENEWED)) : Promise.reject(new TypeError("fetch failed"))));
     const keeper = keeperFor(h);
-    const client = new EmberhutApiClient({ baseUrl: BASE, auth: keeper, fetchImpl: h.fetchImpl });
+    const client = new OpenSecondApiClient({ baseUrl: BASE, auth: keeper, fetchImpl: h.fetchImpl });
 
     await expect(client.getTheme()).rejects.toMatchObject({ status: 401 });
     expect(keeper.isSignedOut()).toBe(false);
@@ -118,7 +118,7 @@ describe("a request refused for a stale session", () => {
   it("signs out without asking when there is no refresh token", async () => {
     const h = hut(() => Promise.resolve(json(200, RENEWED)));
     const keeper = new SessionKeeper({ baseUrl: BASE, tokens: { accessToken: "acc-1" }, fetchImpl: h.fetchImpl });
-    const client = new EmberhutApiClient({ baseUrl: BASE, auth: keeper, fetchImpl: h.fetchImpl });
+    const client = new OpenSecondApiClient({ baseUrl: BASE, auth: keeper, fetchImpl: h.fetchImpl });
 
     await expect(client.getTheme()).rejects.toMatchObject({ status: 401 });
     expect(keeper.isSignedOut()).toBe(true);
@@ -129,7 +129,7 @@ describe("a request refused for a stale session", () => {
 describe("following a room's live stream", () => {
   it("stops, instead of polling, once the hut refuses the refresh token", async () => {
     const h = hut(() => Promise.resolve(json(401, REFUSED)));
-    const client = new EmberhutApiClient({ baseUrl: BASE, auth: keeperFor(h), fetchImpl: h.fetchImpl });
+    const client = new OpenSecondApiClient({ baseUrl: BASE, auth: keeperFor(h), fetchImpl: h.fetchImpl });
 
     await client.followRoomLive({ room: 1, signal: new AbortController().signal, retryMs: 5 });
 
@@ -141,7 +141,7 @@ describe("following a room's live stream", () => {
       () => Promise.resolve(json(200, RENEWED)),
       () => new Response("event: message\ndata: null\n\n", { status: 200, headers: { "Content-Type": "text/event-stream" } }),
     );
-    const client = new EmberhutApiClient({ baseUrl: BASE, auth: keeperFor(h), fetchImpl: h.fetchImpl });
+    const client = new OpenSecondApiClient({ baseUrl: BASE, auth: keeperFor(h), fetchImpl: h.fetchImpl });
     const ctrl = new AbortController();
     const onConnection = vi.fn((connected: boolean) => {
       if (connected) ctrl.abort();
@@ -163,7 +163,7 @@ describe("following a room's live stream", () => {
       at.push(Date.now());
       return Promise.resolve(json(503, { error: "down" }));
     }) as unknown as typeof fetch;
-    const client = new EmberhutApiClient({ baseUrl: BASE, accessToken: "acc-1", fetchImpl });
+    const client = new OpenSecondApiClient({ baseUrl: BASE, accessToken: "acc-1", fetchImpl });
     const ctrl = new AbortController();
     const done = client.followRoomLive({ room: 1, signal: ctrl.signal, retryMs: 1_000, maxRetryMs: 8_000 });
 

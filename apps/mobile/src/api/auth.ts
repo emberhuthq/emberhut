@@ -64,9 +64,9 @@ export interface AuthSessionOptions {
   prefix?: string;
 }
 
-const sessionKeys = (prefix = "emberhut.") => ({
+const sessionKeys = (prefix = "opensecond.") => ({
   refresh: `${prefix}refresh`,
-  install: "emberhut.install",
+  install: "opensecond.install",
   device: `${prefix}device`,
   machine: `${prefix}machine`,
 });
@@ -183,7 +183,7 @@ export class AuthSession {
   }
 
   /**
-   * Redeems a one-time pairing code from Emberhut for this device's session. The answer's machine key must give its id, and
+   * Redeems a one-time pairing code from OpenSecond for this device's session. The answer's machine key must give its id, and
    * that id must be `expected` when given (a link's, or a machine picked from the account). Pairing again at the address
    * a key was pinned for expects that key's machine. With neither, the first key seen is pinned (trust on first use).
    */
@@ -212,7 +212,7 @@ export class AuthSession {
     try {
       ({ status, body } = await this.post("/api/auth/pair", request, 30_000, url));
     } catch {
-      return { ok: false, error: "Can't reach Emberhut" };
+      return { ok: false, error: "Can't reach OpenSecond" };
     }
     const tokens = body as Tokens | undefined;
     // The first gate's 401 (not on the server's network) carries no `ok`; the pairing's own refusals of a code do.

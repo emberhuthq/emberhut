@@ -8,8 +8,8 @@ const ip = (...parts: number[]) => parts.join(".");
 describe("serverUrlFrom", () => {
   it("makes what is typed whole, https unless it's typed otherwise", () => {
     expect(serverUrlFrom(" my-server:18990 ")).toBe("https://my-server:18990");
-    expect(serverUrlFrom("https://Emberhut.Example.com/")).toBe("https://emberhut.example.com");
-    expect(serverUrlFrom("http://[fd00::1]:8080/emberhut//")).toBe("http://[fd00::1]:8080/emberhut");
+    expect(serverUrlFrom("https://OpenSecond.Example.com/")).toBe("https://opensecond.example.com");
+    expect(serverUrlFrom("http://[fd00::1]:8080/opensecond//")).toBe("http://[fd00::1]:8080/opensecond");
     expect(serverUrlFrom(`https://${ip(10, 0, 0, 5)}:18990`)).toBe(`https://${ip(10, 0, 0, 5)}:18990`);
   });
 
@@ -21,9 +21,9 @@ describe("serverUrlFrom", () => {
       plain: true,
     });
     expect(checkServerAddress("localhost:18990")).toMatchObject({ url: "http://localhost:18990", plain: true });
-    expect(checkServerAddress("emberhut.example.com")).toMatchObject({ url: "https://emberhut.example.com", plain: false });
+    expect(checkServerAddress("opensecond.example.com")).toMatchObject({ url: "https://opensecond.example.com", plain: false });
     expect(checkServerAddress(`${ip(8, 8, 8, 8)}:18990`)).toMatchObject({ url: `https://${ip(8, 8, 8, 8)}:18990`, plain: false });
-    for (const refused of ["http://my-server:18990", "http://emberhut.example.com", `http://${ip(8, 8, 8, 8)}`]) {
+    for (const refused of ["http://my-server:18990", "http://opensecond.example.com", `http://${ip(8, 8, 8, 8)}`]) {
       const check = checkServerAddress(refused);
       expect(check.ok, refused).toBe(false);
       expect(!check.ok && check.error).toMatch(/Plain http only reaches/);

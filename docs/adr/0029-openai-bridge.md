@@ -19,9 +19,9 @@ needs no other process to install, supervise or update.
 ## Decision
 
 - **A listener of its own, on loopback.** The server binds the bridge on `127.0.0.1` at a port
-  the system picks, when an agent CLI is configured (`EMBERHUT_AGENT_COMMAND`), and serves it
+  the system picks, when an agent CLI is configured (`OPENSECOND_AGENT_COMMAND`), and serves it
   beside the API. Not a route on the API's listener: that one may face the network
-  (`EMBERHUT_LISTEN=0.0.0.0:…`), a relay or a sealed transport, and carries the API's session
+  (`OPENSECOND_LISTEN=0.0.0.0:…`), a relay or a sealed transport, and carries the API's session
   auth, request time limit and OpenAPI document, none of which fit a stream that runs for
   minutes and is no device's business. A loopback listener can't be reached from another
   device whatever the configuration says; the bridge also refuses a request whose peer isn't

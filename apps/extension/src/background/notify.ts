@@ -1,5 +1,5 @@
 // Chrome notifications are optional: the owner turns them on in the popup (Chrome asks then), and without them the
-// badge, the popup, the pill on the page and the Emberhut app say the same things. Without the permission Chrome
+// badge, the popup, the pill on the page and the OpenSecond app say the same things. Without the permission Chrome
 // gives the extension no `chrome.notifications` at all, so every use goes through here.
 
 const WANTED: chrome.permissions.Permissions = { permissions: ["notifications"] };

@@ -52,7 +52,7 @@ export const queryKeys = {
   machines: ["machines"] as const,
   /** The machines without their history: names, and whether they take new work. */
   machineSummary: ["machines", "summary"] as const,
-  /** The emberhut.com account's machines, from its directory. */
+  /** The opensecond.ai account's machines, from its directory. */
   accountMachines: ["account", "machines"] as const,
   agents: ["agents"] as const,
   agent: (id: string) => ["agents", id] as const,

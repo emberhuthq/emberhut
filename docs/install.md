@@ -1,16 +1,15 @@
-# Installing Emberhut
+# Installing OpenSecond
 
-> **Emberhut is in alpha.** It's early and changing fast: expect rough edges, missing pieces and
+> **OpenSecond is in alpha.** It's early and changing fast: expect rough edges, missing pieces and
 > changes between releases. Your data stays on your own hut. If you'd rather wait for the beta,
-> [join the waitlist](mailto:hello@emberhut.com?subject=Emberhut%20waitlist) and we'll write once
-> when it's out.
+> [watch the releases](https://github.com/opensecond/opensecond/releases) on GitHub to hear when it's out.
 
-Every build is a release on GitHub: <https://github.com/emberhuthq/emberhut/releases>. The
-[download page](https://emberhut.com/download/) picks the right file for your computer.
+Every build is a release on GitHub: <https://github.com/opensecond/opensecond/releases>. The
+[download page](https://opensecond.ai/download/) picks the right file for your computer.
 
 Releases move through these stages, each tagged on GitHub:
 
-- **Alpha**, tagged `vX.Y.Z-alpha.N`: where Emberhut is now.
+- **Alpha**, tagged `vX.Y.Z-alpha.N`: where OpenSecond is now.
 - **Beta**, tagged `vX.Y.Z-beta.N`, and sometimes a **release candidate**, `vX.Y.Z-rc.N`.
 - **Stable**, tagged `vX.Y.Z`.
 
@@ -20,16 +19,16 @@ Each release holds these files, where `V` is its version (for example `0.1.0-alp
 
 | File | What it is |
 | --- | --- |
-| `Emberhut-V-macos-arm64.dmg`, `Emberhut-V-macos-x64.dmg` | The Mac app, with the hut inside it, for Apple silicon and Intel (macOS 13 or later). |
-| `Emberhut-V-windows-x64.exe` | The Windows app installer, with the hut inside it. Windows 10 and 11, 64-bit. |
-| `emberhut-server-V-linux-x64.tar.gz` | The hut on its own, as a server, for Linux on x86-64. |
-| `emberhut-server-V-linux-arm64.tar.gz` | The same for Linux on 64-bit ARM. |
-| `emberhut-server-V-macos-universal.tar.gz` | The same for macOS, Apple silicon and Intel. |
-| `emberhut-server-V-windows-x64.zip` | The same for Windows, 64-bit. |
+| `OpenSecond-V-macos-arm64.dmg`, `OpenSecond-V-macos-x64.dmg` | The Mac app, with the hut inside it, for Apple silicon and Intel (macOS 13 or later). |
+| `OpenSecond-V-windows-x64.exe` | The Windows app installer, with the hut inside it. Windows 10 and 11, 64-bit. |
+| `opensecond-server-V-linux-x64.tar.gz` | The hut on its own, as a server, for Linux on x86-64. |
+| `opensecond-server-V-linux-arm64.tar.gz` | The same for Linux on 64-bit ARM. |
+| `opensecond-server-V-macos-universal.tar.gz` | The same for macOS, Apple silicon and Intel. |
+| `opensecond-server-V-windows-x64.zip` | The same for Windows, 64-bit. |
 | `SHA256SUMS`, `SHA256SUMS.minisig` | The SHA-256 of every other file, and its signature. |
-| `emberhut-desktop-macos.json`, `emberhut-desktop-windows.json` | What the apps read to update themselves. You don't need them. |
+| `opensecond-desktop-macos.json`, `opensecond-desktop-windows.json` | What the apps read to update themselves. You don't need them. |
 
-The hut is Emberhut's server: the program that keeps your chats, tasks and accounts and runs your
+The hut is OpenSecond's server: the program that keeps your chats, tasks and accounts and runs your
 agent. The desktop app starts one on its own computer, or connects to one you run elsewhere.
 
 - [macOS](#macos)
@@ -44,9 +43,9 @@ agent. The desktop app starts one on its own computer, or connects to one you ru
 You need macOS 13 (Ventura) or later: pick the Apple silicon download for M-series Macs or the
 Intel download for x64 Macs.
 
-1. Download `Emberhut-V-macos-arm64.dmg` (Apple silicon) or `Emberhut-V-macos-x64.dmg` (Intel).
-2. Open it and drag **Emberhut** onto **Applications**.
-3. Eject the disk image, then open Emberhut from Applications or Launchpad.
+1. Download `OpenSecond-V-macos-arm64.dmg` (Apple silicon) or `OpenSecond-V-macos-x64.dmg` (Intel).
+2. Open it and drag **OpenSecond** onto **Applications**.
+3. Eject the disk image, then open OpenSecond from Applications or Launchpad.
 
 The app and the disk image are signed with a Developer ID and notarized by Apple, so on the first
 launch macOS asks only whether to open an app downloaded from the internet. Choose **Open**.
@@ -54,19 +53,19 @@ launch macOS asks only whether to open an app downloaded from the internet. Choo
 On first launch the app offers to make this Mac the home of your agent (it starts the hut inside
 the app) or to connect to a hut you run elsewhere.
 
-To remove it, quit Emberhut and drag it from Applications to the Bin. Its data stays in
-`~/Library/Application Support/Emberhut/` until you delete that folder too.
+To remove it, quit OpenSecond and drag it from Applications to the Bin. Its data stays in
+`~/Library/Application Support/OpenSecond/` until you delete that folder too.
 
 ## Windows
 
 You need Windows 10 or 11, 64-bit.
 
-1. Download `Emberhut-V-windows-x64.exe`.
+1. Download `OpenSecond-V-windows-x64.exe`.
 2. [Check it](#checking-a-download) against `SHA256SUMS`. This matters more on Windows for now,
    since the installer isn't signed (below).
 3. Run the `.exe` installer. It installs for your user alone, with no administrator prompt, to
-   `%LOCALAPPDATA%\Programs\Emberhut`, and adds Emberhut to the Start menu.
-4. Open Emberhut from the Start menu.
+   `%LOCALAPPDATA%\Programs\OpenSecond`, and adds OpenSecond to the Start menu.
+4. Open OpenSecond from the Start menu.
 
 ### While the installer isn't code-signed
 
@@ -82,26 +81,26 @@ signature are how you know it's ours until the installer is signed.
 ### Uninstalling
 
 Open **Settings → Apps** (**Installed apps** on Windows 11, **Apps & features** on Windows 10), find
-**Emberhut**, and choose **Uninstall**.
+**OpenSecond**, and choose **Uninstall**.
 
 ## The server on its own
 
 Run the hut on its own on a computer that stays on, such as a Linux box, a home server or a
 spare Mac, and pair the desktop and phone apps with it. There's one archive per system; each
-holds the `emberhut-server` binary, `LICENSE-MIT`, `LICENSE-APACHE` and a `README.md`.
+holds the `opensecond-server` binary, `LICENSE-MIT`, `LICENSE-APACHE` and a `README.md`.
 
 On Linux (x64 shown; use `linux-arm64` on 64-bit ARM) and macOS:
 
 ```sh
-tar -xzf emberhut-server-V-linux-x64.tar.gz
-./emberhut-server --help    # from the folder the binary unpacked to
+tar -xzf opensecond-server-V-linux-x64.tar.gz
+./opensecond-server --help    # from the folder the binary unpacked to
 ```
 
-On Windows, unpack `emberhut-server-V-windows-x64.zip` (right-click → **Extract All**), then in
+On Windows, unpack `opensecond-server-V-windows-x64.zip` (right-click → **Extract All**), then in
 PowerShell in that folder:
 
 ```powershell
-.\emberhut-server.exe --help
+.\opensecond-server.exe --help
 ```
 
 The macOS binary is signed and notarized. The Windows one isn't signed yet, so SmartScreen may
@@ -110,12 +109,12 @@ warn the same way as the installer.
 To start it with an agent and pair your first device:
 
 ```sh
-EMBERHUT_AGENT_COMMAND=claude ./emberhut-server   # serve; Claude Code must be installed and signed in
-./emberhut-server pair                            # in a second terminal: a code that works once, for ten minutes
+OPENSECOND_AGENT_COMMAND=claude ./opensecond-server   # serve; Claude Code must be installed and signed in
+./opensecond-server pair                            # in a second terminal: a code that works once, for ten minutes
 ```
 
-By default it listens on `127.0.0.1:18990` only. Every setting is a flag with an `EMBERHUT_*`
-environment variable; `emberhut-server --help` lists them. How your devices reach it (your
+By default it listens on `127.0.0.1:18990` only. Every setting is a flag with an `OPENSECOND_*`
+environment variable; `opensecond-server --help` lists them. How your devices reach it (your
 network, a VPN or your own HTTPS address) is in [connect.md](connect.md), the API in
 [api.md](api.md), and how the parts fit together in [architecture.md](architecture.md). On NixOS,
 the repository's flake has a module for the server and the runner: [nixos.md](nixos.md).
@@ -124,8 +123,8 @@ the repository's flake has a module for the server and the runner: [nixos.md](ni
 
 The iPhone and Android apps are in testing, through TestFlight and Google Play's testing track, and
 not in the stores yet. They pair with your hut: start a pairing from the desktop app or with
-`emberhut-server pair`, then type the code or scan the QR code in the phone app. To hear when they
-are out, write to [hello@emberhut.com](mailto:hello@emberhut.com).
+`opensecond-server pair`, then type the code or scan the QR code in the phone app. To hear when they
+are out, [watch the releases](https://github.com/opensecond/opensecond/releases) on GitHub.
 
 ## Checking a download
 
@@ -147,13 +146,13 @@ sha256sum -c SHA256SUMS --ignore-missing
 On Windows, in Command Prompt or PowerShell:
 
 ```powershell
-certutil -hashfile Emberhut-V-windows-x64.exe SHA256
+certutil -hashfile OpenSecond-V-windows-x64.exe SHA256
 ```
 
 or in PowerShell:
 
 ```powershell
-Get-FileHash .\Emberhut-V-windows-x64.exe -Algorithm SHA256
+Get-FileHash .\OpenSecond-V-windows-x64.exe -Algorithm SHA256
 ```
 
 and compare the hash it prints with the file's line in `SHA256SUMS` (`certutil` prints lowercase,
@@ -188,7 +187,7 @@ for example "0.1.0-alpha.1 · Alpha channel".
   choose **Check for updates**.
 - When an update is ready it's downloaded and its signature checked; choose **Install and restart**.
 
-The check reads a static release feed from `emberhut.com` (falling back to GitHub's public API if
-`emberhut.com` can't be reached), with no account and nothing about you or your hut beyond what any
+The check reads a static release feed from `opensecond.ai` (falling back to GitHub's public API if
+`opensecond.ai` can't be reached), with no account and nothing about you or your hut beyond what any
 web request carries. The server archives don't update themselves: download the new archive and
 replace the binary.

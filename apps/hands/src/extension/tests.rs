@@ -8,7 +8,7 @@ use super::*;
 const ID: &str = "lkhibglpipabmpokebebeanofnkocccd";
 
 fn manifest(version: &str, key: &str) -> String {
-    format!(r#"{{"manifest_version":3,"name":"Emberhut","version":"{version}","key":"{key}"}}"#)
+    format!(r#"{{"manifest_version":3,"name":"OpenSecond","version":"{version}","key":"{key}"}}"#)
 }
 
 /// A zip of `files` (name, bytes), deflated.
@@ -27,11 +27,11 @@ fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
 }
 
 fn folder(root: &Path) -> ExtensionFolder {
-    ExtensionFolder::new(root.join("Emberhut").join("Extension"), ID)
+    ExtensionFolder::new(root.join("OpenSecond").join("Extension"), ID)
 }
 
 #[test]
-fn a_emberhut_zip_is_installed_and_its_version_read() {
+fn a_opensecond_zip_is_installed_and_its_version_read() {
     let root = tempfile::tempdir().unwrap();
     let folder = folder(root.path());
     assert_eq!(folder.installed(), None);
@@ -63,17 +63,17 @@ fn a_new_version_replaces_the_old_one_whole() {
     let installed = folder
         .install(&zip_of(&[
             (
-                "emberhut-extension/manifest.json",
+                "opensecond-extension/manifest.json",
                 manifest("1.1.0", "YWJj").as_bytes(),
             ),
-            ("emberhut-extension/new.js", b"new"),
+            ("opensecond-extension/new.js", b"new"),
         ]))
         .unwrap();
     assert_eq!(installed.version, "1.1.0");
     assert!(installed.path.join("new.js").is_file());
     assert!(!installed.path.join("old.js").exists());
     // Nothing is left beside it.
-    let beside: Vec<String> = fs::read_dir(root.path().join("Emberhut"))
+    let beside: Vec<String> = fs::read_dir(root.path().join("OpenSecond"))
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
@@ -94,7 +94,7 @@ fn another_extension_s_key_is_refused_and_the_folder_kept() {
     let ExtensionError::Refused(why) = folder.install(&other).unwrap_err() else {
         panic!("refused")
     };
-    assert!(why.contains("not Emberhut's"), "{why}");
+    assert!(why.contains("not OpenSecond's"), "{why}");
     let keyless = zip_of(&[("manifest.json", br#"{"version":"2.0.0"}"#.as_slice())]);
     assert!(matches!(
         folder.install(&keyless),
@@ -118,7 +118,7 @@ fn entries_outside_the_folder_are_refused() {
         assert!(why.contains("outside"), "{name}: {why}");
     }
     assert!(!root.path().join("escape.js").exists());
-    assert!(!root.path().join("Emberhut").join("escape.js").exists());
+    assert!(!root.path().join("OpenSecond").join("escape.js").exists());
     assert_eq!(folder.installed(), None);
 }
 
@@ -184,7 +184,7 @@ fn a_zip_bomb_stops_at_the_unpacked_limit() {
 fn leftovers_of_an_interrupted_install_are_cleared() {
     let root = tempfile::tempdir().unwrap();
     let folder = folder(root.path());
-    let left = root.path().join("Emberhut").join(".Extension.new-abc");
+    let left = root.path().join("OpenSecond").join(".Extension.new-abc");
     fs::create_dir_all(&left).unwrap();
     folder
         .install(&zip_of(&[(

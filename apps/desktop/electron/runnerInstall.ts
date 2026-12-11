@@ -39,7 +39,7 @@ export function sumFor(sums: string, name: string): string | null {
 
 /** The trusted comment the release signs its checksums with. */
 export function sumsComment(version: string): string {
-  return `emberhut ${version} ${SUMS}`;
+  return `opensecond ${version} ${SUMS}`;
 }
 
 export interface RunnerInstallOptions {
@@ -71,14 +71,14 @@ async function download(fetchImpl: typeof fetch, url: string): Promise<Buffer> {
  */
 export async function installRunner(options: RunnerInstallOptions): Promise<string> {
   const asset = runnerAssetName(options.version, options.platform, options.arch);
-  if (!asset) throw new Error("Emberhut's worker isn't built for this computer.");
+  if (!asset) throw new Error("OpenSecond's worker isn't built for this computer.");
   const folder = asset.replace(/\.(tar\.gz|zip)$/, "");
   const binary = path.join(options.dir, options.version, folder, `${RUNNER_BINARY_BASE}${options.platform === "win32" ? ".exe" : ""}`);
   if (fs.existsSync(binary)) return binary;
 
   const fetchImpl = options.fetchImpl ?? fetch;
   const base = `https://github.com/${UPDATE_REPO}/releases/download/v${options.version}`;
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), "emberhut-worker-"));
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "opensecond-worker-"));
   try {
     const sumsPath = path.join(work, SUMS);
     fs.writeFileSync(sumsPath, await download(fetchImpl, `${base}/${SUMS}`));

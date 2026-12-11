@@ -48,7 +48,7 @@ const streamReport = `
   const report = () => {
     const t = window.selkiesTransport;
     try {
-      window.ReactNativeWebView.postMessage(JSON.stringify({ type: "emberhut-stream", chunks: Number(window.videoChunksReceived) || 0, open: !!t && t.readyState === 1 }));
+      window.ReactNativeWebView.postMessage(JSON.stringify({ type: "opensecond-stream", chunks: Number(window.videoChunksReceived) || 0, open: !!t && t.readyState === 1 }));
     } catch (e) {}
   };
   report();
@@ -61,19 +61,19 @@ const driveHelpers = `
   const send = (t, type, init) => t.dispatchEvent(new KeyboardEvent(type, Object.assign({ bubbles: true, cancelable: true, composed: true }, init)));
   const where = () => document.activeElement || document.body;
   const mods = [["ctrl", { key: "Control", code: "ControlLeft", keyCode: 17 }], ["shift", { key: "Shift", code: "ShiftLeft", keyCode: 16 }], ["alt", { key: "Alt", code: "AltLeft", keyCode: 18 }]];
-  window.__emberhutKey = (key, code, keyCode, m) => {
+  window.__opensecondKey = (key, code, keyCode, m) => {
     const t = where(), on = mods.filter(([n]) => m && m[n]), flags = { ctrlKey: !!(m && m.ctrl), shiftKey: !!(m && m.shift), altKey: !!(m && m.alt) };
     for (const [, k] of on) send(t, "keydown", { ...k, ...flags });
     send(t, "keydown", { key, code, keyCode, which: keyCode, ...flags }); send(t, "keyup", { key, code, keyCode, which: keyCode, ...flags });
     for (const [, k] of on.reverse()) send(t, "keyup", { ...k });
   };
-  window.__emberhutText = (s) => { for (const ch of s) { const c = ch.toUpperCase().charCodeAt(0); window.__emberhutKey(ch, "", c, { shift: ch !== ch.toLowerCase() }); } };
+  window.__opensecondText = (s) => { for (const ch of s) { const c = ch.toUpperCase().charCodeAt(0); window.__opensecondKey(ch, "", c, { shift: ch !== ch.toLowerCase() }); } };
   // The stream takes the clipboard from a paste event, then Ctrl+V pastes it on the far machine (it only presses that itself
   // for a real keyboard's paste).
-  window.__emberhutPaste = (text) => {
+  window.__opensecondPaste = (text) => {
     const d = new DataTransfer(); d.setData("text/plain", text);
     window.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
-    setTimeout(() => window.__emberhutKey("v", "KeyV", 86, { ctrl: true }), 300);
+    setTimeout(() => window.__opensecondKey("v", "KeyV", 86, { ctrl: true }), 300);
   };
 })();
 `;
@@ -145,7 +145,7 @@ const touchAsMouse = `
   };
   window.addEventListener("touchend", end, { capture: true, passive: false });
   window.addEventListener("touchcancel", end, { capture: true, passive: false });
-  window.__emberhutResetZoom = () => { zoom = 1; tx = 0; ty = 0; apply(); };
+  window.__opensecondResetZoom = () => { zoom = 1; tx = 0; ty = 0; apply(); };
   // Turned sideways (or back): the far machine's screen takes the new shape. The stream asks for its size only once, on
   // connecting (and the keyboard coming up keeps the size).
   let wait = null;
@@ -161,12 +161,12 @@ const touchAsMouse = `
 
 /** What a key press runs in the page while you drive. */
 export function keyScript(key: string, code: string, keyCode: number, mods: { ctrl?: boolean; shift?: boolean } = {}): string {
-  return `window.__emberhutKey && __emberhutKey(${JSON.stringify(key)}, ${JSON.stringify(code)}, ${keyCode}, ${JSON.stringify({ ctrl: !!mods.ctrl, shift: !!mods.shift })}); true;`;
+  return `window.__opensecondKey && __opensecondKey(${JSON.stringify(key)}, ${JSON.stringify(code)}, ${keyCode}, ${JSON.stringify({ ctrl: !!mods.ctrl, shift: !!mods.shift })}); true;`;
 }
 
-export const textScript = (text: string): string => `window.__emberhutText && __emberhutText(${JSON.stringify(text)}); true;`;
-export const pasteScript = (text: string): string => `window.__emberhutPaste && __emberhutPaste(${JSON.stringify(text)}); true;`;
-export const resetZoomScript = "window.__emberhutResetZoom && __emberhutResetZoom(); true;";
+export const textScript = (text: string): string => `window.__opensecondText && __opensecondText(${JSON.stringify(text)}); true;`;
+export const pasteScript = (text: string): string => `window.__opensecondPaste && __opensecondPaste(${JSON.stringify(text)}); true;`;
+export const resetZoomScript = "window.__opensecondResetZoom && __opensecondResetZoom(); true;";
 
 /** What runs before the page: view-only gets the size, control gets the keys and the fingers-as-mouse. */
 export function injected(mode: "control" | "view", screen: { width: number; height: number } | null | undefined): string {

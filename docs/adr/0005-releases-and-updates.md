@@ -11,7 +11,7 @@
 
 ## Context
 
-Emberhut.app is built and signed by `cargo xtask bundle-macos`, but there are no releases: no
+OpenSecond.app is built and signed by `cargo xtask bundle-macos`, but there are no releases: no
 version beyond the workspace's `0.1.0`, no release notes, and no way for an installed app to
 update itself. This ADR starts from the usual Sparkle release flow of a macOS app that
 updates from its own server, which is proven in practice, and keeps releases private until the
@@ -50,8 +50,8 @@ repository is public.
   program tells the server the newest build number. The phone's state then carries that
   number, and the same bar opens TestFlight.
 
-Emberhut can't use Sparkle as it is. Sparkle is an Objective-C framework, and the app is Rust and
-GPUI. Its appcast is RSS, where the rest of emberhut's contract is JSON. And its feed would sit
+OpenSecond can't use Sparkle as it is. Sparkle is an Objective-C framework, and the app is Rust and
+GPUI. Its appcast is RSS, where the rest of OpenSecond's contract is JSON. And its feed would sit
 outside the typed contract the server implements. What Sparkle does is a few hundred
 lines of Rust, and this ADR specifies them.
 
@@ -70,17 +70,17 @@ lines of Rust, and this ADR specifies them.
   `apps/mobile/app.config.ts`: `BUILD_NUMBER = 4` (Android `versionCode`) and
   `IOS_BUILD_NUMBER = 3`. Play refuses a `versionCode` that is not higher than every one it
   has seen, and App Store Connect takes a build number once per version. So the first value is
-  one more than the highest build either store has accepted for `com.emberhut.mobile`, and at
+  one more than the highest build either store has accepted for `ai.opensecond.mobile`, and at
   least 5. The maintainer confirms the highest accepted numbers in Play Console and App Store
   Connect before the first release, and the release that sets the value says what was seen.
 - **Which builds carry it.** Only `cargo xtask release publish` (section 2) passes the build to
-  the compiler, as `EMBERHUT_BUILD`. The app reads it with `option_env!`. Every other build is a
+  the compiler, as `OPENSECOND_BUILD`. The app reads it with `option_env!`. Every other build is a
   development build that never updates itself: plain `cargo build`,
   `cargo xtask bundle-macos` with or without `--install`, and CI. bundle-macos has no flag that
   sets it.
 - **Where they show.** In `Info.plist`, `CFBundleShortVersionString` is the version and
   `CFBundleVersion` is the build (today both hold the version, and bundle-macos changes that;
-  a development build writes `0`). The app shows "Emberhut 0.2.0 (build 12)" in About and in
+  a development build writes `0`). The app shows "OpenSecond 0.2.0 (build 12)" in About and in
   Settings, and "0.2.0 (development build)" otherwise.
 - **The phones read the same pair.** `app.config.ts` runs in Node when Expo builds. It reads
   the repository's root `Cargo.toml` with a TOML parser (`smol-toml`, a dev dependency of
@@ -137,14 +137,14 @@ separate counters per store (what the phone has now, which drifts from the deskt
    - the server's feed, read with the publish key, has no build as high as this one.
 
    It then runs bundle-macos (the `dist` profile) with
-   `--dist --sign <identity> --notarize --keychain-profile <name>` and `EMBERHUT_BUILD` set. The
+   `--dist --sign <identity> --notarize --keychain-profile <name>` and `OPENSECOND_BUILD` set. The
    identity is the Developer ID Application certificate in the Mac's login Keychain. That
    signs with the hardened runtime, notarizes and staples the app. Publish then makes
-   `Emberhut_0.2.0_12_macos_<arch>.dmg` with the app and an `/Applications` link, signs, notarizes
+   `OpenSecond_0.2.0_12_macos_<arch>.dmg` with the app and an `/Applications` link, signs, notarizes
    and staples the DMG, and checks it with
    `spctl -a -t open --context context:primary-signature`. Then it **smoke-runs the exact
    app** in that DMG: it attaches the image as the updater does (section 3) and runs
-   `Emberhut.app/Contents/MacOS/emberhut-desktop --self-check --background`. In that mode the app uses
+   `OpenSecond.app/Contents/MacOS/opensecond-desktop --self-check --background`. In that mode the app uses
    a fresh temporary data directory and no server, opens its window without taking focus,
    and exits 0 once the window has drawn its first frame (the updater's "healthy"), or fails
    after 60 s. A build that won't load, start or draw stops the release here, before any Mac
@@ -176,17 +176,17 @@ to the signing keys. It is not worth it for a single maintainer who releases fro
   checks now. With nothing newer, it answers in a small dialog "You're on the latest (0.2.0,
   build 12)", with how old the release's feed is ("published 3 days ago"). With something
   newer, it downloads and verifies it first ("Downloading 0.3.0 (34%)…"), then offers
-  "Emberhut 0.3.0 (build 15) is ready", with its notes and the buttons "Install and Restart"
+  "OpenSecond 0.3.0 (build 15) is ready", with its notes and the buttons "Install and Restart"
   and "Later". When the check fails, it says why ("Couldn't reach GitHub", "GitHub is limiting
-  requests from this network; Emberhut checks again at 14:05", "The update didn't verify;
-  Emberhut stays at 0.2.0"). If an update is already downloaded, it offers it at once.
+  requests from this network; OpenSecond checks again at 14:05", "The update didn't verify;
+  OpenSecond stays at 0.2.0"). If an update is already downloaded, it offers it at once.
 - **The update bar.** Once an update is downloaded and verified, one quiet line at the top of
-  the chat says "Emberhut 0.3.0 is ready", with "Install and restart" (one click) and a close
+  the chat says "OpenSecond 0.3.0 is ready", with "Install and restart" (one click) and a close
   button that hides it until a newer build.
 - **Settings › Updates**, a page of its own (no group or chip of its own): Advanced's one
-  Updates row opens it ("Updates · Emberhut 0.2.0 · up to date", or "· 0.3.0 ready to
+  Updates row opens it ("Updates · OpenSecond 0.2.0 · up to date", or "· 0.3.0 ready to
   install"), and so does the search's Updates ("channel", "beta", "install"...). While a build
-  is ready, the front door suggests "Install Emberhut 0.3.0 and restart". The page has the
+  is ready, the front door suggests "Install OpenSecond 0.3.0 and restart". The page has the
   version with the channel followed ("0.1.0-alpha.1 · Alpha channel") and the product's stage
   as a small tag (the build in a small line), the channel (Alpha: every new build, first; Beta:
   betas, release candidates and finals; Stable: finals only; read from the tag's suffix, the
@@ -205,11 +205,11 @@ to the signing keys. It is not worth it for a single maintainer who releases fro
   update installs by itself after 10 idle minutes with no message being written.
 - **Where releases come from.** The app lists the repository's releases through GitHub's REST
   API, unauthenticated, takes the highest build on its channel (the build the tag gives), and
-  reads that release's `emberhut-desktop-<platform>.json` asset, whose payload URLs are the
+  reads that release's `opensecond-desktop-<platform>.json` asset, whose payload URLs are the
   release's own downloads. No token is sent, and only the repository's release downloads are
   fetched. The checks below are unchanged.
 - **On Windows** a release build that runs from the per-user install
-  (`%LOCALAPPDATA%\Programs\Emberhut`) updates too. Its payload is the release's `.msi`, which
+  (`%LOCALAPPDATA%\Programs\OpenSecond`) updates too. Its payload is the release's `.msi`, which
   passes the same size, SHA-256 and signature checks (the trusted comment names `windows`).
   Install and restart starts one detached PowerShell that waits for the app to exit, runs
   `msiexec /i "<msi>" /passive /norestart` and starts the installed app again; the app then
@@ -231,30 +231,30 @@ touched until they all pass.
 3. **The update signature.** It is in the [minisign](https://jedisct1.github.io/minisign/)
    format, Ed25519. The app verifies it with `minisign-verify`, and xtask signs with the
    `minisign` crate. The signature's trusted comment is signed too, and must read exactly
-   `emberhut-desktop macos <arch> <version> build <build> sha256:<hex> notes:<hex>`, where the
+   `opensecond-desktop macos <arch> <version> build <build> sha256:<hex> notes:<hex>`, where the
    last field is the SHA-256 of the UTF-8 bytes of the JSON-decoded `notes` string, as it is
    (no trimming, no newline or Unicode normalisation), so xtask, the server and the app hash
    the same bytes however the JSON is re-serialised. That binds the payload and its notes to
    the feed entry: a server can't relabel an old signed DMG as a new release, or change the
    notes the app shows.
 4. **The new bundle.** The DMG is attached with
-   `hdiutil attach -nobrowse -readonly -mountrandom -noautoopen`. `Emberhut.app` is copied out with
-   `ditto` to `.Emberhut.app.new` next to the installed app (same volume), and the DMG is detached.
+   `hdiutil attach -nobrowse -readonly -mountrandom -noautoopen`. `OpenSecond.app` is copied out with
+   `ditto` to `.OpenSecond.app.new` next to the installed app (same volume), and the DMG is detached.
    The copy must then pass all of these:
    - `codesign --verify --deep --strict`;
    - `codesign --verify -R <requirement>`. The requirement is built at run time from the
-     running app's own signature: `anchor apple generic`, `identifier "com.emberhut.desktop"`, a
+     running app's own signature: `anchor apple generic`, `identifier "ai.opensecond.desktop"`, a
      Developer ID chain (`certificate 1[field.1.2.840.113635.100.6.2.6]` and
      `certificate leaf[field.1.2.840.113635.100.6.1.13]`), the leaf's team equal to the
      running app's, and `notarized`. No team id is written in the repository;
-   - its `Info.plist` has bundle id `com.emberhut.desktop`, the feed's whole version as
-     `EmberhutVersion` and its plain numbers as `CFBundleShortVersionString` (ADR 0032), and a
+   - its `Info.plist` has bundle id `ai.opensecond.desktop`, the feed's whole version as
+     `OpenSecondVersion` and its plain numbers as `CFBundleShortVersionString` (ADR 0032), and a
      `CFBundleVersion` equal to the feed's build;
    - `spctl --assess --type execute`, as an extra check only: it answers yes when the user has
      turned Gatekeeper off, so notarization is pinned by the requirement above.
 
    The DMG is read more than once by path (to hash it, to verify its signature, to attach it).
-   That is not a boundary that matters, because the codesign checks run on `.Emberhut.app.new`
+   That is not a boundary that matters, because the codesign checks run on `.OpenSecond.app.new`
    itself, which is exactly the bundle that is swapped in.
 
 **Keys.** The update key's private half stays on the Mac: in the login Keychain, plus an
@@ -271,17 +271,17 @@ id. A signature is checked against the key with its id, and an unknown id fails.
   of a DMG trusting the new key. Developer ID and Gatekeeper still check that one. This is why
   the offline backup matters.
 
-**The swap.** The app updates only an `Emberhut.app` that holds bundle id `com.emberhut.desktop`, in a
+**The swap.** The app updates only an `OpenSecond.app` that holds bundle id `ai.opensecond.desktop`, in a
 folder it can write to, and not from a read-only or translocated location. Otherwise it offers
-the download instead, and asks the user to move Emberhut to Applications first.
+the download instead, and asks the user to move OpenSecond to Applications first.
 
-1. `Emberhut.app` and `.Emberhut.app.new` are exchanged in one atomic step (`renamex_np` with
-   `RENAME_SWAP`), so there is never a moment without an `Emberhut.app`. The workspace denies
+1. `OpenSecond.app` and `.OpenSecond.app.new` are exchanged in one atomic step (`renamex_np` with
+   `RENAME_SWAP`), so there is never a moment without an `OpenSecond.app`. The workspace denies
    `unsafe_code`, so this goes through a crate's safe wrapper: rustix's `renameat_with` with
    `RenameFlags::EXCHANGE` if it maps to the macOS call, which part 2 checks first. If it
    doesn't, a one-function module with an `#[expect(unsafe_code, reason = …)]`, like the
    desktop's existing memory readout, does it.
-2. The old bundle, now at `.Emberhut.app.new`, is renamed `.Emberhut.app.old`. The app writes the
+2. The old bundle, now at `.OpenSecond.app.new`, is renamed `.OpenSecond.app.old`. The app writes the
    marker `update.json` in its data directory (the app's files in the desktop README, never
    next to the bundle): `from` and `to` (the old and new builds), `state` (`pending`), the
    time, and the pids of the watchdog and of the new copy. Every write of the marker, by
@@ -289,8 +289,8 @@ the download instead, and asks the user to move Emberhut to Applications first.
 3. The old app becomes the update's **watchdog**. It waits for any renewal already in flight
    and saves the session store, then stops every request (polls, the live stream, renewals),
    so only one process ever renews. It closes its window and switches to the accessory
-   activation policy: no Dock icon, no menu bar, no place in ⌘-Tab, so the user sees one Emberhut.
-   It spawns the new copy's executable directly (`Emberhut.app/Contents/MacOS/emberhut-desktop`, in a
+   activation policy: no Dock icon, no menu bar, no place in ⌘-Tab, so the user sees one OpenSecond.
+   It spawns the new copy's executable directly (`OpenSecond.app/Contents/MacOS/opensecond-desktop`, in a
    process group of its own so it outlives the watchdog), records its pid, and watches it for
    up to 2 minutes.
 4. The new copy is **healthy** once its window has drawn its first frame, whatever it shows
@@ -298,7 +298,7 @@ the download instead, and asks the user to move Emberhut to Applications first.
    offline or while the server is down keeps a good build. Until it is healthy, the new copy
    changes the format of nothing in the data directory (`session.json`, `config.json`,
    `theme.json`, `layout.json`), so a rolled-back app can read everything it finds. Once
-   healthy, it sets `state` to `healthy`. The watchdog then deletes `.Emberhut.app.old` and the
+   healthy, it sets `state` to `healthy`. The watchdog then deletes `.OpenSecond.app.old` and the
    marker, and exits.
 5. If the new process exits, or the 2 minutes pass, without `healthy`, the watchdog ends the
    new process (`SIGTERM`, then `SIGKILL` after 5 s) and only then reads the marker again. If
@@ -306,22 +306,22 @@ the download instead, and asks the user to move Emberhut to Applications first.
    that ended the new process, starts the kept build again (`open -n`) before it exits; a new
    copy that exited on its own after `healthy` (the user quit it) is not restarted. Otherwise
    it exchanges
-   `.Emberhut.app.old` back into place, sets `state` to `rolled-back` with the reason, and logs
-   it. It then starts a fresh process of the restored `Emberhut.app` (`open -n`), which reads
+   `.OpenSecond.app.old` back into place, sets `state` to `rolled-back` with the reason, and logs
+   it. It then starts a fresh process of the restored `OpenSecond.app` (`open -n`), which reads
    `session.json` from disk (the new copy may have renewed the session), and exits. The
-   restored app sees the marker and says "The update to Emberhut 0.3.0 didn't start; Emberhut stays
+   restored app sees the marker and says "The update to OpenSecond 0.3.0 didn't start; OpenSecond stays
    at 0.2.0".
 
 While it watches, the watchdog:
 
-- passes a reopen or open-document event (a Dock click, a Finder open of Emberhut.app) on to the
+- passes a reopen or open-document event (a Dock click, a Finder open of OpenSecond.app) on to the
   new copy, by activating the pid in the marker, rather than dropping it;
 - on a quit request, stops watching and exits, leaving the new build in place;
 - on the system's power-off or logout notification, stops watching without rolling back, so a
   new copy that the logout quits before its first frame is not taken for a broken one.
 
 When it stops watching that way, the marker stays `pending`. A new copy that starts and finds
-a `pending` marker whose watchdog pid is no longer a live Emberhut process cleans up by itself once
+a `pending` marker whose watchdog pid is no longer a live OpenSecond process cleans up by itself once
 healthy.
 
 A `rolled-back` marker is the refusal record. The app doesn't offer that build again for
@@ -353,7 +353,7 @@ server or network can:
   dialog, so a frozen feed shows, but nothing more is done about it: this is accepted;
 - offer a build newer than the running one but older than the latest;
 - see when the device checks;
-- show a false version number in "Downloading Emberhut 0.3.0…".
+- show a false version number in "Downloading OpenSecond 0.3.0…".
 
 It can't:
 
@@ -369,13 +369,13 @@ It can't:
 ### 4. The feed
 
 It is a small JSON document, one per platform and format. Readers ignore fields they don't
-know, as for the rest of the contract. The types are in `emberhut-api` (`emberhut_api::releases`), so
-the server, `emberhut-client`, the app and xtask, which writes the feed, share one definition.
+know, as for the rest of the contract. The types are in `opensecond-api` (`opensecond_api::releases`), so
+the server, `opensecond-client`, the app and xtask, which writes the feed, share one definition.
 
 ```json
 {
   "format": 1,
-  "product": "emberhut-desktop",
+  "product": "opensecond-desktop",
   "platform": "macos",
   "published": "2026-12-08T10:00:00.000Z",
   "releases": [
@@ -388,7 +388,7 @@ the server, `emberhut-client`, the app and xtask, which writes the feed, share o
       "assets": [
         {
           "arch": "arm64",
-          "url": "/api/releases/files/Emberhut_0.3.0_15_macos_arm64.dmg",
+          "url": "/api/releases/files/OpenSecond_0.3.0_15_macos_arm64.dmg",
           "size": 41234567,
           "sha256": "<64 hex digits>",
           "signature": "<the minisign signature file, as text>"
@@ -399,7 +399,7 @@ the server, `emberhut-client`, the app and xtask, which writes the feed, share o
 }
 ```
 
-- `platform` is one of `macos`, `ios` and `android` (an enum in emberhut-api).
+- `platform` is one of `macos`, `ios` and `android` (an enum in opensecond-api).
 - `releases` is newest first. It lists the last N releases (default 3) with the assets of every
   arch they ship. An older release drops from the feed and from the server's storage together
   (section 5), so every asset listed is stored. The dialog shows the notes of every listed
@@ -411,9 +411,9 @@ the server, `emberhut-client`, the app and xtask, which writes the feed, share o
   a new path (section 5). Servers keep every format they have ever served, filled by every
   release (a few KB each), unless a later ADR retires one, so a Mac that was off for months
   still finds its way. A body whose `format` is higher than the app reads (possible only on a
-  misconfigured server) makes the app say "Update Emberhut by hand" and do nothing else.
-- On a server's feed, `url` is a server path. The app fetches it with `emberhut-client` and the
-  device's session, so the token never goes to another host: `emberhut-client` already refuses
+  misconfigured server) makes the app say "Update OpenSecond by hand" and do nothing else.
+- On a server's feed, `url` is a server path. The app fetches it with `opensecond-client` and the
+  device's session, so the token never goes to another host: `opensecond-client` already refuses
   anything but a server path. Two client additions are needed:
   - `Client::release_feed(platform, format)`;
   - a streamed `Client::download(path, dest, max_len)`, because DMGs exceed `file()`'s 64 MiB
@@ -435,7 +435,7 @@ the server implements them:
   `Accept-Encoding`: api.md's gzip rule doesn't apply to it (a DMG is compressed already, and
   the size cut-off relies on `Content-Length`). `Client::download` sends
   `Accept-Encoding: identity`.
-- Payload names match `Emberhut_<version>_<build>_<platform>_<arch>.dmg`. A `PUT` writes to a
+- Payload names match `OpenSecond_<version>_<build>_<platform>_<arch>.dmg`. A `PUT` writes to a
   temporary file and renames it into place, and refuses to overwrite a name whose bytes
   differ.
 - A feed `PUT` is refused unless every asset it lists is stored with that size and `sha256`.
@@ -449,7 +449,7 @@ the server implements them:
 
 **Recommendation: (a), the app's own server.**
 
-- **(a) emberhut-server, chosen.** The feed sits behind exactly the login the app already has.
+- **(a) opensecond-server, chosen.** The feed sits behind exactly the login the app already has.
   The server implements the four routes. The publish key is a program key of the kind ADR 0002
   plans: made on the server's command line, stored as its SHA-256, scoped to publishing, and
   revocable on its own. The payloads go in a `releases/` folder next to the database.
@@ -462,7 +462,7 @@ the server implements them:
 **When the repository goes public**, GitHub Releases becomes the channel. Each tag's release
 gets the DMG and `feed-macos-v1.json`, of the same format, whose `url`s are absolute `https`
 links to that release's assets. The stable feed URL is
-`https://github.com/emberhuthq/emberhut/releases/latest/download/feed-macos-v1.json`. "latest" skips
+`https://github.com/opensecond/opensecond/releases/latest/download/feed-macos-v1.json`. "latest" skips
 drafts and pre-releases. The updater supports two feed sources from its first version:
 
 - `server`: a server path, fetched with the session (the default while private);
@@ -503,13 +503,13 @@ store API that part 2 opens with.
 
 | Part | What | Files it alone writes |
 | --- | --- | --- |
-| 1. Contract | the feed types and contract tests; `release_feed` and streamed `download`; the "Releases" section; the `[workspace.metadata.release]` entry with the first build | `crates/emberhut-api/src/releases.rs`, `crates/emberhut-client/src/`, `docs/api.md`, root `Cargo.toml`'s `[workspace.metadata.release]` |
+| 1. Contract | the feed types and contract tests; `release_feed` and streamed `download`; the "Releases" section; the `[workspace.metadata.release]` entry with the first build | `crates/opensecond-api/src/releases.rs`, `crates/opensecond-client/src/`, `docs/api.md`, root `Cargo.toml`'s `[workspace.metadata.release]` |
 | 2. Updater engine | the check, cadence and downgrade rule; both feed sources, with the plain `https` fetch for `url` feeds; download, staging and the verify chain; the exchange, the health report, the watchdog (its marker protocol, accessory policy and events) and the refusal record; `--self-check`; the keys; the startup hooks (the marker, the check loop); the `updates.feed` setting; the store entity and its API | `apps/desktop/src/updates/`, `apps/desktop/src/store/updates.rs`, `apps/desktop/src/store/mod.rs`, `apps/desktop/src/{main,app,cli,config}.rs`, `apps/desktop/Cargo.toml` |
 | 3. Updater UI | "Check for Updates…", the version in About, the bar and mounting it at the top of the chat, the Settings rows | `apps/desktop/src/menus.rs`, `apps/desktop/src/ui/update_bar.rs`, `apps/desktop/src/ui/mod.rs`, `apps/desktop/src/ui/chat/mod.rs`, `apps/desktop/src/ui/settings.rs` |
-| 4. Versioning and changelog | `EMBERHUT_BUILD` and `CFBundleVersion`; `changelog notes` and `check`; `release prepare` and `tag`; the `release` command with stubs that part 5 fills; the first `CHANGELOG.md`; the Unreleased rule; xtask's new `emberhut-api` dependency in architecture.md | `xtask/src/cli.rs`, `xtask/Cargo.toml`, `xtask/src/changelog.rs`, `xtask/src/release/{mod,prepare,tag}.rs`, `xtask/src/bundle_macos/`, `CHANGELOG.md`, `CONTRIBUTING.md`, `docs/architecture.md` |
+| 4. Versioning and changelog | `OPENSECOND_BUILD` and `CFBundleVersion`; `changelog notes` and `check`; `release prepare` and `tag`; the `release` command with stubs that part 5 fills; the first `CHANGELOG.md`; the Unreleased rule; xtask's new `opensecond-api` dependency in architecture.md | `xtask/src/cli.rs`, `xtask/Cargo.toml`, `xtask/src/changelog.rs`, `xtask/src/release/{mod,prepare,tag}.rs`, `xtask/src/bundle_macos/`, `CHANGELOG.md`, `CONTRIBUTING.md`, `docs/architecture.md` |
 | 5. Publish | `release publish` and `release keygen`: the pre-flight checks, the DMG and its notarization, the smoke run, the update signature, the feed, the uploads | `xtask/src/release/{publish,dmg,feed,keygen,upload}.rs` |
 | 6. CI tag job | `release.yml` on `v*`; `ci.yml` callable through `workflow_call` | `.github/workflows/` |
-| 7. Server routes | emberhut-server's four routes, after its program keys | `crates/emberhut-server/src/{routes,services}/releases.rs` and the server's config and `app.rs` wiring, in that part's own branch |
+| 7. Server routes | opensecond-server's four routes, after its program keys | `crates/opensecond-server/src/{routes,services}/releases.rs` and the server's config and `app.rs` wiring, in that part's own branch |
 | 8. Mobile wiring | `app.config.ts` reads the workspace version and build; its constants go; `smol-toml` | `apps/mobile/app.config.ts`, `apps/mobile/package.json`, the lockfile (mobile track) |
 | 9. Maintainer setup | confirm the stores' highest build numbers; make the update key and its offline backup; make the publish key on the server; the `v*` tag ruleset if the plan allows it | GitHub, Play Console, App Store Connect, the Mac's Keychain |
 
@@ -522,10 +522,10 @@ store API that part 2 opens with.
 - Updates need the Mac that holds the keys. Losing the update key strands installed apps until
   someone installs a new DMG by hand, so the key's offline backup is part of the release
   setup.
-- The updater is emberhut's own code, a few hundred lines of security-sensitive Rust, where the
+- The updater is OpenSecond's own code, a few hundred lines of security-sensitive Rust, where the
   flow it starts from uses Sparkle. It is held to the same bar: every check and every swap step
   has a test, and a failure leaves the running app as it was.
-- The feed is part of the contract, so its routes appear in `openapi.json` once emberhut-server
+- The feed is part of the contract, so its routes appear in `openapi.json` once opensecond-server
   has them, and every server that has them serves the same bytes to the same app.
 - One build counter means the phones' numbers jump to the shared one at the first release,
   and a desktop-only release uses up a number the phones never ship. Both stores accept gaps.
@@ -540,7 +540,7 @@ Each has the recommendation this ADR assumes.
 2. **Idle auto-install.** The Sparkle flow installs a downloaded update by itself after 10
    idle minutes. Recommended: the same, but only when no message is being written, and off by
    a Settings switch. The alternative is one click only.
-3. **x86_64.** Recommended: arm64 only until an Intel Mac needs Emberhut. Then one DMG per arch
+3. **x86_64.** Recommended: arm64 only until an Intel Mac needs OpenSecond. Then one DMG per arch
    (the feed already allows it) rather than a universal binary, which doubles the build time.
 4. **Tag protection on a private repository.** GitHub rulesets on private repositories need a
    paid plan. Recommended: add the `v*` ruleset if the plan has it. Without it, nothing is lost

@@ -8,7 +8,7 @@ export interface BrowserTab {
   active: boolean;
 }
 
-/** Emberhut's browser, on the server's machine. `control` is "agent" (Emberhut or a worker drives) or OWNER (the owner does). */
+/** OpenSecond's browser, on the server's machine. `control` is "agent" (OpenSecond or a worker drives) or OWNER (the owner does). */
 export interface BrowserInfo {
   connected: boolean;
   url: string;
@@ -24,7 +24,7 @@ export interface BrowserInfo {
   tabs?: BrowserTab[] | null;
   /** Chrome's own controls on screen (normally only the page). */
   chromeUI?: boolean | null;
-  /** The device that drives; "" means Emberhut handed it over and no device has taken it yet. */
+  /** The device that drives; "" means OpenSecond handed it over and no device has taken it yet. */
   device?: string | null;
 }
 
@@ -49,7 +49,7 @@ export type BrowserInput =
   | { kind: "closetab"; id?: number }
   | { kind: "chrome"; show: boolean };
 
-/** A Chrome profile with the Emberhut extension. */
+/** A Chrome profile with the OpenSecond extension. */
 export interface ChromeProfile {
   id: number;
   name: string;

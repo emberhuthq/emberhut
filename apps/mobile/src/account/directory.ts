@@ -1,7 +1,7 @@
 import { readJson, timeoutSignal, type Fetch } from "@/api/fetch";
 
 // The account directory's client (docs/directory.md, version 1): the account's machines, and unlinking one. Every call
-// carries a Clerk session token made with the `emberhut-directory` template. The directory finds machines; it never lets
+// carries a Clerk session token made with the `opensecond-directory` template. The directory finds machines; it never lets
 // the phone into one: that still takes a pairing code from the machine.
 
 /** One of the account's machines, as `GET /v1/machines` lists it. */
@@ -48,7 +48,7 @@ export interface DirectoryOptions {
   /** The directory's origin, `https://<relay domain>` (src/config/account.ts). */
   baseUrl: string;
   fetch: Fetch;
-  /** A fresh Clerk session token for the directory (`getToken({ template: "emberhut-directory" })`); null when signed out. */
+  /** A fresh Clerk session token for the directory (`getToken({ template: "opensecond-directory" })`); null when signed out. */
   token: () => Promise<string | null>;
   timeoutMs?: number;
 }

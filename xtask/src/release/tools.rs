@@ -1,4 +1,4 @@
-//! The command-line tools' macOS archives, signed on the Mac: the runner's and the `emberhut`
+//! The command-line tools' macOS archives, signed on the Mac: the runner's and the `opensecond`
 //! command line's ([`TOOLS`]). CI uploads `<name>-<version>-macos-<arch>.tar.gz` to the draft
 //! unsigned (one binary and the licence files, and a README for the runner, in one top folder);
 //! an unsigned binary hangs behind the macOS firewall, so `release mac` downloads each, signs the
@@ -26,7 +26,7 @@ pub(crate) struct Tool {
     /// What it is, in words (`the runner`).
     pub(crate) what: &'static str,
     /// Its archives' names before `-<version>-macos-<arch>.tar.gz`. The version comes right
-    /// after, so `emberhut` never takes `emberhut-runner-…` or `emberhut-server-…` for its own.
+    /// after, so `opensecond` never takes `opensecond-runner-…` or `opensecond-server-…` for its own.
     pub(crate) asset: &'static str,
     /// Its binary's file name in the archive's top folder.
     pub(crate) binary: &'static str,
@@ -34,20 +34,20 @@ pub(crate) struct Tool {
     pub(crate) identifier: &'static str,
 }
 
-/// The runner (crates/emberhut-runner).
+/// The runner (crates/opensecond-runner).
 pub(crate) const RUNNER: Tool = Tool {
     what: "the runner",
-    asset: "emberhut-runner",
-    binary: "emberhut-runner",
-    identifier: "com.emberhut.runner",
+    asset: "opensecond-runner",
+    binary: "opensecond-runner",
+    identifier: "ai.opensecond.runner",
 };
 
-/// The command line (crates/emberhut-cli).
+/// The command line (crates/opensecond-cli).
 pub(crate) const CLI: Tool = Tool {
     what: "the command line",
-    asset: "emberhut",
-    binary: "emberhut",
-    identifier: "com.emberhut.cli",
+    asset: "opensecond",
+    binary: "opensecond",
+    identifier: "ai.opensecond.cli",
 };
 
 /// Every tool `release mac` signs, in order.
@@ -310,18 +310,18 @@ mod tests {
     #[test]
     fn only_this_versions_runner_archives_for_macos_are_picked() {
         let release = r#"{"assets":[
-            {"name":"emberhut-runner-0.1.0-alpha.1-macos-x64.tar.gz"},
-            {"name":"emberhut-runner-0.1.0-alpha.1-macos-arm64.tar.gz"},
-            {"name":"emberhut-runner-0.1.0-alpha.1-linux-x64.tar.gz"},
-            {"name":"emberhut-runner-0.1.0-alpha.10-macos-arm64.tar.gz"},
-            {"name":"emberhut-runner-0.1.0-alpha.1-macos-.tar.gz"},
-            {"name":"emberhut-server-0.1.0-alpha.1-macos-universal.tar.gz"}
+            {"name":"opensecond-runner-0.1.0-alpha.1-macos-x64.tar.gz"},
+            {"name":"opensecond-runner-0.1.0-alpha.1-macos-arm64.tar.gz"},
+            {"name":"opensecond-runner-0.1.0-alpha.1-linux-x64.tar.gz"},
+            {"name":"opensecond-runner-0.1.0-alpha.10-macos-arm64.tar.gz"},
+            {"name":"opensecond-runner-0.1.0-alpha.1-macos-.tar.gz"},
+            {"name":"opensecond-server-0.1.0-alpha.1-macos-universal.tar.gz"}
         ]}"#;
         assert_eq!(
             assets(release, RUNNER, "0.1.0-alpha.1"),
             [
-                "emberhut-runner-0.1.0-alpha.1-macos-arm64.tar.gz",
-                "emberhut-runner-0.1.0-alpha.1-macos-x64.tar.gz"
+                "opensecond-runner-0.1.0-alpha.1-macos-arm64.tar.gz",
+                "opensecond-runner-0.1.0-alpha.1-macos-x64.tar.gz"
             ]
         );
         assert_eq!(
@@ -334,34 +334,34 @@ mod tests {
     #[test]
     fn the_command_lines_archives_are_its_own_not_the_runners_or_the_servers() {
         let release = r#"{"assets":[
-            {"name":"emberhut-0.1.0-alpha.1-macos-x64.tar.gz"},
-            {"name":"emberhut-0.1.0-alpha.1-macos-arm64.tar.gz"},
-            {"name":"emberhut-0.1.0-alpha.1-linux-x64.tar.gz"},
-            {"name":"emberhut-0.1.0-alpha.1-windows-x64.zip"},
-            {"name":"emberhut-runner-0.1.0-alpha.1-macos-arm64.tar.gz"},
-            {"name":"emberhut-server-0.1.0-alpha.1-macos-universal.tar.gz"},
-            {"name":"Emberhut-0.1.0-alpha.1-macos-arm64.dmg"}
+            {"name":"opensecond-0.1.0-alpha.1-macos-x64.tar.gz"},
+            {"name":"opensecond-0.1.0-alpha.1-macos-arm64.tar.gz"},
+            {"name":"opensecond-0.1.0-alpha.1-linux-x64.tar.gz"},
+            {"name":"opensecond-0.1.0-alpha.1-windows-x64.zip"},
+            {"name":"opensecond-runner-0.1.0-alpha.1-macos-arm64.tar.gz"},
+            {"name":"opensecond-server-0.1.0-alpha.1-macos-universal.tar.gz"},
+            {"name":"OpenSecond-0.1.0-alpha.1-macos-arm64.dmg"}
         ]}"#;
         assert_eq!(
             assets(release, CLI, "0.1.0-alpha.1"),
             [
-                "emberhut-0.1.0-alpha.1-macos-arm64.tar.gz",
-                "emberhut-0.1.0-alpha.1-macos-x64.tar.gz"
+                "opensecond-0.1.0-alpha.1-macos-arm64.tar.gz",
+                "opensecond-0.1.0-alpha.1-macos-x64.tar.gz"
             ]
         );
         assert_eq!(
             assets(release, RUNNER, "0.1.0-alpha.1"),
-            ["emberhut-runner-0.1.0-alpha.1-macos-arm64.tar.gz"]
+            ["opensecond-runner-0.1.0-alpha.1-macos-arm64.tar.gz"]
         );
     }
 
     fn listing() -> Vec<String> {
         entries(
-            "emberhut-runner-0.1.0-macos-arm64/\n\
-             emberhut-runner-0.1.0-macos-arm64/emberhut-runner\n\
-             emberhut-runner-0.1.0-macos-arm64/LICENSE-MIT\n\
-             emberhut-runner-0.1.0-macos-arm64/LICENSE-APACHE\n\
-             emberhut-runner-0.1.0-macos-arm64/README.md\n",
+            "opensecond-runner-0.1.0-macos-arm64/\n\
+             opensecond-runner-0.1.0-macos-arm64/opensecond-runner\n\
+             opensecond-runner-0.1.0-macos-arm64/LICENSE-MIT\n\
+             opensecond-runner-0.1.0-macos-arm64/LICENSE-APACHE\n\
+             opensecond-runner-0.1.0-macos-arm64/README.md\n",
         )
     }
 
@@ -369,25 +369,25 @@ mod tests {
     fn only_the_runner_binary_is_signed() {
         assert_eq!(
             binary_entry(&listing(), RUNNER.binary).unwrap(),
-            "emberhut-runner-0.1.0-macos-arm64/emberhut-runner"
+            "opensecond-runner-0.1.0-macos-arm64/opensecond-runner"
         );
         let mut loose = listing();
-        loose.push("elsewhere/emberhut-runner".into());
+        loose.push("elsewhere/opensecond-runner".into());
         assert!(binary_entry(&loose, RUNNER.binary).is_err());
         let without: Vec<String> = listing()
             .into_iter()
-            .filter(|entry| !entry.ends_with("/emberhut-runner"))
+            .filter(|entry| !entry.ends_with("/opensecond-runner"))
             .collect();
         assert!(binary_entry(&without, RUNNER.binary).is_err());
         let cli = entries(
-            "emberhut-0.1.0-macos-x64/\n\
-             emberhut-0.1.0-macos-x64/emberhut\n\
-             emberhut-0.1.0-macos-x64/LICENSE-MIT\n\
-             emberhut-0.1.0-macos-x64/LICENSE-APACHE\n",
+            "opensecond-0.1.0-macos-x64/\n\
+             opensecond-0.1.0-macos-x64/opensecond\n\
+             opensecond-0.1.0-macos-x64/LICENSE-MIT\n\
+             opensecond-0.1.0-macos-x64/LICENSE-APACHE\n",
         );
         assert_eq!(
             binary_entry(&cli, CLI.binary).unwrap(),
-            "emberhut-0.1.0-macos-x64/emberhut"
+            "opensecond-0.1.0-macos-x64/opensecond"
         );
         assert!(binary_entry(&cli, RUNNER.binary).is_err());
     }
@@ -403,10 +403,10 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("unpacked");
-        let top = root.join("emberhut-runner-0.1.0-macos-arm64");
+        let top = root.join("opensecond-runner-0.1.0-macos-arm64");
         std::fs::create_dir_all(&top).unwrap();
         for (name, mode) in [
-            ("emberhut-runner", 0o755),
+            ("opensecond-runner", 0o755),
             ("LICENSE-MIT", 0o644),
             ("LICENSE-APACHE", 0o644),
             ("README.md", 0o644),
@@ -440,7 +440,7 @@ mod tests {
         let verbose = String::from_utf8(verbose.stdout).unwrap();
         let runner = verbose
             .lines()
-            .find(|line| line.ends_with("/emberhut-runner"))
+            .find(|line| line.ends_with("/opensecond-runner"))
             .unwrap();
         assert!(runner.starts_with("-rwxr-xr-x"), "{runner}");
     }
@@ -476,19 +476,19 @@ mod tests {
             describe(&codesign_command(
                 "Developer ID Application: Example (ABCDE12345)",
                 RUNNER.identifier,
-                Path::new("r/emberhut-runner")
+                Path::new("r/opensecond-runner")
             )),
             "/usr/bin/codesign --force --options runtime --timestamp --identifier \
-             com.emberhut.runner --sign 'Developer ID Application: Example (ABCDE12345)' \
-             r/emberhut-runner"
+             ai.opensecond.runner --sign 'Developer ID Application: Example (ABCDE12345)' \
+             r/opensecond-runner"
         );
         assert!(
             describe(&codesign_command(
                 "X",
                 CLI.identifier,
-                Path::new("c/emberhut")
+                Path::new("c/opensecond")
             ))
-            .contains("--identifier com.emberhut.cli --sign X c/emberhut")
+            .contains("--identifier ai.opensecond.cli --sign X c/opensecond")
         );
     }
 }

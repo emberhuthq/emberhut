@@ -73,7 +73,7 @@ export function getPluginRegistryVersion(): number {
   return registryVersion;
 }
 
-/** Registers lazy code-split UI slot components for Emberhut's built-in plugins. */
+/** Registers lazy code-split UI slot components for OpenSecond's built-in plugins. */
 export function registerBuiltInPluginSlots(): void {
   registerPluginSlotComponent("focus", "focus-stack-rail", () => import("./focus/FocusRightRail.tsx"));
   registerPluginSlotComponent("focus", "focus-task-badge", () => import("./focus/FocusTaskBadge.tsx"));

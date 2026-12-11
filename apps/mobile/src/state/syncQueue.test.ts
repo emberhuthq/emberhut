@@ -80,7 +80,7 @@ describe("durable on-device syncQueue", () => {
       canFlush: () => true,
       sendTask: async () => {
         calls += 1;
-        if (!reachable) throw new ApiError(0, "Can't reach Emberhut");
+        if (!reachable) throw new ApiError(0, "Can't reach OpenSecond");
       },
       sendNote: async () => undefined,
       setTimer: () => 0,

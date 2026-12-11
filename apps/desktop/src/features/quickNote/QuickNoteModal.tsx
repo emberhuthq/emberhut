@@ -182,7 +182,7 @@ export function QuickNoteModal() {
   );
 }
 
-/** Dedicated Quick Note route (`emberhut://note` / sidebar Quick Note). */
+/** Dedicated Quick Note route (`opensecond://note` / sidebar Quick Note). */
 export function QuickNoteView() {
   const store = useWorkspaceStoreApi();
   const ctrl = useQuickNoteController();

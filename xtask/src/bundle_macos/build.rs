@@ -15,7 +15,7 @@ const NICENESS: &str = "10";
 
 /// `RUSTFLAGS` for a shipped Rust binary: the caller's flags plus `--remap-path-prefix` for
 /// the home folder, cargo's registry/git checkouts, and the workspace root so paths in panics and
-/// logs carry `~`, `/cargo/...`, and `/emberhut`.
+/// logs carry `~`, `/cargo/...`, and `/opensecond`.
 #[must_use]
 pub(crate) fn release_rustflags(
     existing: Option<&str>,
@@ -45,7 +45,7 @@ pub(crate) fn release_rustflags(
             "/cargo/git/checkouts",
         );
     }
-    remap(root, "/emberhut");
+    remap(root, "/opensecond");
     flags.join(" ")
 }
 
@@ -184,7 +184,7 @@ mod tests {
             Some(" -C debuginfo=1 "),
             Some(Path::new("/Users/someone")),
             Some(Path::new("/Users/someone/.cargo")),
-            Path::new("/Users/someone/src/emberhut"),
+            Path::new("/Users/someone/src/opensecond"),
         );
         assert_eq!(
             flags,
@@ -192,7 +192,7 @@ mod tests {
              --remap-path-prefix=/Users/someone=~ \
              --remap-path-prefix=/Users/someone/.cargo/registry/src=/cargo/registry/src \
              --remap-path-prefix=/Users/someone/.cargo/git/checkouts=/cargo/git/checkouts \
-             --remap-path-prefix=/Users/someone/src/emberhut=/emberhut"
+             --remap-path-prefix=/Users/someone/src/opensecond=/opensecond"
         );
     }
 
@@ -200,14 +200,14 @@ mod tests {
     fn release_flags_without_a_home_still_remap_the_workspace() {
         assert_eq!(
             release_rustflags(None, None, None, Path::new("/w")),
-            "--remap-path-prefix=/w=/emberhut"
+            "--remap-path-prefix=/w=/opensecond"
         );
     }
 
     #[test]
     fn cargo_build_passes_packages_profile_jobs_and_targets() {
         let build = CargoBuild {
-            packages: &["emberhut-server"],
+            packages: &["opensecond-server"],
             profile: BuildProfile::Dist,
             jobs: 4,
             feature: None,
@@ -216,12 +216,12 @@ mod tests {
         let command = cargo_build(
             "cargo".into(),
             &build,
-            Path::new("/work/emberhut"),
+            Path::new("/work/opensecond"),
             Path::new("/cache/target"),
         );
         assert_eq!(
             describe(&command),
-            "/usr/bin/nice -n 10 cargo build --package emberhut-server --profile dist \
+            "/usr/bin/nice -n 10 cargo build --package opensecond-server --profile dist \
              --message-format=json-render-diagnostics --jobs 4 \
              --target aarch64-apple-darwin --target x86_64-apple-darwin --locked"
         );
@@ -230,31 +230,31 @@ mod tests {
     #[test]
     fn each_targets_binary_is_found_and_joined() {
         let messages = [
-            r#"{"reason":"compiler-artifact","target":{"kind":["bin"],"name":"emberhut-server"},"executable":"/t/aarch64-apple-darwin/dist/emberhut-server"}"#,
-            r#"{"reason":"compiler-artifact","target":{"kind":["bin"],"name":"emberhut-server"},"executable":"/t/x86_64-apple-darwin/dist/emberhut-server"}"#,
+            r#"{"reason":"compiler-artifact","target":{"kind":["bin"],"name":"opensecond-server"},"executable":"/t/aarch64-apple-darwin/dist/opensecond-server"}"#,
+            r#"{"reason":"compiler-artifact","target":{"kind":["bin"],"name":"opensecond-server"},"executable":"/t/x86_64-apple-darwin/dist/opensecond-server"}"#,
         ]
         .join("\n");
-        let arm = executable_for(&messages, "emberhut-server", "aarch64-apple-darwin").unwrap();
-        let intel = executable_for(&messages, "emberhut-server", "x86_64-apple-darwin").unwrap();
+        let arm = executable_for(&messages, "opensecond-server", "aarch64-apple-darwin").unwrap();
+        let intel = executable_for(&messages, "opensecond-server", "x86_64-apple-darwin").unwrap();
         assert_eq!(
             arm,
-            Path::new("/t/aarch64-apple-darwin/dist/emberhut-server")
+            Path::new("/t/aarch64-apple-darwin/dist/opensecond-server")
         );
         assert_eq!(
             intel,
-            Path::new("/t/x86_64-apple-darwin/dist/emberhut-server")
+            Path::new("/t/x86_64-apple-darwin/dist/opensecond-server")
         );
         assert_eq!(
             describe(&lipo_command(
                 &[arm, intel],
-                Path::new("/t/universal-apple-darwin/dist/emberhut-server")
+                Path::new("/t/universal-apple-darwin/dist/opensecond-server")
             )),
-            "/usr/bin/lipo -create -output /t/universal-apple-darwin/dist/emberhut-server \
-             /t/aarch64-apple-darwin/dist/emberhut-server /t/x86_64-apple-darwin/dist/emberhut-server"
+            "/usr/bin/lipo -create -output /t/universal-apple-darwin/dist/opensecond-server \
+             /t/aarch64-apple-darwin/dist/opensecond-server /t/x86_64-apple-darwin/dist/opensecond-server"
         );
         assert_eq!(
-            executable(&messages, "emberhut-server").as_deref(),
-            Some(Path::new("/t/aarch64-apple-darwin/dist/emberhut-server"))
+            executable(&messages, "opensecond-server").as_deref(),
+            Some(Path::new("/t/aarch64-apple-darwin/dist/opensecond-server"))
         );
     }
 }

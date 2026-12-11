@@ -4,7 +4,7 @@ description: Tasks are every piece of work, yours and your ember's. Statuses, de
 
 # Tasks and plans
 
-Every piece of work in Emberhut is a task, whether it's yours or your ember's. A task has an
+Every piece of work in OpenSecond is a task, whether it's yours or your ember's. A task has an
 owner, a status, a history, and anything it produced. When it needs you, it says so and waits.
 Plans, a task's steps ticked off as the work goes, are newer and off by default.
 
@@ -93,7 +93,7 @@ Goals screens are hidden by default.
 
 A plan is a task's ordered list of steps, kept by whoever does the work, so you can see where it
 is without reading the history. Plans are off by default: start the hut with `--task-plans` (or
-`EMBERHUT_TASK_PLANS=true`) to turn them on.
+`OPENSECOND_TASK_PLANS=true`) to turn them on.
 
 - **Steps.** Each has a title and a state: to do, doing, done, blocked or skipped, with an
   optional note (what it came to, or what blocks it) and a link to what it produced. A step can

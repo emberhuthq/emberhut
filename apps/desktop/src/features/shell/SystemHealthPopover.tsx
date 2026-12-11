@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { EmberhutState, EnvironmentsPage, Job, Machine, MachineWarning } from "@/api/types.ts";
+import type { OpenSecondState, EnvironmentsPage, Job, Machine, MachineWarning } from "@/api/types.ts";
 import type { DesktopRoute } from "@/app/routes.ts";
 import { Button, Icon, Popover, Tooltip, cn } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -17,7 +17,7 @@ export interface HealthIssue {
 }
 
 export interface CollectSystemHealthInput {
-  state: EmberhutState | null;
+  state: OpenSecondState | null;
   machines?: readonly Machine[];
   environments?: EnvironmentsPage | null;
   jobs?: readonly Job[];

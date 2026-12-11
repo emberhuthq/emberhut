@@ -74,7 +74,7 @@ export function resolveConnectionStatus(input: ConnectionStatusInput): Connectio
         input.queuedCount > 0
           ? `${input.queuedCount} queued ${captureNoun(input.queuedCount)} saved on this phone. Link a computer anytime to sync and unlock full tools.`
           : "Chat statelessly now and capture notes or tasks anytime. Link a computer later for synced memory and full tools.",
-      tip: "Ready to connect your Mac, Windows, or Linux computer? Download Emberhut or open Devices.",
+      tip: "Ready to connect your Mac, Windows, or Linux computer? Download OpenSecond or open Devices.",
       queuedCount: input.queuedCount,
       actions: {
         showLinkComputer: true,

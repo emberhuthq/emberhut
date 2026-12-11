@@ -1,39 +1,32 @@
-# The Emberhut mark
+# The OpenSecond mark
 
-The mark is the ember: a glowing coal with a charcoal base, dot eyes and a small smile. It is drawn
-as a coal lump (soft facets, charcoal flakes, a broken glowing seam), never as a round emoji face,
-a flame or a ball.
+The mark is two open Cs, flat and offset side by side: a cream C in front and a copper C behind it,
+on near-black `#0B0B0D`. Its companion is the presence orb, a dark glass sphere with an amber glow,
+used wherever the apps show the assistant itself (an avatar, a presence or tray icon).
 
 | File | Use |
 | --- | --- |
-| `emberhut-mark.svg` | The mark on light grounds, 48 px and up. |
-| `emberhut-mark-on-dark.svg` | The same with a cream rim, so the outline holds on dark grounds (it also works on light ones). |
-| `emberhut-mark-small.svg` | 16 to 32 px: a thicker outline, bigger eyes, no fine cracks. |
-| `emberhut-illustration.svg`, `emberhut-illustration-on-dark.svg` | The full illustration with its glow and sparks, for large use. |
-| `emberhut-tile.svg`, `emberhut-tile-dark.svg` | The app tile, light and dark. |
-| `emberhut-lockup-on-light.svg`, `emberhut-lockup-on-dark.svg` | The mark beside the wordmark (Baloo 2 ExtraBold, as outlines). |
-| `emberhut-stacked-on-light.svg`, `emberhut-stacked-on-dark.svg` | The mark over the wordmark. |
+| `opensecond-mark.svg` | The mark on dark grounds. |
+| `opensecond-mark-on-light.svg` | The mark on light grounds: an ink C in front of a deeper copper. |
+| `opensecond-lockup-on-dark.svg`, `opensecond-lockup-on-light.svg` | The mark beside the wordmark (Inter Tight SemiBold, as outlines). |
+| `opensecond-avatar.png` | The mark on `#0B0B0D`, 1024 px: avatars and profile pictures. |
+| `opensecond-orb.png` | The presence orb, cut out on transparency, 512 px. |
 | `social-preview.png` | The repository's social preview, 1280 × 640. |
 
-Colours: outline `#2A2220`; glow `#FFE4A0` → `#FFB24E` → `#FB7E2E` → `#E0501E` → `#C23C16` (centre to
-edge); charcoal `#4A403B` → `#231D1B`; seam `#FFC870`; tile `#FFF3E2` → `#FFD9A8` (light),
-`#3A2A44` → `#2A2038` (dark).
+Colours: cream `#F4EFE6`; copper `#EB9862` → `#C25A28` (on light, `#DE773F` → `#B85322`); ink
+`#141210`; ground `#0B0B0D`.
 
-Where the exports live: the iOS and Android icons in `apps/mobile/assets/`, the macOS/desktop icon in
-`apps/desktop/build/AppIcon-1024.png` and `apps/hands/assets/AppIcon.icns`, the Chrome extension's in
-`apps/extension/icons/`, and the website's favicon, header mark and link preview in `site/`.
+Where the exports live: the iOS and Android icons in `apps/mobile/assets/`, the desktop icons in
+`apps/desktop/build/` (`AppIcon-1024.png`, `icon.png`, `AppIcon.ico`), the Mac helper's in
+`apps/hands/assets/AppIcon.icns`, and the Chrome extension's in `apps/extension/icons/`.
 
-Keep clear space of a quarter of the mark's width around it, don't recolour, stretch or rotate it, and
-don't add a flame, arms or a hut to it.
+Keep clear space of a quarter of the mark's width around it, and don't recolour, stretch or rotate it.
 
-## The ember's tints
+## The orb's tints
 
-The one recolouring allowed is the ember's tint, which a person picks for their own ember (Settings ›
-Your ember › Look): Amber, Coral and Blue flame beside the default, Ember, all of them fire. A tint is
-`emberhut-mark-on-dark.svg` without its light rim (so the face sits cleanly on dark surfaces), with
-the glow's five stops, the seam, the embers in the charcoal, the cracks and the cheeks swapped for the
-tint's colours (`TINTS` in `crates/emberhut-core/src/theme.rs`, whose tests check the face's ink reads
-AA on each); the outline, eyes, smile and charcoal stay. The exports are `apps/desktop/build/face.png`
-and `face-<tint>.png` (128 px), and `apps/mobile/assets/emberhut-face.png` and
-`emberhut-face-<tint>.png` (512 px); `emberhut-face-off.png` (128 px) is the default face in grey at
-half opacity. The app icons keep the mark with its rim, in the default colours.
+The one recolouring allowed is the assistant's tint, which a person picks (Settings › Your ember ›
+Look): Amber, Coral and Blue beside the default, Ember. A tint is the orb with its hue turned
+toward the tint's colour (`TINTS` in `crates/opensecond-core/src/theme.rs`). The exports are
+`apps/desktop/build/face.png` and `face-<tint>.png` (128 px), and
+`apps/mobile/assets/opensecond-face.png` and `opensecond-face-<tint>.png` (512 px);
+`opensecond-face-off.png` (128 px) is the orb in grey at half opacity.

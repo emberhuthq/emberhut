@@ -251,10 +251,10 @@ impl Screen {
 pub fn bar_text(driving: Option<&str>, recording: Option<&str>) -> Option<String> {
     match (driving, recording) {
         (Some(reason), Some(title)) => Some(format!(
-            "Emberhut is using your screen: {reason} · recording {title}"
+            "OpenSecond is using your screen: {reason} · recording {title}"
         )),
-        (Some(reason), None) => Some(format!("Emberhut is using your screen: {reason}")),
-        (None, Some(title)) => Some(format!("Emberhut is recording: {title}")),
+        (Some(reason), None) => Some(format!("OpenSecond is using your screen: {reason}")),
+        (None, Some(title)) => Some(format!("OpenSecond is recording: {title}")),
         (None, None) => None,
     }
 }
@@ -284,7 +284,7 @@ impl<D: Desktop> Hands<D> {
     pub(super) fn screen_start(&self, body: &Reply) -> Result<Reply, Fail> {
         if !self.desktop.accessibility() || !self.desktop.screen_recording() {
             return Err(Fail::never(
-                "Emberhut Hands needs Accessibility and Screen Recording first.",
+                "OpenSecond Hands needs Accessibility and Screen Recording first.",
             ));
         }
         if self.desktop.locked() {
@@ -710,15 +710,15 @@ mod tests {
         assert_eq!(bar_text(None, None), None);
         assert_eq!(
             bar_text(Some("fill the form"), None).as_deref(),
-            Some("Emberhut is using your screen: fill the form")
+            Some("OpenSecond is using your screen: fill the form")
         );
         assert_eq!(
             bar_text(None, Some("Weekly call")).as_deref(),
-            Some("Emberhut is recording: Weekly call")
+            Some("OpenSecond is recording: Weekly call")
         );
         assert_eq!(
             bar_text(Some("x"), Some("y")).as_deref(),
-            Some("Emberhut is using your screen: x · recording y")
+            Some("OpenSecond is using your screen: x · recording y")
         );
     }
 }

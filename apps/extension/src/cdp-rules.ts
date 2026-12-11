@@ -1,5 +1,5 @@
-// Which DevTools commands the server may send through to one of Emberhut's tabs, and what of the tab's events goes back.
-// An allow-list: the commands the server's DevTools engine uses on a page (crates/emberhut-server/src/services/browser/
+// Which DevTools commands the server may send through to one of OpenSecond's tabs, and what of the tab's events goes back.
+// An allow-list: the commands the server's DevTools engine uses on a page (crates/opensecond-server/src/services/browser/
 // cdp.rs and the extension link in services/chrome.rs), nothing else. So nothing reaches past the page (the browser,
 // its storage, other sites' cookies and storage, service workers, passkeys, other targets, network fetches outside
 // the page), nothing edits the page's DOM directly, and no drag-and-drop or IME input bypasses the password guard.
@@ -102,10 +102,10 @@ export function onElement(method: string, params: unknown): boolean {
 }
 
 /**
- * Why a command is never sent because it could reach into Emberhut's own isolated world (the pill, its Pause and the
+ * Why a command is never sent because it could reach into OpenSecond's own isolated world (the pill, its Pause and the
  * password guard's memory), or null. The server's engine runs everything in the page's own world, so a command that
  * names any context (`contextId`, `executionContextId`, `uniqueContextId`) or any world (`worldName`) is refused:
- * Emberhut's world's contexts can't be guessed into, and no script or node is put there by the server.
+ * OpenSecond's world's contexts can't be guessed into, and no script or node is put there by the server.
  */
 export function worldRefusal(method: string, params: unknown): string | null {
   const p = record(params);
@@ -113,7 +113,7 @@ export function worldRefusal(method: string, params: unknown): string | null {
   return named ? `${method} into another world than the page's isn't allowed in this Chrome` : null;
 }
 
-/** Whether an event is about Emberhut's own isolated world (its contexts, its bindings): such an event never goes back. */
+/** Whether an event is about OpenSecond's own isolated world (its contexts, its bindings): such an event never goes back. */
 export function aboutOwnWorld(method: string, params: unknown, worldName: string, contexts: ReadonlySet<number>): boolean {
   const p = record(params);
   const context = record(p.context);
@@ -155,8 +155,8 @@ export function stripCookies(value: unknown, depth = 0): unknown {
 
 /** What the server is told when the focus, or the element, is a password or code field. */
 export const SECRET_REFUSED =
-  "That is a password or one-time-code field: Emberhut never types or fills in a password or a code. Hand it to the owner (browser_handoff).";
+  "That is a password or one-time-code field: OpenSecond never types or fills in a password or a code. Hand it to the owner (browser_handoff).";
 
 /** What the server is told when the focus can't be checked (a frame from another site has it). */
 export const SECRET_UNKNOWN =
-  "The focus is in a frame from another site, which Emberhut can't check for a password field: hand it to the owner (browser_handoff).";
+  "The focus is in a frame from another site, which OpenSecond can't check for a password field: hand it to the owner (browser_handoff).";

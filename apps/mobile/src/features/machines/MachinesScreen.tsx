@@ -2,13 +2,13 @@ import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useEffect } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { useAccountAuth } from "@/account/accountStatus";
-import { EMBERHUT_DOWNLOAD_URL } from "@/config";
+import { OPENSECOND_DOWNLOAD_URL } from "@/config";
 import { accountConfig } from "@/config/account";
 import { checkMobileEnvironmentSetup, ENVIRONMENT_SETUP_SIGN_IN_MESSAGE } from "@/features/account/onboardingGate";
 import { inBackground } from "@/log";
 import { prefsStore } from "@/services";
 import { useSession } from "@/state/hooks";
-import { useEmberhutState, useMachines } from "@/state/queries";
+import { useOpenSecondState, useMachines } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, Card, EmptyState, ErrorState, Icon, Loading, Screen, Text, usePullRefresh } from "@/ui";
 import { accountsOn, countLine, isHomeDevice, resolveHomeDeviceName, updatedLine } from "./huts";
@@ -25,14 +25,14 @@ export function MachinesScreen() {
   const homeMachineId = useSession((s) => s.machineId);
   const hasServer = serverUrl !== null;
   const page = useMachines(focused && hasServer);
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const navigation = useNavigation();
   const accountAuth = useAccountAuth();
   const { colors, radius, spacing } = useTheme();
   const pull = usePullRefresh(page.refetch);
   const addDevice = () =>
     hasServer ? navigation.navigate("SettingsGroup", { group: "devices" }) : navigation.navigate("AddServer", { role: "server" });
-  const openDownload = () => inBackground(Linking.openURL(EMBERHUT_DOWNLOAD_URL), "MachinesScreen: download");
+  const openDownload = () => inBackground(Linking.openURL(OPENSECOND_DOWNLOAD_URL), "MachinesScreen: download");
   const openEnvironmentSetup = () => {
     const decision = checkMobileEnvironmentSetup({
       accountEnabled: accountConfig !== null,
@@ -61,7 +61,7 @@ export function MachinesScreen() {
         <>
           <Text variant="headline">Your account devices</Text>
           <Text variant="callout" tone="secondary">
-            View or unlink devices connected through your emberhut.com account.
+            View or unlink devices connected through your opensecond.ai account.
           </Text>
           <Button label="Open account devices" icon="person-circle-outline" variant="secondary" onPress={openEnvironmentSetup} block />
         </>

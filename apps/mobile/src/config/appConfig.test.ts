@@ -19,9 +19,9 @@ describe("app.config", () => {
   });
 
   it("names the app from its domain", () => {
-    expect(config.ios?.bundleIdentifier).toBe("com.emberhut.mobile");
-    expect(config.android?.package).toBe("com.emberhut.mobile");
-    expect(config.scheme).toBe("emberhut");
+    expect(config.ios?.bundleIdentifier).toBe("ai.opensecond.mobile");
+    expect(config.android?.package).toBe("ai.opensecond.mobile");
+    expect(config.scheme).toBe("opensecond");
   });
 
   it("makes the push channel the server names, the one the app creates", () => {
@@ -47,22 +47,22 @@ describe("app.config", () => {
     expect(options("expo-audio").microphonePermission).toBe(microphoneReason);
   });
 
-  it("falls back to local development build numbers when EMBERHUT_BUILD and EMBERHUT_VERSION are unset", () => {
+  it("falls back to local development build numbers when OPENSECOND_BUILD and OPENSECOND_VERSION are unset", () => {
     const dev = createExpoConfig({}, {});
     expect(dev.version).toBe(DEFAULT_VERSION);
     expect(dev.ios?.buildNumber).toBe(String(DEFAULT_IOS_BUILD_NUMBER));
     expect(dev.android?.versionCode).toBe(DEFAULT_ANDROID_BUILD_NUMBER);
-    expect(dev.ios?.infoPlist).not.toHaveProperty("EmberhutVersion");
+    expect(dev.ios?.infoPlist).not.toHaveProperty("OpenSecondVersion");
     expect(dev.ios).not.toHaveProperty("appleTeamId");
     expect(dev.android).not.toHaveProperty("googleServicesFile");
   });
 
-  it("wires EMBERHUT_BUILD, EMBERHUT_VERSION, APPLE_TEAM_ID, and GOOGLE_SERVICES_FILE into the config", () => {
+  it("wires OPENSECOND_BUILD, OPENSECOND_VERSION, APPLE_TEAM_ID, and GOOGLE_SERVICES_FILE into the config", () => {
     const release = createExpoConfig(
       {},
       {
-        EMBERHUT_BUILD: "10006",
-        EMBERHUT_VERSION: "0.1.0-alpha.6",
+        OPENSECOND_BUILD: "10006",
+        OPENSECOND_VERSION: "0.1.0-alpha.6",
         APPLE_TEAM_ID: "ABCDE12345",
         GOOGLE_SERVICES_FILE: "/path/to/google-services.json",
       },
@@ -70,18 +70,18 @@ describe("app.config", () => {
     expect(release.version).toBe("0.1.0");
     expect(release.ios?.buildNumber).toBe("10006");
     expect(release.android?.versionCode).toBe(10_006);
-    expect(release.ios?.infoPlist?.EmberhutVersion).toBe("0.1.0-alpha.6");
+    expect(release.ios?.infoPlist?.OpenSecondVersion).toBe("0.1.0-alpha.6");
     expect(release.ios?.appleTeamId).toBe("ABCDE12345");
     expect(release.android?.googleServicesFile).toBe("/path/to/google-services.json");
   });
 
-  it("fails loudly when EMBERHUT_BUILD or EMBERHUT_VERSION is invalid", () => {
-    expect(() => createExpoConfig({}, { EMBERHUT_BUILD: "0" })).toThrow(/EMBERHUT_BUILD/);
-    expect(() => createExpoConfig({}, { EMBERHUT_BUILD: "abc" })).toThrow(/EMBERHUT_BUILD/);
-    expect(() => createExpoConfig({}, { EMBERHUT_VERSION: "v0.1.0-alpha.6" })).toThrow(/EMBERHUT_VERSION/);
+  it("fails loudly when OPENSECOND_BUILD or OPENSECOND_VERSION is invalid", () => {
+    expect(() => createExpoConfig({}, { OPENSECOND_BUILD: "0" })).toThrow(/OPENSECOND_BUILD/);
+    expect(() => createExpoConfig({}, { OPENSECOND_BUILD: "abc" })).toThrow(/OPENSECOND_BUILD/);
+    expect(() => createExpoConfig({}, { OPENSECOND_VERSION: "v0.1.0-alpha.6" })).toThrow(/OPENSECOND_VERSION/);
   });
 
-  it("gates the iOS NotificationService extension behind EMBERHUT_IOS_NOTIFICATION_EXTENSION=1", () => {
+  it("gates the iOS NotificationService extension behind OPENSECOND_IOS_NOTIFICATION_EXTENSION=1", () => {
     const dev = createExpoConfig({}, {});
     const defaultPlugin = dev.plugins?.find((p) => Array.isArray(p) && p[0] === "./plugins/withRoomNotificationIcons.js") as [
       string,
@@ -90,7 +90,7 @@ describe("app.config", () => {
     expect(defaultPlugin[1]).toEqual({ enableExtension: false });
     expect(dev.ios?.entitlements).not.toHaveProperty("com.apple.developer.usernotifications.communication");
 
-    const optIn = createExpoConfig({}, { EMBERHUT_IOS_NOTIFICATION_EXTENSION: "1" });
+    const optIn = createExpoConfig({}, { OPENSECOND_IOS_NOTIFICATION_EXTENSION: "1" });
     const enabledPlugin = optIn.plugins?.find((p) => Array.isArray(p) && p[0] === "./plugins/withRoomNotificationIcons.js") as [
       string,
       { enableExtension: boolean },
@@ -98,13 +98,13 @@ describe("app.config", () => {
     expect(enabledPlugin[1]).toEqual({ enableExtension: true });
   });
 
-  it("forwards valid EMBERHUT_LITE_URL into config.extra and rejects invalid URLs", () => {
+  it("forwards valid OPENSECOND_LITE_URL into config.extra and rejects invalid URLs", () => {
     const dev = createExpoConfig({}, {});
     expect(dev.extra).toBeUndefined();
 
-    const custom = createExpoConfig({}, { EMBERHUT_LITE_URL: "https://lite.example.com/v1/chat/completions" });
-    expect(custom.extra).toEqual({ emberhutLiteUrl: "https://lite.example.com/v1/chat/completions" });
+    const custom = createExpoConfig({}, { OPENSECOND_LITE_URL: "https://lite.example.com/v1/chat/completions" });
+    expect(custom.extra).toEqual({ opensecondLiteUrl: "https://lite.example.com/v1/chat/completions" });
 
-    expect(() => createExpoConfig({}, { EMBERHUT_LITE_URL: "not-a-url" })).toThrow(/EMBERHUT_LITE_URL/);
+    expect(() => createExpoConfig({}, { OPENSECOND_LITE_URL: "not-a-url" })).toThrow(/OPENSECOND_LITE_URL/);
   });
 });

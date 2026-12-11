@@ -10,28 +10,28 @@ import { readReleaseBuild, type ReleaseBuildConfig } from "./src/config/release.
 
 /**
  * The app's name and domain. The name is what the home screen shows; the domain gives the bundle id and the Android
- * package (emberhut.com: com.emberhut.mobile) and the URL scheme (emberhut://).
+ * package (opensecond.ai: ai.opensecond.mobile) and the URL scheme (opensecond://).
  */
-const BRAND = { name: "Emberhut", domain: "emberhut.com" };
+const BRAND = { name: "OpenSecond", domain: "opensecond.ai" };
 const appId = `${BRAND.domain.split(".").reverse().join(".")}.mobile`;
 const scheme = BRAND.domain.split(".")[0];
 
 /**
  * The Android channel the server's pushes name, in its spelling when the build has a wire dialect
- * (EXPO_PUBLIC_EMBERHUT_WIRE_DIALECT, src/api/dialect.ts). A malformed dialect stops the build when it's read.
+ * (EXPO_PUBLIC_OPENSECOND_WIRE_DIALECT, src/api/dialect.ts). A malformed dialect stops the build when it's read.
  */
 const pushChannel = dialect.writeText(PUSH_CHANNEL);
 
 /**
- * The emberhut.com account's build-time settings (src/config/account.ts, ADR 0007 section 5), unset in builds from source,
+ * The opensecond.ai account's build-time settings (src/config/account.ts, ADR 0007 section 5), unset in builds from source,
  * which have no account. A half-set or malformed set stops the build here, rather than shipping an app whose account
  * fails at its first use.
  */
 export function checkAccountSettings(env: Record<string, string | undefined>): void {
   const account = readAccountSettings({
-    publishableKey: env.EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY,
-    directoryUrl: env.EXPO_PUBLIC_EMBERHUT_DIRECTORY_URL,
-    passkeys: env.EXPO_PUBLIC_EMBERHUT_PASSKEYS,
+    publishableKey: env.EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY,
+    directoryUrl: env.EXPO_PUBLIC_OPENSECOND_DIRECTORY_URL,
+    passkeys: env.EXPO_PUBLIC_OPENSECOND_PASSKEYS,
   });
   if (!account.ok) throw new Error(account.error);
 }
@@ -40,21 +40,21 @@ checkAccountSettings(process.env);
 /** Validates release build overrides from the environment and resolves version and build numbers. */
 export function checkReleaseBuild(env: Record<string, string | undefined>): ReleaseBuildConfig {
   return readReleaseBuild({
-    EMBERHUT_BUILD: env.EMBERHUT_BUILD,
-    EMBERHUT_VERSION: env.EMBERHUT_VERSION,
+    OPENSECOND_BUILD: env.OPENSECOND_BUILD,
+    OPENSECOND_VERSION: env.OPENSECOND_VERSION,
   });
 }
 checkReleaseBuild(process.env);
 
 /** Why the camera is asked for: photos, videos and scanned documents you attach to a message, and the pairing QR code. */
 export const cameraReason =
-  "Emberhut uses the camera when you take a photo, record a video or scan a document to attach to a message, and to scan the QR code that pairs this phone with your server.";
+  "OpenSecond uses the camera when you take a photo, record a video or scan a document to attach to a message, and to scan the QR code that pairs this phone with your server.";
 /** Why the microphone is asked for: dictation into the message box, and the sound of videos you record. */
-export const microphoneReason = "Emberhut uses the microphone when you dictate a message and to record sound in videos you take.";
+export const microphoneReason = "OpenSecond uses the microphone when you dictate a message and to record sound in videos you take.";
 /** Why Health is asked for: Share Health sends daily totals, never raw samples, and nothing is written to Health. */
-export const healthReason = "With Share Health on, Emberhut sends your daily steps, sleep, heart and workouts to your own server.";
+export const healthReason = "With Share Health on, OpenSecond sends your daily steps, sleep, heart and workouts to your own server.";
 /** App Store Connect requires Health's write reason too whenever the HealthKit entitlement is there, though nothing is written. */
-const healthWriteReason = "Emberhut only reads from Health and never writes to it.";
+const healthWriteReason = "OpenSecond only reads from Health and never writes to it.";
 
 /**
  * iOS's App Transport Security, as narrow as reaching a self-hosted server by private IP over plain http allows: the
@@ -83,7 +83,7 @@ const plainHttpExceptions = Object.fromEntries(
 
 /** Validates optional Ember Lite endpoint overrides at config time. */
 export function checkLiteSettings(env: Record<string, string | undefined>): string | undefined {
-  const raw = env.EXPO_PUBLIC_EMBERHUT_LITE_URL ?? env.EMBERHUT_LITE_URL;
+  const raw = env.EXPO_PUBLIC_OPENSECOND_LITE_URL ?? env.OPENSECOND_LITE_URL;
   if (!raw || raw.trim() === "") return undefined;
   const checked = checkLiteUrl(raw);
   if (!checked.ok) throw new Error(checked.error);
@@ -92,12 +92,12 @@ export function checkLiteSettings(env: Record<string, string | undefined>): stri
 
 /**
  * Builds the Expo config from `config` and `env`.
- * Tag-driven release builds set EMBERHUT_BUILD and EMBERHUT_VERSION (ADR 0032); local dev builds leave them unset.
+ * Tag-driven release builds set OPENSECOND_BUILD and OPENSECOND_VERSION (ADR 0032); local dev builds leave them unset.
  */
 export function createExpoConfig(config: ConfigContext["config"], env: Record<string, string | undefined> = process.env): ExpoConfig {
   checkAccountSettings(env);
   const release = checkReleaseBuild(env);
-  const emberhutLiteUrl = checkLiteSettings(env);
+  const opensecondLiteUrl = checkLiteSettings(env);
   // What differs between builders comes from the environment (env.example): the Firebase file, the Apple team and, at
   // Gradle time, the release keystore (plugins/withReleaseSigning.js). The server is typed in at pairing, never built in.
   const googleServicesFile = env.GOOGLE_SERVICES_FILE;
@@ -105,9 +105,9 @@ export function createExpoConfig(config: ConfigContext["config"], env: Record<st
 
   return {
     ...config,
-    ...(emberhutLiteUrl ? { extra: { ...(config.extra ?? {}), emberhutLiteUrl } } : {}),
+    ...(opensecondLiteUrl ? { extra: { ...(config.extra ?? {}), opensecondLiteUrl } } : {}),
     name: BRAND.name,
-    slug: "emberhut",
+    slug: "opensecond",
     scheme,
     version: release.version,
     orientation: "default",
@@ -135,7 +135,7 @@ export function createExpoConfig(config: ConfigContext["config"], env: Record<st
         NSHealthUpdateUsageDescription: healthWriteReason,
         // No encryption of its own beyond HTTPS: TestFlight needs no export compliance answer.
         ITSAppUsesNonExemptEncryption: false,
-        ...(release.fullVersion ? { EmberhutVersion: release.fullVersion } : {}),
+        ...(release.fullVersion ? { OpenSecondVersion: release.fullVersion } : {}),
       },
     },
     android: {
@@ -176,14 +176,14 @@ export function createExpoConfig(config: ConfigContext["config"], env: Record<st
         {
           cameraPermission: cameraReason,
           microphonePermission: microphoneReason,
-          photosPermission: "Pictures you pick go to Emberhut with your message.",
+          photosPermission: "Pictures you pick go to OpenSecond with your message.",
         },
       ],
       "expo-video",
       // The camera is optional on Android: the app installs on a device without one.
       "./plugins/withScannerCamera.js",
       "./plugins/withReleaseSigning.js",
-      ["./plugins/withRoomNotificationIcons.js", { enableExtension: env.EMBERHUT_IOS_NOTIFICATION_EXTENSION === "1" }],
+      ["./plugins/withRoomNotificationIcons.js", { enableExtension: env.OPENSECOND_IOS_NOTIFICATION_EXTENSION === "1" }],
     ],
   };
 }

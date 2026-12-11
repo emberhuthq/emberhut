@@ -41,7 +41,7 @@ describe("Built-in AI's endpoints", () => {
     mode: "ember_lite",
     inEffect: "off",
     hint: "Sign in to use Ember Lite",
-    liteUrl: "https://lite.emberhut.com/v1/chat/completions",
+    liteUrl: "https://lite.opensecond.ai/v1/chat/completions",
     signedIn: false,
     localReady: false,
     customKeySaved: false,

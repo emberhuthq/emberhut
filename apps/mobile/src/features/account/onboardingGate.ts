@@ -4,9 +4,9 @@ import { needsSignIn, type PairRole, type SessionState } from "@/state/session";
 export const ENVIRONMENT_SETUP_SIGN_IN_TITLE = "Sign in to set up your environment";
 
 export const ENVIRONMENT_SETUP_SIGN_IN_MESSAGE =
-  "Setting up a new environment on mobile requires signing in to your emberhut.com account first. Sign in with Apple, Google, GitHub, or email to continue.";
+  "Setting up a new environment on mobile requires signing in to your opensecond.ai account first. Sign in with Apple, Google, GitHub, or email to continue.";
 
-export const NO_COMPUTER_YET_TITLE = "Don't have Emberhut on a computer yet?";
+export const NO_COMPUTER_YET_TITLE = "Don't have OpenSecond on a computer yet?";
 
 export const NO_COMPUTER_YET_SUBTITLE =
   "Sign in with your account to start right away in Ember Lite — capture notes and tasks on your phone and link a computer later.";
@@ -14,7 +14,7 @@ export const NO_COMPUTER_YET_SUBTITLE =
 export const LITE_START_SIGN_IN_TITLE = "Sign in to start with Ember Lite";
 
 export const LITE_START_SIGN_IN_MESSAGE =
-  "Sign in or create an emberhut.com account to chat immediately in Ember Lite, save notes and tasks on your phone, and link a computer later.";
+  "Sign in or create an opensecond.ai account to chat immediately in Ember Lite, save notes and tasks on your phone, and link a computer later.";
 
 export const SKIP_TO_PAIR_LABEL = "Skip for now — pair an existing server";
 
@@ -69,7 +69,7 @@ export function checkMobileLiteStart(state: { accountEnabled: boolean; accountSi
     return {
       allowed: false,
       reason: "accountDisabled",
-      message: "Ember Lite needs an emberhut.com account in this build. Download Emberhut for your computer and pair instead.",
+      message: "Ember Lite needs an opensecond.ai account in this build. Download OpenSecond for your computer and pair instead.",
     };
   }
   if (!state.accountSignedIn) {
@@ -110,7 +110,7 @@ export function checkMobileEnvironmentSetup(state: {
     return {
       allowed: false,
       reason: "accountDisabled",
-      message: "This build has no emberhut.com account enabled. Pair with an existing self-hosted device instead.",
+      message: "This build has no opensecond.ai account enabled. Pair with an existing self-hosted device instead.",
     };
   }
   if (!state.accountSignedIn) {

@@ -14,7 +14,7 @@ export interface Offer {
   code: string;
 }
 
-/** One of Emberhut's tabs, as the popup lists it. */
+/** One of OpenSecond's tabs, as the popup lists it. */
 export interface TabLine {
   title: string;
   url: string;

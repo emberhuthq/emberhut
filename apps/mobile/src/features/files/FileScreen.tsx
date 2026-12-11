@@ -56,7 +56,7 @@ export function FileScreen({ route, navigation }: RootScreenProps<"File">) {
   if (!isServerPath(path)) {
     return (
       <Screen>
-        <EmptyState icon="alert-circle-outline" title={name} message="This file isn't on Emberhut's server, so it isn't opened here." />
+        <EmptyState icon="alert-circle-outline" title={name} message="This file isn't on OpenSecond's server, so it isn't opened here." />
       </Screen>
     );
   }
@@ -93,7 +93,7 @@ export function FileScreen({ route, navigation }: RootScreenProps<"File">) {
   );
 }
 
-/** A video from Emberhut's server, loaded with this device's session, playing with the system's controls. */
+/** A video from OpenSecond's server, loaded with this device's session, playing with the system's controls. */
 export function Video({ path }: { path: string }) {
   const player = useVideoPlayer(api.files.source(path), (p) => p.play());
   return <VideoView player={player} style={styles.fill} contentFit="contain" nativeControls fullscreenOptions={{ enable: true }} />;

@@ -7,9 +7,9 @@ server's first slice lands.
 
 On `SIGTERM` or Ctrl-C the server drains before it stops: it keeps answering requests, starts no
 new turn, and lets the assistant's running turns finish for up to `--drain-timeout`
-(`EMBERHUT_DRAIN_TIMEOUT`, 180 seconds by default). Messages said meanwhile, and a turn still
+(`OPENSECOND_DRAIN_TIMEOUT`, 180 seconds by default). Messages said meanwhile, and a turn still
 running at the cap, are answered right after the next start (ADR 0036). Then open connections
-get `--shutdown-grace` (`EMBERHUT_SHUTDOWN_GRACE`, 10 seconds), and the agent sessions a few
+get `--shutdown-grace` (`OPENSECOND_SHUTDOWN_GRACE`, 10 seconds), and the agent sessions a few
 seconds more to close.
 
 Whatever runs the server must therefore:
@@ -21,7 +21,7 @@ Whatever runs the server must therefore:
 
 ```ini
 [Service]
-ExecStart=/usr/local/bin/emberhut-server serve
+ExecStart=/usr/local/bin/opensecond-server serve
 # SIGTERM to the server only; SIGKILL to the rest of the unit once the timeout is over.
 KillMode=mixed
 # Above the drain (180 s), the grace (10 s) and the sessions' close.
@@ -31,7 +31,7 @@ Restart=on-failure
 
 The default `KillMode=control-group` signals every process of the unit at once, so each agent
 CLI exits with the server and its turn is cut off (it is answered again after the restart, but
-the work in progress is lost). The desktop app's own unit, `emberhut-hut.service`, has these
+the work in progress is lost). The desktop app's own unit, `opensecond-hut.service`, has these
 settings, and its macOS launch agent sets `ExitTimeOut` to the same 240 seconds.
 
 ### Docker

@@ -69,7 +69,7 @@ struct Output {
 define_class!(
     /// Receives the stream's buffers (on its own serial queue) and its stop.
     #[unsafe(super(NSObject))]
-    #[name = "EmberhutHandsAudioOutput"]
+    #[name = "OpenSecondHandsAudioOutput"]
     #[ivars = Output]
     struct AudioOutput;
 
@@ -392,7 +392,7 @@ impl AudioSource for ScreenAudio {
             origin,
             writers: RefCell::new(HashMap::new()),
         });
-        let queue = DispatchQueue::new("com.emberhut.hands.record", None);
+        let queue = DispatchQueue::new("ai.opensecond.hands.record", None);
         let delegate = ProtocolObject::from_ref(&*output);
         // SAFETY: a filter, a configuration and a delegate kept alive with the stream.
         let stream = unsafe {

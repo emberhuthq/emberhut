@@ -22,7 +22,7 @@ agent's tools kept to its folders) are what makes that safe. The ACP agent's own
 
 A worker runs on the ACP agent when its model is one of the ACP agent's: the task's own model,
 else the default tasks model (`defaultTasks` in `/api/providers/preferences`), else
-`EMBERHUT_WORKER_MODEL` when it names one of the ACP agent's models. Otherwise it runs on the
+`OPENSECOND_WORKER_MODEL` when it names one of the ACP agent's models. Otherwise it runs on the
 agent CLI, as before.
 
 - **The same worker.** The session's system prompt gets the workers' rules appended; the

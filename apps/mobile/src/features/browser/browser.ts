@@ -1,29 +1,29 @@
 import { OWNER, taskKey, type BrowserInfo, type BrowserTab } from "@/api";
 import { isLocalHost } from "@/api/localNetwork";
 
-// Emberhut's browser as the server reports it, read for this device: who drives, what's on screen, what Emberhut asks of you.
+// OpenSecond's browser as the server reports it, read for this device: who drives, what's on screen, what OpenSecond asks of you.
 
-/** You drive it from this device (or Emberhut gave it to you and no device took it yet). */
+/** You drive it from this device (or OpenSecond gave it to you and no device took it yet). */
 export const isMine = (info: BrowserInfo, device: string | null): boolean =>
   info.control === OWNER && (info.device === null || info.device === undefined || info.device === device);
 
-/** Emberhut handed it over and none of your devices has taken it yet: opening it here takes it. */
+/** OpenSecond handed it over and none of your devices has taken it yet: opening it here takes it. */
 export const isUnclaimed = (info: BrowserInfo): boolean => info.control === OWNER && info.device === "";
 
 /** Who has it, in a few words over the page. */
 export function statusText(info: BrowserInfo, device: string | null): string {
-  if (isUnclaimed(info)) return "Emberhut asked you to take over";
+  if (isUnclaimed(info)) return "OpenSecond asked you to take over";
   if (isMine(info, device)) return "You're driving";
   if (info.control === OWNER) return "Driving on your other device";
   if (!info.driver) return "Watching";
-  return `${info.driver === "Emberhut" ? "Emberhut is driving" : `${info.driver} is driving`}${info.task ? ` · ${taskKey(info.task)}` : ""}`;
+  return `${info.driver === "OpenSecond" ? "OpenSecond is driving" : `${info.driver} is driving`}${info.task ? ` · ${taskKey(info.task)}` : ""}`;
 }
 
 /** The chat's line while the browser waits on you; null when it doesn't. */
 export function handoffLine(info: BrowserInfo | null | undefined, device: string | null): string | null {
   if (!info || info.control !== OWNER) return null;
   if (!isUnclaimed(info) && !(isMine(info, device) && info.handoff)) return null;
-  return info.handoff ? `Emberhut handed you the browser: ${info.handoff}` : "Emberhut handed you the browser";
+  return info.handoff ? `OpenSecond handed you the browser: ${info.handoff}` : "OpenSecond handed you the browser";
 }
 
 export const activeTab = (info: BrowserInfo): BrowserTab | undefined => info.tabs?.find((t) => t.active);

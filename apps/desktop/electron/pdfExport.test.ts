@@ -58,7 +58,7 @@ describe("PDF export helpers", () => {
   });
 
   it("allows only the temp document URL, fragment navigation, data URIs, and blob URIs", () => {
-    const docUrl = "file:///tmp/emberhut-pdf-123/document.html";
+    const docUrl = "file:///tmp/opensecond-pdf-123/document.html";
     expect(isPdfExportRequestAllowed(docUrl, docUrl)).toBe(true);
     expect(isPdfExportRequestAllowed(`${docUrl}#section-2`, docUrl)).toBe(true);
     expect(isPdfExportRequestAllowed("data:image/png;base64,AAAA", docUrl)).toBe(true);

@@ -239,7 +239,7 @@ vi.mock("@/state/hooks", () => ({
 }));
 
 vi.mock("@/state/queries", () => ({
-  useEmberhutState: () => ({ data: undefined }),
+  useOpenSecondState: () => ({ data: undefined }),
 }));
 
 vi.mock("@/features/approvals/model", () => ({

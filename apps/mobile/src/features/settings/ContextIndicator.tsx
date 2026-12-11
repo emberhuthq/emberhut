@@ -1,9 +1,9 @@
-import { useApplySettings, useEmberhutState } from "@/state/queries";
+import { useApplySettings, useOpenSecondState } from "@/state/queries";
 import { ListRow, Section, Toggle } from "@/ui";
 
 /** Configures whether chat rooms show the conversation context window indicator (`showContextIndicator`). */
 export function ContextIndicatorSection() {
-  const state = useEmberhutState();
+  const state = useOpenSecondState();
   const apply = useApplySettings();
   const shown = state.data?.showContextIndicator ?? true;
   const footer = apply.error

@@ -3,7 +3,7 @@ import { useNavigation } from "@react-navigation/native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
-import type { ApprovalDecision, DecisionChoice, EmberhutState } from "@/api";
+import type { ApprovalDecision, DecisionChoice, OpenSecondState } from "@/api";
 import { afterAnswer } from "@/features/approvals/decision";
 import { amountText, decisionFailure, fileLine, kindName, shortHash } from "@/features/approvals/model";
 import { ServerImage } from "@/features/files/ServerImage";
@@ -32,7 +32,7 @@ import type { ResolvedDecisionEntry } from "./store";
 export interface NeedsCardProps {
   item: NeedsItem;
   agentName: string;
-  stateData?: EmberhutState | null;
+  stateData?: OpenSecondState | null;
   showProject?: boolean;
   tierDeadline?: boolean;
   focusMode?: boolean;

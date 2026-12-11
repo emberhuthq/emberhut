@@ -1,1 +1,1 @@
-export { isPublicKey, verifyStrict } from "@emberhut/connect";
+export { isPublicKey, verifyStrict } from "@opensecond/connect";

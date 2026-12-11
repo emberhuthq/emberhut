@@ -5,13 +5,13 @@ import { clearPolledRoomLive, createLiveStore, isRoomWorking, liveLine, reconcil
 import { createPrefsStore } from "@/state/prefs";
 
 describe("connection", () => {
-  it("says Emberhut can't be reached only after failing for a while, and clears at once", () => {
+  it("says OpenSecond can't be reached only after failing for a while, and clears at once", () => {
     const store = createConnectionStore();
-    store.getState().noteFailure("Can't reach Emberhut", 1_000);
-    store.getState().noteFailure("Can't reach Emberhut", 1_000 + quietMs - 1);
+    store.getState().noteFailure("Can't reach OpenSecond", 1_000);
+    store.getState().noteFailure("Can't reach OpenSecond", 1_000 + quietMs - 1);
     expect(offlineReason(store.getState())).toBeNull();
-    store.getState().noteFailure("Can't reach Emberhut", 1_000 + quietMs);
-    expect(offlineReason(store.getState())).toBe("Can't reach Emberhut");
+    store.getState().noteFailure("Can't reach OpenSecond", 1_000 + quietMs);
+    expect(offlineReason(store.getState())).toBe("Can't reach OpenSecond");
     store.getState().noteSuccess();
     expect(offlineReason(store.getState())).toBeNull();
   });
@@ -208,14 +208,14 @@ describe("prefs", () => {
   });
 
   it("shows the agents, below the rooms, when an older save has neither", async () => {
-    const saved = new Map([["emberhut.prefs", JSON.stringify({ state: { theme: "light", room: 2 }, version: 1 })]]);
+    const saved = new Map([["opensecond.prefs", JSON.stringify({ state: { theme: "light", room: 2 }, version: 1 })]]);
     const store = createPrefsStore(memoryStorage(saved));
     await store.persist.rehydrate();
     expect(store.getState()).toMatchObject({ theme: "light", room: 2, showAgents: true, agentsPlace: "below" });
   });
 
   it("keeps whether the server keeps task plans across launches, off on an older save", async () => {
-    const saved = new Map([["emberhut.prefs", JSON.stringify({ state: { theme: "light", room: 2 }, version: 1 })]]);
+    const saved = new Map([["opensecond.prefs", JSON.stringify({ state: { theme: "light", room: 2 }, version: 1 })]]);
     const older = createPrefsStore(memoryStorage(saved));
     await older.persist.rehydrate();
     expect(older.getState().taskPlans).toBe(false);

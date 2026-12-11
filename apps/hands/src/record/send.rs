@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn a_track_goes_to_calls_in_with_its_query() {
-        let server = Url::parse("https://emberhut.example/").unwrap();
+        let server = Url::parse("https://opensecond.example/").unwrap();
         let url = track_url(
             &server,
             "2026-11-26-abc123",
@@ -89,7 +89,7 @@ mod tests {
         );
         assert_eq!(
             url.as_str(),
-            "https://emberhut.example/api/calls/in?call=2026-11-26-abc123&track=mic&seconds=65&title=A+%26+B"
+            "https://opensecond.example/api/calls/in?call=2026-11-26-abc123&track=mic&seconds=65&title=A+%26+B"
         );
         let last = track_url(&server, "abcdef", Track::Sys, 1.0, "", true);
         assert!(
@@ -100,11 +100,11 @@ mod tests {
 
     #[test]
     fn a_server_under_a_path_keeps_it() {
-        let server = Url::parse("http://mac-server.internal:8791/emberhut").unwrap();
+        let server = Url::parse("http://mac-server.internal:8791/opensecond").unwrap();
         let url = chunk_url(&server, "abcdef", Track::Sys, 12.34);
         assert_eq!(
             url.as_str(),
-            "http://mac-server.internal:8791/emberhut/api/calls/live?call=abcdef&track=sys&t=12.3"
+            "http://mac-server.internal:8791/opensecond/api/calls/live?call=abcdef&track=sys&t=12.3"
         );
     }
 }

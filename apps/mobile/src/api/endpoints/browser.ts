@@ -1,7 +1,7 @@
-import type { EmberhutHttp } from "../http";
+import type { OpenSecondHttp } from "../http";
 import type { BrowserInfo, BrowserInput, BrowserSession } from "../types";
 
-export function browserEndpoints(http: EmberhutHttp) {
+export function browserEndpoints(http: OpenSecondHttp) {
   return {
     /** The live view's address and credentials: view-only, or control once this device took over. */
     session(device: string): Promise<BrowserSession> {
@@ -16,7 +16,7 @@ export function browserEndpoints(http: EmberhutHttp) {
     upload(file: string, name: string): Promise<BrowserInfo> {
       return http.json<BrowserInfo>("/api/browser/upload", { query: { name }, file, timeoutMs: 120_000 });
     },
-    /** The latest frame while Emberhut drives (refreshed at most every 5 s); `t` keeps caches out of it. */
+    /** The latest frame while OpenSecond drives (refreshed at most every 5 s); `t` keeps caches out of it. */
     frameSource(t: number) {
       return http.fileSource(`/api/browser/frame.jpg?t=${t}`);
     },

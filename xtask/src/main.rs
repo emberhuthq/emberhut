@@ -1,4 +1,4 @@
-//! `cargo xtask`: repository tasks for emberhut, written in Rust so they run wherever cargo does.
+//! `cargo xtask`: repository tasks for OpenSecond, written in Rust so they run wherever cargo does.
 //!
 //! Each task is one variant of [`cli::Task`] and one module (`bundle-hands` is
 //! [`bundle_hands`], `release` [`release`], `research` [`research`]); common macOS signing and

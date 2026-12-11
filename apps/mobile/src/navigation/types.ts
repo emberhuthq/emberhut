@@ -19,7 +19,7 @@ export type RootStackParamList = {
   SignIn: undefined;
   /** Pairing with a server: linking Home (`server`), moving (`switch`), or adding a fallback (`fallback`). */
   AddServer: { role: PairRole };
-  /** The emberhut.com account: sign in, start Ember Lite, or list devices (only in builds with the account on). */
+  /** The opensecond.ai account: sign in, start Ember Lite, or list devices (only in builds with the account on). */
   Account: { reason?: "setupEnvironment" | "startLite" } | undefined;
   Tabs: NavigatorScreenParams<TabParamList> | undefined;
   /** The room switcher. */
@@ -48,12 +48,12 @@ export type RootStackParamList = {
   TaskRun: { task: number; run: number };
   /** Rename, from a task page's menu: `title` shows while the state hasn't the task. */
   RenameTask: { id: number; title: string };
-  /** Emberhut's browser, live, and taking it over. */
+  /** OpenSecond's browser, live, and taking it over. */
   Browser: undefined;
   /** A server file full screen: a picture, a video, a PDF, an HTML report. */
   File: { path: string; name: string; kind: ChatFile["kind"] };
   AboutYou: undefined;
-  /** One fact Emberhut keeps about you, to fix or forget ("people/x"). */
+  /** One fact OpenSecond keeps about you, to fix or forget ("people/x"). */
   Fact: { id: string };
   /** Settings' front door: the search, the groups, the suggestions. */
   Settings: undefined;

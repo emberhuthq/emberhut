@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { EmberhutState, RoomNotificationPage, RoomNotificationsEvent } from "@/api";
+import type { OpenSecondState, RoomNotificationPage, RoomNotificationsEvent } from "@/api";
 import { DEFAULT_ROOM_NOTIFICATION_PREFS } from "@/features/notifications/model";
 import { applyRoomNotificationsToState, createRoomNotificationsStore, selectRoomNotificationPrefs } from "@/state/roomNotifications";
 
-function baseState(overrides: Partial<EmberhutState> = {}): EmberhutState {
+function baseState(overrides: Partial<OpenSecondState> = {}): OpenSecondState {
   return {
     on: true,
     busy: false,
@@ -141,7 +141,7 @@ describe("roomNotifications store & state sync", () => {
     expect(store.getState().updatedAtByRoom).toEqual({});
   });
 
-  it("patches cached EmberhutState entries immutably for active room and switcher rows", () => {
+  it("patches cached OpenSecondState entries immutably for active room and switcher rows", () => {
     const initial = baseState({ room: 2 });
     const update: RoomNotificationsEvent = {
       room: 2,

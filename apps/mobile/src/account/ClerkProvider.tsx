@@ -9,7 +9,7 @@ import { AccountAuthContext, registerAccountTokenGetter } from "./accountStatus"
  * build without them bundles none of their code.
  */
 const passkeys =
-  process.env.EXPO_PUBLIC_EMBERHUT_PASSKEYS === "1"
+  process.env.EXPO_PUBLIC_OPENSECOND_PASSKEYS === "1"
     ? // eslint-disable-next-line @typescript-eslint/no-require-imports -- a require the bundler can drop, unlike an import
       (require("@clerk/expo/passkeys") as typeof import("@clerk/expo/passkeys")).passkeys
     : undefined;

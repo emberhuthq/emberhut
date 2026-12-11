@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { EmberhutState } from "@/api";
-import { emberhutStatus } from "./status";
+import type { OpenSecondState } from "@/api";
+import { opensecondStatus } from "./status";
 
-function baseState(overrides: Partial<EmberhutState> = {}): EmberhutState {
+function baseState(overrides: Partial<OpenSecondState> = {}): OpenSecondState {
   return {
     on: true,
     busy: false,
@@ -18,9 +18,9 @@ function baseState(overrides: Partial<EmberhutState> = {}): EmberhutState {
   };
 }
 
-describe("emberhutStatus", () => {
+describe("opensecondStatus", () => {
   it("reads 0-100 percentages from the active Claude runtime", () => {
-    const out = emberhutStatus(baseState(), false, false, {
+    const out = opensecondStatus(baseState(), false, false, {
       driver: "claude",
       used5h: 82,
       used7d: 41,
@@ -29,19 +29,19 @@ describe("emberhutStatus", () => {
   });
 
   it("suppresses quota warnings on non-Claude drivers such as ACP", () => {
-    const out = emberhutStatus(baseState({ account: { used5h: 0.96 } }), false, false, { driver: "acp", used5h: 96, used7d: 88 });
+    const out = opensecondStatus(baseState({ account: { used5h: 0.96 } }), false, false, { driver: "acp", used5h: 96, used7d: 88 });
     expect(out).toEqual({ text: "Ready", tone: "secondary" });
   });
 
   it("surfaces Claude cooldowns from limitedUntil", () => {
     const now = Date.parse("2026-11-30T12:00:00Z");
-    const out = emberhutStatus(baseState(), false, false, { driver: "claude", limitedUntil: "2026-11-30T14:00:00Z" }, now);
+    const out = opensecondStatus(baseState(), false, false, { driver: "claude", limitedUntil: "2026-11-30T14:00:00Z" }, now);
     expect(out.text).toMatch(/^Out of quota until/);
     expect(out.tone).toBe("danger");
   });
 
   it("shows Ember Lite when running stateless fallback even while Home is asleep or unlinked", () => {
-    expect(emberhutStatus(undefined, false, true, null, Date.now(), { active: true })).toEqual({
+    expect(opensecondStatus(undefined, false, true, null, Date.now(), { active: true })).toEqual({
       text: "Ember Lite",
       tone: "secondary",
     });
