@@ -4,8 +4,8 @@ import { authorList, posts } from "../../lib/research";
 export async function GET(context) {
   const all = await posts();
   return rss({
-    title: "Emberhut research",
-    description: "Dated write-ups from the Emberhut project.",
+    title: "OpenSecond research",
+    description: "Dated write-ups from the OpenSecond project.",
     site: context.site,
     trailingSlash: true,
     items: all.map((p) => ({

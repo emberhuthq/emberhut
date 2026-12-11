@@ -15,8 +15,8 @@
 /plugins/*
   Cache-Control: public, max-age=300
 
-# CSS and JS are linked with ?v=<content hash>, so a change is a new URL. Art, icons and the ember's
-# layers keep their names, so they're cached for a day. Fonts are renamed when they change.
+# CSS and JS are linked with ?v=<content hash>, so a change is a new URL. Brand icons keep their names,
+# so they're cached for a day. Fonts are renamed when they change.
 /shared/*.css
   Cache-Control: public, max-age=31536000, immutable
 /shared/*.js
@@ -27,10 +27,6 @@
   Cache-Control: public, max-age=31536000, immutable
 /shared/fonts/*
   Cache-Control: public, max-age=31536000, immutable
-/art/*
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-/shared/ember/*
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /shared/brand/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /pair/*

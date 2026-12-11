@@ -1,4 +1,4 @@
-// Generates static release feeds for emberhut.com (/releases/v1/...) during the website build.
+// Generates static release feeds for opensecond.ai (/releases/v1/...) during the website build.
 //
 // Reads published GitHub Releases once at build time (using GITHUB_TOKEN in CI to avoid
 // unauthenticated API rate limits), fetches each desktop platform's signed release feed asset,
@@ -8,8 +8,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export const REPO = "emberhuthq/emberhut";
+export const REPO = "opensecond/opensecond";
 export const PRODUCT = "emberhut-desktop";
+export const ACCEPTED_PRODUCTS = [PRODUCT, "opensecond-desktop"];
 export const FORMAT = 1;
 export const PLATFORMS = ["macos", "windows"];
 export const CHANNELS = ["alpha", "beta", "stable"];
@@ -17,12 +18,25 @@ export const MAX_RELEASES_PER_CHANNEL = 10;
 export const MAX_INDEX_RELEASES = 20;
 export const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`;
 export const RELEASE_PAGE_PREFIX = `https://github.com/${REPO}/releases/`;
+export const ACCEPTED_DOWNLOAD_PREFIXES = [
+  DOWNLOAD_PREFIX,
+  "https://github.com/emberhuthq/emberhut/releases/download/",
+];
+export const ACCEPTED_RELEASE_PAGE_PREFIXES = [
+  RELEASE_PAGE_PREFIX,
+  "https://github.com/emberhuthq/emberhut/releases/",
+];
+
+const isAcceptedDownloadUrl = (url) =>
+  typeof url === "string" && ACCEPTED_DOWNLOAD_PREFIXES.some((prefix) => url.startsWith(prefix));
+const isAcceptedReleasePageUrl = (url) =>
+  typeof url === "string" && ACCEPTED_RELEASE_PAGE_PREFIXES.some((prefix) => url.startsWith(prefix));
 
 const TAG_RE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$/;
 const STAGE_OFFSET = { alpha: 0, beta: 32, rc: 64, stable: 99 };
 const STAGE_RANK = { alpha: 0, beta: 1, rc: 1, stable: 2 };
 const RETRY_DELAYS_MS = [1000, 2000];
-const USER_AGENT = "emberhut-website-build";
+const USER_AGENT = "opensecond-website-build";
 
 /**
  * Parses a release tag into `{ tag, version, stage, build }` matching `xtask/src/release/tag.rs`,
@@ -90,8 +104,8 @@ async function fetchWithRetry(fetchImpl, url, init, sleepImpl = defaultSleep) {
   throw lastError;
 }
 
-function desktopFeedAssetName(platform) {
-  return `${PRODUCT}-${platform}.json`;
+function desktopFeedAssetNames(platform) {
+  return ACCEPTED_PRODUCTS.map((p) => `${p}-${platform}.json`);
 }
 
 function allChannelsFilled(rawReleases) {
@@ -107,13 +121,12 @@ function allChannelsFilled(rawReleases) {
     const stage = effectiveStage(parsed, Boolean(r.prerelease));
     const assets = Array.isArray(r.assets) ? r.assets : [];
     for (const platform of PLATFORMS) {
-      const name = desktopFeedAssetName(platform);
+      const names = desktopFeedAssetNames(platform);
       const hasFeed = assets.some(
         (a) =>
           a &&
-          a.name === name &&
-          typeof a.browser_download_url === "string" &&
-          a.browser_download_url.startsWith(DOWNLOAD_PREFIX),
+          names.includes(a.name) &&
+          isAcceptedDownloadUrl(a.browser_download_url),
       );
       if (!hasFeed) continue;
       for (const channel of CHANNELS) {
@@ -179,7 +192,7 @@ export function validateReleaseFeed(feed, platform, parsedTag) {
   if (!feed || typeof feed !== "object") {
     throw new Error(`Release feed for ${parsedTag.tag} (${platform}) is not an object`);
   }
-  if (feed.format !== FORMAT || feed.product !== PRODUCT || feed.platform !== platform) {
+  if (feed.format !== FORMAT || !ACCEPTED_PRODUCTS.includes(feed.product) || feed.platform !== platform) {
     throw new Error(
       `Release feed for ${parsedTag.tag} (${platform}) header mismatch: format=${feed.format} product=${feed.product} platform=${feed.platform}`,
     );
@@ -201,8 +214,7 @@ export function validateReleaseFeed(feed, platform, parsedTag) {
   for (const asset of entry.assets) {
     if (
       !asset ||
-      typeof asset.url !== "string" ||
-      !asset.url.startsWith(DOWNLOAD_PREFIX) ||
+      !isAcceptedDownloadUrl(asset.url) ||
       typeof asset.signature !== "string" ||
       asset.signature.length === 0 ||
       typeof asset.sha256 !== "string" ||
@@ -222,8 +234,7 @@ function toIndexRelease(raw) {
       (a) =>
         a &&
         typeof a.name === "string" &&
-        typeof a.browser_download_url === "string" &&
-        a.browser_download_url.startsWith(DOWNLOAD_PREFIX),
+        isAcceptedDownloadUrl(a.browser_download_url),
     )
     .map((a) => ({
       name: a.name,
@@ -235,10 +246,7 @@ function toIndexRelease(raw) {
     tag_name: raw.tag_name,
     name: raw.name ?? raw.tag_name,
     prerelease: Boolean(raw.prerelease),
-    html_url:
-      typeof raw.html_url === "string" && raw.html_url.startsWith(RELEASE_PAGE_PREFIX)
-        ? raw.html_url
-        : null,
+    html_url: isAcceptedReleasePageUrl(raw.html_url) ? raw.html_url : null,
     published_at: raw.published_at ?? null,
     assets,
   };
@@ -282,7 +290,7 @@ export async function buildFeeds(
   const channels = {};
   for (const platform of PLATFORMS) {
     channels[platform] = {};
-    const assetName = desktopFeedAssetName(platform);
+    const assetNames = desktopFeedAssetNames(platform);
     const byChannel = {};
     const needed = new Map();
 
@@ -294,9 +302,8 @@ export async function buildFeeds(
         const asset = assets.find(
           (a) =>
             a &&
-            a.name === assetName &&
-            typeof a.browser_download_url === "string" &&
-            a.browser_download_url.startsWith(DOWNLOAD_PREFIX),
+            assetNames.includes(a.name) &&
+            isAcceptedDownloadUrl(a.browser_download_url),
         );
         if (!asset) continue;
         selected.push({ item, url: asset.browser_download_url });

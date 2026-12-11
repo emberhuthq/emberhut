@@ -1,16 +1,20 @@
 ---
 // The site's nav, with the docs' search in the middle and the two sections beside the brand.
 import Search from "virtual:starlight/components/Search";
+import { REPO_URL } from "../lib/paths.mjs";
 
 const path = Astro.url.pathname;
 const section = path.startsWith("/research") ? "research" : "docs";
 ---
 
 <div class="eh-header">
-  <a class="brand" href="/" aria-label="Emberhut by Symploc, alpha, home">
-    <img class="brand-mark" src="/shared/brand/mark.svg" alt="" width="28" height="28" />
-    <span class="wordmark">Emberhut</span>
-    <span class="alpha-tag" title="Emberhut is in alpha">Alpha</span>
+  <a class="brand" href="/" aria-label="OpenSecond, alpha, home">
+    <span class="brand-mark-wrap" aria-hidden="true">
+      <img class="brand-mark on-dark" src="/shared/brand/mark.svg" alt="" width="28" height="28" />
+      <img class="brand-mark on-light" src="/shared/brand/mark-light.svg" alt="" width="28" height="28" />
+    </span>
+    <span class="wordmark">OpenSecond</span>
+    <span class="alpha-tag" title="OpenSecond is in alpha">Alpha</span>
   </a>
   <nav class="eh-sections" aria-label="Sections">
     <a href="/docs/" aria-current={section === "docs" ? "page" : undefined}>Docs</a>
@@ -18,7 +22,24 @@ const section = path.startsWith("/research") ? "research" : "docs";
   </nav>
   <div class="eh-search print:hidden"><Search /></div>
   <div class="eh-right print:hidden">
-    <a class="nav-gh" href="https://github.com/emberhuthq/emberhut"
+    <button
+      type="button"
+      class="nav-theme"
+      data-theme-toggle="icon"
+      aria-pressed="false"
+      aria-label="Switch to light mode"
+      title="Switch to light mode"
+    >
+      <svg class="ic-sun" viewBox="0 0 24 24" aria-hidden="true"
+        ><circle cx="12" cy="12" r="4"></circle><path
+          d="M12 2v2.2M12 19.8V22M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2 12h2.2M19.8 12H22M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"
+        ></path></svg
+      >
+      <svg class="ic-moon" viewBox="0 0 24 24" aria-hidden="true"
+        ><path d="M20.35 14.35A8.5 8.5 0 0 1 9.65 3.65a8.5 8.5 0 1 0 10.7 10.7Z"></path></svg
+      >
+    </button>
+    <a class="nav-gh" href={REPO_URL}
       ><span class="gh-mark"
         ><img class="on-light" src="/shared/logos/github-mark-black.svg" width="98" height="96" alt="" /><img
           class="on-dark"
@@ -26,7 +47,6 @@ const section = path.startsWith("/research") ? "research" : "docs";
           width="98"
           height="96"
           alt=""
-          loading="lazy"
         /></span
       ><span>GitHub</span></a
     >

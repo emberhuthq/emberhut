@@ -1,9 +1,10 @@
 ---
 import ThemeSelect from "virtual:starlight/components/ThemeSelect";
+import { REPO_URL } from "../lib/paths.mjs";
 ---
 
 <div class="eh-mobile-foot">
   <a href="/download/">Download</a>
-  <a href="https://github.com/emberhuthq/emberhut">GitHub</a>
+  <a href={REPO_URL}>GitHub</a>
   <ThemeSelect />
 </div>

@@ -1,25 +1,22 @@
 ---
-import SymplocMark from "./SymplocMark.astro";
+import { REPO_URL } from "../lib/paths.mjs";
 ---
 
 <footer class="foot eh-foot">
   <div class="foot-in">
-    <span class="foot-brand"
-      ><img src="/shared/brand/mark.svg" alt="" width="22" height="22" />Emberhut is made by <a href="https://symploc.com"
-        ><SymplocMark />Symploc</a
-      > · © 2026 Symploc, LLC</span
-    >
+    <span class="foot-brand">
+      <span class="brand-mark-wrap" aria-hidden="true">
+        <img class="on-dark" src="/shared/brand/mark.svg" alt="" width="20" height="20" />
+        <img class="on-light" src="/shared/brand/mark-light.svg" alt="" width="20" height="20" />
+      </span>
+      <span>OpenSecond · MIT or Apache-2.0</span>
+    </span>
     <span class="foot-links"
-      ><a href="/download/">Download</a><a href="/docs/">Docs</a><a href="/research/">Research</a><a href="/privacy/"
-        >Privacy</a
-      ><a href="/terms/">Terms</a><a href="/trademarks/">Trademarks</a><a href="https://github.com/emberhuthq/emberhut"
+      ><a href="/download/">Download</a><a href="/docs/">Docs</a><a href="/research/">Research</a><a href={REPO_URL}
         >GitHub</a
-      ><a href="mailto:hello@emberhut.com">Contact</a><button
-        type="button"
-        class="theme-toggle"
-        data-theme-toggle
-        aria-pressed="false">Dark paper</button
-      ></span
+      ><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/trademarks/">Trademarks</a><a
+        href="mailto:hello@emberhut.com">Contact</a
+      ><button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Light mode</button></span
     >
   </div>
 </footer>

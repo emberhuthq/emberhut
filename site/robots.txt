@@ -1,6 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /pair/
+Disallow: /oauth/
 
-Sitemap: https://emberhut.com/sitemap.xml
-Sitemap: https://emberhut.com/sitemap-index.xml
+Sitemap: https://opensecond.ai/sitemap.xml
+Sitemap: https://opensecond.ai/sitemap-index.xml

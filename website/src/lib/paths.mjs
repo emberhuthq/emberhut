@@ -3,8 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export const REPO_URL = "https://github.com/emberhuthq/emberhut";
-export const SITE_URL = "https://emberhut.com";
+export const REPO_URL = "https://github.com/opensecond/opensecond";
+export const SITE_URL = "https://opensecond.ai";
 /** The repository's root: the folder above website/. Found from the working directory, since the build bundles this file. */
 export const ROOT = (() => {
   for (let d = process.cwd(); ; d = path.dirname(d)) {

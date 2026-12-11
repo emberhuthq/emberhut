@@ -1,5 +1,13 @@
-// Inner pages: the ember (if the page has one), copy buttons and the download buttons.
-import { mountAll } from "./ember.js?v=23b5ef4dcf";
-import "./copy.js?v=23b5ef4dcf";
-import "./download.js?v=23b5ef4dcf";
+// Inner pages: mount Presence Orbs, copy buttons, mobile nav dismissal, and dynamic download buttons.
+import { mountAll } from "./orb.js?v=d405ec0a01";
+import "./copy.js?v=d405ec0a01";
+import "./download.js?v=d405ec0a01";
+
 mountAll();
+
+const mobileNav = document.querySelector(".nav-mobile");
+mobileNav?.addEventListener("click", (e) => {
+  if (e.target instanceof Element && e.target.closest("a")) {
+    mobileNav.open = false;
+  }
+});
