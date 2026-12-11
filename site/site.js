@@ -1,9 +1,9 @@
-import "./shared/reveal.js?v=750095d271";
-import "./shared/copy.js?v=750095d271";
-import "./shared/download.js?v=750095d271";
-import { mountAll, pulse, setState } from "./shared/orb.js?v=750095d271";
-import { demo } from "./shared/demo.js?v=750095d271";
-import { mountPlugins } from "./shared/plugins.js?v=750095d271";
+import "./shared/reveal.js?v=8a4c2f91e0";
+import "./shared/copy.js?v=8a4c2f91e0";
+import "./shared/download.js?v=8a4c2f91e0";
+import { mountAll, pulse, setState } from "./shared/orb.js?v=8a4c2f91e0";
+import { demo } from "./shared/demo.js?v=8a4c2f91e0";
+import { mountPlugins } from "./shared/plugins.js?v=8a4c2f91e0";
 
 mountAll();
 
@@ -57,6 +57,13 @@ const heroDemo = demo(app, {
 
 replayBtn?.addEventListener("click", () => {
   heroDemo?.replay();
+});
+
+document.querySelectorAll("[data-room-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const id = btn.dataset.roomTab;
+    if (id) heroDemo?.selectRoom(id);
+  });
 });
 
 const mobileNav = document.querySelector(".nav-mobile");

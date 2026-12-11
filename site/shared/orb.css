@@ -156,6 +156,22 @@
   --orb-size: 22px;
 }
 
+.presence-pill.is-inline {
+  height: 24px;
+  padding: 0 9px 0 4px;
+  gap: 6px;
+  font-size: 11px;
+  background: rgba(255, 255, 255, .04);
+  border-color: rgba(255, 255, 255, .09);
+}
+.presence-pill.is-inline .orb {
+  --orb-size: 15px;
+}
+html[data-theme="light"] .presence-pill.is-inline {
+  background: rgba(9, 9, 11, .035);
+  border-color: rgba(9, 9, 11, .1);
+}
+
 .presence-pill .presence-sep {
   opacity: .45;
 }

@@ -1,7 +1,7 @@
 // Working model of the OpenSecond desktop & synced mobile apps: rooms, live plan checklist ticks,
 // companion Presence Orb states, and synchronized approval card ("Go ahead" / "Stop") across Desktop and Phone.
 // Respects prefers-reduced-motion and stops auto-cycling immediately on any user interaction.
-import { mount, setState, pulse } from "./orb.js?v=750095d271";
+import { mount, setState, pulse } from "./orb.js?v=8a4c2f91e0";
 
 const still = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 const wait = (ms) => new Promise((r) => setTimeout(r, still.matches ? 0 : ms));
@@ -159,13 +159,8 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
   const buildPlanCard = (steps) => {
     const li = document.createElement("li");
     li.className = "msg msg-plan";
-    const card = document.createElement("div");
-    card.className = "plan-card";
-    const head = document.createElement("p");
-    head.className = "plan-h";
-    head.textContent = "Live plan";
     const list = document.createElement("ol");
-    list.className = "plan-steps";
+    list.className = "plan-timeline";
     planItems = (steps || []).map((label) => {
       const step = document.createElement("li");
       step.className = "plan-step";
@@ -180,8 +175,7 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
       list.append(step);
       return step;
     });
-    card.append(head, list);
-    li.append(card);
+    li.append(list);
     return li;
   };
 
@@ -232,22 +226,22 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
     if (!room?.ask) return;
     if (slot) {
       slot.innerHTML =
-        `<div class="ask" role="group" aria-label="${esc(room.name)} needs you">` +
-        `<p class="ask-h"><b>${esc(room.name)} needs you</b></p>` +
+        `<div class="ask" role="group" aria-label="${esc(room.name)} needs approval">` +
+        `<p class="ask-h"><span class="ask-dot" aria-hidden="true"></span><span>${esc(room.name)}</span></p>` +
         `<p class="ask-q">${esc(room.ask.q)}</p>` +
         `<p class="ask-d">${esc(room.ask.d)}</p>` +
         `<div class="ask-b">` +
-        `<button type="button" class="btn-yes" data-answer="yes">Go ahead</button>` +
+        `<button type="button" class="btn-yes" data-answer="yes">Approve</button>` +
         `<button type="button" class="btn-no" data-answer="no">Stop</button>` +
         `</div></div>`;
       slot.hidden = false;
     }
     if (phAsk) {
       phAsk.innerHTML =
-        `<p class="ph-ask-tag">Needs you</p>` +
+        `<p class="ph-ask-tag">Needs approval</p>` +
         `<p class="ph-ask-q">${esc(room.ask.q)}</p>` +
         `<div class="ph-ask-b">` +
-        `<button type="button" class="btn-yes" data-answer="yes">Go ahead</button>` +
+        `<button type="button" class="btn-yes" data-answer="yes">Approve</button>` +
         `<button type="button" class="btn-no" data-answer="no">Stop</button>` +
         `</div>`;
       phAsk.hidden = false;
@@ -256,7 +250,7 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
       phResult.hidden = true;
       phResult.innerHTML = "";
     }
-    setPhoneBadge("Needs you", "needs");
+    setPhoneBadge("Needs approval", "needs");
     setNeeds(1);
     onState?.("needs");
     requestAnimationFrame(() => {
@@ -268,7 +262,10 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
     const room = ROOMS[id];
     const approved = choice === "yes";
     if (slot) {
-      slot.innerHTML = `<div class="toast" role="status"><span>${approved ? "Approved · Go ahead" : "Stopped · Held"}</span><button type="button" data-undo>Undo</button></div>`;
+      slot.innerHTML =
+        `<div class="toast" role="status" data-choice="${approved ? "yes" : "no"}">` +
+        `<span class="toast-msg"><i class="toast-dot" aria-hidden="true"></i>${approved ? "Approved" : "Stopped"}</span>` +
+        `<button type="button" data-undo>Undo</button></div>`;
       slot.hidden = false;
     }
     if (phAsk) {
@@ -280,7 +277,7 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
         ? room.yes?.[room.yes.length - 1]?.[1] || "Done."
         : room.no?.[0]?.[1] || "Stopped.";
       phResult.innerHTML =
-        `<div class="ph-res-head"><span class="ph-res-dot" aria-hidden="true"></span><b>${approved ? "Completed" : "Stopped"}</b>` +
+        `<div class="ph-res-head"><span class="ph-res-dot" aria-hidden="true"></span><b>${approved ? "Approved" : "Stopped"}</b>` +
         `<button type="button" data-undo>Undo</button></div>` +
         `<p>${esc(summary)}</p>`;
       phResult.dataset.choice = choice;
@@ -308,6 +305,9 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
 
     root.querySelectorAll("[data-room]").forEach((b) => {
       b.setAttribute("aria-current", b.dataset.room === id ? "true" : "false");
+    });
+    document.querySelectorAll("[data-room-tab]").forEach((b) => {
+      b.setAttribute("aria-current", b.dataset.roomTab === id ? "true" : "false");
     });
 
     if (feed) feed.innerHTML = "";
@@ -437,7 +437,10 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
     }
 
     if (slot) {
-      slot.innerHTML = `<div class="toast" role="status"><span>Answered: ${choice === "yes" ? "Go ahead" : "Stop"}</span><button type="button" data-undo>Undo</button></div>`;
+      slot.innerHTML =
+        `<div class="toast" role="status" data-choice="${choice === "yes" ? "yes" : "no"}">` +
+        `<span class="toast-msg"><i class="toast-dot" aria-hidden="true"></i>${choice === "yes" ? "Approved" : "Stopped"}</span>` +
+        `<button type="button" data-undo>Undo</button></div>`;
       slot.hidden = false;
     }
     if (phAsk) phAsk.hidden = true;
@@ -510,8 +513,15 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
   const startDemo = () => play("lisbon", true, { allowCycle: autoplay });
   startDemo();
 
+  function selectRoom(id) {
+    if (!ROOMS[id]) return;
+    userInteracted = true;
+    if (id !== current || !played[id]) play(id, false, { allowCycle: false });
+  }
+
   return {
     play,
+    selectRoom,
     replay,
     answer: (a) => {
       if (!answered[current]) answer(a, true);
