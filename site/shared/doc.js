@@ -1,7 +1,7 @@
 // Inner pages: mount Presence Orbs, copy buttons, mobile nav dismissal, and dynamic download buttons.
-import { mountAll } from "./orb.js?v=18758008fc";
-import "./copy.js?v=18758008fc";
-import "./download.js?v=18758008fc";
+import { mountAll } from "./orb.js?v=f067307bea";
+import "./copy.js?v=f067307bea";
+import "./download.js?v=f067307bea";
 
 mountAll();
 

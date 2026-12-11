@@ -127,5 +127,5 @@
 .presence-pill.is-inline .orb { --orb-size: 17px; }
 .presence-pill .presence-who { color: var(--ink-2); }
 .presence-pill .presence-sep { color: var(--faint); }
-.presence-pill [data-presence-label] { color: var(--muted); }
+.presence-pill [data-presence-label] { display: inline-block; min-width: 3.9em; color: var(--muted); }
 .presence-pill[data-state="working"] [data-presence-label] { color: var(--ink-2); }
