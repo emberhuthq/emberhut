@@ -20,7 +20,7 @@ site.css, site.js       the pages' own styles and the home page's script
 shared/
   cbase.css, cta.css    base styles and primary action buttons
   orb.css, orb.js       Direction 4 Companion Presence Orb and status pill
-  app.css, demo.js      working interactive model of desktop + synced mobile apps
+  app.css, demo.js      the hero's workspace: a conversation, the memory it used, one sign-off synced to the phone
   plugins.js            client-side plugin catalog renderer & search/tab filter
   reveal.js, copy.js    scroll-in reveal and copy buttons
   doc.js, pair.js       inner page script and pairing code parser

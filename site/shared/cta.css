@@ -4,43 +4,40 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 44px;
+  gap: 9px;
+  min-height: 42px;
   padding: 0 18px;
   border-radius: 9px;
-  font: 600 14.5px/1 var(--ui);
-  letter-spacing: -.015em;
+  font: 500 15px/1 var(--ui);
+  letter-spacing: -.012em;
   text-decoration: none;
   white-space: nowrap;
   background: var(--cta-bg);
   color: var(--cta-fg);
   border: 1px solid var(--cta-edge, transparent);
   box-shadow: var(--cta-shadow, none);
-  transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+  transition: opacity .15s ease, background-color .15s ease;
 }
 .cta-main.cta-sm {
-  min-height: 38px;
-  padding: 0 15px;
-  font-size: 13.5px;
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
 }
-.cta-main:hover {
-  transform: translateY(-1px);
-  opacity: .92;
-  box-shadow: var(--cta-shadow-hover, var(--cta-shadow, none));
-}
-.cta-main:active { transform: translateY(0); opacity: .86; }
-.cta-main .arrow { display: inline-block; transition: transform .2s ease; }
-.cta-main:hover .arrow { transform: translateX(3px); }
+.cta-main:hover { opacity: .88; }
+.cta-main:active { opacity: .8; }
+.cta-main .arrow { display: inline-block; font-weight: 400; transition: transform .2s ease; }
+.cta-main:hover .arrow { transform: translateX(2px); }
 .cta-alt {
   padding: 8px 2px;
-  font: 500 14.5px/1.2 var(--ui);
+  font: 450 15px/1.2 var(--ui);
   color: var(--cta-alt, inherit);
   text-decoration: underline;
   text-decoration-thickness: 1px;
+  text-decoration-color: var(--line-3, currentColor);
   text-underline-offset: 4px;
 }
-.cta-alt:hover { color: var(--ember); }
-.cta-note { margin: 10px 0 0; font-size: 13.5px; font-weight: 500; color: var(--cta-note, inherit); }
+.cta-alt:hover { color: var(--ink); text-decoration-color: currentColor; }
+.cta-note { margin: 10px 0 0; font-size: 13.5px; font-weight: 450; color: var(--cta-note, inherit); }
 .nav-cta { white-space: nowrap; gap: 0 !important; }
 .nav-long { display: inline; }
 
@@ -48,7 +45,6 @@
   .cta-main, .cta-main .arrow { transition: none; }
 }
 @media (max-width: 560px) {
-  .cta-main { width: 100%; }
   .ctas { gap: 10px 14px; }
 }
 @media (max-width: 480px) { .nav-long { display: none; } }

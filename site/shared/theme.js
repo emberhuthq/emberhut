@@ -14,7 +14,7 @@
     root.dataset.theme = dark ? "dark" : "light";
     root.style.colorScheme = dark ? "dark" : "light";
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = dark ? "#08080a" : "#fafafb";
+    if (meta) meta.content = dark ? "#0b0b0c" : "#faf9f6";
     for (const b of document.querySelectorAll("[data-theme-toggle]")) {
       const nextLabel = dark ? "Light mode" : "Dark mode";
       b.setAttribute("aria-pressed", String(!dark));

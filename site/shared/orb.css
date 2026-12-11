@@ -1,4 +1,5 @@
-/* Direction 4 Companion Presence Orb & Status Pill. Pure compositor transforms & opacity; stops under reduced motion. */
+/* Direction 4 Companion Presence Orb & status pill. Pure compositor transforms & opacity; stops under reduced motion.
+   The orb is a small, quiet presence: a faint warm halo at rest, never a glow box. */
 .orb {
   position: relative;
   width: var(--orb-size, 44px);
@@ -14,11 +15,11 @@
 
 .orb-aura {
   position: absolute;
-  inset: -26%;
+  inset: -18%;
   border-radius: 50%;
   pointer-events: none;
-  background: radial-gradient(closest-side, rgba(217, 119, 66, .34), rgba(217, 119, 66, .1) 56%, rgba(217, 119, 66, 0) 100%);
-  opacity: .72;
+  background: radial-gradient(closest-side, rgba(212, 113, 59, .22), rgba(212, 113, 59, 0) 100%);
+  opacity: .5;
   transition: opacity .35s ease, transform .35s ease;
 }
 
@@ -29,7 +30,7 @@
   border-radius: 50%;
   overflow: hidden;
   display: block;
-  box-shadow: 0 2px 10px -2px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(248, 231, 216, .16);
+  box-shadow: inset 0 0 0 1px rgba(248, 231, 216, .12);
   transform: translate(calc(var(--lx) * 1.5px), calc(var(--ly) * 1.5px));
   transition: transform .25s ease-out;
 }
@@ -49,7 +50,7 @@
   inset: 0;
   border-radius: 50%;
   pointer-events: none;
-  background: radial-gradient(circle at 34% 26%, rgba(255, 244, 232, .26), rgba(235, 152, 98, .08) 38%, transparent 66%);
+  background: radial-gradient(circle at 34% 26%, rgba(255, 244, 232, .22), rgba(212, 113, 59, .06) 38%, transparent 66%);
   transform: translate(calc(var(--lx) * 6%), calc(var(--ly) * 6%));
   transition: transform .25s ease-out;
 }
@@ -58,156 +59,73 @@
   position: absolute;
   inset: -3px;
   border-radius: 50%;
-  border: 1.5px solid rgba(235, 152, 98, .6);
+  border: 1px solid rgba(212, 113, 59, .5);
   opacity: 0;
   pointer-events: none;
 }
 
 .orb.is-busy .orb-aura,
-.orb[data-mood="working"] .orb-aura {
-  opacity: 1;
-  background: radial-gradient(closest-side, rgba(235, 152, 98, .5), rgba(217, 119, 66, .18) 58%, rgba(217, 119, 66, 0) 100%);
-}
-
-.orb[data-mood="needs"] .orb-core {
-  box-shadow: 0 0 0 1.5px rgba(235, 152, 98, .75), 0 4px 14px -2px rgba(217, 119, 66, .45);
-}
-
-.orb[data-mood="needs"] .orb-aura {
-  opacity: 1;
-}
+.orb[data-mood="working"] .orb-aura { opacity: .9; }
 
 .orb.is-mini .orb-aura,
-.mini-orb .orb-aura {
-  display: none;
-}
+.mini-orb .orb-aura { display: none; }
 
 .orb.is-mini .orb-core,
-.mini-orb .orb-core {
-  box-shadow: inset 0 0 0 1px rgba(248, 231, 216, .14);
-}
+.mini-orb .orb-core { box-shadow: inset 0 0 0 1px rgba(248, 231, 216, .1); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .orb-aura {
-    animation: orb-breathe 5.6s ease-in-out infinite;
-  }
+  .orb-aura { animation: orb-breathe 6s ease-in-out infinite; }
   .orb.is-busy .orb-aura,
-  .orb[data-mood="working"] .orb-aura {
-    animation-duration: 2s;
-  }
-  .orb.is-pulsing .orb-core {
-    animation: orb-bump .55s cubic-bezier(.22, .85, .36, 1);
-  }
-  .orb.is-pulsing .orb-ring {
-    animation: orb-ripple .7s cubic-bezier(.16, .84, .34, 1);
-  }
+  .orb[data-mood="working"] .orb-aura { animation-duration: 2.2s; }
+  .orb.is-pulsing .orb-core { animation: orb-bump .55s cubic-bezier(.22, .85, .36, 1); }
+  .orb.is-pulsing .orb-ring { animation: orb-ripple .7s cubic-bezier(.16, .84, .34, 1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .orb-core,
   .orb-glint,
-  .orb-aura {
-    transition: none;
-  }
+  .orb-aura { transition: none; }
 }
 
 @keyframes orb-breathe {
-  0%, 100% { opacity: .62; transform: scale(.96); }
-  50% { opacity: .95; transform: scale(1.06); }
+  0%, 100% { opacity: .4; transform: scale(.96); }
+  50% { opacity: .75; transform: scale(1.04); }
 }
 
 @keyframes orb-bump {
   0% { transform: scale(1); }
-  35% { transform: scale(1.09); }
+  35% { transform: scale(1.08); }
   100% { transform: scale(1); }
 }
 
 @keyframes orb-ripple {
-  0% { opacity: .75; transform: scale(.95); }
-  100% { opacity: 0; transform: scale(1.42); }
+  0% { opacity: .6; transform: scale(.95); }
+  100% { opacity: 0; transform: scale(1.4); }
 }
 
-/* Direction 4 Presence Pill: Obsidian & Crisp Light lockup */
+/* Presence pill: "Second · Active". A hairline outline and plain words; the state changes the words, not the colour. */
 .presence-pill {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  height: 34px;
-  padding: 0 13px 0 5px;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px 0 6px;
   border-radius: 999px;
-  background: #111114;
-  border: 1px solid rgba(255, 255, 255, .1);
-  color: #d4d4d8;
-  font: 500 12.5px/1 var(--ui);
-  letter-spacing: -.01em;
+  background: transparent;
+  border: 1px solid var(--line-2);
+  color: var(--muted);
+  font: 450 13px/1 var(--ui);
+  letter-spacing: -.005em;
   cursor: pointer;
-  transition: border-color .2s ease, background-color .2s ease, transform .15s ease;
+  transition: border-color .2s ease;
 }
-
-.presence-pill:hover {
-  border-color: rgba(255, 255, 255, .2);
-}
-
-.presence-pill:active {
-  transform: scale(.98);
-}
-
-.presence-pill .orb {
-  --orb-size: 22px;
-}
-
-.presence-pill.is-inline {
-  height: 24px;
-  padding: 0 9px 0 4px;
-  gap: 6px;
-  font-size: 11px;
-  background: rgba(255, 255, 255, .04);
-  border-color: rgba(255, 255, 255, .09);
-}
-.presence-pill.is-inline .orb {
-  --orb-size: 15px;
-}
-html[data-theme="light"] .presence-pill.is-inline {
-  background: rgba(9, 9, 11, .035);
-  border-color: rgba(9, 9, 11, .1);
-}
-
-.presence-pill .presence-sep {
-  opacity: .45;
-}
-
-.presence-pill [data-presence-label] {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.presence-pill[data-state="working"] {
-  border-color: rgba(235, 152, 98, .48);
-}
-
-.presence-pill[data-state="working"] [data-presence-label] {
-  color: var(--ember);
-}
-
-.presence-pill[data-state="needs"] {
-  border-color: rgba(217, 119, 66, .65);
-  box-shadow: 0 0 0 3px rgba(217, 119, 66, .14);
-}
-
-.presence-pill[data-state="needs"] [data-presence-label] {
-  color: var(--ember);
-}
-
-.presence-pill[data-state="done"] [data-presence-label] {
-  color: var(--ok);
-}
-
-html[data-theme="light"] .presence-pill {
-  background: #ffffff;
-  border-color: #e4e4e7;
-  color: #27272a;
-}
-
-html[data-theme="light"] .presence-pill:hover {
-  border-color: rgba(9, 9, 11, .22);
-}
+.presence-pill:hover { border-color: var(--line-3); }
+.presence-pill:active { transform: scale(.98); }
+.presence-pill .orb { --orb-size: 18px; }
+.presence-pill .orb-aura { display: none; }
+.presence-pill.is-inline { height: 28px; padding: 0 11px 0 5px; gap: 7px; font-size: 12.5px; }
+.presence-pill.is-inline .orb { --orb-size: 17px; }
+.presence-pill .presence-who { color: var(--ink-2); }
+.presence-pill .presence-sep { color: var(--faint); }
+.presence-pill [data-presence-label] { color: var(--muted); }
+.presence-pill[data-state="working"] [data-presence-label] { color: var(--ink-2); }
