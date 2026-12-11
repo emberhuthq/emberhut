@@ -509,35 +509,69 @@ describe("EmberhutApiClient per-room notifications & SSE live sync", () => {
   });
 });
 
-describe("EmberhutApiClient.removeAccount", () => {
-  it("sends DELETE /api/accounts/{id}, with ?machine only when given", async () => {
-    const calls: Array<{ url: string; method: string }> = [];
+describe("EmberhutApiClient P4 pools & provider preferences", () => {
+  it("calls pools CRUD, failover history with query params, and preferences routes", async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
     const client = new EmberhutApiClient({
       baseUrl: "http://127.0.0.1:18990/",
       accessToken: "tok-123",
       fetchImpl: (input, init) => {
-        calls.push({ url: urlString(input), method: init?.method ?? "GET" });
+        const url = urlString(input);
+        const method = init?.method ?? "GET";
+        calls.push({ url, method, ...(typeof init?.body === "string" ? { body: init.body } : {}) });
+        if (url.includes("/api/pools/failover-history")) {
+          return Promise.resolve(jsonResponse(200, { events: [], hasMore: false }));
+        }
+        if (url.includes("/api/providers/preferences")) {
+          return Promise.resolve(jsonResponse(200, { favorites: [] }));
+        }
+        if (method === "DELETE") {
+          return Promise.resolve(new Response(null, { status: 204 }));
+        }
+        if (url.endsWith("/api/pools") && method === "GET") {
+          return Promise.resolve(jsonResponse(200, { pools: [] }));
+        }
         return Promise.resolve(
           jsonResponse(200, {
-            ok: true,
-            id: "work",
-            removedFrom: ["build"],
-            offlineMachines: ["laptop"],
-            accounts: [],
-            usage: [],
-            assistantAccount: { mode: "auto" },
+            id: "claude-home",
+            label: "Claude Home",
+            continuationFamily: "claude",
+            driver: "claude",
+            enabled: true,
+            defaultCooldownSecs: 3600,
+            relinkOnFailover: true,
+            members: [],
+            updatedAt: "2026-12-11T00:00:00Z",
           }),
         );
       },
     });
 
-    const res = await client.removeAccount("work");
-    await client.removeAccount("work", "laptop");
+    await client.getPools();
+    await client.getPool("claude-home");
+    const write = {
+      label: "Claude Home",
+      continuationFamily: "claude",
+      driver: "claude",
+      enabled: true,
+      members: [{ instanceId: "primary", device: "Home (PC)", order: 0, enabled: true }],
+    };
+    await client.createPool(write);
+    await client.updatePool("claude-home", write);
+    await client.deletePool("claude-home");
+    await client.getFailoverHistory({ pool: "claude-home", device: "Home (PC)", limit: 25, before: 99 });
+    await client.getProviderPreferences();
+    await client.saveProviderPreferences({ favorites: [{ instanceId: "primary", model: "claude-opus-5-5" }] });
 
-    expect(res.offlineMachines).toEqual(["laptop"]);
-    expect(calls).toEqual([
-      { url: "http://127.0.0.1:18990/api/accounts/work", method: "DELETE" },
-      { url: "http://127.0.0.1:18990/api/accounts/work?machine=laptop", method: "DELETE" },
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "GET http://127.0.0.1:18990/api/pools",
+      "GET http://127.0.0.1:18990/api/pools/claude-home",
+      "POST http://127.0.0.1:18990/api/pools",
+      "PUT http://127.0.0.1:18990/api/pools/claude-home",
+      "DELETE http://127.0.0.1:18990/api/pools/claude-home",
+      "GET http://127.0.0.1:18990/api/pools/failover-history?pool=claude-home&device=Home+%28PC%29&limit=25&before=99",
+      "GET http://127.0.0.1:18990/api/providers/preferences",
+      "PUT http://127.0.0.1:18990/api/providers/preferences",
     ]);
   });
 });

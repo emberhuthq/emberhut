@@ -25,15 +25,28 @@ pub(crate) struct RoomLine<'a> {
 /// `emberhut rooms`.
 pub(crate) fn run(hut: &dyn Hut, out: &mut Out) -> Result<Exit, CliError> {
     let state = hut.state(RoomId::MAIN).map_err(said(hut))?;
-    // The model answering in each room; an older server says none.
-    let models = hut.ember_model().ok();
-    let model_of = |room: RoomId| {
-        models.as_ref().and_then(|models| {
-            models.rooms.iter().find(|row| row.room == room).map(|row| {
-                let whose = if row.own.is_some() { "" } else { " (default)" };
-                format!("{}{whose}", row.label)
+    let prefs = hut.provider_preferences().ok();
+    let model_of = |room: RoomId| -> Option<String> {
+        let page = hut.picker(room).ok();
+        let sel = page
+            .as_ref()
+            .and_then(|p| p.selection.as_ref())
+            .or_else(|| prefs.as_ref().and_then(|p| p.default_chat.as_ref()))?;
+        let name = page
+            .as_ref()
+            .and_then(|p| {
+                p.instances
+                    .iter()
+                    .find(|i| i.id == sel.instance_id)
+                    .and_then(|i| i.models.iter().find(|m| m.id == sel.model))
             })
-        })
+            .map_or_else(|| sel.model.clone(), |m| m.name.clone());
+        let suffix = if page.as_ref().is_some_and(|p| p.selection.is_some()) {
+            ""
+        } else {
+            " (default)"
+        };
+        Some(format!("{name}{suffix}"))
     };
     if out.json() {
         let rooms: Vec<RoomLine<'_>> = state

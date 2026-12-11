@@ -370,9 +370,12 @@ pub trait Assistant: fmt::Debug + Send + Sync {
         Vec::new()
     }
 
-    /// Binds [`RoomAccountService`](crate::services::room_account::RoomAccountService) for
-    /// per-room account overrides.
-    fn use_room_accounts(&self, _accounts: crate::services::room_account::RoomAccountService) {}
+    /// Binds [`PoolService`](crate::services::pools::PoolService) for live failover pools and
+    /// failover event recording.
+    fn use_pools(&self, _pools: crate::services::pools::PoolService) {}
+
+    /// Drops any cached in-memory runtime session for `room` on manual "Start afresh".
+    fn reset_room_session(&self, _room: RoomId) {}
 
     /// Binds hut turn execution onto an assistant that routes by room target.
     fn use_huts(

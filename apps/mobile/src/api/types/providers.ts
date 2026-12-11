@@ -23,6 +23,9 @@ export type SandboxMode = "off" | "auto" | "bwrap" | "sandbox-exec" | (string & 
 /** Outcome of `POST /api/providers/{device}/registry` or `/update`. */
 export type RegistryInstallStatus = "approval_required" | "installed" | (string & {});
 
+/** How conversation continuation was handled during a pool failover or manual reset. */
+export type ContinuationOutcome = "relinked" | "resumed_shared" | "started_afresh" | "exhausted" | "manual_reset" | (string & {});
+
 /** Pinned ACP Registry provenance and update availability carried on a provider instance. */
 export interface ProviderRegistryInfo {
   agentId: string;
@@ -120,6 +123,8 @@ export interface ProviderHealth {
 export interface ProviderInstance {
   id: string;
   driver: ProviderDriver;
+  /** Continuation family key for failover pool compatibility. */
+  continuationFamily?: string;
   /** The device it runs on: a runner's name, or `server`. */
   device: string;
   label: string;
@@ -135,6 +140,16 @@ export interface ProviderInstance {
   groups?: string[];
   /** Whether it takes only its groups' work. */
   groupsOnly?: boolean;
+  /** Whether this instance is opt-in only inside a pool. */
+  optIn?: boolean;
+  /** 5-hour usage percentage (`0..100`), when known. */
+  used5h?: number | null;
+  /** 7-day usage percentage (`0..100`), when known. */
+  used7d?: number | null;
+  /** Cooldown expiry timestamp when currently limited. */
+  limitedUntil?: Instant | null;
+  /** Short reason for active cooldown, if limited. */
+  limitedWhy?: string | null;
   health: ProviderHealth;
   source: ProviderSource;
   /** Its configuration by field key; never a secret. */
@@ -186,6 +201,10 @@ export interface ProviderPatch {
   enabled?: boolean;
   label?: string;
   accent?: string;
+  order?: number;
+  groups?: string[];
+  groupsOnly?: boolean;
+  optIn?: boolean;
 }
 
 /** One environment variable in a write: a sensitive one sent without a value keeps the value it has. */
@@ -199,10 +218,7 @@ export interface EnvWrite {
  * `PUT /api/providers/{device}/{id}`, and the body of a new one. A config key left out keeps its value and `""` clears
  * it; a secret field's text is its new secret and `""` removes it. `env` replaces the whole list. `accent: ""` clears it.
  */
-export interface ProviderWrite {
-  enabled?: boolean;
-  label?: string;
-  accent?: string;
+export interface ProviderWrite extends ProviderPatch {
   config?: Record<string, ConfigValue>;
   env?: EnvWrite[];
   modes?: AccessMode[];
@@ -278,4 +294,108 @@ export interface RegistryInstallReply {
   status: RegistryInstallStatus;
   approval?: Approval | null;
   instance?: ProviderInstance | null;
+}
+
+/** One member in a `POST /api/pools` or `PUT /api/pools/{id}` write. */
+export interface PoolMemberWrite {
+  instanceId: string;
+  device: string;
+  order: number;
+  groups?: string[];
+  groupsOnly?: boolean;
+  optIn?: boolean;
+  enabled?: boolean;
+}
+
+/** `POST /api/pools` or `PUT /api/pools/{id}` request body. */
+export interface PoolWrite {
+  id?: string;
+  label: string;
+  continuationFamily: string;
+  driver: ProviderDriver;
+  device?: string | null;
+  groups?: string[];
+  groupsOnly?: boolean;
+  enabled: boolean;
+  defaultCooldownSecs?: number;
+  relinkOnFailover?: boolean;
+  members: PoolMemberWrite[];
+}
+
+/** Live view of one pool member with current availability and quota meters. */
+export interface PoolMemberView {
+  instanceId: string;
+  device: string;
+  label: string;
+  initials: string;
+  accent?: string | null;
+  driver: ProviderDriver;
+  order: number;
+  groups?: string[];
+  groupsOnly?: boolean;
+  optIn?: boolean;
+  enabled: boolean;
+  canWork: boolean;
+  limitedUntil?: Instant | null;
+  limitedWhy?: string | null;
+  used5h?: number | null;
+  used7d?: number | null;
+}
+
+/** One configured failover pool returned by `GET/POST/PUT /api/pools`. */
+export interface PoolView {
+  id: string;
+  label: string;
+  continuationFamily: string;
+  driver: ProviderDriver;
+  device?: string | null;
+  groups?: string[];
+  groupsOnly?: boolean;
+  enabled: boolean;
+  defaultCooldownSecs: number;
+  relinkOnFailover: boolean;
+  members: PoolMemberView[];
+  updatedAt: Instant;
+}
+
+/** `GET /api/pools`. */
+export interface PoolsPage {
+  pools: PoolView[];
+  unreachable?: string[];
+}
+
+/** Query parameters for `GET /api/pools/failover-history`. */
+export interface FailoverHistoryQuery {
+  pool?: string;
+  instance?: string;
+  device?: string;
+  room?: number;
+  limit?: number;
+  before?: number;
+}
+
+/** One event in the failover history timeline. */
+export interface FailoverEventView {
+  id: number;
+  at: Instant;
+  poolId: string;
+  continuationFamily: string;
+  driver: ProviderDriver;
+  device: string;
+  roomId?: number | null;
+  sessionId?: string | null;
+  fromInstance: string;
+  fromLabel?: string | null;
+  toInstance?: string | null;
+  toLabel?: string | null;
+  reason: string;
+  outcome: ContinuationOutcome;
+  detail?: string | null;
+  resumeAt?: Instant | null;
+}
+
+/** `GET /api/pools/failover-history`. */
+export interface FailoverHistoryPage {
+  events: FailoverEventView[];
+  hasMore: boolean;
 }

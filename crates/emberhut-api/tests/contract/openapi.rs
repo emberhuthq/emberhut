@@ -20,8 +20,13 @@ use emberhut_api::plugins::{
     PluginDescriptor, PluginHealthInfo, PluginLiveEvent, PluginSource, PluginUiSlot, PluginsPage,
     ProbeExternalPluginResponse, UpdateExternalPluginRequest,
 };
+use emberhut_api::pools::{
+    FailoverEventView, FailoverHistoryPage, FailoverHistoryQuery, PoolMemberView, PoolMemberWrite,
+    PoolView, PoolWrite, PoolsPage,
+};
+use emberhut_api::providers::picker::{PickerChange, PickerPage, PickerPool, ProviderPreferences};
+use emberhut_api::providers::{ProviderInstance, ProviderPatch, ProviderWrite};
 use emberhut_api::releases::ReleaseFeed;
-use emberhut_api::room_account::{RoomAccountBadge, RoomAccountChange, RoomAccountPage};
 use emberhut_api::room_context::{RoomContextEvent, RoomContextUsage};
 use emberhut_api::room_notifications::{
     RoomNotificationIcon, RoomNotificationPage, RoomNotificationPatch, RoomNotificationPrefs,
@@ -97,9 +102,7 @@ fn document() -> Value {
     components = with::<SetNodeLinkReply>(components);
     components = with::<DropNodeLinkReply>(components);
     components = with::<RollupMeta>(components);
-    components = with::<RoomAccountBadge>(components);
-    components = with::<RoomAccountPage>(components);
-    components = with::<RoomAccountChange>(components);
+    components = add_pool_schemas(components);
     components = with::<RoomContextUsage>(components);
     components = with::<RoomContextEvent>(components);
     components = with::<RoomNotificationIcon>(components);
@@ -138,6 +141,30 @@ fn document() -> Value {
         .to_json()
         .unwrap();
     serde_json::from_str(&json).unwrap()
+}
+
+fn add_pool_schemas(mut components: ComponentsBuilder) -> ComponentsBuilder {
+    fn with<T: ToSchema>(components: ComponentsBuilder) -> ComponentsBuilder {
+        let mut used = Vec::new();
+        T::schemas(&mut used);
+        components
+            .schema(T::name(), T::schema())
+            .schemas_from_iter(used)
+    }
+    components = with::<PoolsPage>(components);
+    components = with::<PoolView>(components);
+    components = with::<PoolMemberView>(components);
+    components = with::<PoolWrite>(components);
+    components = with::<PoolMemberWrite>(components);
+    components = with::<FailoverHistoryPage>(components);
+    components = with::<FailoverEventView>(components);
+    components = with::<ProviderPreferences>(components);
+    components = with::<PickerPool>(components);
+    components = with::<PickerPage>(components);
+    components = with::<PickerChange>(components);
+    components = with::<ProviderInstance>(components);
+    components = with::<ProviderPatch>(components);
+    with::<ProviderWrite>(components)
 }
 
 fn properties<'a>(document: &'a Value, schema: &str) -> &'a serde_json::Map<String, Value> {
@@ -222,16 +249,12 @@ fn schemas_use_the_wire_names() {
     assert!(properties(&document, "NodeLink").contains_key("peerName"));
     assert!(properties(&document, "NodeLink").contains_key("peerTask"));
     assert!(properties(&document, "RollupMeta").contains_key("trigger"));
-    assert!(properties(&document, "RoomAccountBadge").contains_key("used5h"));
-    assert!(properties(&document, "RoomAccountBadge").contains_key("used7d"));
-    assert!(properties(&document, "RoomAccountPage").contains_key("defaultMode"));
     assert!(properties(&document, "RoomNotificationPrefs").contains_key("mutedUntil"));
     assert!(properties(&document, "RoomNotificationPrefs").contains_key("customTitle"));
     assert!(properties(&document, "RoomNotificationPatch").contains_key("mutedUntil"));
     assert!(properties(&document, "RoomNotificationPage").contains_key("effectiveMode"));
     assert!(properties(&document, "RoomNotificationPage").contains_key("updatedAt"));
     assert!(properties(&document, "RoomNotificationsEvent").contains_key("effectiveMode"));
-    assert!(properties(&document, "ProviderAccountInfo").contains_key("supportsUsage"));
     assert!(properties(&document, "ProgramAskRequest").contains_key("decideBy"));
     assert!(properties(&document, "ProgramAskReply").contains_key("alerted"));
     assert!(properties(&document, "TaskAnswer").contains_key("at"));
@@ -248,6 +271,22 @@ fn schemas_use_the_wire_names() {
         );
     }
     assert!(properties(&document, "AgentPermissionsRequest").contains_key("mode"));
+}
+
+#[test]
+fn pool_schemas_use_the_wire_names() {
+    let document = document();
+    assert!(properties(&document, "PoolsPage").contains_key("pools"));
+    assert!(properties(&document, "PoolView").contains_key("continuationFamily"));
+    assert!(properties(&document, "PoolView").contains_key("relinkOnFailover"));
+    assert!(properties(&document, "PoolMemberView").contains_key("used5h"));
+    assert!(properties(&document, "PoolMemberView").contains_key("used7d"));
+    assert!(properties(&document, "FailoverHistoryPage").contains_key("hasMore"));
+    assert!(properties(&document, "FailoverEventView").contains_key("outcome"));
+    assert!(properties(&document, "ProviderPreferences").contains_key("modelOrder"));
+    assert!(properties(&document, "ProviderPreferences").contains_key("hiddenModels"));
+    assert!(properties(&document, "PickerChange").contains_key("startAfresh"));
+    assert!(properties(&document, "ProviderInstance").contains_key("continuationFamily"));
 }
 
 #[test]
@@ -412,4 +451,12 @@ fn queries_are_query_parameters() {
         .map(|p| p.name)
         .collect();
     assert_eq!(names, ["binaryPath", "configDir"]);
+    let names: Vec<String> = FailoverHistoryQuery::into_params(|| Some(ParameterIn::Query))
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(
+        names,
+        ["pool", "instance", "device", "room", "limit", "before"]
+    );
 }

@@ -57,7 +57,6 @@ const TASKS_SHARD_PATHS: &[&str] = &[
     paths::SCHEDULED,
     paths::TASK,
     paths::TASKS,
-    paths::TASKS_MODEL,
     paths::TASKS_PARSE,
     paths::TASKS_QUERY,
     paths::TASK_ANSWERS,
@@ -71,8 +70,6 @@ const TASKS_SHARD_PATHS: &[&str] = &[
 /// Paths assigned to the `server_agents` `OpenAPI` integration test shard (agents, approvals,
 /// providers, browser/Chrome, WhatsApp, Gmail, and ultra gate).
 const AGENTS_SHARD_PATHS: &[&str] = &[
-    paths::EMBER_MODEL,
-    paths::AGENT_CLI_ACCOUNTS,
     paths::WAITLISTS,
     paths::WAITLIST,
     paths::AGENT_INBOUND,
@@ -141,6 +138,10 @@ const ROUTES_SHARD_PATHS: &[&str] = &[
     "/api/runners/{name}",
     paths::PROVIDERS,
     paths::PROVIDER,
+    paths::PROVIDER_PREFERENCES,
+    paths::POOLS,
+    paths::POOL,
+    paths::POOL_FAILOVER_HISTORY,
     paths::ACP_REGISTRY,
     paths::PROVIDER_REGISTRY_INSTALL,
     paths::PROVIDER_REGISTRY_UPDATE,
@@ -160,9 +161,6 @@ const ROUTES_SHARD_PATHS: &[&str] = &[
     "/api/runner/sessions/r-{id}/interrupt",
     "/api/runner/sessions/r-{id}/settings",
     "/api/runner/sessions/r-{id}/task",
-    "/api/accounts",
-    "/api/accounts/use",
-    "/api/accounts/{id}",
     "/api/usage/check",
     "/api/runner/sessions/w-{id}/transcript",
     "/api/runner/sessions/w-{id}/live",
@@ -179,7 +177,6 @@ const ROUTES_SHARD_PATHS: &[&str] = &[
     paths::MESSAGE_TRACE,
     paths::MCP_HUT,
     paths::ROOM_NOTIFICATIONS,
-    paths::ROOM_ACCOUNT,
     paths::ROOM_PICKER,
 ];
 

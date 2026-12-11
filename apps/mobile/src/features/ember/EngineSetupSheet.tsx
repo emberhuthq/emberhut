@@ -67,7 +67,9 @@ export function EngineSetupSheet({
         if (next.state === "ready") {
           // The model is free to pick now: the room's page says so once read again.
           inBackground(client.invalidateQueries({ queryKey: queryKeys.roomTarget(room) }), "EngineSetup: roomTarget");
-          inBackground(client.invalidateQueries({ queryKey: queryKeys.emberModel }), "EngineSetup: emberModel");
+          inBackground(client.invalidateQueries({ queryKey: queryKeys.allPickers }), "EngineSetup: pickers");
+          inBackground(client.invalidateQueries({ queryKey: queryKeys.providers }), "EngineSetup: providers");
+          inBackground(client.invalidateQueries({ queryKey: queryKeys.pools }), "EngineSetup: pools");
         }
       },
       onError: (cause) => setError(cause instanceof Error ? cause.message : "Something went wrong."),

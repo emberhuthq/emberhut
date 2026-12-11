@@ -12,34 +12,44 @@
 //! default ([`models::clamp_options`]) and the mode is the highest one allowed no higher than
 //! asked, within the driver's and the instance's modes and the owner's ceiling for rooms
 //! ([`ModePolicy::effective`]); the ceiling is [`ModePolicy::default`] until the owner sets one.
-//! The selection becomes the room's model choice ([`EmberModels::choose_offered`]): an ACP
+//! The selection becomes the room's model choice ([`EmberModels::set_room_choice`]): an ACP
 //! instance's model runs on the ACP agent at its thinking level (the level folded into the model
 //! id when the agent has it), a Claude Code instance's on Claude with the instance as its
 //! account. Its effort and mode are kept with the room ([`pick_key`]) and read where a turn
 //! starts ([`room_runtime`]).
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Weak};
 
-use emberhut_api::ember_model::{ModelChoice, Provider};
 use emberhut_api::providers::picker::{
     ModeChoice, ModelKey, ModelOptionSpec, ModelSelection, OptionKind, OptionRole, OptionValue,
-    PickerChange, PickerInstance, PickerModel, PickerPage,
+    PickerChange, PickerInstance, PickerModel, PickerPage, ProviderPreferences,
 };
 use emberhut_api::providers::{
     AccessMode, Choice, ConfigValue, ProviderAuth, ProviderInstance, ProviderSource,
 };
-use emberhut_core::RoomId;
+use emberhut_core::failover::FailoverEvent;
+use emberhut_core::providers::continuation::ContinuationOutcome;
 use emberhut_core::providers::models::{self, ModelDescriptor, OptionDescriptor};
 use emberhut_core::providers::{DriverKind, ModePolicy, ModeScope, RuntimeMode, descriptor};
+use emberhut_core::{Clock, RoomId};
 use emberhut_db::{DbError, PrefKey, PrefStore, RoomStore, SettingKey, SettingStore};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::services::ember_model::{EmberModels, ModelError};
-use crate::services::providers::ProviderService;
+use crate::services::claude::KeptSession;
+use crate::services::ember_model::{EmberModels, ModelChoice, ModelError, Provider};
+use crate::services::pools::{PoolService, SERVER_CLAUDE_POOL_ID};
+use crate::services::providers::{ProviderService, SERVER_DEVICE};
+use crate::services::room_context::RoomContextService;
 use crate::services::runners::RunnerService;
+use crate::services::talk::Assistant;
 
 /// The most favourites the owner keeps.
 pub const MAX_FAVORITES: usize = 32;
+
+/// The most hidden models the owner keeps.
+pub const MAX_HIDDEN_MODELS: usize = 128;
 
 /// A room's pick as kept: the instance (and the device it is on), its model, the option values
 /// and mode it was given (already checked), and the model id the room's choice got.
@@ -161,12 +171,20 @@ pub struct PickerParts {
     pub models: EmberModels,
     /// The runners, and the models each one's ACP agent said it has.
     pub runners: RunnerService,
-    /// The favourites and the owner's ceilings.
+    /// The favourites, model order, hidden models, defaults, and the owner's ceilings.
     pub prefs: PrefStore,
     /// Each room's pick.
     pub settings: SettingStore,
     /// The rooms.
     pub rooms: RoomStore,
+    /// Failover pools and failover history.
+    pub pools: PoolService,
+    /// Room context window tracker.
+    pub room_context: RoomContextService,
+    /// Runtime assistant for resetting active in-memory room sessions.
+    pub assistant: Weak<dyn Assistant>,
+    /// Clock for timestamps on manual reset history events.
+    pub clock: Arc<dyn Clock>,
 }
 
 /// The picker of every room.
@@ -214,14 +232,13 @@ impl PickerService {
         self.page_of(room, &offers, &policy).await
     }
 
-    /// Makes `change` to `room`'s picker and answers with the page. A selection is checked and
-    /// clamped first; the favourites replace the owner's.
+    /// Makes `change` to `room`'s picker and answers with the page. Honors `favorites`,
+    /// `model_order`, `hidden_models`, `selection`, and `start_afresh`.
     ///
     /// # Errors
     ///
     /// [`PickerError::Invalid`] for an instance or model the room can't run on, an unknown
-    /// mode, or more than [`MAX_FAVORITES`] favourites; [`PickerError::NoRoom`];
-    /// [`PickerError::Database`].
+    /// mode, or oversized lists; [`PickerError::NoRoom`]; [`PickerError::Database`].
     pub async fn change(
         &self,
         room: RoomId,
@@ -229,30 +246,231 @@ impl PickerService {
     ) -> Result<PickerPage, PickerError> {
         self.room(room).await?;
         if let Some(favorites) = &change.favorites {
-            if favorites.len() > MAX_FAVORITES {
-                return Err(PickerError::Invalid(format!(
-                    "At most {MAX_FAVORITES} favourites."
-                )));
-            }
-            let mut kept: Vec<&ModelKey> = Vec::new();
-            for favorite in favorites {
-                if !kept.contains(&favorite) {
-                    kept.push(favorite);
-                }
-            }
-            let text = serde_json::to_string(&kept)
-                .map_err(|error| PickerError::Invalid(error.to_string()))?;
-            self.parts
-                .prefs
-                .set(PrefKey::Favorites, Some(&text))
-                .await?;
+            self.write_favorites(favorites).await?;
+        }
+        if let Some(model_order) = &change.model_order {
+            self.write_model_order(model_order).await?;
+        }
+        if let Some(hidden_models) = &change.hidden_models {
+            self.write_hidden_models(hidden_models).await?;
         }
         let policy = policy(&self.parts.prefs).await;
         let offers = self.offers(&policy).await?;
         if let Some(asked) = &change.selection {
             self.select(room, asked, &offers, &policy).await?;
         }
+        if change.start_afresh {
+            self.start_afresh(room).await?;
+        }
         self.page_of(room, &offers, &policy).await
+    }
+
+    /// Reads synced owner preferences across Desktop and Mobile (`GET /api/providers/preferences`).
+    ///
+    /// # Errors
+    ///
+    /// [`PickerError::Database`] when reading preferences fails.
+    pub async fn preferences(&self) -> Result<ProviderPreferences, PickerError> {
+        Ok(ProviderPreferences {
+            favorites: read_json_pref(&self.parts.prefs, PrefKey::Favorites).await,
+            model_order: read_json_pref(&self.parts.prefs, PrefKey::ModelOrder).await,
+            hidden_models: read_json_pref(&self.parts.prefs, PrefKey::HiddenModels).await,
+            default_chat: read_opt_json_pref(&self.parts.prefs, PrefKey::DefaultChatModel).await,
+            default_tasks: read_opt_json_pref(&self.parts.prefs, PrefKey::DefaultTasksModel).await,
+        })
+    }
+
+    /// Saves synced owner preferences (`PUT /api/providers/preferences`).
+    ///
+    /// # Errors
+    ///
+    /// [`PickerError::Invalid`] when bounds are exceeded; [`PickerError::Database`] on storage
+    /// failure.
+    pub async fn save_preferences(
+        &self,
+        prefs: &ProviderPreferences,
+    ) -> Result<ProviderPreferences, PickerError> {
+        self.write_favorites(&prefs.favorites).await?;
+        self.write_model_order(&prefs.model_order).await?;
+        self.write_hidden_models(&prefs.hidden_models).await?;
+        write_opt_json_pref(
+            &self.parts.prefs,
+            PrefKey::DefaultChatModel,
+            prefs.default_chat.as_ref(),
+        )
+        .await?;
+        write_opt_json_pref(
+            &self.parts.prefs,
+            PrefKey::DefaultTasksModel,
+            prefs.default_tasks.as_ref(),
+        )
+        .await?;
+        self.preferences().await
+    }
+
+    /// Unified manual "Start afresh" for `room`: clears `agentSession:<room>`, clears
+    /// `room_context` and emits `RoomContextEvent { context: None }`, drops any cached runtime
+    /// session, and records [`ContinuationOutcome::ManualReset`].
+    ///
+    /// # Errors
+    ///
+    /// [`PickerError::Database`] when persisting state or failover history fails.
+    pub async fn start_afresh(&self, room: RoomId) -> Result<(), PickerError> {
+        let kept: Option<KeptSession> = self
+            .parts
+            .settings
+            .get(&emberhut_db::agent_session_key(room))
+            .await?;
+        let pick = self.parts.settings.get(&pick_key(room)).await?;
+
+        crate::services::continuation::clear_room_session_and_context(
+            room,
+            &self.parts.settings,
+            Some(&self.parts.room_context),
+        )
+        .await?;
+        if let Some(assistant) = self.parts.assistant.upgrade() {
+            assistant.reset_room_session(room);
+        }
+
+        let driver = pick
+            .as_ref()
+            .map_or(DriverKind::Claude, |p| DriverKind::from(p.driver.as_str()));
+        let device = kept
+            .as_ref()
+            .and_then(|k| k.machine.clone())
+            .or_else(|| pick.as_ref().map(|p| p.device.clone()))
+            .unwrap_or_else(|| SERVER_DEVICE.to_owned());
+        let from_instance = kept
+            .as_ref()
+            .and_then(|k| k.account.clone())
+            .or_else(|| pick.as_ref().map(|p| p.instance_id.clone()))
+            .unwrap_or_else(|| "default".to_owned());
+        let (pool_id, continuation_family) = self
+            .parts
+            .pools
+            .pool_for_member(&device, &from_instance)
+            .await
+            .unwrap_or_else(|| {
+                let pool = if device == SERVER_DEVICE && driver == DriverKind::Claude {
+                    SERVER_CLAUDE_POOL_ID.to_owned()
+                } else {
+                    "manual".to_owned()
+                };
+                let family = match &driver {
+                    DriverKind::Claude | DriverKind::Http => "claude".to_owned(),
+                    DriverKind::Codex => "codex:~/.codex".to_owned(),
+                    DriverKind::OpenCode => "opencode:local".to_owned(),
+                    DriverKind::Acp => format!("acp:{from_instance}"),
+                    DriverKind::Other(w) => format!("{w}:{from_instance}"),
+                };
+                (pool, family)
+            });
+
+        self.parts
+            .pools
+            .record_failover(FailoverEvent {
+                id: 0,
+                at: self.parts.clock.now(),
+                pool_id,
+                continuation_family,
+                driver,
+                device,
+                room_id: Some(room),
+                session_id: kept.and_then(|k| k.id),
+                from_instance,
+                to_instance: None,
+                reason: "manual start afresh".to_owned(),
+                outcome: ContinuationOutcome::ManualReset,
+                detail: None,
+                resume_at: None,
+            })
+            .await?;
+        Ok(())
+    }
+
+    async fn write_favorites(&self, favorites: &[ModelKey]) -> Result<(), PickerError> {
+        if favorites.len() > MAX_FAVORITES {
+            return Err(PickerError::Invalid(format!(
+                "At most {MAX_FAVORITES} favourites."
+            )));
+        }
+        let mut kept: Vec<&ModelKey> = Vec::new();
+        for favorite in favorites {
+            if !kept.contains(&favorite) {
+                kept.push(favorite);
+            }
+        }
+        let text = serde_json::to_string(&kept)
+            .map_err(|error| PickerError::Invalid(error.to_string()))?;
+        self.parts
+            .prefs
+            .set(PrefKey::Favorites, Some(&text))
+            .await?;
+        Ok(())
+    }
+
+    async fn write_model_order(
+        &self,
+        model_order: &BTreeMap<String, Vec<String>>,
+    ) -> Result<(), PickerError> {
+        let mut cleaned: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (instance_id, ids) in model_order {
+            let key = instance_id.trim();
+            if key.is_empty() {
+                continue;
+            }
+            let mut list: Vec<String> = Vec::new();
+            for id in ids {
+                let trimmed = id.trim();
+                if !trimmed.is_empty() && !list.iter().any(|existing| existing == trimmed) {
+                    list.push(trimmed.to_owned());
+                }
+            }
+            if !list.is_empty() {
+                cleaned.insert(key.to_owned(), list);
+            }
+        }
+        let text = if cleaned.is_empty() {
+            None
+        } else {
+            Some(
+                serde_json::to_string(&cleaned)
+                    .map_err(|error| PickerError::Invalid(error.to_string()))?,
+            )
+        };
+        self.parts
+            .prefs
+            .set(PrefKey::ModelOrder, text.as_deref())
+            .await?;
+        Ok(())
+    }
+
+    async fn write_hidden_models(&self, hidden_models: &[ModelKey]) -> Result<(), PickerError> {
+        if hidden_models.len() > MAX_HIDDEN_MODELS {
+            return Err(PickerError::Invalid(format!(
+                "At most {MAX_HIDDEN_MODELS} hidden models."
+            )));
+        }
+        let mut kept: Vec<&ModelKey> = Vec::new();
+        for item in hidden_models {
+            if !kept.contains(&item) {
+                kept.push(item);
+            }
+        }
+        let text = if kept.is_empty() {
+            None
+        } else {
+            Some(
+                serde_json::to_string(&kept)
+                    .map_err(|error| PickerError::Invalid(error.to_string()))?,
+            )
+        };
+        self.parts
+            .prefs
+            .set(PrefKey::HiddenModels, text.as_deref())
+            .await?;
+        Ok(())
     }
 
     /// Checks that `room` is a room.
@@ -324,17 +542,7 @@ impl PickerService {
                 )));
             }
         };
-        self.parts
-            .models
-            .choose_offered(
-                room,
-                &ModelChoice {
-                    provider,
-                    model: applied.clone(),
-                    account,
-                },
-            )
-            .await?;
+        let before = self.parts.models.of(room).await?.map(|(c, _)| c);
         let pick = RoomPick {
             instance_id: offer.instance.id.clone(),
             device: offer.instance.device.clone(),
@@ -342,9 +550,18 @@ impl PickerService {
             model: model.id.clone(),
             options: selection.options,
             mode: selection.mode.map(|m| m.as_str().to_owned()),
-            applied,
+            applied: applied.clone(),
         };
         self.parts.settings.set(&pick_key(room), &pick).await?;
+        let next_choice = ModelChoice {
+            provider,
+            model: applied,
+            account,
+        };
+        self.parts
+            .models
+            .announce_transition(room, before.as_ref(), &next_choice)
+            .await?;
         Ok(())
     }
 
@@ -355,9 +572,21 @@ impl PickerService {
         offers: &[Offer],
         policy: &ModePolicy,
     ) -> Result<PickerPage, PickerError> {
+        let model_order: BTreeMap<String, Vec<String>> =
+            read_json_pref(&self.parts.prefs, PrefKey::ModelOrder).await;
+        let hidden_models: Vec<ModelKey> =
+            read_json_pref(&self.parts.prefs, PrefKey::HiddenModels).await;
+        let instances: Vec<PickerInstance> = offers
+            .iter()
+            .map(|o| apply_visibility_and_order(&o.instance, &model_order, &hidden_models))
+            .collect();
+        let pools = self.parts.pools.picker_pools().await?;
         Ok(PickerPage {
-            instances: offers.iter().map(|o| o.instance.clone()).collect(),
+            instances,
+            pools,
             favorites: self.favorites(offers).await,
+            model_order,
+            hidden_models,
             selection: self.selection(room, offers, policy).await?,
             ceiling: AccessMode::from(policy.rooms.word()),
         })
@@ -640,6 +869,63 @@ fn clamped(
     }
 }
 
+fn apply_visibility_and_order(
+    instance: &PickerInstance,
+    model_order: &BTreeMap<String, Vec<String>>,
+    hidden_models: &[ModelKey],
+) -> PickerInstance {
+    let mut updated = instance.clone();
+    updated.models.retain(|model| {
+        !hidden_models
+            .iter()
+            .any(|hidden| hidden.instance_id == updated.id && hidden.model == model.id)
+    });
+    if let Some(ordered_ids) = model_order.get(&updated.id) {
+        updated.models.sort_by_key(|m| {
+            ordered_ids
+                .iter()
+                .position(|wanted| wanted == &m.id)
+                .unwrap_or(usize::MAX)
+        });
+    }
+    updated
+}
+
+async fn read_json_pref<T: Default + DeserializeOwned>(prefs: &PrefStore, key: PrefKey) -> T {
+    match prefs.get(key).await {
+        Ok(Some(text)) => serde_json::from_str(&text).unwrap_or_default(),
+        Ok(None) => T::default(),
+        Err(error) => {
+            tracing::warn!(%error, "preference could not be read");
+            T::default()
+        }
+    }
+}
+
+async fn read_opt_json_pref<T: DeserializeOwned>(prefs: &PrefStore, key: PrefKey) -> Option<T> {
+    match prefs.get(key).await {
+        Ok(Some(text)) => serde_json::from_str(&text).ok(),
+        Ok(None) => None,
+        Err(error) => {
+            tracing::warn!(%error, "optional preference could not be read");
+            None
+        }
+    }
+}
+
+async fn write_opt_json_pref<T: Serialize>(
+    prefs: &PrefStore,
+    key: PrefKey,
+    value: Option<&T>,
+) -> Result<(), PickerError> {
+    let text = value
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|error| PickerError::Invalid(error.to_string()))?;
+    prefs.set(key, text.as_deref()).await?;
+    Ok(())
+}
+
 /// A model as the picker shows it.
 fn model_to_wire(model: &ModelDescriptor) -> PickerModel {
     PickerModel {
@@ -735,6 +1021,7 @@ mod tests {
         ProviderInstance {
             id: id.to_owned(),
             driver: ProviderDriver::from(driver.as_str()),
+            continuation_family: String::new(),
             device: "pc".to_owned(),
             label: id.to_owned(),
             initials: "DV".to_owned(),
@@ -743,6 +1030,11 @@ mod tests {
             order: None,
             groups: Vec::new(),
             groups_only: false,
+            opt_in: false,
+            used_5h: None,
+            used_7d: None,
+            limited_until: None,
+            limited_why: None,
             health: ProviderHealth::default(),
             source: ProviderSource::Runner,
             config: BTreeMap::new(),

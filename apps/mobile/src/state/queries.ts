@@ -11,27 +11,28 @@ import {
   type ApproverChange,
   type BuiltinAiUpdate,
   type ChatMsg,
-  type EmberModelChange,
+  type FailoverHistoryQuery,
   type FocusConfigUpdate,
   type PinMessageReply,
   type PinnedMessage,
   type PoliciesRequest,
   type PickerChange,
   type PickerPage,
+  type PoolsPage,
+  type PoolWrite,
   type ProviderCreate,
   type ProviderInstance,
   type ProviderPatch,
+  type ProviderPreferences,
   type ProvidersPage,
   type ProviderWrite,
   type RegistryInstallReply,
   type RegistryInstallRequest,
   type RegistryUpdateRequest,
-  type RoomAccountChange,
   type RoomContextUsage,
   type RoomNotificationPage,
   type RoomNotificationPatch,
   type RoomTargetChange,
-  type TasksModelChange,
   type EmberhutState,
   type NewTaskView,
   type SettingsChange,
@@ -62,7 +63,7 @@ import {
 import { delivered } from "./talk";
 import { clearPolledRoomLive, reconcilePolledState } from "./live";
 import { usePrefs, useServerInUse, useSession } from "./hooks";
-import { normalizeAcpRegistryQuery, queryKeys } from "./query";
+import { normalizeAcpRegistryQuery, normalizeFailoverHistoryQuery, queryKeys } from "./query";
 import { applyRoomNotificationsToState } from "./roomNotifications";
 
 const pollMs = 3_000;
@@ -193,28 +194,6 @@ export function useAgentProvider(enabled = true) {
   return useQuery({ queryKey: queryKeys.agentProvider, queryFn: ({ signal }) => api.agentProvider.provider(signal), enabled });
 }
 
-/** The ember's model: the default, every room's, the options; `enabled` false asks nothing yet (a picker not open). */
-export function useEmberModel(enabled = true) {
-  return useQuery({ queryKey: queryKeys.emberModel, queryFn: ({ signal }) => api.ember.model(signal), enabled });
-}
-
-/**
- * Changes the default model, or a room's (`choice: null`: back to the default). The answer is how everything stands
- * after; the states are fetched again so each room's header shows its model.
- */
-export function useChooseModel() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (change: EmberModelChange) => api.ember.chooseModel(change),
-    onSuccess: (model) => client.setQueryData(queryKeys.emberModel, model),
-    onSettled: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: queryKeys.allStates }),
-        client.invalidateQueries({ queryKey: queryKeys.emberModel }),
-      ]),
-  });
-}
-
 /** Whether Focus is on, and how it stands (`GET /api/plugins/focus/config`). */
 export function useFocusConfig(enabled = true) {
   return useQuery({ queryKey: queryKeys.focusConfig, queryFn: ({ signal }) => api.focus.config(signal), enabled });
@@ -252,21 +231,6 @@ export function useSetBuiltinAi() {
 /** Has the built-in AI read a sample message: with `update` unsaved, or with what is saved. */
 export function useTestBuiltinAi() {
   return useMutation({ mutationFn: (update?: BuiltinAiUpdate) => api.settings.testBuiltinAi(update) });
-}
-
-/** The tasks' model: the default for coding tasks and sessions, and the options; `enabled` false asks nothing yet. */
-export function useTasksModel(enabled = true) {
-  return useQuery({ queryKey: queryKeys.tasksModel, queryFn: ({ signal }) => api.ember.tasksModel(signal), enabled });
-}
-
-/** Changes the tasks' model (`choice: null`: each runner's own default); the answer is how it stands after. */
-export function useChooseTasksModel() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (change: TasksModelChange) => api.ember.chooseTasksModel(change),
-    onSuccess: (model) => client.setQueryData(queryKeys.tasksModel, model),
-    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.tasksModel }),
-  });
 }
 
 /**
@@ -318,7 +282,11 @@ export function usePatchProvider() {
     },
     onSettled: () => {
       if (client.isMutating({ mutationKey: providerPatchKey }) <= 1) {
-        return client.invalidateQueries({ queryKey: queryKeys.providers });
+        return Promise.all([
+          client.invalidateQueries({ queryKey: queryKeys.providers }),
+          client.invalidateQueries({ queryKey: queryKeys.pools }),
+          client.invalidateQueries({ queryKey: queryKeys.allPickers }),
+        ]);
       }
     },
   });
@@ -331,10 +299,11 @@ function keepInstance(page: ProvidersPage | undefined, instance: ProviderInstanc
   return listed ? replaceInstance(page, instance) : { ...page, instances: [...page.instances, instance] };
 }
 
-/** After a provider is added, changed or removed: the list and every room's picker are read again. */
+/** After a provider is added, changed or removed: the list, pools and every room's picker are read again. */
 function providersChanged(client: ReturnType<typeof useQueryClient>) {
   return Promise.all([
     client.invalidateQueries({ queryKey: queryKeys.providers }),
+    client.invalidateQueries({ queryKey: queryKeys.pools }),
     client.invalidateQueries({ queryKey: queryKeys.allPickers }),
   ]);
 }
@@ -457,7 +426,7 @@ export function useUpdateRegistryProvider() {
   });
 }
 
-/** `room`'s model picker; a server without it (404) isn't asked again, and the older model list shows instead. */
+/** `room`'s model picker; a server without it (404) isn't asked again. */
 export function usePicker(room: number, enabled = true) {
   const hasServer = useHasServer();
   return useQuery({
@@ -469,24 +438,258 @@ export function usePicker(room: number, enabled = true) {
   });
 }
 
-/** Picks a model, an option or a mode, or stars one, in `room`: shown at once, put back if the server refuses. */
+function syncedPrefsUpdate(change: Pick<PickerChange, "favorites" | "modelOrder" | "hiddenModels">): boolean {
+  return change.favorites !== undefined || change.modelOrder !== undefined || change.hiddenModels !== undefined;
+}
+
+function applyPrefsToPicker(prev: PickerPage | undefined, prefs: Pick<PickerChange, "favorites" | "modelOrder" | "hiddenModels">) {
+  if (!prev) return prev;
+  return applyChange(prev, {
+    ...(prefs.favorites !== undefined ? { favorites: prefs.favorites } : {}),
+    ...(prefs.modelOrder !== undefined ? { modelOrder: prefs.modelOrder } : {}),
+    ...(prefs.hiddenModels !== undefined ? { hiddenModels: prefs.hiddenModels } : {}),
+  });
+}
+
+/**
+ * Picks a model, an option or a mode, updates synced favourites/order/hidden models, or starts afresh in `room`:
+ * shown at once, put back if the server refuses. Updating favourites, modelOrder or hiddenModels optimistically updates
+ * and invalidates ALL cached room pickers and providerPreferences.
+ */
 export function useChangePicker(room: number) {
   const client = useQueryClient();
   const key = queryKeys.picker(room);
   return useMutation({
     mutationFn: (change: PickerChange) => api.providers.changePicker(room, change),
     onMutate: async (change) => {
+      const touchesPrefs = syncedPrefsUpdate(change);
       await client.cancelQueries({ queryKey: key });
+      if (touchesPrefs) {
+        await Promise.all([
+          client.cancelQueries({ queryKey: queryKeys.allPickers }),
+          client.cancelQueries({ queryKey: queryKeys.providerPreferences }),
+        ]);
+      }
       const before = client.getQueryData<PickerPage>(key);
+      const previousPickers = touchesPrefs ? client.getQueriesData<PickerPage>({ queryKey: queryKeys.allPickers }) : [];
+      const previousPrefs = touchesPrefs ? client.getQueryData<ProviderPreferences>(queryKeys.providerPreferences) : undefined;
       if (before) client.setQueryData<PickerPage>(key, applyChange(before, change));
-      return { before };
+      if (touchesPrefs) {
+        client.setQueriesData<PickerPage>({ queryKey: queryKeys.allPickers }, (prev) => (prev ? applyPrefsToPicker(prev, change) : prev));
+        client.setQueryData<ProviderPreferences>(queryKeys.providerPreferences, (prev) =>
+          prev
+            ? {
+                ...prev,
+                ...(change.favorites !== undefined ? { favorites: change.favorites } : {}),
+                ...(change.modelOrder !== undefined ? { modelOrder: change.modelOrder } : {}),
+                ...(change.hiddenModels !== undefined ? { hiddenModels: change.hiddenModels } : {}),
+              }
+            : prev,
+        );
+      }
+      return { before, previousPickers, previousPrefs, touchesPrefs };
     },
     onError: (_error, _change, context) => {
-      if (context?.before) client.setQueryData(key, context.before);
+      if (!context) return;
+      if (context.touchesPrefs) {
+        for (const [k, value] of context.previousPickers) {
+          if (value !== undefined) client.setQueryData(k, value);
+        }
+        if (context.previousPrefs !== undefined) {
+          client.setQueryData(queryKeys.providerPreferences, context.previousPrefs);
+        }
+      }
+      if (context.before) client.setQueryData(key, context.before);
     },
-    onSuccess: (page) => client.setQueryData(key, page),
+    onSuccess: (page, change) => {
+      client.setQueryData(key, page);
+      if (syncedPrefsUpdate(change)) {
+        client.setQueriesData<PickerPage>({ queryKey: queryKeys.allPickers }, (prev) =>
+          prev
+            ? {
+                ...prev,
+                favorites: page.favorites,
+                ...(page.modelOrder !== undefined ? { modelOrder: page.modelOrder } : {}),
+                ...(page.hiddenModels !== undefined ? { hiddenModels: page.hiddenModels } : {}),
+              }
+            : prev,
+        );
+        client.setQueryData<ProviderPreferences>(queryKeys.providerPreferences, (prev) =>
+          prev
+            ? {
+                ...prev,
+                favorites: page.favorites,
+                ...(page.modelOrder !== undefined ? { modelOrder: page.modelOrder } : {}),
+                ...(page.hiddenModels !== undefined ? { hiddenModels: page.hiddenModels } : {}),
+              }
+            : prev,
+        );
+      }
+    },
+    onSettled: (_data, _error, change) => {
+      const tasks: Promise<unknown>[] = [
+        client.invalidateQueries({ queryKey: queryKeys.allStates }),
+        client.invalidateQueries({ queryKey: key }),
+      ];
+      if (syncedPrefsUpdate(change)) {
+        tasks.push(
+          client.invalidateQueries({ queryKey: queryKeys.allPickers }),
+          client.invalidateQueries({ queryKey: queryKeys.providerPreferences }),
+        );
+      }
+      if (change.startAfresh) {
+        tasks.push(client.invalidateQueries({ queryKey: queryKeys.allFailoverHistory }));
+      }
+      return Promise.all(tasks);
+    },
+  });
+}
+
+/** Configured failover pools (`GET /api/pools`). */
+export function usePools(enabled = true) {
+  const hasServer = useHasServer();
+  return useQuery({
+    queryKey: queryKeys.pools,
+    queryFn: ({ signal }) => api.providers.pools(signal),
+    enabled: enabled && hasServer,
+    staleTime: 30_000,
+    retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/** One configured failover pool (`GET /api/pools/{id}`). */
+export function usePool(id: string, enabled = true) {
+  const hasServer = useHasServer();
+  return useQuery({
+    queryKey: queryKeys.pool(id),
+    queryFn: ({ signal }) => api.providers.pool(id, signal),
+    enabled: enabled && hasServer && id !== "",
+    retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/** Creates a failover pool (`POST /api/pools`). */
+export function useCreatePool() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: PoolWrite) => api.providers.createPool(body),
+    onSuccess: (pool) => {
+      client.setQueryData(queryKeys.pool(pool.id), pool);
+      client.setQueryData<PoolsPage>(queryKeys.pools, (prev) =>
+        prev ? { ...prev, pools: [...prev.pools.filter((p) => p.id !== pool.id), pool] } : prev,
+      );
+    },
     onSettled: () =>
-      Promise.all([client.invalidateQueries({ queryKey: queryKeys.allStates }), client.invalidateQueries({ queryKey: key })]),
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.pools }),
+        client.invalidateQueries({ queryKey: queryKeys.allPickers }),
+        client.invalidateQueries({ queryKey: queryKeys.providers }),
+      ]),
+  });
+}
+
+/** Updates an existing failover pool (`PUT /api/pools/{id}`). */
+export function useUpdatePool() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: PoolWrite }) => api.providers.updatePool(id, body),
+    onSuccess: (pool) => {
+      client.setQueryData(queryKeys.pool(pool.id), pool);
+      client.setQueryData<PoolsPage>(queryKeys.pools, (prev) =>
+        prev ? { ...prev, pools: prev.pools.map((p) => (p.id === pool.id ? pool : p)) } : prev,
+      );
+    },
+    onSettled: (_data, _error, { id }) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.pools }),
+        client.invalidateQueries({ queryKey: queryKeys.pool(id) }),
+        client.invalidateQueries({ queryKey: queryKeys.allPickers }),
+        client.invalidateQueries({ queryKey: queryKeys.providers }),
+      ]),
+  });
+}
+
+/** Deletes a failover pool (`DELETE /api/pools/{id}`). */
+export function useDeletePool() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.providers.deletePool(id),
+    onSuccess: (_none, id) => {
+      client.removeQueries({ queryKey: queryKeys.pool(id) });
+      client.setQueryData<PoolsPage>(queryKeys.pools, (prev) => (prev ? { ...prev, pools: prev.pools.filter((p) => p.id !== id) } : prev));
+    },
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.pools }),
+        client.invalidateQueries({ queryKey: queryKeys.allPickers }),
+        client.invalidateQueries({ queryKey: queryKeys.providers }),
+      ]),
+  });
+}
+
+/** Structured failover history timeline (`GET /api/pools/failover-history`). */
+export function useFailoverHistory(query: FailoverHistoryQuery = {}, enabled = true) {
+  const hasServer = useHasServer();
+  const normalized = normalizeFailoverHistoryQuery(query);
+  return useQuery({
+    queryKey: queryKeys.failoverHistory(normalized),
+    queryFn: ({ signal }) => api.providers.failoverHistory(normalized, signal),
+    enabled: enabled && hasServer,
+    staleTime: 15_000,
+    placeholderData: keepPreviousData,
+    retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/** Owner-synced provider preferences across devices (`GET /api/providers/preferences`). */
+export function useProviderPreferences(enabled = true) {
+  const hasServer = useHasServer();
+  return useQuery({
+    queryKey: queryKeys.providerPreferences,
+    queryFn: ({ signal }) => api.providers.preferences(signal),
+    enabled: enabled && hasServer,
+    staleTime: 30_000,
+    retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/** Saves owner-synced provider preferences (`PUT /api/providers/preferences`) and syncs cached room pickers. */
+export function useSaveProviderPreferences() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (prefs: ProviderPreferences) => api.providers.savePreferences(prefs),
+    onMutate: async (prefs) => {
+      await Promise.all([
+        client.cancelQueries({ queryKey: queryKeys.providerPreferences }),
+        client.cancelQueries({ queryKey: queryKeys.allPickers }),
+      ]);
+      const beforePrefs = client.getQueryData<ProviderPreferences>(queryKeys.providerPreferences);
+      const beforePickers = client.getQueriesData<PickerPage>({ queryKey: queryKeys.allPickers });
+      client.setQueryData(queryKeys.providerPreferences, prefs);
+      client.setQueriesData<PickerPage>({ queryKey: queryKeys.allPickers }, (prev) =>
+        applyPrefsToPicker(prev, { favorites: prefs.favorites, modelOrder: prefs.modelOrder, hiddenModels: prefs.hiddenModels }),
+      );
+      return { beforePrefs, beforePickers };
+    },
+    onError: (_error, _prefs, ctx) => {
+      if (!ctx) return;
+      if (ctx.beforePrefs !== undefined) client.setQueryData(queryKeys.providerPreferences, ctx.beforePrefs);
+      for (const [k, value] of ctx.beforePickers) {
+        if (value !== undefined) client.setQueryData(k, value);
+      }
+    },
+    onSuccess: (prefs) => {
+      client.setQueryData(queryKeys.providerPreferences, prefs);
+      client.setQueriesData<PickerPage>({ queryKey: queryKeys.allPickers }, (prev) =>
+        applyPrefsToPicker(prev, { favorites: prefs.favorites, modelOrder: prefs.modelOrder, hiddenModels: prefs.hiddenModels }),
+      );
+    },
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.providerPreferences }),
+        client.invalidateQueries({ queryKey: queryKeys.allPickers }),
+        client.invalidateQueries({ queryKey: queryKeys.allStates }),
+      ]),
   });
 }
 
@@ -510,30 +713,6 @@ export function useSetRoomTarget(room: number) {
       Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.allStates }),
         client.invalidateQueries({ queryKey: queryKeys.roomTarget(room) }),
-      ]),
-  });
-}
-
-/** `room`'s account, live usage meters, or provider status (`GET /api/rooms/{id}/account`). */
-export function useRoomAccount(room: number, enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.roomAccount(room),
-    queryFn: ({ signal }) => api.ember.roomAccount(room, signal),
-    enabled,
-    retry: (failures, error) => !notThere(error) && failures < 2,
-  });
-}
-
-/** Pins `room` to an account id or reverts to the workspace default (`POST /api/rooms/{id}/account`). */
-export function useSetRoomAccount(room: number) {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (change: RoomAccountChange) => api.ember.setRoomAccount(room, change),
-    onSuccess: (page) => client.setQueryData(queryKeys.roomAccount(room), page),
-    onSettled: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: queryKeys.allStates }),
-        client.invalidateQueries({ queryKey: queryKeys.roomAccount(room) }),
       ]),
   });
 }
@@ -578,33 +757,6 @@ export function usePatchRoomNotifications(room: number) {
   });
 }
 
-/** Switches the global workspace default Claude account (`"auto"` or pinned id). */
-export function useUseAccount() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (account: string) => api.settings.useAccount(account),
-    onSettled: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: queryKeys.allStates }),
-        client.invalidateQueries({ queryKey: queryKeys.allRoomAccounts }),
-      ]),
-  });
-}
-
-/** Takes an account off a device, or every device (`DELETE /api/accounts/{id}`); its CLI login folder stays on disk. */
-export function useRemoveAccount() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, machine }: { id: string; machine?: string }) => api.settings.removeAccount(id, machine),
-    onSettled: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: queryKeys.allStates }),
-        client.invalidateQueries({ queryKey: queryKeys.allRoomAccounts }),
-        client.invalidateQueries({ queryKey: queryKeys.machines }),
-      ]),
-  });
-}
-
 /** Triggers a live usage check on the server (`POST /api/usage/check`). */
 export function useCheckUsage() {
   const client = useQueryClient();
@@ -613,7 +765,9 @@ export function useCheckUsage() {
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.allStates }),
-        client.invalidateQueries({ queryKey: queryKeys.allRoomAccounts }),
+        client.invalidateQueries({ queryKey: queryKeys.providers }),
+        client.invalidateQueries({ queryKey: queryKeys.pools }),
+        client.invalidateQueries({ queryKey: queryKeys.allPickers }),
       ]),
   });
 }

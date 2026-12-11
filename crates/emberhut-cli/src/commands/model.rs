@@ -1,6 +1,8 @@
 //! `emberhut model`: the ember's model, the default and each room's, and changing one.
 
-use emberhut_api::ember_model::{EmberModel, EmberModelChange, ModelChoice, ModelOption};
+use emberhut_api::ids::RoomId;
+use emberhut_api::providers::ProviderAuth;
+use emberhut_api::providers::picker::{ModelSelection, PickerInstance, PickerModel, PickerPage};
 use serde::Serialize;
 
 use super::{rooms, said};
@@ -14,133 +16,238 @@ use crate::output::{Out, Tone, columns};
 struct RoomLine<'a> {
     id: i64,
     name: &'a str,
-    model: &'a str,
-    label: &'a str,
-    own: bool,
+    model: String,
+    label: String,
+    instance_id: String,
+}
+
+#[derive(Debug, Clone)]
+struct RoomRowInfo {
+    id: RoomId,
+    name: String,
+    selection: Option<ModelSelection>,
+    label: String,
 }
 
 /// `emberhut model`.
 pub(crate) fn run(hut: &dyn Hut, args: &ModelArgs, out: &mut Out) -> Result<Exit, CliError> {
-    let room = match &args.room {
+    let target_room = match &args.room {
         Some(name) => Some(rooms::find(hut, Some(name))?),
         None => None,
     };
-    let view = match &args.command {
-        None => hut.ember_model().map_err(said(hut))?,
-        Some(ModelCommand::Set(set)) => {
-            let view = hut.ember_model().map_err(said(hut))?;
-            let choice = if set.model.eq_ignore_ascii_case("default") {
-                if room.is_none() {
-                    return Err(CliError::new(
-                        Exit::Usage,
-                        "`default` is for a room: give `--room`.",
-                    ));
-                }
-                None
+    let inspect_room = target_room.as_ref().map_or(RoomId::MAIN, |(id, _)| *id);
+
+    if let Some(ModelCommand::Set(set)) = &args.command {
+        if set.model.eq_ignore_ascii_case("default") {
+            let Some((room_id, _)) = target_room else {
+                return Err(CliError::new(
+                    Exit::Usage,
+                    "`default` is for a room: give `--room`.",
+                ));
+            };
+            let prefs = hut.provider_preferences().map_err(said(hut))?;
+            let Some(default_sel) = prefs.default_chat else {
+                return Err(CliError::new(
+                    Exit::NotFound,
+                    "No default chat model is configured yet.",
+                ));
+            };
+            let change = emberhut_api::providers::picker::PickerChange {
+                selection: Some(default_sel),
+                ..Default::default()
+            };
+            hut.change_picker(room_id, &change).map_err(said(hut))?;
+        } else {
+            let picker = hut.picker(inspect_room).map_err(said(hut))?;
+            let selection = pick_from_picker(&picker, &set.model, set.account.as_deref())?;
+            if let Some((room_id, _)) = target_room {
+                let change = emberhut_api::providers::picker::PickerChange {
+                    selection: Some(selection),
+                    ..Default::default()
+                };
+                hut.change_picker(room_id, &change).map_err(said(hut))?;
             } else {
-                let option = pick(&view.options, &set.model)?;
-                Some(ModelChoice {
-                    provider: option.provider,
-                    model: option.model.clone(),
-                    account: set.account.clone(),
-                })
-            };
-            let change = EmberModelChange {
-                room: room.as_ref().map(|(id, _)| *id),
-                choice,
-            };
-            hut.set_ember_model(&change).map_err(said(hut))?
+                let mut prefs = hut.provider_preferences().map_err(said(hut))?;
+                prefs.default_chat = Some(selection);
+                hut.save_provider_preferences(&prefs).map_err(said(hut))?;
+            }
         }
-    };
-    show(&view, room.as_ref().map(|(id, _)| id.get()), out)
+    }
+
+    let state = hut.state(RoomId::MAIN).map_err(said(hut))?;
+    let prefs = hut.provider_preferences().map_err(said(hut))?;
+    let base_picker = hut.picker(inspect_room).map_err(said(hut))?;
+
+    let mut rows = Vec::new();
+    for room in &state.rooms {
+        if let Some((only, _)) = target_room
+            && room.id != only
+        {
+            continue;
+        }
+        let page = hut.picker(room.id).map_err(said(hut))?;
+        let sel = page
+            .selection
+            .clone()
+            .or_else(|| prefs.default_chat.clone());
+        let label = sel
+            .as_ref()
+            .map_or_else(|| "-".to_owned(), |s| label_for(&page.instances, s));
+        rows.push(RoomRowInfo {
+            id: room.id,
+            name: room.name.clone(),
+            selection: sel,
+            label,
+        });
+    }
+
+    let default_label = prefs
+        .default_chat
+        .as_ref()
+        .map_or_else(|| "-".to_owned(), |s| label_for(&base_picker.instances, s));
+    let default_model = prefs
+        .default_chat
+        .as_ref()
+        .map_or_else(String::new, |s| s.model.clone());
+
+    show(
+        target_room.as_ref().map(|(id, _)| id.get()),
+        &default_model,
+        &default_label,
+        &rows,
+        &base_picker,
+        out,
+    )
 }
 
-/// The option `wanted` means: `claude` or `gemini` (its first), a model's id, or a word of a
-/// name (any case).
-fn pick<'a>(options: &'a [ModelOption], wanted: &str) -> Result<&'a ModelOption, CliError> {
-    let wanted = wanted.trim().to_lowercase();
-    options
+fn pick_from_picker(
+    picker: &PickerPage,
+    wanted: &str,
+    account: Option<&str>,
+) -> Result<ModelSelection, CliError> {
+    let wanted_lc = wanted.trim().to_lowercase();
+    let candidates: Vec<&PickerInstance> = picker
+        .instances
         .iter()
-        .find(|option| option.model == wanted)
-        .or_else(|| {
-            options
+        .filter(|inst| account.is_none_or(|acc| inst.id == acc))
+        .collect();
+    if let Some(acc) = account
+        && candidates.is_empty()
+    {
+        return Err(CliError::new(
+            Exit::NotFound,
+            format!("No provider instance is called {acc}."),
+        ));
+    }
+    let find_in = |pred: &dyn Fn(&PickerInstance, &PickerModel) -> bool| {
+        candidates.iter().find_map(|inst| {
+            inst.models
                 .iter()
-                .find(|option| option.provider.as_str() == wanted)
+                .find(|m| pred(inst, m))
+                .map(|m| ModelSelection {
+                    instance_id: inst.id.clone(),
+                    model: m.id.clone(),
+                    options: Vec::new(),
+                    mode: None,
+                })
         })
+    };
+
+    if let Some(found) = find_in(&|_, m| m.id.eq_ignore_ascii_case(&wanted_lc))
+        .or_else(|| find_in(&|inst, m| inst.driver.as_str() == wanted_lc && m.is_default))
+        .or_else(|| find_in(&|inst, _| inst.driver.as_str() == wanted_lc))
         .or_else(|| {
-            options.iter().find(|option| {
-                option
-                    .label
+            find_in(&|_, m| {
+                m.name
                     .to_lowercase()
-                    .split(' ')
-                    .any(|word| word == wanted)
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|word| word == wanted_lc)
             })
         })
-        .ok_or_else(|| {
-            let names: Vec<&str> = options.iter().map(|option| option.label.as_str()).collect();
-            CliError::new(Exit::NotFound, format!("No model is called {wanted}."))
-                .with_fix(format!("The models: {}.", names.join(", ")))
-        })
+    {
+        return Ok(found);
+    }
+
+    let names: Vec<&str> = candidates
+        .iter()
+        .flat_map(|i| i.models.iter().map(|m| m.name.as_str()))
+        .collect();
+    Err(
+        CliError::new(Exit::NotFound, format!("No model is called {wanted}."))
+            .with_fix(format!("Available models: {}.", names.join(", "))),
+    )
 }
 
-fn show(view: &EmberModel, only: Option<i64>, out: &mut Out) -> Result<Exit, CliError> {
-    let rooms: Vec<_> = view
-        .rooms
+fn label_for(instances: &[PickerInstance], sel: &ModelSelection) -> String {
+    instances
         .iter()
-        .filter(|room| only.is_none_or(|id| room.room.get() == id))
-        .collect();
+        .find(|i| i.id == sel.instance_id)
+        .and_then(|i| i.models.iter().find(|m| m.id == sel.model))
+        .map_or_else(|| sel.model.clone(), |m| m.name.clone())
+}
+
+fn show(
+    only: Option<i64>,
+    default_model: &str,
+    default_label: &str,
+    rooms: &[RoomRowInfo],
+    picker: &PickerPage,
+    out: &mut Out,
+) -> Result<Exit, CliError> {
     if out.json() {
         let lines: Vec<RoomLine<'_>> = rooms
             .iter()
             .map(|room| RoomLine {
-                id: room.room.get(),
+                id: room.id.get(),
                 name: &room.name,
-                model: &room.current.model,
-                label: &room.label,
-                own: room.own.is_some(),
+                model: room
+                    .selection
+                    .as_ref()
+                    .map_or_else(String::new, |s| s.model.clone()),
+                label: room.label.clone(),
+                instance_id: room
+                    .selection
+                    .as_ref()
+                    .map_or_else(String::new, |s| s.instance_id.clone()),
             })
             .collect();
         out.value(&serde_json::json!({
-            "default": { "model": view.default.model, "label": view.label },
+            "default": { "model": default_model, "label": default_label },
             "rooms": lines,
-            "options": view.options,
+            "instances": picker.instances,
         }))?;
         return Ok(Exit::Ok);
     }
     if only.is_none() {
-        out.line(&format!("Default: {}", view.label))?;
+        out.line(&format!("Default: {default_label}"))?;
     }
     let mut rows = vec![vec![
         out.paint(Tone::Dim, "ROOM"),
         out.paint(Tone::Dim, "NAME"),
         out.paint(Tone::Dim, "MODEL"),
     ]];
-    rows.extend(rooms.iter().map(|room| {
-        let whose = if room.own.is_some() { "" } else { " (default)" };
-        vec![
-            room.room.to_string(),
-            room.name.clone(),
-            format!("{}{whose}", room.label),
-        ]
-    }));
+    rows.extend(
+        rooms
+            .iter()
+            .map(|room| vec![room.id.to_string(), room.name.clone(), room.label.clone()]),
+    );
     for line in columns(&rows) {
         out.line(&line)?;
     }
     if only.is_none() {
-        let down: Vec<String> = view
-            .options
+        for inst in picker
+            .instances
             .iter()
-            .filter(|option| !option.available)
-            .map(|option| {
-                format!(
+            .filter(|i| !i.available || i.auth == ProviderAuth::Unauthenticated)
+        {
+            out.line(&out.paint(
+                Tone::Dim,
+                &format!(
                     "{} isn't available: {}",
-                    option.label,
-                    option.why.as_deref().unwrap_or("not now")
-                )
-            })
-            .collect();
-        for line in down {
-            out.line(&out.paint(Tone::Dim, &line))?;
+                    inst.label,
+                    inst.why.as_deref().unwrap_or("not now")
+                ),
+            ))?;
         }
     }
     Ok(Exit::Ok)
@@ -173,24 +280,26 @@ mod tests {
         let text = stdout.text();
         assert!(text.starts_with("Default: Claude Opus 5.5"), "{text}");
         assert!(text.contains("Gemini Neon"), "{text}");
-        assert!(text.contains("(default)"), "{text}");
     }
 
     #[test]
     fn a_room_is_set_by_a_word_of_its_model_s_name_and_back_to_the_default() {
         let fake = FakeHut::signed_in();
-        let room = fake.inner().model.rooms[0].clone();
+        let room = fake.inner().state.rooms[0].clone();
         let (mut out, _, _) = captured(false);
         run(&fake, &args(Some(&room.name), Some("neon")), &mut out).unwrap();
         run(&fake, &args(Some(&room.name), Some("default")), &mut out).unwrap();
-        let changes = fake.inner().model_changes.clone();
+        let changes = fake.inner().picker_changes.clone();
         assert_eq!(changes.len(), 2);
-        assert_eq!(changes[0].room, Some(room.room));
+        assert_eq!(changes[0].0, room.id);
         assert_eq!(
-            changes[0].choice.as_ref().map(|c| c.model.as_str()),
+            changes[0].1.selection.as_ref().map(|s| s.model.as_str()),
             Some("gemini-pro-orchestrator-neon")
         );
-        assert_eq!(changes[1].choice, None);
+        assert_eq!(
+            changes[1].1.selection.as_ref().map(|s| s.model.as_str()),
+            Some("claude-opus-5-5")
+        );
     }
 
     #[test]
@@ -199,6 +308,7 @@ mod tests {
         let (mut out, _, _) = captured(false);
         assert!(run(&fake, &args(None, Some("default")), &mut out).is_err());
         assert!(run(&fake, &args(None, Some("no-such")), &mut out).is_err());
-        assert_eq!(fake.inner().model_changes, []);
+        assert_eq!(fake.inner().picker_changes, []);
+        assert_eq!(fake.inner().pref_changes, []);
     }
 }

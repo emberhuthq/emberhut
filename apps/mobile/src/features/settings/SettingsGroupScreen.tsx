@@ -121,25 +121,18 @@ function OpensRows({ now }: { now: Now }) {
           onPress={() => navigate("Credentials")}
         />
         <ListRow
-          key="model"
-          icon="sparkles-outline"
-          title="Model"
-          subtitle={now.model ?? "Claude or Gemini, for every room or just one"}
-          onPress={() => navigate("EmberModel")}
-        />
-        <ListRow
-          key="tasks-model"
-          icon="terminal-outline"
-          title="Default tasks model"
-          subtitle={now.tasksModel ?? "Claude or Gemini Neon for coding tasks and sessions"}
-          onPress={() => navigate("TasksModel")}
-        />
-        <ListRow
           key="providers"
           icon="layers-outline"
-          title="Providers"
-          subtitle="Each device's Claude logins, ACP agent and keys: health, colours, on or off"
+          title="Providers & Failover pools"
+          subtitle={now.pools ?? "Each device's logins, keys, pools, and failover order"}
           onPress={() => navigate("Providers")}
+        />
+        <ListRow
+          key="failover-history"
+          icon="swap-horizontal-outline"
+          title="Failover history"
+          subtitle="Recent switches, continuation outcomes, and cooldown resets"
+          onPress={() => navigate("FailoverHistory")}
         />
       </Section>
       <Section title={`What ${called} knows`}>
@@ -167,7 +160,7 @@ function OpensRows({ now }: { now: Now }) {
 /** Opens one of the screens a group's rows lead to. */
 function useNavigate() {
   const navigation = useNavigation();
-  return (screen: "Credentials" | "EmberModel" | "TasksModel" | "Providers" | "AboutYou" | "Agents" | "Machines" | "Notifications") =>
+  return (screen: "Credentials" | "Providers" | "FailoverHistory" | "AboutYou" | "Agents" | "Machines" | "Notifications") =>
     navigation.navigate(screen);
 }
 

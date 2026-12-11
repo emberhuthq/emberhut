@@ -59,6 +59,7 @@ mod m20261209_000003_message_suggested_replies;
 mod m20261210_000001_queued_messages;
 mod m20261210_000002_lab_labels;
 mod m20261210_000003_room_turn_usage;
+mod m20261211_000001_provider_pools;
 
 /// Every migration of the server's database.
 #[derive(Debug)]
@@ -118,6 +119,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261210_000001_queued_messages::Migration),
             Box::new(m20261210_000002_lab_labels::Migration),
             Box::new(m20261210_000003_room_turn_usage::Migration),
+            Box::new(m20261211_000001_provider_pools::Migration),
         ]
     }
 }

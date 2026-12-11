@@ -1,7 +1,6 @@
 import type { BusySendMode } from "./chat";
 import type { Author } from "../wire";
 import type { Day, Instant } from "./common";
-import type { AssistantAccount, ClaudeAccount, UsageRow } from "./state";
 
 /** Target queued message in a room for `queueCancel` / `queueRunNow`. */
 export interface QueueTarget {
@@ -153,22 +152,4 @@ export interface EnvironmentsPage {
   groups: { id: string; title: string; footer?: string; items: Environment[] }[];
   note?: string;
   link?: string;
-}
-
-/** POST /api/accounts/use. */
-export interface AccountUseResult extends AssistantAccount {
-  ok: boolean;
-  usage?: UsageRow[];
-  error?: string;
-}
-
-/** DELETE /api/accounts/{id}: where it went, the devices that couldn't be reached (they keep it), and the accounts now. */
-export interface RemoveAccountResult {
-  ok: boolean;
-  id: string;
-  removedFrom: string[];
-  offlineMachines: string[];
-  accounts: ClaudeAccount[];
-  usage: UsageRow[];
-  assistantAccount: AssistantAccount;
 }

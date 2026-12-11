@@ -1,10 +1,8 @@
-//! The Claude accounts' use, for Settings' usage card: the state's `usage` (one row per account
-//! the assistant may run on, with its 5-hour and weekly use and when each resets) and the
-//! account the assistant runs on now, Auto or pinned by the person.
+//! The provider accounts' use: the state's `usage` (one row per account the assistant may run
+//! on, with its 5-hour and weekly use and when each resets) and `assistantAccount`.
 //!
 //! `POST /api/usage/check` asks the server to check every account now (at most once in two
-//! minutes there; the state's poll brings the numbers as they land). `POST /api/accounts/use`
-//! pins the assistant to an account, or sets it back to Auto; its rooms move between turns.
+//! minutes there; the state's poll brings the numbers as they land).
 //! Names and percentages only: never an email or a login.
 
 use serde::{Deserialize, Serialize};
@@ -15,9 +13,6 @@ use crate::time::Timestamp;
 /// `scope` of an account that may do any work. Any other scope is the server's word for the
 /// work an account is kept for ([`UsageRow::is_kept_for_other_work`]).
 pub const SCOPE_ANY: &str = "any";
-
-/// `account` of [`UseAccountRequest`] that lets the assistant pick.
-pub const AUTO: &str = "auto";
 
 /// One account's use.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -143,63 +138,9 @@ pub struct UsageCheckReply {
     pub asked: bool,
 }
 
-/// `POST /api/accounts/use`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-pub struct UseAccountRequest {
-    /// An account's id, or [`AUTO`].
-    pub account: String,
-}
-
-impl UseAccountRequest {
-    /// Lets the assistant pick the account with room.
-    #[must_use]
-    pub fn auto() -> Self {
-        Self {
-            account: AUTO.to_owned(),
-        }
-    }
-
-    /// Pins the assistant to account `id`.
-    #[must_use]
-    pub fn pin(id: impl Into<String>) -> Self {
-        Self { account: id.into() }
-    }
-
-    /// The account it pins, none for Auto.
-    #[must_use]
-    pub fn pinned(&self) -> Option<&str> {
-        (self.account != AUTO && !self.account.is_empty()).then_some(self.account.as_str())
-    }
-}
-
-/// `POST /api/accounts/use`'s answer: the account as it is now and every account's use.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-pub struct UseAccountReply {
-    /// `true`.
-    pub ok: bool,
-    /// The account the assistant runs on now, and the choice.
-    #[serde(flatten)]
-    pub account: AssistantAccount,
-    /// Every account's use.
-    #[serde(default)]
-    pub usage: Vec<UsageRow>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn auto_is_a_word_and_a_pin_is_an_id() {
-        assert_eq!(UseAccountRequest::auto().pinned(), None);
-        assert_eq!(UseAccountRequest::pin("a-1").pinned(), Some("a-1"));
-        assert_eq!(
-            serde_json::to_string(&UseAccountRequest::auto()).unwrap(),
-            r#"{"account":"auto"}"#
-        );
-    }
 
     #[test]
     fn only_an_account_for_any_work_takes_a_pin() {

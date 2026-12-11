@@ -11,61 +11,6 @@ export interface EmberNameReply extends EmberName {
   error?: string;
 }
 
-export type ModelProvider = "claude" | "gemini" | (string & {});
-
-export interface ModelChoice {
-  provider: ModelProvider;
-  model: string;
-  account?: string | null;
-}
-
-export interface ModelOption {
-  provider: ModelProvider;
-  model: string;
-  label: string;
-  accounts: string[];
-  available: boolean;
-  why?: string | null;
-}
-
-export interface RoomModel {
-  room: number;
-  name: string;
-  own?: ModelChoice | null;
-  current: ModelChoice;
-  label: string;
-}
-
-export interface EmberModel {
-  default: ModelChoice;
-  label: string;
-  options: ModelOption[];
-  rooms: RoomModel[];
-}
-
-export interface EmberModelChange {
-  room?: number;
-  choice: ModelChoice | null;
-}
-
-export interface ModelBadge {
-  provider: ModelProvider;
-  model: string;
-  label: string;
-  own: boolean;
-  available: boolean;
-}
-
-export interface TasksModel {
-  default?: ModelChoice | null;
-  label: string;
-  options: ModelOption[];
-}
-
-export interface TasksModelChange {
-  choice: ModelChoice | null;
-}
-
 export interface PinnedTarget {
   machine: string;
   cwd: string;
@@ -145,75 +90,6 @@ export interface RoomTargetChange {
   serverOnce?: boolean;
 }
 
-export type AccountMode = "auto" | "pinned" | "providerManaged" | (string & {});
-export type ProviderStatus = "connected" | "limited" | "expired" | "unconfigured" | (string & {});
-
-export interface ProviderAccountInfo {
-  kind: string;
-  label: string;
-  plan?: string | null;
-  authMode?: string | null;
-  status: ProviderStatus;
-  note?: string | null;
-  supportsUsage: boolean;
-}
-
-export interface RoomAccountBadge {
-  provider: string;
-  mode: AccountMode;
-  own: boolean;
-  accountId?: string | null;
-  label: string;
-  targetMachine?: string | null;
-  used5h?: number | null;
-  resets5h?: Instant | null;
-  used7d?: number | null;
-  resets7d?: Instant | null;
-  limitedUntil?: Instant | null;
-  limitedWhy?: string | null;
-  available: boolean;
-  fallbackLabel?: string | null;
-  checked?: Instant | null;
-  providerInfo?: ProviderAccountInfo | null;
-}
-
-export interface RoomAccountOption {
-  id: string;
-  name: string;
-  provider: string;
-  scope: string;
-  loggedIn: boolean;
-  used5h?: number | null;
-  resets5h?: Instant | null;
-  used7d?: number | null;
-  resets7d?: Instant | null;
-  limitedUntil?: Instant | null;
-  limitedWhy?: string | null;
-  best: boolean;
-  availableOnTarget: boolean;
-  unavailableWhy?: string | null;
-  places: string[];
-  checked?: Instant | null;
-}
-
-export interface RoomAccountPage {
-  room: number;
-  provider: string;
-  own?: string | null;
-  defaultMode: AccountMode;
-  defaultPin?: string | null;
-  defaultLabel: string;
-  current: RoomAccountBadge;
-  selectable: boolean;
-  providerInfo?: ProviderAccountInfo | null;
-  accounts: RoomAccountOption[];
-  checked?: Instant | null;
-}
-
-export interface RoomAccountChange {
-  account: string | null;
-}
-
 export interface Account {
   id?: string | null;
   email?: string | null;
@@ -264,23 +140,6 @@ export interface UsageRow {
   checked?: Instant | null;
   places?: string[] | null;
   best?: boolean | null;
-}
-
-export interface AccountUseResult extends AssistantAccount {
-  ok: boolean;
-  usage?: UsageRow[];
-  error?: string;
-}
-
-/** `DELETE /api/accounts/{id}`: where it went, the devices that couldn't be reached, and the accounts now. */
-export interface RemoveAccountResult {
-  ok: boolean;
-  id: string;
-  removedFrom: string[];
-  offlineMachines: string[];
-  accounts: ClaudeAccount[];
-  usage: UsageRow[];
-  assistantAccount: AssistantAccount;
 }
 
 export type ProviderKind =

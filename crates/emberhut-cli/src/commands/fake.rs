@@ -41,8 +41,11 @@ pub(crate) struct Inner {
     pub(crate) server_time: Option<SystemTime>,
     pub(crate) auth: AuthStatus,
     pub(crate) state: State,
-    pub(crate) model: emberhut_api::ember_model::EmberModel,
-    pub(crate) model_changes: Vec<emberhut_api::ember_model::EmberModelChange>,
+    pub(crate) preferences: emberhut_api::providers::picker::ProviderPreferences,
+    pub(crate) pickers:
+        std::collections::BTreeMap<RoomId, emberhut_api::providers::picker::PickerPage>,
+    pub(crate) picker_changes: Vec<(RoomId, emberhut_api::providers::picker::PickerChange)>,
+    pub(crate) pref_changes: Vec<emberhut_api::providers::picker::ProviderPreferences>,
     pub(crate) machines: MachinesPage,
     pub(crate) found: FoundTasks,
     pub(crate) page: TaskPage,
@@ -72,8 +75,10 @@ impl FakeHut {
             server_time: Some(SystemTime::now()),
             auth: fixture("auth_status.json"),
             state: fixture("state.json"),
-            model: fixture("ember_model.json"),
-            model_changes: Vec::new(),
+            preferences: sample_preferences(),
+            pickers: sample_pickers(),
+            picker_changes: Vec::new(),
+            pref_changes: Vec::new(),
             machines: fixture("machines.json"),
             found: fixture("tasks_found.json"),
             page: fixture("task_page.json"),
@@ -197,28 +202,48 @@ impl Hut for FakeHut {
         Ok(self.inner().state.clone())
     }
 
-    fn ember_model(&self) -> Result<emberhut_api::ember_model::EmberModel, Error> {
-        Ok(self.inner().model.clone())
+    fn provider_preferences(
+        &self,
+    ) -> Result<emberhut_api::providers::picker::ProviderPreferences, Error> {
+        Ok(self.inner().preferences.clone())
     }
 
-    fn set_ember_model(
+    fn save_provider_preferences(
         &self,
-        change: &emberhut_api::ember_model::EmberModelChange,
-    ) -> Result<emberhut_api::ember_model::EmberModel, Error> {
+        prefs: &emberhut_api::providers::picker::ProviderPreferences,
+    ) -> Result<emberhut_api::providers::picker::ProviderPreferences, Error> {
         let mut inner = self.inner();
-        inner.model_changes.push(change.clone());
-        match (change.room, &change.choice) {
-            (None, Some(choice)) => inner.model.default = choice.clone(),
-            (Some(room), choice) => {
-                let default = inner.model.default.clone();
-                if let Some(row) = inner.model.rooms.iter_mut().find(|row| row.room == room) {
-                    row.own.clone_from(choice);
-                    row.current = choice.clone().unwrap_or(default);
-                }
-            }
-            (None, None) => {}
+        inner.preferences = prefs.clone();
+        inner.pref_changes.push(prefs.clone());
+        Ok(inner.preferences.clone())
+    }
+
+    fn picker(&self, room: RoomId) -> Result<emberhut_api::providers::picker::PickerPage, Error> {
+        let inner = self.inner();
+        Ok(inner
+            .pickers
+            .get(&room)
+            .cloned()
+            .unwrap_or_else(default_picker_page))
+    }
+
+    fn change_picker(
+        &self,
+        room: RoomId,
+        change: &emberhut_api::providers::picker::PickerChange,
+    ) -> Result<emberhut_api::providers::picker::PickerPage, Error> {
+        let mut inner = self.inner();
+        inner.picker_changes.push((room, change.clone()));
+        let mut page = inner
+            .pickers
+            .get(&room)
+            .cloned()
+            .unwrap_or_else(default_picker_page);
+        if let Some(sel) = &change.selection {
+            page.selection = Some(sel.clone());
         }
-        Ok(inner.model.clone())
+        inner.pickers.insert(room, page.clone());
+        Ok(page)
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {
@@ -310,4 +335,84 @@ impl Hut for FakeHut {
         self.inner().signed_in = false;
         Ok(())
     }
+}
+
+fn sample_preferences() -> emberhut_api::providers::picker::ProviderPreferences {
+    emberhut_api::providers::picker::ProviderPreferences {
+        default_chat: Some(emberhut_api::providers::picker::ModelSelection {
+            instance_id: "claude-default".to_owned(),
+            model: "claude-opus-5-5".to_owned(),
+            options: Vec::new(),
+            mode: None,
+        }),
+        ..Default::default()
+    }
+}
+
+fn default_picker_page() -> emberhut_api::providers::picker::PickerPage {
+    use emberhut_api::providers::picker::{PickerInstance, PickerModel, PickerPage};
+    use emberhut_api::providers::{AccessMode, ProviderAuth, ProviderDriver};
+
+    PickerPage {
+        instances: vec![
+            PickerInstance {
+                id: "claude-default".to_owned(),
+                driver: ProviderDriver::Claude,
+                device: "server".to_owned(),
+                label: "Claude".to_owned(),
+                initials: "CL".to_owned(),
+                accent: None,
+                auth: ProviderAuth::Authenticated,
+                available: true,
+                why: None,
+                models: vec![PickerModel {
+                    id: "claude-opus-5-5".to_owned(),
+                    name: "Claude Opus 5.5".to_owned(),
+                    short_name: "Opus 5.5".to_owned(),
+                    is_default: true,
+                    options: Vec::new(),
+                }],
+                modes: Vec::new(),
+            },
+            PickerInstance {
+                id: "acp".to_owned(),
+                driver: ProviderDriver::Acp,
+                device: "server".to_owned(),
+                label: "Gemini ACP".to_owned(),
+                initials: "GA".to_owned(),
+                accent: None,
+                auth: ProviderAuth::Authenticated,
+                available: true,
+                why: None,
+                models: vec![PickerModel {
+                    id: "gemini-pro-orchestrator-neon".to_owned(),
+                    name: "Gemini Neon".to_owned(),
+                    short_name: "Neon".to_owned(),
+                    is_default: true,
+                    options: Vec::new(),
+                }],
+                modes: Vec::new(),
+            },
+        ],
+        pools: Vec::new(),
+        favorites: Vec::new(),
+        model_order: std::collections::BTreeMap::new(),
+        hidden_models: Vec::new(),
+        selection: None,
+        ceiling: AccessMode::from("auto"),
+    }
+}
+
+fn sample_pickers()
+-> std::collections::BTreeMap<RoomId, emberhut_api::providers::picker::PickerPage> {
+    let mut map = std::collections::BTreeMap::new();
+    let mut room2 = default_picker_page();
+    room2.selection = Some(emberhut_api::providers::picker::ModelSelection {
+        instance_id: "acp".to_owned(),
+        model: "gemini-pro-orchestrator-neon".to_owned(),
+        options: Vec::new(),
+        mode: None,
+    });
+    map.insert(RoomId::new(2), room2);
+    map
 }

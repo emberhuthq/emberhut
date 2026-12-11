@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { Approval, PickerPage, RegistryInstallReply } from "@/api";
-import { demoProviders, demoRegistryInstance, demoRegistryPage } from "@/features/providers/fixtures";
+import type { Approval, PickerPage, PoolWrite, RegistryInstallReply } from "@/api";
+import {
+  demoFailoverHistory,
+  demoPools,
+  demoPreferences,
+  demoProviders,
+  demoRegistryInstance,
+  demoRegistryPage,
+} from "@/features/providers/fixtures";
 import { json, fakeApi } from "@/test/fakes";
 
 describe("the providers endpoints", () => {
@@ -147,5 +154,63 @@ describe("the providers endpoints", () => {
     const sent = server.to("/api/providers/Home%20(PC)/amp-acp/update");
     expect(sent[0]!.method).toBe("POST");
     expect(sent[0]!.body).toEqual({ version: "0.13.0", sandbox: "bwrap", approvalId: 77 });
+  });
+
+  it("reads, creates, updates, and deletes failover pools", async () => {
+    const { server, api } = fakeApi();
+    const pool = demoPools.pools[0]!;
+    server.on("GET", "/api/pools", () => json(200, demoPools));
+    server.on("GET", "/api/pools/home-claude", () => json(200, pool));
+    server.on("POST", "/api/pools", () => json(201, pool));
+    server.on("PUT", "/api/pools/home-claude", () => json(200, { ...pool, label: "Updated Pool" }));
+    server.on("DELETE", "/api/pools/home-claude", () => new Response(null, { status: 204 }));
+
+    expect(await api.providers.pools()).toEqual(demoPools);
+    expect(await api.providers.pool("home-claude")).toEqual(pool);
+
+    const write: PoolWrite = {
+      label: "Home Claude",
+      continuationFamily: "claude",
+      driver: "claude",
+      device: "Home (PC)",
+      enabled: true,
+      defaultCooldownSecs: 3600,
+      relinkOnFailover: true,
+      members: [{ instanceId: "personal", device: "Home (PC)", order: 0, enabled: true }],
+    };
+    expect(await api.providers.createPool(write)).toEqual(pool);
+    expect((await api.providers.updatePool("home-claude", { ...write, label: "Updated Pool" })).label).toBe("Updated Pool");
+    await api.providers.deletePool("home-claude");
+
+    expect(server.to("/api/pools").map((r) => r.method)).toEqual(["GET", "POST"]);
+    expect(server.to("/api/pools/home-claude").map((r) => r.method)).toEqual(["GET", "PUT", "DELETE"]);
+  });
+
+  it("queries failover history and synced preferences, and supports startAfresh + modelOrder in picker", async () => {
+    const { server, api } = fakeApi();
+    server.on("GET", "/api/pools/failover-history", () => json(200, demoFailoverHistory));
+    server.on("GET", "/api/providers/preferences", () => json(200, demoPreferences));
+    server.on("PUT", "/api/providers/preferences", (req) => json(200, req.body));
+    server.on("PUT", "/api/rooms/7/picker", () => json(200, { instances: [], favorites: [], ceiling: "auto" }));
+
+    expect(await api.providers.failoverHistory({ pool: "home-claude", instance: "personal", limit: 20, before: 50 })).toEqual(
+      demoFailoverHistory,
+    );
+    const histParams = Object.fromEntries(server.to("/api/pools/failover-history")[0]!.url.searchParams);
+    expect(histParams).toEqual({ pool: "home-claude", instance: "personal", limit: "20", before: "50" });
+
+    expect(await api.providers.preferences()).toEqual(demoPreferences);
+    expect(await api.providers.savePreferences(demoPreferences)).toEqual(demoPreferences);
+
+    await api.providers.changePicker(7, {
+      modelOrder: { personal: ["m2", "m1"] },
+      hiddenModels: [{ instanceId: "personal", model: "m3" }],
+      startAfresh: true,
+    });
+    expect(server.to("/api/rooms/7/picker")[0]!.body).toEqual({
+      modelOrder: { personal: ["m2", "m1"] },
+      hiddenModels: [{ instanceId: "personal", model: "m3" }],
+      startAfresh: true,
+    });
   });
 });

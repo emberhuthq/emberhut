@@ -87,7 +87,7 @@ pub struct Launch {
 }
 
 /// How an agent session starts.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum SessionStart {
     /// A new session the agent picks the id of (a probe).
     #[default]

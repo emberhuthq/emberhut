@@ -290,11 +290,11 @@ impl Logins {
         if let Some(parent) = mine.parent()
             && std::fs::create_dir_all(parent).is_ok()
         {
-            link(&file, &mine);
+            link_or_copy(&file, &mine);
             // Its sub-agents' transcripts, in the folder beside it.
             let (sub, mine_sub) = (file.with_extension(""), mine.with_extension(""));
             if sub.exists() && !mine_sub.exists() {
-                link(&sub, &mine_sub);
+                link_or_copy(&sub, &mine_sub);
             }
         }
         mine.exists()
@@ -402,21 +402,67 @@ fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     b.create(dir)
 }
 
+/// Creates a symbolic link at `to` pointing at `from`.
+fn try_link(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(from, to)
+    }
+    #[cfg(windows)]
+    {
+        if from.is_dir() {
+            std::os::windows::fs::symlink_dir(from, to)
+        } else {
+            std::os::windows::fs::symlink_file(from, to)
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (from, to);
+        Err(std::io::Error::other("no links here"))
+    }
+}
+
+/// Recursively copies a file or directory from `from` to `to` when symbolic links are unavailable.
+fn copy_fallback(from: &Path, to: &Path) -> std::io::Result<()> {
+    if from.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            let src = entry.path();
+            let dst = to.join(entry.file_name());
+            copy_fallback(&src, &dst)?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(from, to).map(|_| ())
+    }
+}
+
 /// A symbolic link at `to` pointing at `from`; nothing when the system refuses one (Windows
 /// without the right to make links).
 fn link(from: &Path, to: &Path) {
-    #[cfg(unix)]
-    let made = std::os::unix::fs::symlink(from, to);
-    #[cfg(windows)]
-    let made = if from.is_dir() {
-        std::os::windows::fs::symlink_dir(from, to)
-    } else {
-        std::os::windows::fs::symlink_file(from, to)
-    };
-    #[cfg(not(any(unix, windows)))]
-    let made: std::io::Result<()> = Err(std::io::Error::other("no links here"));
-    if let Err(e) = made {
+    if let Err(e) = try_link(from, to) {
         tracing::debug!(from = %from.display(), to = %to.display(), "no link: {e}");
+    }
+}
+
+/// Links `to` to `from`, falling back to copying files or directories when symlink creation fails
+/// (for example on Windows without Developer Mode / link privileges).
+fn link_or_copy(from: &Path, to: &Path) {
+    if let Err(e) = try_link(from, to) {
+        tracing::debug!(
+            from = %from.display(),
+            to = %to.display(),
+            "no link, falling back to copy: {e}"
+        );
+        if let Err(copy_err) = copy_fallback(from, to) {
+            tracing::debug!(
+                from = %from.display(),
+                to = %to.display(),
+                "copy fallback failed: {copy_err}"
+            );
+        }
     }
 }
 
@@ -497,6 +543,53 @@ mod tests {
         assert_eq!(
             keychain_service(Some(Path::new("/x"))).len(),
             "Claude Code-credentials-".len() + 8
+        );
+    }
+
+    #[test]
+    fn link_or_copy_and_copy_fallback_handle_transcript_and_subagents_cross_platform() {
+        let root = tempfile::tempdir().unwrap();
+        let claude_proj = root.path().join(".claude").join("projects").join("proj-a");
+        let target_root = root.path().join(".agent-alt");
+        let target_proj = target_root.join("projects").join("proj-a");
+        std::fs::create_dir_all(&claude_proj).unwrap();
+
+        let src_file = claude_proj.join("sess-1.jsonl");
+        let src_sub = claude_proj.join("sess-1").join("nested");
+        std::fs::create_dir_all(&src_sub).unwrap();
+        std::fs::write(&src_file, "{\"role\":\"user\"}\n").unwrap();
+        std::fs::write(src_sub.join("sub.jsonl"), "{\"role\":\"assistant\"}\n").unwrap();
+
+        // Direct copy_fallback verification (mirrors Windows fallback without symlink rights).
+        let dst_file = target_proj.join("copied-1.jsonl");
+        let dst_sub = target_proj.join("copied-1");
+        std::fs::create_dir_all(&target_proj).unwrap();
+        copy_fallback(&src_file, &dst_file).unwrap();
+        copy_fallback(&claude_proj.join("sess-1"), &dst_sub).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&dst_file).unwrap(),
+            "{\"role\":\"user\"}\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dst_sub.join("nested").join("sub.jsonl")).unwrap(),
+            "{\"role\":\"assistant\"}\n"
+        );
+
+        // Relink / link_or_copy via Logins::link_session using Path::join everywhere.
+        let logins = Logins::new(
+            root.path().to_path_buf(),
+            root.path().join("secrets"),
+            false,
+        );
+        let alt = account("alt", Some(target_root.to_str().unwrap()));
+        assert!(logins.link_session("sess-1", &alt, &[account("default", None), alt.clone()]));
+        assert!(target_proj.join("sess-1.jsonl").exists());
+        assert!(
+            target_proj
+                .join("sess-1")
+                .join("nested")
+                .join("sub.jsonl")
+                .exists()
         );
     }
 }

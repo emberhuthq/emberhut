@@ -178,20 +178,12 @@ made every coding thread, the runners' sessions included, a row of `threads`.
   of its samples (`machine_points`), are kept. The states, warnings, words and limits are in
   `emberhut-core::machine`. The state's `machines` is each machine's error
   at the last look: the coding-thread app's machines, then the runners'.
-- Every runner keeps its own list of accounts and looks at their use itself. The server reads
-  each runner's list every minute (`GET /accounts`, its logins never kept) into `usage`, one row
-  per machine and account, and "Check now" asks every runner to look again (`POST
-  /accounts/check`, at most once in 2 minutes). Removing an account from the apps (`DELETE
-  /api/accounts/{id}`, optionally `?machine=`) asks each runner to take it off its list
-  (`DELETE /accounts/{id}`; the agent's login folder stays on that machine), forgets its rows,
-  takes it out of the server's own failover pool (kept as a pref, so a restart leaves it out of
-  the configured accounts), clears the pin and the account Main runs on when they named it and
-  nothing lists it any more, and names the runners that couldn't be reached: they keep it until
-  it is removed there. The person's pin of the assistant's account is a
-  pref (`prefs`, under keys of this server's own); the state's account the assistant runs on
-  (`assistantAccount` on the wire, listed in `emberhut_api::wire`)
-  and `account` say which account the assistant runs on and its use. No account is named in the code: the ids,
-  names and scopes are the runners'.
+- Every runner keeps its own list of providers and accounts and looks at their use itself. The
+  server reads each runner's usage every minute into `usage` and surfaces live quotas and cooldowns
+  through `/api/providers` and `/api/pools`. "Check now" asks every runner to probe usage again
+  (`POST /api/usage/check`, at most once in 2 minutes). Legacy account-pinning endpoints
+  (`/api/accounts*`, `/api/rooms/{id}/account`) were superseded by unified failover pools
+  (`/api/pools`) and server-synced provider preferences (`/api/providers/preferences`).
 
 ### Files, jobs, switches and Environments
 

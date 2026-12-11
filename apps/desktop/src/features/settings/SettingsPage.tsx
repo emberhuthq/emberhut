@@ -32,7 +32,7 @@ const SETTINGS_NAV: readonly NavMeta[] = [
     id: "ember",
     group: "General",
     label: "Ember & Chat",
-    keywords: "name busy queue interrupt models room sidebar goals projects weekly report review progress rings",
+    keywords: "name busy queue interrupt sidebar goals projects weekly report review progress rings",
     icon: <Icon name="sliders" className="h-4 w-4" />,
   },
   {
@@ -46,7 +46,7 @@ const SETTINGS_NAV: readonly NavMeta[] = [
     id: "account",
     group: "Runtime",
     label: "Providers",
-    keywords: "accounts quotas claude gemini acp usage 5h 7d billing pin account",
+    keywords: "providers pools failover history quotas claude codex opencode acp billing account sign in",
     icon: <Icon name="cpu" className="h-4 w-4" />,
   },
   {

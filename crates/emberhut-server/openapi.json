@@ -1531,116 +1531,6 @@
         ]
       }
     },
-    "/api/ember/model": {
-      "get": {
-        "tags": [
-          "ember"
-        ],
-        "summary": "The ember's model: the default, the models that can be chosen (each with whether it can\nanswer now), and every room's.",
-        "operationId": "model",
-        "responses": {
-          "200": {
-            "description": "The ember's model",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EmberModel"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Sign-in is enforced and there is no session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "No model is configured on this server",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "ember"
-        ],
-        "summary": "Changes the default (`{ \"choice\": {...} }`) or a room's own model (`{ \"room\": 3, \"choice\":\n{...} }`; `\"choice\": null` puts the room back on the default). It applies from the room's\nnext message, and each room whose model changes gets an event line saying which answers now.",
-        "operationId": "set_model",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EmberModelChange"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Changed: the model as it is now",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EmberModel"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A model or account that can't be chosen, a room that doesn't exist, or a body that isn't `{ room?, choice }` (`{ ok: false, error }`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Sign-in is enforced and there is no session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The body is over the server's limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
     "/api/rooms/{id}/target": {
       "get": {
         "tags": [
@@ -2457,150 +2347,6 @@
         ]
       }
     },
-    "/api/rooms/{id}/account": {
-      "get": {
-        "tags": [
-          "rooms"
-        ],
-        "summary": "Returns a room's account preference, workspace default, live 5h/7d usage meters for Claude,\nor clean provider status for non-Claude engines.",
-        "operationId": "account",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The room's id",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The room's account & usage page",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RoomAccountPage"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid room id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Sign-in is enforced and there is no session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such room",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "rooms"
-        ],
-        "summary": "Pins a room to a specific account id (`{ \"account\": \"max-2\" }`) or reverts to the workspace\ndefault (`{ \"account\": null }`).",
-        "operationId": "set_account",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The room's id",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RoomAccountChange"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Updated room account page",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RoomAccountPage"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid room id, unselectable provider, unknown/unavailable account, or malformed body",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No signed-in device: changing a room account requires a session in either auth mode",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such room",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
     "/api/rooms/{id}/picker": {
       "get": {
         "tags": [
@@ -3239,106 +2985,6 @@
           },
           "404": {
             "description": "No such room or link on this room",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/tasks-model": {
-      "get": {
-        "tags": [
-          "tasks"
-        ],
-        "summary": "The tasks' model: the default (none: each runner's own) and the models that can be chosen.",
-        "operationId": "model",
-        "responses": {
-          "200": {
-            "description": "The tasks' model",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TasksModel"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Sign-in is enforced and there is no session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "tasks"
-        ],
-        "summary": "Changes the tasks' model (`{ \"choice\": {...} }`; `\"choice\": null` goes back to each runner's\nown default). It applies to the next session opened.",
-        "operationId": "set_model",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TasksModelChange"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Changed: the model as it is now",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TasksModel"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A model that can't be chosen, or a body that isn't `{ choice }` (`{ ok: false, error }`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Sign-in is enforced and there is no session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The body is over the server's limit",
             "content": {
               "application/json": {
                 "schema": {
@@ -4495,6 +4141,96 @@
         ]
       }
     },
+    "/api/providers/preferences": {
+      "get": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Reads synced provider/model preferences shared across Desktop and Mobile.",
+        "operationId": "preferences",
+        "responses": {
+          "200": {
+            "description": "Synced provider preferences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderPreferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Replaces synced provider/model preferences shared across Desktop and Mobile.",
+        "operationId": "save_preferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderPreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved provider preferences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderPreferences"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid preference bounds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/providers/{device}/{id}": {
       "put": {
         "tags": [
@@ -5150,26 +4886,443 @@
         ]
       }
     },
-    "/api/agent/accounts": {
-      "get": {
+    "/api/usage/check": {
+      "post": {
         "tags": [
-          "agent"
+          "runners"
         ],
-        "summary": "The accounts, each with when it takes work again if it is out, and which one the main room\nruns on.",
-        "operationId": "accounts",
+        "summary": "Asks every runner to look at its accounts' use now, in the background (at most once in 2\nminutes); the state's `usage` brings the numbers as they land.",
+        "operationId": "check_usage",
         "responses": {
           "200": {
-            "description": "The accounts, in the order they are tried",
+            "description": "`asked`: a look was started now",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentAccounts"
+                  "$ref": "#/components/schemas/UsageCheckReply"
                 }
               }
             }
           },
           "401": {
             "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/pools": {
+      "get": {
+        "tags": [
+          "pools"
+        ],
+        "summary": "Lists all configured failover pools with live member availability and quota usage, plus any\nunreachable runners.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "Configured failover pools",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolsPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "pools"
+        ],
+        "summary": "Creates a new failover pool across instances sharing a `continuationFamily`.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PoolWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created failover pool",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid pool policy, incompatible continuation family, duplicate member, or device mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Referenced member provider instance was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A pool with this id already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/pools/failover-history": {
+      "get": {
+        "tags": [
+          "pools"
+        ],
+        "summary": "Queries structured failover and manual reset history with optional pool, instance, device,\nroom, limit, and cursor pagination filters.",
+        "operationId": "failover_history",
+        "parameters": [
+          {
+            "name": "pool",
+            "in": "path",
+            "description": "Filter by pool id.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "instance",
+            "in": "path",
+            "description": "Filter where either `fromInstance` or `toInstance` matches.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "device",
+            "in": "path",
+            "description": "Filter by device name.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Filter by room id.",
+            "required": true,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/RoomId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "Maximum events to return (`1..=200`, default `50`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before",
+            "in": "path",
+            "description": "Cursor pagination: return events with `id < before`.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Failover history events, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailoverHistoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/pools/{id}": {
+      "get": {
+        "tags": [
+          "pools"
+        ],
+        "summary": "Fetches a single failover pool by id with live member availability and quota meters.",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Failover pool id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Failover pool",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such failover pool",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "pools"
+        ],
+        "summary": "Updates an existing failover pool policy, preserving live cooldowns and synchronizing member\npolicy fields to runners.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Failover pool id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PoolWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated failover pool",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid pool policy, incompatible continuation family, duplicate member, or device mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such failover pool or missing member provider instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "pools"
+        ],
+        "summary": "Deletes a failover pool by id.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Failover pool id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted failover pool"
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such failover pool",
             "content": {
               "application/json": {
                 "schema": {
@@ -9048,200 +9201,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Sign-in is enforced and there is no session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/accounts": {
-      "get": {
-        "tags": [
-          "runners"
-        ],
-        "summary": "Every account the runners use, each with its machine and use, and the account the\nassistant runs on.",
-        "operationId": "accounts",
-        "responses": {
-          "200": {
-            "description": "The accounts",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AccountsPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Sign-in is enforced and there is no session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/accounts/use": {
-      "post": {
-        "tags": [
-          "runners"
-        ],
-        "summary": "Pins the assistant to an account (`{ account }`), or `auto` (or nothing) to let it run on\nthe one with the most room: the assistant's account after it, and the Usage card.",
-        "operationId": "use_account",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UseAccountRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Pinned, or set to automatic",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UseAccountReply"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Not an account the assistant runs on (`ok: false`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No signed-in device (in either auth mode)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/accounts/{id}": {
-      "delete": {
-        "tags": [
-          "runners"
-        ],
-        "summary": "Takes an account off the devices that list it (or off `machine` only), and forgets its\nuse. The agent's login folder stays on each device. Devices that can't be reached keep it\nand are named in `offlineMachines`.",
-        "operationId": "remove_account",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The account's id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "machine",
-            "in": "query",
-            "description": "The device to take it off; every device when left out.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Taken off, and the accounts as they are now",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RemoveAccountReply"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Not an account id, or not a known device (`ok: false`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No signed-in device (in either auth mode)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/usage/check": {
-      "post": {
-        "tags": [
-          "runners"
-        ],
-        "summary": "Asks every runner to look at its accounts' use now, in the background (at most once in 2\nminutes); the state's `usage` brings the numbers as they land.",
-        "operationId": "check_usage",
-        "responses": {
-          "200": {
-            "description": "`asked`: a look was started now",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UsageCheckReply"
                 }
               }
             }
@@ -16818,15 +16777,6 @@
           }
         }
       },
-      "AccountMode": {
-        "type": "string",
-        "description": "One of: auto, pinned, providerManaged. A newer server may send another word; clients keep it as it is.",
-        "examples": [
-          "auto",
-          "pinned",
-          "providerManaged"
-        ]
-      },
       "AccountRoom": {
         "type": "object",
         "description": "An open room and the account it runs on.",
@@ -16849,27 +16799,6 @@
               "null"
             ],
             "description": "Its account."
-          }
-        }
-      },
-      "AccountsPage": {
-        "type": "object",
-        "description": "`GET /api/accounts`.",
-        "required": [
-          "accounts",
-          "assistantAccount"
-        ],
-        "properties": {
-          "accounts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ClaudeAccount"
-            },
-            "description": "Every account the runners use, by machine."
-          },
-          "assistantAccount": {
-            "$ref": "#/components/schemas/AssistantAccount",
-            "description": "The account the assistant runs on (`assistantAccount`, listed in [`crate::wire`])."
           }
         }
       },
@@ -17171,67 +17100,6 @@
           "secret": {
             "type": "string",
             "description": "The name of the secret file holding it."
-          }
-        }
-      },
-      "AgentAccountState": {
-        "type": "object",
-        "description": "One account and whether it can take work.",
-        "required": [
-          "id",
-          "canWork"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Its id, as the configuration names it."
-          },
-          "canWork": {
-            "type": "boolean",
-            "description": "It can take work now."
-          },
-          "restingUntil": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Timestamp",
-                "description": "It is out until then; none while it can take work."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "why": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why it is out, in a few words (\"hit its five-hour limit\")."
-          },
-          "on": {
-            "type": "boolean",
-            "description": "The assistant's main room runs on it now."
-          }
-        }
-      },
-      "AgentAccounts": {
-        "type": "object",
-        "description": "`GET /api/agent/accounts`.",
-        "required": [
-          "accounts",
-          "moves"
-        ],
-        "properties": {
-          "accounts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AgentAccountState"
-            },
-            "description": "The accounts, in the order they are tried; empty when none is configured (the agent\nruns on the CLI's own login or the saved provider)."
-          },
-          "moves": {
-            "type": "boolean",
-            "description": "A session whose account runs out moves to the next that can take work: there is more\nthan one account."
           }
         }
       },
@@ -22138,6 +22006,17 @@
         "type": "string",
         "description": "A configured agent: a slug such as `client-a`; `main` is the default agent. Not a\ntask's sub-agent, which is an [`AgentId`]."
       },
+      "ContinuationOutcome": {
+        "type": "string",
+        "description": "One of: relinked, resumed_shared, started_afresh, exhausted, manual_reset. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "relinked",
+          "resumed_shared",
+          "started_afresh",
+          "exhausted",
+          "manual_reset"
+        ]
+      },
       "Contrast": {
         "type": "object",
         "description": "The accent's contrast in both appearances.",
@@ -23020,68 +22899,6 @@
           "ok": {
             "type": "boolean",
             "description": "Always `true`."
-          }
-        }
-      },
-      "EmberModel": {
-        "type": "object",
-        "description": "`GET /api/ember/model` (and `POST`'s answer): the default, the models to choose from, and\nevery room's.",
-        "required": [
-          "default",
-          "label",
-          "options",
-          "rooms"
-        ],
-        "properties": {
-          "default": {
-            "$ref": "#/components/schemas/ModelChoice",
-            "description": "The model of every room without one of its own."
-          },
-          "label": {
-            "type": "string",
-            "description": "The default's name for people."
-          },
-          "options": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ModelOption"
-            },
-            "description": "The models that can be chosen."
-          },
-          "rooms": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RoomModel"
-            },
-            "description": "Every room's, in the rooms' order."
-          }
-        }
-      },
-      "EmberModelChange": {
-        "type": "object",
-        "description": "`POST /api/ember/model`: a new default (no `room`), or a room's own choice; a room with\n`choice: null` goes back to the default. A choice that isn't one of the options is refused\nwith 400.",
-        "properties": {
-          "room": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/RoomId",
-                "description": "The room; none: the default."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "choice": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ModelChoice",
-                "description": "The model; `null` with a room: back to the default (refused without one)."
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         }
       },
@@ -25018,6 +24835,138 @@
               "$ref": "#/components/schemas/Trial"
             },
             "description": "The rules on trial, the oldest first."
+          }
+        }
+      },
+      "FailoverEventView": {
+        "type": "object",
+        "description": "One event in the failover history timeline.",
+        "required": [
+          "id",
+          "at",
+          "poolId",
+          "continuationFamily",
+          "driver",
+          "device",
+          "fromInstance",
+          "reason",
+          "outcome"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Event id."
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the failover or reset occurred."
+          },
+          "poolId": {
+            "type": "string",
+            "description": "Pool identifier."
+          },
+          "continuationFamily": {
+            "type": "string",
+            "description": "Continuation family shared by the pool."
+          },
+          "driver": {
+            "$ref": "#/components/schemas/ProviderDriver",
+            "description": "Driver kind."
+          },
+          "device": {
+            "type": "string",
+            "description": "Device hosting the session (`\"server\"` or runner name)."
+          },
+          "roomId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomId",
+                "description": "Room id, when associated with a room."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Runner session id, when associated with a runner session."
+          },
+          "fromInstance": {
+            "type": "string",
+            "description": "Instance that hit a limit or was replaced."
+          },
+          "fromLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Resolved display label for `fromInstance`, when known."
+          },
+          "toInstance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Target instance selected (`None` when all eligible members were exhausted)."
+          },
+          "toLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Resolved display label for `toInstance`, when known."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Short reason (`\"hit its five-hour limit\"`, `\"manual start afresh\"`, ...)."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ContinuationOutcome",
+            "description": "How conversation continuation was handled."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional detail string."
+          },
+          "resumeAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "Next reset time when the pool was exhausted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "FailoverHistoryPage": {
+        "type": "object",
+        "description": "`GET /api/pools/failover-history`.",
+        "required": [
+          "events",
+          "hasMore"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FailoverEventView"
+            },
+            "description": "Failover events, newest first."
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "Whether older events exist before the last returned id."
           }
         }
       },
@@ -27642,7 +27591,7 @@
               "string",
               "null"
             ],
-            "description": "The model its sessions run on; none: the tasks' default ([`crate::tasks_model`])."
+            "description": "The model its sessions run on; none: the tasks' default\n([`crate::providers::picker::ProviderPreferences`])."
           },
           "agents": {
             "oneOf": [
@@ -32580,64 +32529,6 @@
           }
         }
       },
-      "ModelBadge": {
-        "type": "object",
-        "description": "The open room's model, as its header shows it (the state's `emberModel`).",
-        "required": [
-          "provider",
-          "model",
-          "label",
-          "own",
-          "available"
-        ],
-        "properties": {
-          "provider": {
-            "$ref": "#/components/schemas/Provider",
-            "description": "Who runs it."
-          },
-          "model": {
-            "type": "string",
-            "description": "The model's id."
-          },
-          "label": {
-            "type": "string",
-            "description": "Its name for people."
-          },
-          "own": {
-            "type": "boolean",
-            "description": "The room chose it; `false`: the default."
-          },
-          "available": {
-            "type": "boolean",
-            "description": "Whether it can answer now."
-          }
-        }
-      },
-      "ModelChoice": {
-        "type": "object",
-        "description": "A model to think with: its provider, the model's id, and the account or plan it runs on\n(none: the provider's usual one).",
-        "required": [
-          "provider",
-          "model"
-        ],
-        "properties": {
-          "provider": {
-            "$ref": "#/components/schemas/Provider",
-            "description": "Who runs it."
-          },
-          "model": {
-            "type": "string",
-            "description": "The model's id, one of the options' (`claude-opus-5-5`, `gemini-pro-orchestrator-neon`)."
-          },
-          "account": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The account or plan, one of the option's `accounts`; none: the provider's usual one."
-          }
-        }
-      },
       "ModelKey": {
         "type": "object",
         "description": "An instance's model, as a favourite names it.",
@@ -32653,48 +32544,6 @@
           "model": {
             "type": "string",
             "description": "The model's id."
-          }
-        }
-      },
-      "ModelOption": {
-        "type": "object",
-        "description": "A model that can be chosen.",
-        "required": [
-          "provider",
-          "model",
-          "label",
-          "available"
-        ],
-        "properties": {
-          "provider": {
-            "$ref": "#/components/schemas/Provider",
-            "description": "Who runs it."
-          },
-          "model": {
-            "type": "string",
-            "description": "The model's id."
-          },
-          "label": {
-            "type": "string",
-            "description": "Its name for people (\"Claude Opus 5.5\", \"Gemini Neon\")."
-          },
-          "accounts": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The accounts or plans it can run on, in the order they are tried."
-          },
-          "available": {
-            "type": "boolean",
-            "description": "Whether it can answer now."
-          },
-          "why": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why not, in one plain line, when it can't (\"Its plan's limit was reached\")."
           }
         }
       },
@@ -34839,6 +34688,36 @@
               "$ref": "#/components/schemas/ModelKey"
             },
             "description": "The favourites, replacing the owner's (at most 32; the server refuses more)."
+          },
+          "modelOrder": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Custom per-instance model order (`instanceId -> ordered model ids`).",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "hiddenModels": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ModelKey"
+            },
+            "description": "Models hidden from the picker across devices (at most 128)."
+          },
+          "startAfresh": {
+            "type": "boolean",
+            "description": "When `true`, clears kept session/transcript continuity so the next turn starts afresh."
           }
         }
       },
@@ -34965,12 +34844,39 @@
             },
             "description": "The instances the room can run on, enabled ones only: the server's, then each\nrunner's, each in failover order."
           },
+          "pools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickerPool"
+            },
+            "description": "Configured failover pools available in this room."
+          },
           "favorites": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ModelKey"
             },
-            "description": "The owner's favourite models, shared by every device, in the order they were starred."
+            "description": "The owner's favourite models, shared by every device, in the order they were starred/arranged."
+          },
+          "modelOrder": {
+            "type": "object",
+            "description": "Custom per-instance model order (`instanceId -> ordered model ids`).",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "hiddenModels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelKey"
+            },
+            "description": "Models hidden from the picker across devices."
           },
           "selection": {
             "oneOf": [
@@ -34986,6 +34892,55 @@
           "ceiling": {
             "$ref": "#/components/schemas/AccessMode",
             "description": "The owner's ceiling for rooms: no mode above it can be picked."
+          }
+        }
+      },
+      "PickerPool": {
+        "type": "object",
+        "description": "A failover pool entry exposed in the composer picker.",
+        "required": [
+          "id",
+          "label",
+          "driver",
+          "continuationFamily"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Pool id."
+          },
+          "label": {
+            "type": "string",
+            "description": "Pool label."
+          },
+          "driver": {
+            "$ref": "#/components/schemas/ProviderDriver",
+            "description": "Driver kind."
+          },
+          "continuationFamily": {
+            "type": "string",
+            "description": "Continuation family shared by members."
+          },
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional device pin."
+          },
+          "memberIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ordered member instance ids."
+          },
+          "activeInstanceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Currently active/selected eligible member id, if any."
           }
         }
       },
@@ -35620,6 +35575,329 @@
           }
         }
       },
+      "PoolMemberView": {
+        "type": "object",
+        "description": "Live view of one pool member with current availability and quota meters.",
+        "required": [
+          "instanceId",
+          "device",
+          "label",
+          "initials",
+          "driver",
+          "order",
+          "enabled",
+          "canWork"
+        ],
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "description": "Instance id."
+          },
+          "device": {
+            "type": "string",
+            "description": "Hosting device (`\"server\"` or runner name)."
+          },
+          "label": {
+            "type": "string",
+            "description": "Display label."
+          },
+          "initials": {
+            "type": "string",
+            "description": "Badge letters."
+          },
+          "accent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional `#rrggbb` badge accent colour."
+          },
+          "driver": {
+            "$ref": "#/components/schemas/ProviderDriver",
+            "description": "Driver kind."
+          },
+          "order": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Failover priority order (lower tried first)."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Work groups served by this member."
+          },
+          "groupsOnly": {
+            "type": "boolean",
+            "description": "Whether this member exclusively serves its listed groups."
+          },
+          "optIn": {
+            "type": "boolean",
+            "description": "Whether this member is opt-in only."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether enabled inside the pool."
+          },
+          "canWork": {
+            "type": "boolean",
+            "description": "Whether it is currently eligible to take work (enabled, healthy/logged in, not limited)."
+          },
+          "limitedUntil": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "Active cooldown expiry timestamp, if currently limited."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limitedWhy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Reason for active cooldown, if limited."
+          },
+          "used5h": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "5-hour usage percentage (`0..100`), when known."
+          },
+          "used7d": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "7-day usage percentage (`0..100`), when known."
+          }
+        }
+      },
+      "PoolMemberWrite": {
+        "type": "object",
+        "description": "One member in a `POST /api/pools` or `PUT /api/pools/{id}` write.",
+        "required": [
+          "instanceId",
+          "device",
+          "order"
+        ],
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "description": "Provider instance id."
+          },
+          "device": {
+            "type": "string",
+            "description": "Hosting device (`\"server\"` or runner name)."
+          },
+          "order": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Failover priority order (lower tried first)."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Work groups served by this member."
+          },
+          "groupsOnly": {
+            "type": "boolean",
+            "description": "Whether this member exclusively serves its listed groups."
+          },
+          "optIn": {
+            "type": "boolean",
+            "description": "Whether this member is opt-in only."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether this member is enabled inside the pool."
+          }
+        }
+      },
+      "PoolView": {
+        "type": "object",
+        "description": "One configured failover pool returned by `GET/POST/PUT /api/pools`.",
+        "required": [
+          "id",
+          "label",
+          "continuationFamily",
+          "driver",
+          "enabled",
+          "defaultCooldownSecs",
+          "relinkOnFailover",
+          "members",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable pool identifier."
+          },
+          "label": {
+            "type": "string",
+            "description": "Display label."
+          },
+          "continuationFamily": {
+            "type": "string",
+            "description": "Continuation family shared by all members."
+          },
+          "driver": {
+            "$ref": "#/components/schemas/ProviderDriver",
+            "description": "Primary driver kind."
+          },
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional device pin (`\"server\"` or runner name)."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Pool-level work groups."
+          },
+          "groupsOnly": {
+            "type": "boolean",
+            "description": "Whether this pool only takes its listed groups' work."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether automatic failover is active."
+          },
+          "defaultCooldownSecs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Fallback cooldown in seconds when no reset time is provided.",
+            "minimum": 0
+          },
+          "relinkOnFailover": {
+            "type": "boolean",
+            "description": "Whether failover relinks transcripts or resumes shared state before starting afresh."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PoolMemberView"
+            },
+            "description": "Ordered members with live availability/quota state."
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "Last policy update timestamp."
+          }
+        }
+      },
+      "PoolWrite": {
+        "type": "object",
+        "description": "`POST /api/pools` or `PUT /api/pools/{id}` request body.",
+        "required": [
+          "label",
+          "continuationFamily",
+          "driver",
+          "enabled"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pool id (`POST /api/pools` derives one from `label` when left out)."
+          },
+          "label": {
+            "type": "string",
+            "description": "Human-readable pool label (1 to 60 characters)."
+          },
+          "continuationFamily": {
+            "type": "string",
+            "description": "Required continuation family key shared by all pool members."
+          },
+          "driver": {
+            "$ref": "#/components/schemas/ProviderDriver",
+            "description": "Primary driver for this pool (`claude`, `codex`, `opencode`, ...)."
+          },
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional device pin (`\"server\"` or runner name)."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Pool-level work groups."
+          },
+          "groupsOnly": {
+            "type": "boolean",
+            "description": "Whether this pool only takes its listed groups' work."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether automatic failover is enabled for this pool."
+          },
+          "defaultCooldownSecs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Fallback cooldown in seconds (`60..=86400`, default `3600`) when a limit omits a reset time.",
+            "minimum": 0
+          },
+          "relinkOnFailover": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether failover relinks transcripts or resumes shared state before starting afresh."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PoolMemberWrite"
+            },
+            "description": "Ordered pool members."
+          }
+        }
+      },
+      "PoolsPage": {
+        "type": "object",
+        "description": "`GET /api/pools`.",
+        "required": [
+          "pools"
+        ],
+        "properties": {
+          "pools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PoolView"
+            },
+            "description": "Configured failover pools."
+          },
+          "unreachable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Runners that did not respond while gathering live member states."
+          }
+        }
+      },
       "Preset": {
         "type": "object",
         "description": "A preset, with its colours in both appearances.",
@@ -36068,62 +36346,6 @@
           "dismissed"
         ]
       },
-      "Provider": {
-        "type": "string",
-        "description": "Who runs a model.",
-        "enum": [
-          "claude",
-          "gemini"
-        ]
-      },
-      "ProviderAccountInfo": {
-        "type": "object",
-        "description": "Extensible provider/account status summary for Claude, Gemini ACP, and API-key providers.",
-        "required": [
-          "kind",
-          "label",
-          "status"
-        ],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "description": "Provider identifier (`claude`, `gemini`, `anthropic`, `openai`, `openrouter`, `deepseek`, `ollama`, `bedrock`, `api`, ...)."
-          },
-          "label": {
-            "type": "string",
-            "description": "Human-readable plan or account label (`Claude Max`, `Google AI Ultra`, `OpenRouter API key`)."
-          },
-          "plan": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Plan tier when known."
-          },
-          "authMode": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Authentication mechanism (`Subscription`, `CLI session`, `API key`, `AWS Bedrock`)."
-          },
-          "status": {
-            "$ref": "#/components/schemas/ProviderStatus",
-            "description": "Current connection/availability status."
-          },
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Plain explanation when expired/limited or why usage bars are not exposed."
-          },
-          "supportsUsage": {
-            "type": "boolean",
-            "description": "Whether this provider exposes 5h/7d quota meters (`true` for Claude subscriptions; `false` for Gemini ACP and API keys)."
-          }
-        }
-      },
       "ProviderAuth": {
         "type": "string",
         "description": "One of: authenticated, unauthenticated, unknown. A newer server may send another word; clients keep it as it is.",
@@ -36373,6 +36595,10 @@
             "$ref": "#/components/schemas/ProviderDriver",
             "description": "Its driver."
           },
+          "continuationFamily": {
+            "type": "string",
+            "description": "Continuation family key for failover pool compatibility."
+          },
           "device": {
             "type": "string",
             "description": "The device it runs on: a runner's name, or `server`."
@@ -36414,6 +36640,44 @@
           "groupsOnly": {
             "type": "boolean",
             "description": "Whether it takes only its groups' work."
+          },
+          "optIn": {
+            "type": "boolean",
+            "description": "Whether it is opt-in only inside a pool."
+          },
+          "used5h": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "5-hour usage percentage (`0..100`), when known."
+          },
+          "used7d": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "7-day usage percentage (`0..100`), when known."
+          },
+          "limitedUntil": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "Cooldown expiry timestamp when currently limited."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limitedWhy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short reason for current cooldown, if limited."
           },
           "health": {
             "$ref": "#/components/schemas/ProviderHealth",
@@ -36528,6 +36792,93 @@
               "null"
             ],
             "description": "Its colour, `#rrggbb`; an empty string clears it."
+          },
+          "order": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Failover priority order (lower tried first)."
+          },
+          "groups": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Work groups it takes inside a pool."
+          },
+          "groupsOnly": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it takes only its groups' work."
+          },
+          "optIn": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it is opt-in only inside a pool."
+          }
+        }
+      },
+      "ProviderPreferences": {
+        "type": "object",
+        "description": "Server-synced owner preferences shared across Desktop and Mobile (`GET/PUT /api/providers/preferences`).",
+        "properties": {
+          "favorites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelKey"
+            },
+            "description": "Owner's pinned favourite models, in display order (max 32)."
+          },
+          "modelOrder": {
+            "type": "object",
+            "description": "Custom per-instance model order (`instanceId -> ordered model ids`).",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "hiddenModels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelKey"
+            },
+            "description": "Models hidden from the picker across devices (max 128)."
+          },
+          "defaultChat": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelSelection",
+                "description": "Default chat model selection."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "defaultTasks": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelSelection",
+                "description": "Default background/task worker model selection."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -36646,16 +36997,6 @@
           "server"
         ]
       },
-      "ProviderStatus": {
-        "type": "string",
-        "description": "One of: connected, limited, expired, unconfigured. A newer server may send another word; clients keep it as it is.",
-        "examples": [
-          "connected",
-          "limited",
-          "expired",
-          "unconfigured"
-        ]
-      },
       "ProviderTest": {
         "type": "object",
         "description": "`POST /api/agent/provider/test`'s answer: the provider accepted what was sent (nothing is\nsaved), and the models it lists.",
@@ -36745,6 +37086,38 @@
               "$ref": "#/components/schemas/AccessMode"
             },
             "description": "The access modes it may run with; all of its driver's when every one is given."
+          },
+          "order": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Failover priority order (lower tried first)."
+          },
+          "groups": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Work groups it takes inside a pool."
+          },
+          "groupsOnly": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it takes only its groups' work."
+          },
+          "optIn": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it is opt-in only inside a pool."
           }
         }
       },
@@ -37404,61 +37777,6 @@
           }
         }
       },
-      "RemoveAccountReply": {
-        "type": "object",
-        "description": "`DELETE /api/accounts/{id}`'s answer: where the account was taken off, the devices that\ncouldn't be reached (they still list it until they are), and the accounts as they are now.",
-        "required": [
-          "ok",
-          "id",
-          "removedFrom",
-          "offlineMachines",
-          "accounts",
-          "usage",
-          "assistantAccount"
-        ],
-        "properties": {
-          "ok": {
-            "type": "boolean",
-            "description": "`true`."
-          },
-          "id": {
-            "type": "string",
-            "description": "The account's id."
-          },
-          "removedFrom": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The machines that listed it and took it off (`server` for the server's own accounts)."
-          },
-          "offlineMachines": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The machines that couldn't be reached: they keep it until it is removed there too."
-          },
-          "accounts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ClaudeAccount"
-            },
-            "description": "Every account the runners use now, by machine."
-          },
-          "usage": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/UsageRow"
-            },
-            "description": "Every account's use now."
-          },
-          "assistantAccount": {
-            "$ref": "#/components/schemas/AssistantAccount",
-            "description": "The account the assistant runs on now (`assistantAccount`)."
-          }
-        }
-      },
       "RenameTask": {
         "type": "object",
         "description": "`PATCH /api/tasks/{id}`'s body.",
@@ -37757,353 +38075,6 @@
           "plan_step"
         ]
       },
-      "RoomAccountBadge": {
-        "type": "object",
-        "description": "The open room's account and usage summary, as carried in `State.roomAccount`.",
-        "required": [
-          "provider",
-          "mode",
-          "label"
-        ],
-        "properties": {
-          "provider": {
-            "type": "string",
-            "description": "Provider identifier (`claude`, `gemini`, ...)."
-          },
-          "mode": {
-            "$ref": "#/components/schemas/AccountMode",
-            "description": "Resolution mode (`auto`, `pinned`, or `providerManaged`)."
-          },
-          "own": {
-            "type": "boolean",
-            "description": "Whether this room explicitly overrides the workspace default account."
-          },
-          "accountId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Selected or active account id when applicable."
-          },
-          "label": {
-            "type": "string",
-            "description": "Human-readable label (`Max 2`, `Auto · Max 1`, `Google AI Ultra`)."
-          },
-          "targetMachine": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/MachineId",
-                "description": "Target runner machine id when the room runs on a pinned hut."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "used5h": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "description": "Use of the 5-hour window (0 to 100) when `supportsUsage` is true; `None` for non-usage providers."
-          },
-          "resets5h": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Timestamp",
-                "description": "When the 5-hour window resets."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "used7d": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "description": "Use of the 7-day window (0 to 100) when `supportsUsage` is true; `None` for non-usage providers."
-          },
-          "resets7d": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Timestamp",
-                "description": "When the 7-day window resets."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "limitedUntil": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Timestamp",
-                "description": "Account is rate-limited until this timestamp."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "limitedWhy": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Reason the account is limited or unavailable."
-          },
-          "available": {
-            "type": "boolean",
-            "description": "Whether this account or provider can take turns right now."
-          },
-          "fallbackLabel": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Fallback account label when the pinned account is currently rate-limited."
-          },
-          "checked": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Timestamp",
-                "description": "When usage figures were last refreshed."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "providerInfo": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ProviderAccountInfo",
-                "description": "Structured provider details (present especially for non-Claude or single-session providers)."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "RoomAccountChange": {
-        "type": "object",
-        "description": "`POST /api/rooms/{id}/account`: pin a room to an account id, or `null` to follow the default.",
-        "properties": {
-          "account": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Account id to pin for this room, or `None` to revert to the workspace default."
-          }
-        }
-      },
-      "RoomAccountOption": {
-        "type": "object",
-        "description": "One selectable (or disabled) account option in `RoomAccountPage`.",
-        "required": [
-          "id",
-          "name",
-          "provider"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Account identifier."
-          },
-          "name": {
-            "type": "string",
-            "description": "Short display name (`Max 1`)."
-          },
-          "provider": {
-            "type": "string",
-            "description": "Provider kind (`claude`, `api`, `bedrock`, ...)."
-          },
-          "scope": {
-            "type": "string",
-            "description": "Scope (`any` for general assistant/room work, or a reserved scope name)."
-          },
-          "loggedIn": {
-            "type": "boolean",
-            "description": "Whether this account is currently logged in."
-          },
-          "used5h": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "description": "5-hour usage percentage (0 to 100)."
-          },
-          "resets5h": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Timestamp",
-                "description": "5-hour window reset timestamp."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "used7d": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "description": "7-day usage percentage (0 to 100)."
-          },
-          "resets7d": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Timestamp",
-                "description": "7-day window reset timestamp."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "limitedUntil": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Timestamp",
-                "description": "Rate-limited until timestamp."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "limitedWhy": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Rate-limit reason."
-          },
-          "best": {
-            "type": "boolean",
-            "description": "True if this account currently has the most headroom."
-          },
-          "availableOnTarget": {
-            "type": "boolean",
-            "description": "Whether this account can be picked for the room's current execution target."
-          },
-          "unavailableWhy": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Reason when `availableOnTarget` is false or account cannot be selected."
-          },
-          "places": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Machines/places where this account is configured."
-          },
-          "checked": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Timestamp",
-                "description": "When this account's usage was last checked."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "RoomAccountPage": {
-        "type": "object",
-        "description": "`GET /api/rooms/{id}/account` and `POST /api/rooms/{id}/account` reply.",
-        "required": [
-          "room",
-          "provider",
-          "defaultMode",
-          "defaultLabel",
-          "current"
-        ],
-        "properties": {
-          "room": {
-            "$ref": "#/components/schemas/RoomId",
-            "description": "The room id."
-          },
-          "provider": {
-            "type": "string",
-            "description": "Active provider in this room (`claude`, `gemini`, ...)."
-          },
-          "own": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Room's own account override id, or `None` when following the default."
-          },
-          "defaultMode": {
-            "$ref": "#/components/schemas/AccountMode",
-            "description": "Workspace global default mode (`auto`, `pinned`, or `providerManaged`)."
-          },
-          "defaultPin": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Workspace global pinned account id when `defaultMode` is `pinned`."
-          },
-          "defaultLabel": {
-            "type": "string",
-            "description": "Human-readable description of the default (`Auto (Max 1)` or `Max 2`)."
-          },
-          "current": {
-            "$ref": "#/components/schemas/RoomAccountBadge",
-            "description": "Current resolved account/provider badge for this room."
-          },
-          "selectable": {
-            "type": "boolean",
-            "description": "Whether per-account selection is supported for this room's provider (`false` for Gemini ACP)."
-          },
-          "providerInfo": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ProviderAccountInfo",
-                "description": "Provider status summary (shown when `!selectable` or for extra provider context)."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "accounts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RoomAccountOption"
-            },
-            "description": "Available accounts with live usage meters (empty for non-selectable providers)."
-          },
-          "checked": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Timestamp",
-                "description": "Oldest or latest usage check timestamp across accounts."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
       "RoomContextEvent": {
         "type": "object",
         "description": "SSE payload for `event: room_context` on `GET /api/live`.",
@@ -38215,45 +38186,6 @@
         "type": "integer",
         "format": "int64",
         "description": "A room: Main, or one conversation per project."
-      },
-      "RoomModel": {
-        "type": "object",
-        "description": "One room's model.",
-        "required": [
-          "room",
-          "name",
-          "current",
-          "label"
-        ],
-        "properties": {
-          "room": {
-            "$ref": "#/components/schemas/RoomId",
-            "description": "The room."
-          },
-          "name": {
-            "type": "string",
-            "description": "Its name."
-          },
-          "own": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ModelChoice",
-                "description": "The room's own choice; none: the default."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "current": {
-            "$ref": "#/components/schemas/ModelChoice",
-            "description": "What answers in it now (its own choice, or the default)."
-          },
-          "label": {
-            "type": "string",
-            "description": "That model's name for people."
-          }
-        }
       },
       "RoomNotificationIcon": {
         "oneOf": [
@@ -40756,33 +40688,11 @@
               }
             ]
           },
-          "emberModel": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ModelBadge",
-                "description": "The room's model, for its header; none from an older server."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "roomTarget": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TargetBadge",
                 "description": "Where the room's turns run, for its header beside the model; none from an older server."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "roomAccount": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/RoomAccountBadge",
-                "description": "The open room's account and usage or provider status, for its header; none from an older server."
               },
               {
                 "type": "null"
@@ -42568,55 +42478,6 @@
               "$ref": "#/components/schemas/TaskView"
             },
             "description": "Every view."
-          }
-        }
-      },
-      "TasksModel": {
-        "type": "object",
-        "description": "`GET /api/tasks-model` (and `POST`'s answer).",
-        "required": [
-          "label",
-          "options"
-        ],
-        "properties": {
-          "default": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ModelChoice",
-                "description": "The model of every session that names none; none: each runner's own default."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "label": {
-            "type": "string",
-            "description": "The default's name for people (\"Each runner's default\" when there is none)."
-          },
-          "options": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ModelOption"
-            },
-            "description": "The models that can be chosen."
-          }
-        }
-      },
-      "TasksModelChange": {
-        "type": "object",
-        "description": "`POST /api/tasks-model`: a new default; `choice: null` goes back to each runner's own. A\nchoice that isn't one of the options is refused with 400.",
-        "properties": {
-          "choice": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ModelChoice",
-                "description": "The model; `null`: each runner's own default."
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         }
       },
@@ -44420,47 +44281,6 @@
           "best": {
             "type": "boolean",
             "description": "It has the most room of them."
-          }
-        }
-      },
-      "UseAccountReply": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/AssistantAccount",
-            "description": "The account the assistant runs on now, and the choice."
-          },
-          {
-            "type": "object",
-            "required": [
-              "ok"
-            ],
-            "properties": {
-              "ok": {
-                "type": "boolean",
-                "description": "`true`."
-              },
-              "usage": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/UsageRow"
-                },
-                "description": "Every account's use."
-              }
-            }
-          }
-        ],
-        "description": "`POST /api/accounts/use`'s answer: the account as it is now and every account's use."
-      },
-      "UseAccountRequest": {
-        "type": "object",
-        "description": "`POST /api/accounts/use`.",
-        "required": [
-          "account"
-        ],
-        "properties": {
-          "account": {
-            "type": "string",
-            "description": "An account's id, or [`AUTO`]."
           }
         }
       },
@@ -46636,6 +46456,10 @@
     {
       "name": "providers",
       "description": "Provider instances on every device, their health, and the owner's changes to them"
+    },
+    {
+      "name": "pools",
+      "description": "Unified failover pools and failover history"
     },
     {
       "name": "connect",

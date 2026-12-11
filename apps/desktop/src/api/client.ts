@@ -8,8 +8,6 @@ import {
   parseSse,
 } from "./sse.ts";
 import type {
-  AccountUseResult,
-  RemoveAccountResult,
   AcpRegistryPage,
   Agent,
   AgentChange,
@@ -28,7 +26,6 @@ import type {
   ApproveExternalPluginRequest,
   Approver,
   ApproversPage,
-  AssistantAccount,
   AuthReply,
   AuthStatus,
   BranchTaskReply,
@@ -57,7 +54,6 @@ import type {
   ChatPage,
   ChromeAction,
   ChromeReply,
-  ClaudeAccount,
   ClaudeCliStatus,
   DarkConfigUpdateRequest,
   DarkConfigView,
@@ -66,8 +62,6 @@ import type {
   DarkSummaryResponse,
   DeleteExternalPluginResponse,
   DropNodeLinkReply,
-  EmberModel,
-  EmberModelChange,
   EmberName,
   EmberNameReply,
   EmberhutState,
@@ -77,6 +71,8 @@ import type {
   ExternalPluginRecord,
   ExternalPluginsPage,
   FactsPage,
+  FailoverHistoryPage,
+  FailoverHistoryQuery,
   EngineSetupJob,
   FocusConfigUpdate,
   FocusConfigView,
@@ -127,6 +123,9 @@ import type {
   PluginLiveEvent,
   PluginsPage,
   PoliciesRequest,
+  PoolView,
+  PoolWrite,
+  PoolsPage,
   ProbeExternalPluginResponse,
   ProposalReply,
   PickerChange,
@@ -134,6 +133,7 @@ import type {
   ProviderCreate,
   ProviderInstance,
   ProviderPatch,
+  ProviderPreferences,
   ProviderWrite,
   ProviderRequest,
   ProvidersPage,
@@ -173,8 +173,6 @@ import type {
   TaskMessageRequest,
   TaskMessageResult,
   TaskPage,
-  TasksModel,
-  TasksModelChange,
   TasksPage,
   TasksQuery,
   ThreadSteerReply,
@@ -922,22 +920,6 @@ export class EmberhutApiClient {
     return this.post<EmberNameReply>("/api/ember/name", { name });
   }
 
-  getEmberModel(signal?: AbortSignal): Promise<EmberModel> {
-    return this.get<EmberModel>("/api/ember/model", undefined, { signal });
-  }
-
-  chooseEmberModel(change: EmberModelChange): Promise<EmberModel> {
-    return this.post<EmberModel>("/api/ember/model", change);
-  }
-
-  getTasksModel(signal?: AbortSignal): Promise<TasksModel> {
-    return this.get<TasksModel>("/api/tasks-model", undefined, { signal });
-  }
-
-  chooseTasksModel(change: TasksModelChange): Promise<TasksModel> {
-    return this.post<TasksModel>("/api/tasks-model", change);
-  }
-
   getRoomTarget(room: number, signal?: AbortSignal): Promise<RoomTargetPage> {
     return this.get<RoomTargetPage>(`/api/rooms/${room}/target`, undefined, { signal });
   }
@@ -952,19 +934,6 @@ export class EmberhutApiClient {
 
   patchRoomNotifications(room: number, patch: RoomNotificationPatch): Promise<RoomNotificationPage> {
     return this.patch<RoomNotificationPage>(`/api/rooms/${room}/notifications`, patch);
-  }
-
-  useAccount(account: string): Promise<AccountUseResult> {
-    return this.post<AccountUseResult>("/api/accounts/use", { account });
-  }
-
-  /** Takes an account off every device (or `machine` only); each device's CLI login folder stays on disk. */
-  removeAccount(id: string, machine?: string): Promise<RemoveAccountResult> {
-    return this.del<RemoveAccountResult>(`/api/accounts/${encodeURIComponent(id)}`, machine ? { machine } : undefined);
-  }
-
-  checkUsage(): Promise<Reply> {
-    return this.post<Reply>("/api/usage/check", {});
   }
 
   getFacts(signal?: AbortSignal): Promise<FactsPage> {
@@ -1206,8 +1175,47 @@ export class EmberhutApiClient {
     return this.put<PickerPage>(`/api/rooms/${room}/picker`, change);
   }
 
-  getAccounts(signal?: AbortSignal): Promise<{ accounts: ClaudeAccount[]; assistantAccount: AssistantAccount }> {
-    return this.get("/api/accounts", undefined, { signal });
+  getPools(signal?: AbortSignal): Promise<PoolsPage> {
+    return this.get<PoolsPage>("/api/pools", undefined, { signal });
+  }
+
+  getPool(id: string, signal?: AbortSignal): Promise<PoolView> {
+    return this.get<PoolView>(`/api/pools/${encodeURIComponent(id)}`, undefined, { signal });
+  }
+
+  createPool(body: PoolWrite): Promise<PoolView> {
+    return this.post<PoolView>("/api/pools", body);
+  }
+
+  updatePool(id: string, body: PoolWrite): Promise<PoolView> {
+    return this.put<PoolView>(`/api/pools/${encodeURIComponent(id)}`, body);
+  }
+
+  deletePool(id: string): Promise<void> {
+    return this.del<void>(`/api/pools/${encodeURIComponent(id)}`);
+  }
+
+  getFailoverHistory(query: FailoverHistoryQuery = {}, signal?: AbortSignal): Promise<FailoverHistoryPage> {
+    return this.get<FailoverHistoryPage>(
+      "/api/pools/failover-history",
+      {
+        pool: query.pool || undefined,
+        instance: query.instance || undefined,
+        device: query.device || undefined,
+        room: query.room,
+        limit: query.limit,
+        before: query.before,
+      },
+      { signal },
+    );
+  }
+
+  getProviderPreferences(signal?: AbortSignal): Promise<ProviderPreferences> {
+    return this.get<ProviderPreferences>("/api/providers/preferences", undefined, { signal });
+  }
+
+  saveProviderPreferences(prefs: ProviderPreferences): Promise<ProviderPreferences> {
+    return this.put<ProviderPreferences>("/api/providers/preferences", prefs);
   }
 
   getFactForgetPreview(id: string, signal?: AbortSignal): Promise<ForgetPreview> {

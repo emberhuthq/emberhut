@@ -66,10 +66,8 @@ export interface Now {
   jobs: number;
   /** What the agent thinks with (`DeepSeek · key ending 0000`), once read. */
   provider?: string;
-  /** The ember's model in every room (`Claude Opus 5.5 in every room`, `… · 1 room its own`), once read. */
-  model?: string;
-  /** The tasks' default model (`Gemini Neon`, `Each runner's default`), once read. */
-  tasksModel?: string;
+  /** Summary of configured failover pools, once read. */
+  pools?: string;
   /** How many facts it keeps about you, once read. */
   facts?: number;
   /** How many lessons it is trying out, waiting on you. */
@@ -131,7 +129,7 @@ export type SettingsFocus = "ember-name" | "builtin-ai";
 export type Destination =
   | { group: GroupId; focus?: SettingsFocus }
   | {
-      screen: "Credentials" | "Agents" | "EmberModel" | "TasksModel" | "Providers" | "AboutYou" | "Machines" | "Account" | "Notifications";
+      screen: "Credentials" | "Agents" | "Providers" | "FailoverHistory" | "AboutYou" | "Machines" | "Account" | "Notifications";
     };
 
 export interface Entry {
@@ -216,36 +214,6 @@ export const entries: readonly Entry[] = [
     icon: "key-outline",
   },
   {
-    id: "ember-model",
-    title: "Ember's model",
-    line: (now) => now.model ?? "Claude or Gemini, for every room or just one",
-    group: "ember",
-    place: "What it thinks with",
-    synonyms: ["model", "gemini", "claude", "opus", "sonnet", "neon", "room model", "per room", "switch model", "default model"],
-    to: { screen: "EmberModel" },
-    icon: "sparkles-outline",
-  },
-  {
-    id: "tasks-model",
-    title: "Default tasks model",
-    line: (now) => now.tasksModel ?? "Claude or Gemini Neon for coding tasks and sessions",
-    group: "ember",
-    place: "What it thinks with",
-    synonyms: ["tasks model", "task model", "session model", "coding model", "runner model", "acp", "agy"],
-    to: { screen: "TasksModel" },
-    icon: "terminal-outline",
-  },
-  {
-    id: "usage",
-    title: "Claude usage",
-    line: "How much of each account's week is used, and which one Ember runs on",
-    group: "ember",
-    place: "What it thinks with",
-    synonyms: ["limits", "quota", "accounts", "auto", "pin", "week", "5-hour", "check now", "refresh"],
-    to: { group: "ember" },
-    icon: "bar-chart-outline",
-  },
-  {
     id: "providers",
     title: "Providers",
     line: "Every agent runtime on each device: its version, sign-in, colour and whether it may be picked",
@@ -254,6 +222,16 @@ export const entries: readonly Entry[] = [
     synonyms: ["instances", "claude", "gemini", "acp", "agy", "enable", "disable", "accent", "badge", "failover", "version"],
     to: { screen: "Providers" },
     icon: "hardware-chip-outline",
+  },
+  {
+    id: "pools",
+    title: "Failover pools",
+    line: (now) => now.pools ?? "Ordered failover across accounts, transcript relinking, and history",
+    group: "ember",
+    place: "What it thinks with",
+    synonyms: ["failover", "pool", "pools", "quota", "limits", "usage", "cooldown", "relink", "rotation", "history", "model"],
+    to: { screen: "Providers" },
+    icon: "swap-horizontal-outline",
   },
   {
     id: "about-you",

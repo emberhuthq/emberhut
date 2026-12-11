@@ -1,15 +1,18 @@
 import { useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 import type { ProviderInstance, ProviderPatch } from "@/api";
+import { formatLimitedUntil, isProviderLimited } from "@/features/ember/runtime";
 import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
-import { useAcpRegistry, usePatchProvider, useProviders, useRemoveProvider } from "@/state/queries";
+import { useAcpRegistry, useFailoverHistory, usePatchProvider, usePools, useProviders, useRemoveProvider } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, EmptyState, ErrorState, Icon, ListRow, Loading, Screen, Section, Text, TextField, Toggle, usePullRefresh } from "@/ui";
+import { FailoverTimeline } from "./FailoverTimeline";
 import { accentSwatches, badgeInk, sameAccent } from "./badge";
 import { instanceById } from "./catalog";
 import { editable, rowsOf, secretLine, textOf, visibleFields } from "./form";
 import { authLook, checkedLine, deviceLabel, driverLabel, failoverPlace, ordinal, readError, refusedLine, validLabel } from "./list";
+import { continuationFamilyOf, poolSummaryLine, poolsForInstance } from "./pools";
 import { ProviderBadge } from "./ProviderBadge";
 import { cleanVersion, distributionLabel, registryAgentFromInstance, sandboxLabel } from "./registry";
 import { RegistryTrustSheet } from "./RegistryTrustSheet";
@@ -23,9 +26,11 @@ export function ProviderDetailScreen({ navigation, route }: RootScreenProps<"Pro
   const { spacing } = useTheme();
   const { device, id } = route.params;
   const providers = useProviders();
+  const pools = usePools();
+  const failover = useFailoverHistory({ instance: id, limit: 5 });
   const patch = usePatchProvider();
   const remove = useRemoveProvider();
-  const pull = usePullRefresh(providers.refetch);
+  const pull = usePullRefresh(() => Promise.all([providers.refetch(), pools.refetch(), failover.refetch()]));
   const now = useNow();
   const [draft, setDraft] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -184,7 +189,9 @@ export function ProviderDetailScreen({ navigation, route }: RootScreenProps<"Pro
         <Section title="What it is">
           <Fact key="id" label="Id" value={instance.id} />
           <Fact key="driver" label="Driver" value={`${driverLabel(page, instance.driver)} (${instance.driver})`} />
+          <Fact key="family" label="Continuation family" value={continuationFamilyOf(instance)} />
           <Fact key="device" label="Device" value={deviceLabel(instance.device)} />
+          {instance.optIn ? <Fact key="optIn" label="Pool scheduling" value="Opt-in only" /> : null}
           <Fact
             key="source"
             label="Kept in"
@@ -210,7 +217,73 @@ export function ProviderDetailScreen({ navigation, route }: RootScreenProps<"Pro
           <Fact key="installed" label="Installed" value={health.installed ? "Yes" : "No"} />
           <Fact key="version" label="Version" value={health.version ?? "Not known"} />
           <Fact key="login" label="Login" value={auth.label} />
+          {isProviderLimited(instance.limitedUntil) ? (
+            <Fact
+              key="cooldown"
+              label="Cooldown"
+              value={[formatLimitedUntil(instance.limitedUntil), instance.limitedWhy].filter(Boolean).join(" · ") || "Limited"}
+              danger
+            />
+          ) : null}
+          {instance.driver === "claude" && (instance.used5h != null || instance.used7d != null) ? (
+            <Fact
+              key="quota"
+              label="Quota"
+              value={[
+                instance.used5h != null ? `5h ${Math.round(instance.used5h)}%` : null,
+                instance.used7d != null ? `7d ${Math.round(instance.used7d)}%` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            />
+          ) : null}
           {health.error ? <Fact key="error" label="Last error" value={health.error} danger /> : null}
+        </Section>
+
+        <Section title="Failover pools">
+          {poolsForInstance(pools.data?.pools, instance).map(({ pool, place: rank }) => (
+            <ListRow
+              key={pool.id}
+              title={pool.label}
+              subtitle={`#${rank} in pool · ${poolSummaryLine(pool)}`}
+              onPress={() => navigation.navigate("PoolEditor", { id: pool.id })}
+            />
+          ))}
+          <ListRow
+            key="create-pool"
+            icon="add-circle-outline"
+            title="Create failover pool"
+            subtitle="Group compatible instances together"
+            onPress={() => navigation.navigate("PoolEditor", { seedInstanceId: instance.id, seedDevice: instance.device })}
+          />
+        </Section>
+
+        <Section title="Failover history">
+          {(failover.data?.events ?? []).length > 0 ? (
+            <View key="events" style={{ padding: spacing.md }}>
+              <FailoverTimeline
+                events={(failover.data?.events ?? []).slice(0, 3)}
+                pools={pools.data?.pools}
+                instances={page.instances}
+                compact
+                onPressEvent={(event) => {
+                  if (event.poolId) navigation.navigate("PoolEditor", { id: event.poolId });
+                }}
+              />
+            </View>
+          ) : (
+            <View key="no-events" style={{ padding: spacing.lg }}>
+              <Text variant="footnote" tone="secondary">
+                No failovers for this provider yet.
+              </Text>
+            </View>
+          )}
+          <ListRow
+            key="view-history"
+            icon="time-outline"
+            title="View failover history"
+            onPress={() => navigation.navigate("FailoverHistory", { instance: instance.id })}
+          />
         </Section>
 
         {reg ? (

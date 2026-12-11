@@ -25,7 +25,7 @@ use emberhut_server::config::AuthMode;
 use emberhut_server::services::acp::engine::EngineSwitch;
 use emberhut_server::services::acp::{AcpAssistant, AcpConfig};
 use emberhut_server::services::claude::ClaudeAssistant;
-use emberhut_server::services::ember_model::{Catalog, EmberModels};
+use emberhut_server::services::ember_model::{Catalog, EmberModels, Provider};
 use emberhut_server::services::talk::Assistant;
 use jiff::Timestamp;
 use serde_json::{Value, json};
@@ -73,13 +73,9 @@ fn switch_app(
             Arc::clone(&clock) as _,
         ));
         let catalog = Catalog::default()
+            .with(Provider::Claude, &["a-model=Claude A".to_owned()], vec![])
             .with(
-                emberhut_api::ember_model::Provider::Claude,
-                &["a-model=Claude A".to_owned()],
-                vec![],
-            )
-            .with(
-                emberhut_api::ember_model::Provider::Gemini,
+                Provider::Gemini,
                 &["a-neon=Gemini Neon".to_owned()],
                 vec!["A plan".to_owned()],
             );

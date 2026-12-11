@@ -10,14 +10,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
-use emberhut_api::ember_model::Provider;
 use emberhut_api::mcp::SERVER_NAME;
 use emberhut_api::runners::{McpEntry, Permission, SendToSession, SessionKind};
 use emberhut_api::wire::mcp::{SESSION_HEADER, SESSION_HEADER_VALUE, TOKEN_HEADER_VALUE};
 use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage};
 use emberhut_core::room_target::{ResolvedTarget, dropped_mid_turn_line, handover_prompt};
 use emberhut_core::{Clock, RoomId};
-use emberhut_db::{DbError, MessageStore, MessageTraceStore, SettingStore};
+use emberhut_db::{DbError, MessageStore, MessageTraceStore, PrefKey, PrefStore, SettingStore};
 use futures_util::StreamExt as _;
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
@@ -27,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 use crate::convert::room_to_api;
 use crate::mcp::hut_tokens::HutTokens;
 use crate::services::claude::{KeptSession, kept_key};
-use crate::services::ember_model::EmberModels;
+use crate::services::ember_model::{EmberModels, Provider};
 use crate::services::live::LiveHub;
 use crate::services::live_steps::{Activity, RecordedTrace};
 use crate::services::private::PrivatePaths;
@@ -139,7 +138,7 @@ pub struct HutAssistant {
     parts: HutParts,
     assistant: OnceLock<Weak<dyn Assistant>>,
     nodes: OnceLock<crate::services::nodes::NodeService>,
-    room_accounts: OnceLock<crate::services::room_account::RoomAccountService>,
+    prefs: OnceLock<PrefStore>,
     room_context: OnceLock<crate::services::room_context::RoomContextService>,
     uploads: OnceLock<crate::services::uploads::UploadService>,
     active: Mutex<HashMap<RoomId, ActiveSession>>,
@@ -162,7 +161,7 @@ impl HutAssistant {
             parts,
             assistant: OnceLock::new(),
             nodes: OnceLock::new(),
-            room_accounts: OnceLock::new(),
+            prefs: OnceLock::new(),
             room_context: OnceLock::new(),
             uploads: OnceLock::new(),
             active: Mutex::default(),
@@ -182,10 +181,10 @@ impl HutAssistant {
         drop(self.nodes.set(nodes));
     }
 
-    /// Binds [`RoomAccountService`](crate::services::room_account::RoomAccountService) so Claude
-    /// hut turns forward room account overrides and global pins.
-    pub fn use_room_accounts(&self, accounts: crate::services::room_account::RoomAccountService) {
-        drop(self.room_accounts.set(accounts));
+    /// Binds [`PrefStore`] so Claude hut turns fall back to the owner's pinned account when no
+    /// per-room selection is set.
+    pub fn use_prefs(&self, prefs: PrefStore) {
+        drop(self.prefs.set(prefs));
     }
 
     /// Binds [`RoomContextService`](crate::services::room_context::RoomContextService) so
@@ -641,10 +640,12 @@ impl HutAssistant {
             None
         };
         let account = if is_claude {
-            if let Some(service) = self.room_accounts.get() {
-                service.resolved_claude_account(room, Some(machine)).await?
+            if let Some(acc) = choice.and_then(|c| c.account) {
+                Some(acc)
+            } else if let Some(prefs) = self.prefs.get() {
+                prefs.get(PrefKey::Pin).await?
             } else {
-                choice.and_then(|c| c.account)
+                None
             }
         } else {
             None
@@ -1750,7 +1751,6 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use axum::body::Bytes;
-    use emberhut_api::ember_model::Provider;
     use emberhut_api::room_target::{PinnedTarget, RoomTarget, RoomTargetChange};
     use emberhut_core::agents::AgentId;
     use emberhut_core::{OsRandom, RandomSource};
@@ -1761,13 +1761,12 @@ mod tests {
     use super::*;
     use crate::services::activity::ActivityLog;
     use crate::services::coding_app::NoCodingApp;
-    use crate::services::ember_model::{Catalog, CatalogModel};
+    use crate::services::ember_model::{Catalog, CatalogModel, Provider};
     use crate::services::machines::MachineService;
     use crate::services::room_target::RoomTargetParts;
     use crate::services::runner_links::RunnerLinks;
     use crate::services::runners::{RunnerParts, RunnerService};
     use crate::services::tasks::{ArtifactFiles, NoWorkers, TaskParts, TaskService, Thumbnailer};
-    use crate::services::tasks_model::TasksDefault;
     use crate::services::threads::ThreadService;
     use crate::services::transfer::{Roots, TransferParts, TransferService};
 
@@ -2056,7 +2055,7 @@ mod tests {
             transfer: transfer.clone(),
             clock: Arc::clone(&dyn_clock),
             tasks,
-            models: TasksDefault::new(db.settings()),
+            prefs: db.prefs(),
         });
         runners.tick_one("workstation").await;
         let (targets, models, hut_tokens, room) =

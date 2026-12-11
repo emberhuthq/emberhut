@@ -215,6 +215,7 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
         dependencies(config, &db, access).await?,
         config.auth_mode,
     );
+    state.seed_pools().await?;
     state.plugins().boot().await?;
     let bridging = bridge.map(|bridge| {
         let stopping = state.stopping().clone();
@@ -982,7 +983,8 @@ fn switch(
         Arc::clone(clock),
         catalog(&config.agent),
         Some(Arc::clone(runtime)),
-    );
+    )
+    .with_prefs(db.prefs());
     let answers = Arc::new(services::acp::engine::EngineSwitch::new(
         Arc::clone(runtime),
         acp_assistant(config, db, clock),
@@ -1025,7 +1027,7 @@ fn acp_assistant(
 /// The models the ember can be given, as `agent` configures them: the agent CLI's (Claude, on
 /// its accounts), then the ACP agent's (Gemini, on its plan) when one is configured.
 fn catalog(agent: &config::AgentSettings) -> services::ember_model::Catalog {
-    use emberhut_api::ember_model::Provider;
+    use services::ember_model::Provider;
     let listed = |models: &[String], first: Option<&String>| {
         let mut all: Vec<String> = first.into_iter().cloned().collect();
         all.extend(
@@ -1068,7 +1070,7 @@ fn catalog(agent: &config::AgentSettings) -> services::ember_model::Catalog {
 pub async fn set_model(
     config: &config::ModelConfig,
 ) -> Result<Vec<(String, String, bool)>, RunError> {
-    use emberhut_api::ember_model::{EmberModelChange, ModelChoice};
+    use services::ember_model::{ModelChoice, Provider};
     let db = Database::open_existing(&config.database.url).await?;
     let models = services::ember_model::EmberModels::new(
         db.settings(),
@@ -1077,12 +1079,10 @@ pub async fn set_model(
         Arc::new(SystemClock),
         catalog(&config.agent),
         None,
-    );
+    )
+    .with_prefs(db.prefs());
     let refused = |error: services::ember_model::ModelError| RunError::Model(error.to_string());
-    if let Some(provider) = config
-        .provider
-        .map(emberhut_api::ember_model::Provider::from)
-    {
+    if let Some(provider) = config.provider.map(Provider::from) {
         let model = match &config.chosen {
             Some(model) => model.clone(),
             None => models
@@ -1108,30 +1108,22 @@ pub async fn set_model(
                         room.id.to_string() == *wanted || room.name.eq_ignore_ascii_case(wanted)
                     })
                     .ok_or_else(|| RunError::NoSuchRoom(wanted.clone()))?;
-                let change = EmberModelChange {
-                    room: Some(convert::room_to_api(room.id)),
-                    choice: Some(choice),
-                };
-                models.set(&change).await.map_err(refused)?;
+                models
+                    .set_room_choice(room.id, Some(&choice))
+                    .await
+                    .map_err(refused)?;
             }
             None if config.all => {
                 models.set_all(&choice).await.map_err(refused)?;
             }
             None => {
-                models
-                    .set(&EmberModelChange {
-                        room: None,
-                        choice: Some(choice),
-                    })
-                    .await
-                    .map_err(refused)?;
+                models.set_default(&choice).await.map_err(refused)?;
             }
         }
     }
-    let view = models.view().await.map_err(refused)?;
+    let rooms = models.room_statuses().await.map_err(refused)?;
     db.close().await?;
-    Ok(view
-        .rooms
+    Ok(rooms
         .into_iter()
         .map(|room| (room.name, room.label, room.own.is_some()))
         .collect())

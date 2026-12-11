@@ -5,7 +5,6 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use emberhut_api::ember_model::Provider;
 use emberhut_api::engine_setup::SetupEngine;
 use emberhut_api::room_target::{
     PinnedTarget, RoomTarget, RoomTargetChange, RoomTargetPage, TargetBadge, TargetHut,
@@ -24,7 +23,7 @@ use emberhut_db::{
 
 use crate::convert::room_to_api;
 use crate::mcp::hut_tokens::HutTokens;
-use crate::services::ember_model::EmberModels;
+use crate::services::ember_model::{EmberModels, Provider};
 use crate::services::machines::MachineService;
 use crate::services::runner_links::RunnerLinks;
 use crate::services::runners::RunnerService;
@@ -623,7 +622,6 @@ fn resolved_differs(before: &ResolvedTarget, after: &ResolvedTarget) -> bool {
 mod tests {
     use std::path::Path;
 
-    use emberhut_api::ember_model::Provider;
     use emberhut_core::agents::AgentId;
     use emberhut_core::{OsRandom, RandomSource};
     use emberhut_db::Database;
@@ -634,11 +632,10 @@ mod tests {
     use super::*;
     use crate::services::activity::ActivityLog;
     use crate::services::coding_app::NoCodingApp;
-    use crate::services::ember_model::{Catalog, CatalogModel};
+    use crate::services::ember_model::{Catalog, CatalogModel, Provider};
     use crate::services::runner_api::{ByteStream, RunnerApi, RunnerError, Verb};
     use crate::services::runners::RunnerParts;
     use crate::services::tasks::{ArtifactFiles, NoWorkers, TaskParts, TaskService, Thumbnailer};
-    use crate::services::tasks_model::TasksDefault;
     use crate::services::threads::ThreadService;
     use crate::services::transfer::{Roots, TransferParts, TransferService};
 
@@ -776,7 +773,7 @@ mod tests {
             transfer,
             clock: Arc::clone(&clock),
             tasks,
-            models: TasksDefault::new(db.settings()),
+            prefs: db.prefs(),
         });
         if reachable {
             runners.tick_one("workstation").await;

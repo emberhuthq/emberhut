@@ -4,9 +4,7 @@ import type { AreaTree } from "./areas";
 import type { AuthInfo } from "./auth";
 import type { BrowserInfo, ChromePairing, ChromeProfile } from "./browser";
 import type { BusySendMode, ChatMsg, Live, PinnedMessage, QueuedMessage, RoomContextUsage } from "./chat";
-import type { ModelBadge } from "./emberModel";
 import type { NodeCard, NodeLink } from "./node";
-import type { RoomAccountBadge } from "./roomAccount";
 import type { RoomNotificationPrefs } from "./roomNotifications";
 import type { TargetBadge } from "./roomTarget";
 import type { Day, Instant, Reply } from "./common";
@@ -354,12 +352,8 @@ export interface EmberhutState {
   theme?: ThemeChoice | null;
   /** What you call your ember; a server on older code has none ("Your ember"). */
   emberName?: EmberName | null;
-  /** The open room's model, for its header; a server on older code has none. */
-  emberModel?: ModelBadge | null;
-  /** The open room's execution target, for its header beside `emberModel`. */
+  /** The open room's execution target. */
   roomTarget?: TargetBadge | null;
-  /** The open room's account and usage or provider status; none from an older server. */
-  roomAccount?: RoomAccountBadge | null;
   /** Custom notification preferences for the open room when customised; absent when defaults apply or on older servers. */
   roomNotifications?: RoomNotificationPrefs | null;
   /** Every agent, the default agent ("main") first. Left out by a server without agents. */

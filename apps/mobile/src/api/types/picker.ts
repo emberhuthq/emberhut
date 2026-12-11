@@ -70,17 +70,43 @@ export interface ModelSelection {
   mode?: AccessMode;
 }
 
+/** A failover pool entry exposed in the composer picker. */
+export interface PickerPool {
+  id: string;
+  label: string;
+  driver: ProviderDriver;
+  continuationFamily: string;
+  device?: string | null;
+  memberIds: string[];
+  activeInstanceId?: string | null;
+}
+
+/** Server-synced owner preferences shared across Desktop and Mobile (`GET/PUT /api/providers/preferences`). */
+export interface ProviderPreferences {
+  favorites: ModelKey[];
+  modelOrder?: Record<string, string[]>;
+  hiddenModels?: ModelKey[];
+  defaultChat?: ModelSelection | null;
+  defaultTasks?: ModelSelection | null;
+}
+
 /** `GET /api/rooms/{id}/picker`. */
 export interface PickerPage {
   instances: PickerInstance[];
+  pools?: PickerPool[];
   favorites: ModelKey[];
-  selection?: ModelSelection;
+  modelOrder?: Record<string, string[]>;
+  hiddenModels?: ModelKey[];
+  selection?: ModelSelection | null;
   /** The most an agent may do in this room, whatever is asked. */
   ceiling: AccessMode;
 }
 
-/** `PUT /api/rooms/{id}/picker`: a new selection, or the whole favourites list (at most 32). */
+/** `PUT /api/rooms/{id}/picker`: a new selection, synced preferences, or start afresh. */
 export interface PickerChange {
   selection?: ModelSelection;
   favorites?: ModelKey[];
+  modelOrder?: Record<string, string[]>;
+  hiddenModels?: ModelKey[];
+  startAfresh?: boolean;
 }

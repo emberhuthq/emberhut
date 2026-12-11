@@ -50,9 +50,10 @@ pub fn prepare_codex_home(shared_home: &Path, shadow_home: &Path) -> io::Result<
         }
     }
 
-    if same_dir(shared_home, shadow_home) || !shared_home.is_dir() {
+    if same_dir(shared_home, shadow_home) {
         return Ok(());
     }
+    ensure_private_dir(&shared_home.join("sessions"))?;
 
     for entry in std::fs::read_dir(shared_home)? {
         let entry = entry?;
@@ -67,16 +68,41 @@ pub fn prepare_codex_home(shared_home: &Path, shadow_home: &Path) -> io::Result<
             Ok(meta) if meta.file_type().is_symlink() && !dst.exists() => {
                 // Replace dangling symlinks cleanly.
                 drop(std::fs::remove_file(&dst));
-                create_symlink(&src, &dst)?;
+                link_shared_entry(&src, &dst)?;
             }
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                create_symlink(&src, &dst)?;
+                link_shared_entry(&src, &dst)?;
             }
             Err(e) => return Err(e),
         }
     }
     Ok(())
+}
+
+fn link_shared_entry(src: &Path, dst: &Path) -> io::Result<()> {
+    match create_symlink(src, dst) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            #[cfg(unix)]
+            {
+                Err(e)
+            }
+            #[cfg(not(unix))]
+            {
+                tracing::debug!(
+                    src = %src.display(),
+                    dst = %dst.display(),
+                    "codex shadow symlink failed ({e}); using local fallback"
+                );
+                if src.is_dir() {
+                    ensure_private_dir(dst)
+                } else {
+                    std::fs::copy(src, dst).map(|_| ())
+                }
+            }
+        }
+    }
 }
 
 fn ensure_private_dir(dir: &Path) -> io::Result<()> {
@@ -704,11 +730,8 @@ impl Driver {
                 .map_err(|_| "codex app-server timed out during initialization".to_owned())??;
         self.thread_id = thread_id;
         if lost_kept {
-            self.preface = Some(
-                "(This session's earlier conversation couldn't be resumed; this is a new one. \
-                 Its transcript is in the session's history.)"
-                    .to_owned(),
-            );
+            self.preface =
+                Some(emberhut_core::providers::continuation::STARTED_AFRESH_PREFACE.to_owned());
         }
         self.translator.set_model(model.clone());
         self.emit(json!({
@@ -798,10 +821,21 @@ impl Driver {
             let codex_effort = if e == "max" { "xhigh" } else { e.as_str() };
             params.insert("effort".to_owned(), json!(codex_effort));
         }
-        let ans = self
-            .rpc
-            .request("turn/start", Value::Object(params))
-            .await?;
+        let ans = match self.rpc.request("turn/start", Value::Object(params)).await {
+            Ok(ans) => ans,
+            Err(err_msg) => {
+                self.emit(json!({
+                    "type": "result",
+                    "subtype": "error_during_execution",
+                    "is_error": true,
+                    "result": err_msg,
+                    "stop_reason": "error",
+                    "model": self.model,
+                    "errors": [err_msg],
+                }));
+                return Ok(());
+            }
+        };
         let turn_id = ans
             .pointer("/turn/id")
             .or_else(|| ans.get("turnId"))
@@ -1086,7 +1120,12 @@ impl CodexTranslator {
                 let err_msg = turn
                     .pointer("/error/message")
                     .and_then(Value::as_str)
-                    .map(str::to_owned);
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        turn.pointer("/error/codexErrorInfo")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    });
                 let fine = matches!(status, "completed" | "interrupted");
                 let result = if fine {
                     self.last_text.clone()
@@ -1114,7 +1153,7 @@ impl CodexTranslator {
                     "result": result,
                     "stop_reason": status,
                     "model": self.model,
-                    "errors": if fine { json!([]) } else { json!([format!("Turn ended: {status}")]) },
+                    "errors": if fine { json!([]) } else { json!([result]) },
                     "usage": Value::Object(usage_obj),
                 }));
             }
@@ -1314,6 +1353,21 @@ mod tests {
         );
         assert!(std::fs::symlink_metadata(shadow.join("auth.lock")).is_err());
         assert!(std::fs::symlink_metadata(shadow.join("models_cache.json")).is_err());
+    }
+
+    #[test]
+    fn prepare_codex_home_creates_shared_sessions_across_shadow_homes() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("shared-codex");
+        let s1 = dir.path().join("shadow-1");
+        let s2 = dir.path().join("shadow-2");
+
+        prepare_codex_home(&shared, &s1).unwrap();
+        prepare_codex_home(&shared, &s2).unwrap();
+
+        assert!(shared.join("sessions").is_dir());
+        assert!(s1.join("sessions").is_dir());
+        assert!(s2.join("sessions").is_dir());
     }
 
     #[expect(

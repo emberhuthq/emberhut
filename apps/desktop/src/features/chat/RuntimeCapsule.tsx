@@ -1,24 +1,24 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
-import type { ModelBadge, RoomAccountBadge, TargetBadge, UnavailableModel } from "@/api/types.ts";
+import type { ProviderInstance, TargetBadge, UnavailableModel } from "@/api/types.ts";
 import { Button, Popover, Tooltip, cn, useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { ProviderBadge } from "@/features/providers/ProviderBadge.tsx";
 import { loadPicker, usePicker } from "@/features/providers/pickerStore.ts";
 import { pickedOf } from "@/features/providers/providerModel.ts";
+import { loadProviders, useProviders } from "@/features/providers/providersStore.ts";
 import { EngineSetupSheet } from "./EngineSetupSheet.tsx";
 
 const ModelPicker = lazy(() => import("@/features/providers/ModelPicker.tsx"));
 
-export function supportsUsageMeters(badge: RoomAccountBadge | null | undefined): boolean {
-  if (!badge) return false;
-  return badge.provider === "claude" && (badge.providerInfo?.supportsUsage ?? true);
+export function supportsUsageMeters(instance: Pick<ProviderInstance, "driver"> | null | undefined): boolean {
+  if (!instance) return false;
+  return instance.driver === "claude" || instance.driver === "codex";
 }
 
-export function hasDisplayableUsage(account: RoomAccountBadge | null | undefined, model?: ModelBadge | null): boolean {
-  if (!account || !supportsUsageMeters(account)) return false;
-  if (model && model.provider !== "claude") return false;
-  const pct5h = typeof account.used5h === "number" && Number.isFinite(account.used5h) ? clampPct(account.used5h) : 0;
-  const pct7d = typeof account.used7d === "number" && Number.isFinite(account.used7d) ? clampPct(account.used7d) : 0;
+export function hasDisplayableUsage(instance: Pick<ProviderInstance, "driver" | "used5h" | "used7d"> | null | undefined): boolean {
+  if (!instance || !supportsUsageMeters(instance)) return false;
+  const pct5h = typeof instance.used5h === "number" && Number.isFinite(instance.used5h) ? clampPct(instance.used5h) : 0;
+  const pct7d = typeof instance.used7d === "number" && Number.isFinite(instance.used7d) ? clampPct(instance.used7d) : 0;
   return pct5h > 0 || pct7d > 0;
 }
 
@@ -41,10 +41,10 @@ function usageColorClass(pct: number): string {
   return "bg-[var(--eh-accent)]";
 }
 
-function MicroUsageBars({ account, model }: { account: RoomAccountBadge; model?: ModelBadge | null }) {
-  if (!hasDisplayableUsage(account, model)) return null;
-  const pct5h = clampPct(account.used5h);
-  const pct7d = clampPct(account.used7d);
+function MicroUsageBars({ instance }: { instance: Pick<ProviderInstance, "driver" | "used5h" | "used7d"> }) {
+  if (!hasDisplayableUsage(instance)) return null;
+  const pct5h = clampPct(instance.used5h);
+  const pct7d = clampPct(instance.used7d);
   return (
     <span
       data-testid="runtime-micro-meters"
@@ -79,6 +79,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
   const preview = useWorkspace((s) => s.connectionMode === "preview");
   const providersSource = useMemo(() => ({ client, preview }), [client, preview]);
   const picker = usePicker(providersSource, roomId);
+  const providers = useProviders(providersSource);
   const picked = pickedOf(picker);
   const [setupFor, setSetupFor] = useState<UnavailableModel | null>(null);
   const closeSetup = useCallback(() => setSetupFor(null), []);
@@ -91,20 +92,23 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
         .catch(() => undefined);
     }
     loadPicker(providersSource, roomId, open ? 15_000 : 300_000);
+    loadProviders(providersSource, open ? 15_000 : 300_000);
   }, [open, providersSource, roomId, store]);
 
-  const model = state?.emberModel ?? null;
   const target = state?.roomTarget ?? null;
-  const account = state?.roomAccount ?? null;
+  const pickedProvider = picked
+    ? (providers.page?.instances.find((i) => i.id === picked.instance.id && i.device === picked.instance.device) ??
+      providers.page?.instances.find((i) => i.id === picked.instance.id) ??
+      null)
+    : null;
 
-  const hasOwn = Boolean(model?.own || target?.own || account?.own);
+  const hasOwn = Boolean(target?.own);
   const offlineHut = isOfflineHut(target);
-  const unavailableModel = Boolean(model && !model.available);
+  const unavailableModel = Boolean(picked && !picked.instance.available);
   const limitedAccount = Boolean(
-    account &&
-    supportsUsageMeters(account) &&
-    (!model || model.provider === "claude") &&
-    (account.limitedUntil || (account.used5h ?? 0) > 90 || (account.used7d ?? 0) > 90),
+    pickedProvider &&
+    supportsUsageMeters(pickedProvider) &&
+    (pickedProvider.limitedUntil || (pickedProvider.used5h ?? 0) > 90 || (pickedProvider.used7d ?? 0) > 90),
   );
 
   const targetPage = runtime.target;
@@ -137,9 +141,9 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
           unavailableModel ? "text-[var(--eh-warn)]" : isInline ? "text-[var(--eh-text-secondary)]" : "text-[var(--eh-text)]",
         )}
       >
-        {picked ? [picked.model.shortName, picked.reasoning].filter(Boolean).join(" · ") : (model?.label ?? "Default model")}
+        {picked ? [picked.model.shortName, picked.reasoning].filter(Boolean).join(" · ") : "Default model"}
       </span>
-      {account && <MicroUsageBars account={account} model={model} />}
+      {pickedProvider && <MicroUsageBars instance={pickedProvider} />}
       {hasOwn && (
         <span data-testid="runtime-capsule-own" title="Room override active" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-accent)]" />
       )}

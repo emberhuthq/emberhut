@@ -19,6 +19,7 @@ import { agentsByRoom, agentWaitingOnYou, visible, waitingWords } from "@/featur
 import { handoffLine } from "@/features/browser/browser";
 import { useBrowserDevice } from "@/features/browser/browserDevice";
 import { RuntimeBar } from "@/features/ember/RuntimeBar";
+import { resolveActiveRuntime } from "@/features/ember/runtime";
 import { RuntimeSheet } from "@/features/ember/RuntimeSheet";
 import { TargetSheet } from "@/features/ember/TargetSheet";
 import { isTargetOffline } from "@/features/ember/target";
@@ -41,7 +42,16 @@ import {
   useTalk,
 } from "@/state/hooks";
 import { isRoomWorking, liveLine } from "@/state/live";
-import { useApplySettings, useEmberhutState, useMessagePin, usePicker, useRoomLive, useSetRoomTarget } from "@/state/queries";
+import {
+  useApplySettings,
+  useEmberhutState,
+  useMessagePin,
+  usePicker,
+  usePools,
+  useProviders,
+  useRoomLive,
+  useSetRoomTarget,
+} from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { selectRoomNotificationPrefs } from "@/state/roomNotifications";
 import { delivered } from "@/state/talk";
@@ -145,14 +155,19 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
       ? "Steer this task…"
       : "Continue this task…"
     : composerPrompt(agent ? visible(agent.name) : undefined, current?.project ? current.name : undefined, emberCalled(data));
-  const model = here ? data?.emberModel : null;
   const target = here ? data?.roomTarget : null;
-  const roomAccount = here ? data?.roomAccount : null;
+  const picker = usePicker(room);
+  const providers = useProviders();
+  const pools = usePools();
+  const activeRuntime = useMemo(
+    () => resolveActiveRuntime(picker.data, providers.data, pools.data, target),
+    [picker.data, providers.data, pools.data, target],
+  );
   const roomContext = here ? (data?.roomContext ?? live?.context ?? null) : null;
   const showContextIndicator = data?.showContextIndicator ?? true;
   const status = useMemo(
-    () => emberhutStatus(data, working, offline !== null, model, undefined, { active: emberLiteActive }),
-    [data, working, offline, model, emberLiteActive],
+    () => emberhutStatus(data, working, offline !== null, activeRuntime, undefined, { active: emberLiteActive }),
+    [data, working, offline, activeRuntime, emberLiteActive],
   );
   // The room's unified runtime strip (target, model, account/usage) & node details.
   const [runtimeOpen, setRuntimeOpen] = useState(false);
@@ -398,9 +413,8 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     const next = Math.ceil(e.nativeEvent.layout.height);
     setDock((prev) => (prev === next ? prev : next));
   }, []);
-  const picker = usePicker(room);
   const showContextPill = showContextIndicator && hasDisplayableContext(roomContext);
-  const hasRuntimeBar = Boolean(model || target || roomAccount || showContextPill);
+  const hasRuntimeBar = Boolean(picker.data || target || showContextPill);
   const targetOfflineName = here && isTargetOffline(target) && target ? target.label : null;
   const connectionStatus = useConnectionStatus(targetOfflineName, target?.waiting === true);
   const keyboardOffset = useMemo(() => ({ closed: 0, opened: tabBar }), [tabBar]);
@@ -500,10 +514,10 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
       {hasRuntimeBar ? (
         <View style={{ position: "absolute", left: 0, right: 0, top: runtimeBarTop }}>
           <RuntimeBar
-            model={model}
             picker={picker.data}
+            providers={providers.data}
+            pools={pools.data}
             target={target}
-            account={roomAccount}
             contextUsage={roomContext}
             showContextIndicator={showContextIndicator}
             onPress={openRuntime}
@@ -613,6 +627,8 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           setRuntimeOpen(false);
           setPickingTarget(true);
         }}
+        onOpenPool={(poolId) => navigation.navigate("PoolEditor", { id: poolId })}
+        onOpenFailoverHistory={(params) => navigation.navigate("FailoverHistory", params)}
       />
       <TargetSheet visible={pickingTarget} room={room} roomName={name} onClose={() => setPickingTarget(false)} />
       <ContextDetailSheet

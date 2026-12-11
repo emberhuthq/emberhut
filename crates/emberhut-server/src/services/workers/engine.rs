@@ -9,19 +9,17 @@
 
 use std::sync::Arc;
 
-use emberhut_api::ember_model::{ModelChoice, Provider};
+use emberhut_api::providers::picker::ModelSelection;
 use emberhut_core::RoomId;
 use emberhut_core::task::{Task, TaskId};
-use emberhut_db::{DbError, SettingKey};
+use emberhut_db::{DbError, PrefKey};
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use super::WorkerService;
 use crate::services::acp::worker::{AcpWorkerSession, AcpWorkers, WorkerGate, acp_session};
 use crate::services::claude::worker::{AgentWorker, WorkerSession};
-
-/// The default model of tasks that name none.
-pub const TASKS_MODEL: SettingKey<ModelChoice> = SettingKey::new("tasksModel");
+use crate::services::ember_model::Provider;
 
 /// The engine a worker runs on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -175,11 +173,26 @@ impl WorkerService {
                 Provider::Claude => Wanted::Cli(model, choice.account),
             });
         }
-        if let Some(choice) = self.inner.parts.db.settings().get(&TASKS_MODEL).await? {
-            let model = Some(choice.model).filter(|m| !m.trim().is_empty());
-            return Ok(match choice.provider {
-                Provider::Gemini => Wanted::Acp(model),
-                Provider::Claude => Wanted::Cli(model, choice.account),
+        if let Some(json) = self
+            .inner
+            .parts
+            .db
+            .prefs()
+            .get(PrefKey::DefaultTasksModel)
+            .await?
+            && let Ok(sel) = serde_json::from_str::<ModelSelection>(&json)
+        {
+            let model = Some(sel.model).filter(|m| !m.trim().is_empty());
+            let on_acp = model.as_deref().is_some_and(|m| {
+                acp.map_or_else(
+                    || crate::services::providers::runs_on_acp(m, &[]),
+                    |acp| acp.config.runs(m),
+                )
+            });
+            return Ok(if on_acp {
+                Wanted::Acp(model)
+            } else {
+                Wanted::Cli(model, Some(sel.instance_id))
             });
         }
         Ok(match acp.and_then(|acp| acp.config.worker_model.clone()) {

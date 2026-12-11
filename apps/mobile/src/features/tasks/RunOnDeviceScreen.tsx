@@ -10,7 +10,7 @@ import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
 import { api } from "@/services";
 import { usePrefs } from "@/state/hooks";
-import { useMachineSummary, useEmberhutState, usePicker, useTasksModel } from "@/state/queries";
+import { useMachineSummary, useEmberhutState, usePicker, useProviderPreferences } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { useTheme } from "@/theme";
 import {
@@ -60,15 +60,14 @@ export function RunOnDeviceScreen({ navigation, route }: RootScreenProps<"RunOnD
   const [existing, setExisting] = useState(false);
   const [branch, setBranch] = useState("");
   const [account, setAccount] = useState("");
-  // The models are the room picker's on this device, each with its effort choices; from a server without the picker,
-  // the tasks' options. The default tasks model (else the first) is the default until one is picked.
+  // The models are the room picker's on this device, each with its effort choices. The synced default tasks model
+  // (else the first) is the default until one is picked.
   const picker = usePicker(room);
-  const tasksModel = useTasksModel();
-  const fromPicker = deviceModels(picker.data, machine);
-  const models: DeviceModel[] =
-    fromPicker.length > 0 ? fromPicker : (tasksModel.data?.options ?? []).map((o) => ({ id: o.model, name: o.label }));
+  const preferences = useProviderPreferences();
+  const models: DeviceModel[] = deviceModels(picker.data, machine);
   const [pickedModel, setModel] = useState<string | null>(null);
-  const chosenModel = models.find((m) => m.id === (pickedModel ?? tasksModel.data?.default?.model)) ?? models[0];
+  const defaultModelId = preferences.data?.defaultTasks?.model ?? preferences.data?.defaultChat?.model;
+  const chosenModel = models.find((m) => m.id === (pickedModel ?? defaultModelId)) ?? models[0];
   const model = chosenModel?.id ?? "";
   // The effort is the model's own reasoning option: its choices, its default until one is picked; none, no effort sent.
   const reasoning = chosenModel?.reasoning;

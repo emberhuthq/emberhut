@@ -24,7 +24,7 @@ use emberhut_core::providers::{
     ProviderRecord, ProviderWrite, RuntimeHealth, RuntimeMode,
 };
 
-use crate::accounts::{Account, Accounts};
+use crate::accounts::{self, Account, Accounts};
 use crate::engine::switch::Engines;
 
 #[cfg(test)]
@@ -94,6 +94,7 @@ pub fn wire(view: ProviderInstanceView) -> ProviderInstance {
     ProviderInstance {
         id: view.id.to_string(),
         driver: ProviderDriver::from(view.driver.as_str()),
+        continuation_family: view.continuation_family,
         device: view.device,
         label: view.label,
         initials: view.initials,
@@ -102,6 +103,11 @@ pub fn wire(view: ProviderInstanceView) -> ProviderInstance {
         order: view.order,
         groups: view.groups,
         groups_only: view.groups_only,
+        opt_in: view.opt_in,
+        used_5h: None,
+        used_7d: None,
+        limited_until: None,
+        limited_why: None,
         health: ProviderHealth {
             installed: h.installed,
             version: h.version,
@@ -148,6 +154,14 @@ pub fn instance_with_registry(
 ) -> ProviderInstance {
     let health = health_of(record, accounts, engines);
     let mut out = wire(ProviderInstanceView::of(record, device, health));
+    if let Some(u) = accounts.use_of(record.id.as_str()) {
+        out.used_5h = u.used5h;
+        out.used_7d = u.used7d;
+        if accounts::limited(Some(&u)) {
+            out.limited_until = u.limited_until.map(WireTime::new);
+            out.limited_why = u.limited_why;
+        }
+    }
     with_config(&mut out, record, accounts.providers().secrets());
     out.registry = registry_info(record, registry);
     out
@@ -277,6 +291,10 @@ pub fn write_of(w: &wire_types::ProviderWrite) -> Result<ProviderWrite, String> 
                 .collect()
         }),
         modes,
+        order: w.order,
+        groups: w.groups.clone(),
+        groups_only: w.groups_only,
+        opt_in: w.opt_in,
     })
 }
 
@@ -369,5 +387,82 @@ mod tests {
         assert_eq!(json["health"]["checkedAt"], "2026-12-10T10:00:00.000Z");
         assert_eq!(json["source"], "runner");
         assert_eq!(json["initials"], "DE");
+    }
+
+    #[tokio::test]
+    async fn wire_and_instance_include_family_opt_in_and_live_telemetry() {
+        use std::collections::BTreeMap;
+
+        use crate::accounts::{Logins, UseChange, from_now};
+        use crate::config::Config;
+        use crate::engine::claude::ClaudeCode;
+
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("runner");
+        std::fs::create_dir_all(&home).unwrap();
+        let h_str = home.display().to_string();
+        let u_str = dir.path().display().to_string();
+        let env = move |k: &str| match k {
+            "EMBERHUT_RUNNER_HOME" => Some(h_str.clone()),
+            "HOME" => Some(u_str.clone()),
+            _ => None,
+        };
+        let config = Config::load(&env, "pc").unwrap();
+        let logins = Logins::new(dir.path().to_path_buf(), dir.path().join("secrets"), false);
+        let claude = std::sync::Arc::new(ClaudeCode::new(config.agent_command.clone()));
+        let accounts = Accounts::in_memory(&config, logins, claude.clone())
+            .await
+            .unwrap();
+        let engines = Engines::claude_only(claude).with_providers(accounts.providers().clone());
+
+        let mut cdx = record("cdx-work", DriverKind::Codex, Some(2));
+        cdx.codex_home = Some("~/shared-codex".to_owned());
+        cdx.shadow_home = Some("~/.codex-work".to_owned());
+        cdx.opt_in = true;
+        cdx.groups = vec!["work".to_owned()];
+        cdx.groups_only = true;
+        accounts.providers().write(&[cdx.clone()]).unwrap();
+
+        accounts
+            .save(
+                "cdx-work",
+                UseChange {
+                    used5h: Some(42.0),
+                    used7d: Some(15.5),
+                    ..UseChange::default()
+                },
+            )
+            .await;
+        let future = from_now(std::time::Duration::from_mins(20));
+        accounts
+            .mark_limited("cdx-work", Some(future), "rate_limit_exceeded")
+            .await;
+
+        let inst = instance_with_registry(&cdx, &accounts, &engines, "pc", None);
+        assert_eq!(inst.continuation_family, "codex:~/shared-codex");
+        assert!(inst.opt_in);
+        assert_eq!(inst.used_5h, Some(42.0));
+        assert_eq!(inst.used_7d, Some(15.5));
+        assert!(inst.limited_until.is_some());
+        assert_eq!(inst.limited_why.as_deref(), Some("rate_limit_exceeded"));
+
+        accounts.clear_limit("cdx-work").await;
+        let cleared = instance_with_registry(&cdx, &accounts, &engines, "pc", None);
+        assert_eq!(cleared.limited_until, None);
+        assert_eq!(cleared.limited_why, None);
+
+        let w = write_of(&wire_types::ProviderWrite {
+            order: Some(5),
+            groups: Some(vec!["team".to_owned()]),
+            groups_only: Some(true),
+            opt_in: Some(true),
+            config: Some(BTreeMap::new()),
+            ..wire_types::ProviderWrite::default()
+        })
+        .unwrap();
+        assert_eq!(w.order, Some(5));
+        assert_eq!(w.groups, Some(vec!["team".to_owned()]));
+        assert_eq!(w.groups_only, Some(true));
+        assert_eq!(w.opt_in, Some(true));
     }
 }

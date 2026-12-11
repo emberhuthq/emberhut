@@ -13,16 +13,7 @@ import type {
   ThreadMeta,
 } from "./chat.ts";
 import type { AuthInfo, Instant } from "./common.ts";
-import type {
-  Account,
-  AssistantAccount,
-  ClaudeAccount,
-  EmberName,
-  ModelBadge,
-  RoomAccountBadge,
-  TargetBadge,
-  UsageRow,
-} from "./runtime.ts";
+import type { Account, AssistantAccount, ClaudeAccount, EmberName, TargetBadge, UsageRow } from "./runtime.ts";
 import type { RoomNotificationPrefs } from "./roomNotifications.ts";
 import type { AgentNow, Execution, ExternalThread, RunnerSession } from "./sessions.ts";
 import type { AreaTree, Goal, Issue, NeedsCount, Project, Report, TaskView, Todo } from "./tasks.ts";
@@ -93,9 +84,7 @@ export interface EmberhutState {
   builds?: { ios?: number | null; mac?: number | null } | null;
   theme?: ThemeChoice | null;
   emberName?: EmberName | null;
-  emberModel?: ModelBadge | null;
   roomTarget?: TargetBadge | null;
-  roomAccount?: RoomAccountBadge | null;
   roomNotifications?: RoomNotificationPrefs | null;
   agents?: AgentRow[] | null;
   approvals?: Approval[] | null;

@@ -85,9 +85,16 @@ export function SettingsScreen({ navigation }: RootScreenProps<"Settings">) {
       {
         key: "providers",
         icon: "layers-outline",
-        title: "Providers",
-        subtitle: "Claude logins, the ACP agent and API keys on each device",
+        title: "Providers & Pools",
+        subtitle: now.pools ?? "Providers, failover pools, and usage across your devices",
         to: { screen: "Providers" },
+      },
+      {
+        key: "failover-history",
+        icon: "swap-horizontal-outline",
+        title: "Failover history",
+        subtitle: "Automatic switches, transcript relinks, and cooldown resets",
+        to: { screen: "FailoverHistory" },
       },
       ...(now.hasAccount
         ? [

@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import type { ChatFile, ClaudeAccount, Effort, Issue, UsageRow } from "@/api/types.ts";
-import { Badge, Button, Chip, Icon, Popover, ProgressBar, Select, cn, useToast } from "@/design-system/index.ts";
+import type { ChatFile, Effort, Issue } from "@/api/types.ts";
+import { Badge, Button, Chip, Icon, Select, useToast } from "@/design-system/index.ts";
 import { PREVIEW_ISSUES, PREVIEW_SESSION_TRANSCRIPTS, fireAndForget, formatElapsedSince, usePhase3Client } from "@/features/phase3Data.ts";
-import { PREVIEW_ROOM_ACCOUNT } from "@/state/previewFixtures.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { MoveToTaskDialog } from "./MoveToTaskDialog.tsx";
 import { CompactComposerBar, SessionTranscriptView } from "./SessionTranscriptView.tsx";
@@ -10,8 +9,6 @@ import { loadPicker, usePicker } from "@/features/providers/pickerStore.ts";
 import { findModel, modelChoices, reasoningOf } from "@/features/providers/providerModel.ts";
 import { createInitialSessionState, followSessionLive, reduceSessionStream, type LiveSessionState } from "./sessionStream.ts";
 
-const EMPTY_ACCOUNTS: readonly ClaudeAccount[] = [];
-const EMPTY_USAGE: readonly UsageRow[] = [];
 const EMPTY_ISSUES: readonly Issue[] = [];
 
 export interface SessionDetailPageProps {
@@ -36,8 +33,6 @@ export function SessionDetailPage({ sessionId, agentId, transcript, isMac, onOpe
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const activeUrl = useWorkspace((s) => s.activeUrl);
   const accessToken = useWorkspace((s) => s.session?.accessToken ?? null);
-  const storeAccounts = useWorkspace((s) => s.state?.accounts ?? EMPTY_ACCOUNTS);
-  const storeUsage = useWorkspace((s) => s.state?.usage ?? EMPTY_USAGE);
   const storeIssues = useWorkspace((s) => s.state?.issues ?? EMPTY_ISSUES);
   const knownTask = useWorkspace(
     (s) => [...(s.state?.sessions ?? []), ...(s.state?.mySessions ?? [])].find((x) => x.id === sessionId)?.tasks?.[0] ?? null,
@@ -177,18 +172,6 @@ export function SessionDetailPage({ sessionId, agentId, transcript, isMac, onOpe
     pushToast({ tone: "success", title: "Updated session settings" });
   };
 
-  const handleUseAccount = async (accountId: string, label: string, close: () => void) => {
-    close();
-    setLiveState((prev) => ({
-      ...prev,
-      head: prev.head ? { ...prev.head, account: accountId, accountName: label } : prev.head,
-    }));
-    if (client) {
-      await client.useAccount(accountId).catch(() => undefined);
-    }
-    pushToast({ tone: "info", title: "Switched active account", description: label });
-  };
-
   const handleSend = async () => {
     const text = composerText.trim();
     if (!text && composerFiles.length === 0) return;
@@ -243,19 +226,6 @@ export function SessionDetailPage({ sessionId, agentId, transcript, isMac, onOpe
       }
     }
   };
-
-  const accountOptions = useMemo(() => {
-    if (storeUsage.length > 0) {
-      return storeUsage.map((u) => ({ id: u.id, name: u.name, used5h: u.used5h ?? null, used7d: u.used7d ?? null }));
-    }
-    if (storeAccounts.length > 0) {
-      return storeAccounts.map((a) => ({ id: a.id, name: a.name, used5h: a.used5h ?? null, used7d: a.used7d ?? null }));
-    }
-    if (isPreview) {
-      return PREVIEW_ROOM_ACCOUNT.accounts.map((a) => ({ id: a.id, name: a.name, used5h: a.used5h ?? null, used7d: a.used7d ?? null }));
-    }
-    return [];
-  }, [isPreview, storeAccounts, storeUsage]);
 
   const tasksList = useMemo(() => (isPreview && storeIssues.length <= 2 ? PREVIEW_ISSUES : storeIssues), [isPreview, storeIssues]);
 
@@ -397,49 +367,6 @@ export function SessionDetailPage({ sessionId, agentId, transcript, isMac, onOpe
                 />
               </div>
             )}
-
-            {/* Account Switcher Popover */}
-            <Popover
-              align="end"
-              trigger={({ toggle, ...aria }) => (
-                <Button size="sm" variant="secondary" onClick={toggle} {...aria}>
-                  {head?.accountName ?? head?.account ?? "Account"}
-                </Button>
-              )}
-            >
-              {(close) => (
-                <div className="flex w-64 flex-col gap-1.5 p-1">
-                  <div className="px-2 py-1 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
-                    Switch Runner Account
-                  </div>
-                  {accountOptions.map((acc) => {
-                    const selected = head?.account === acc.id;
-                    return (
-                      <button
-                        key={acc.id}
-                        type="button"
-                        onClick={() => fireAndForget(handleUseAccount(acc.id, acc.name, close))}
-                        className={cn(
-                          "flex flex-col gap-1 rounded-[var(--eh-radius-row)] px-2.5 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]",
-                          selected && "bg-[var(--eh-accent-soft)]",
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2 text-caption font-semibold text-[var(--eh-text)]">
-                          <span>{acc.name}</span>
-                          {selected && <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
-                        </div>
-                        {(acc.used5h !== null || acc.used7d !== null) && (
-                          <div className="flex flex-col gap-1 pt-0.5">
-                            {acc.used5h !== null && <ProgressBar label="5h window" value={acc.used5h} showValue size="sm" />}
-                            {acc.used7d !== null && <ProgressBar label="7d window" value={acc.used7d} showValue size="sm" />}
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </Popover>
           </div>
         </div>
 

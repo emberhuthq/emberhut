@@ -10,7 +10,6 @@
 
 use std::sync::{Arc, OnceLock};
 
-use emberhut_api::ember_model::{ModelChoice, Provider};
 use emberhut_core::RoomId;
 use emberhut_core::room_target::ResolvedTarget;
 use emberhut_db::DbError;
@@ -18,7 +17,7 @@ use futures_util::future::BoxFuture;
 
 use super::{AcpAssistant, AcpError};
 use crate::services::claude::{ClaudeAssistant, RoomChoice};
-use crate::services::ember_model::EmberModels;
+use crate::services::ember_model::{EmberModels, ModelChoice, Provider};
 use crate::services::hut_turns::HutAssistant;
 use crate::services::room_target::RoomTargetService;
 use crate::services::talk::{Assistant, AssistantError, LiveSink, Turn};
@@ -30,7 +29,6 @@ pub struct EngineSwitch {
     acp: Option<Arc<AcpAssistant>>,
     models: EmberModels,
     huts: OnceLock<(Arc<HutAssistant>, RoomTargetService)>,
-    room_accounts: OnceLock<crate::services::room_account::RoomAccountService>,
     room_context: OnceLock<crate::services::room_context::RoomContextService>,
 }
 
@@ -47,7 +45,6 @@ impl EngineSwitch {
             acp,
             models,
             huts: OnceLock::new(),
-            room_accounts: OnceLock::new(),
             room_context: OnceLock::new(),
         }
     }
@@ -131,13 +128,7 @@ impl EngineSwitch {
             };
         }
         let model = Some(choice.model).filter(|model| !model.is_empty());
-        let mut account = choice.account;
-        if choice.provider == Provider::Claude
-            && let Some(service) = self.room_accounts.get()
-            && let Ok(Some(override_account)) = service.resolved_override_for(turn.room).await
-        {
-            account = Some(override_account);
-        }
+        let account = choice.account;
         self.cli
             .choose_for(turn.room, RoomChoice { model, account });
         Assistant::respond(&*self.cli, turn, live).await
@@ -302,9 +293,15 @@ impl Assistant for EngineSwitch {
         Assistant::open_room_accounts(&*self.cli)
     }
 
-    fn use_room_accounts(&self, accounts: crate::services::room_account::RoomAccountService) {
-        drop(self.room_accounts.set(accounts.clone()));
-        self.cli.use_room_accounts(accounts);
+    fn use_pools(&self, pools: crate::services::pools::PoolService) {
+        self.cli.use_pools(pools);
+    }
+
+    fn reset_room_session(&self, room: RoomId) {
+        self.cli.reset_room_session(room);
+        if let Some(acp) = &self.acp {
+            acp.reset_room_session(room);
+        }
     }
 
     fn use_huts(&self, huts: Arc<HutAssistant>, targets: RoomTargetService) {

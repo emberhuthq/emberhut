@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import type { ProviderInstance, ProvidersPage } from "@/api";
+import type { PoolView, ProviderInstance, ProvidersPage } from "@/api";
+import { isProviderLimited } from "@/features/ember/runtime";
 import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
-import { usePatchProvider, useProviders } from "@/state/queries";
+import { useFailoverHistory, usePatchProvider, usePools, useProviders } from "@/state/queries";
 import { minTap, useTheme } from "@/theme";
-import { Button, Chip, ErrorState, Icon, Loading, PickChip, Screen, Section, Text, Toggle, usePullRefresh } from "@/ui";
+import { Button, Chip, ErrorState, Icon, ListRow, Loading, PickChip, Screen, Section, Text, Toggle, usePullRefresh } from "@/ui";
+import { FailoverTimeline } from "./FailoverTimeline";
 import {
   activeFilter,
   authLook,
@@ -20,6 +22,7 @@ import {
   unreachableLine,
   type DeviceFilter,
 } from "./list";
+import { poolSummaryLine } from "./pools";
 import { ProviderBadge } from "./ProviderBadge";
 import { updateBadgeText } from "./registry";
 import { useNow } from "./useNow";
@@ -32,8 +35,10 @@ import { useNow } from "./useNow";
 export function ProvidersScreen({ navigation }: RootScreenProps<"Providers">) {
   const { colors, spacing } = useTheme();
   const providers = useProviders();
+  const pools = usePools();
+  const failover = useFailoverHistory({ limit: 5 });
   const patch = usePatchProvider();
-  const pull = usePullRefresh(providers.refetch);
+  const pull = usePullRefresh(() => Promise.all([providers.refetch(), pools.refetch(), failover.refetch()]));
   const now = useNow();
   const [filter, setFilter] = useState<DeviceFilter>("all");
   const [refused, setRefused] = useState<string | null>(null);
@@ -44,6 +49,8 @@ export function ProvidersScreen({ navigation }: RootScreenProps<"Providers">) {
   const choices = deviceChoices(page);
   const active = activeFilter(page, filter);
   const shown = filtered(page, filter);
+  const shownPools = (pools.data?.pools ?? []).filter((pool) => active === "all" || !pool.device || pool.device === active);
+  const recentFailovers = (failover.data?.events ?? []).slice(0, 3);
   const unreachable = unreachableLine(page);
   const toggle = (instance: ProviderInstance, enabled: boolean) => {
     const change = { enabled };
@@ -106,8 +113,67 @@ export function ProvidersScreen({ navigation }: RootScreenProps<"Providers">) {
           )}
         </Section>
         <Button label="Add provider" icon="add" variant="secondary" block onPress={() => navigation.navigate("AddProvider")} />
+
+        <Section
+          title="Failover pools"
+          footer="Pools let compatible providers share transcripts and fail over automatically on quota cooldowns."
+        >
+          {shownPools.length === 0 ? (
+            <View key="no-pools" style={{ padding: spacing.lg }}>
+              <Text tone="secondary">No failover pools configured yet.</Text>
+            </View>
+          ) : (
+            shownPools.map((pool) => {
+              const exhausted = isPoolExhausted(pool);
+              return (
+                <ListRow
+                  key={pool.id}
+                  title={pool.label}
+                  subtitle={poolSummaryLine(pool)}
+                  trailing={exhausted ? <Chip label="Exhausted" tone="danger" /> : undefined}
+                  onPress={() => navigation.navigate("PoolEditor", { id: pool.id })}
+                />
+              );
+            })
+          )}
+        </Section>
+        <Button label="Add pool" icon="add" variant="secondary" block onPress={() => navigation.navigate("PoolEditor")} />
+
+        <Section title="Recent failovers">
+          {recentFailovers.length > 0 ? (
+            <View key="timeline" style={{ padding: spacing.md }}>
+              <FailoverTimeline
+                events={recentFailovers}
+                pools={pools.data?.pools}
+                instances={page.instances}
+                compact
+                onPressEvent={(event) => {
+                  if (event.poolId) navigation.navigate("PoolEditor", { id: event.poolId });
+                }}
+              />
+            </View>
+          ) : (
+            <View key="no-failovers" style={{ padding: spacing.lg }}>
+              <Text variant="footnote" tone="secondary">
+                No recent failover events.
+              </Text>
+            </View>
+          )}
+          <ListRow
+            key="view-history"
+            icon="time-outline"
+            title="View failover history"
+            onPress={() => navigation.navigate("FailoverHistory")}
+          />
+        </Section>
       </View>
     </Screen>
+  );
+}
+
+function isPoolExhausted(pool: PoolView): boolean {
+  return (
+    pool.enabled && pool.members.length > 0 && pool.members.every((m) => !m.enabled || !m.canWork || isProviderLimited(m.limitedUntil))
   );
 }
 

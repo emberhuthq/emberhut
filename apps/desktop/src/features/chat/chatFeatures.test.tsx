@@ -15,11 +15,16 @@ import { TextPacer, chronicleHeaderLabel } from "./pacer.ts";
 import { normalizeQuoteExcerpt, readDomMessageSelection, REPLY_QUOTE_MAX } from "./quoteSelection.ts";
 import { QueuedMessagesTray } from "./QueuedMessagesTray.tsx";
 import { RuntimeCapsule } from "./RuntimeCapsule.tsx";
+import { resetPickerStore } from "@/features/providers/pickerStore.ts";
+import { resetProvidersStore } from "@/features/providers/providersStore.ts";
 import { taskKey } from "@/api/wire.ts";
-import type { ChatMsg, EmberhutState } from "@/api/types.ts";
+import type { EmberhutApiClient } from "@/api/client.ts";
+import type { ChatMsg, EmberhutState, PickerPage, ProvidersPage } from "@/api/types.ts";
 
 afterEach(() => {
   cleanup();
+  resetPickerStore();
+  resetProvidersStore();
   vi.unstubAllGlobals();
   window.getSelection()?.removeAllRanges();
 });
@@ -269,111 +274,112 @@ describe("Flagship Chat UI surfaces", () => {
     expect(screen.queryByTestId("report-panel")).not.toBeInTheDocument();
   });
 
-  it("shows quota micro-bars ONLY for usage-backed providers and never synthetic bars on Gemini", () => {
+  it("shows quota micro-bars ONLY for usage-backed providers and never synthetic bars on ACP/Gemini", async () => {
+    const makePicker = (instanceId: string, driver: string, modelId: string, shortName: string): PickerPage => ({
+      instances: [
+        {
+          id: instanceId,
+          driver,
+          device: "Home (PC)",
+          label: instanceId,
+          initials: driver === "acp" ? "GA" : "PC",
+          auth: "authenticated",
+          available: true,
+          models: [{ id: modelId, name: shortName, shortName, isDefault: true }],
+          modes: [{ mode: "auto", label: "Auto", allowed: true }],
+        },
+      ],
+      favorites: [],
+      selection: { instanceId, model: modelId, options: [], mode: "auto" },
+      ceiling: "auto",
+    });
+    const makeProviders = (id: string, driver: string, used5h: number | null, used7d: number | null): ProvidersPage => ({
+      descriptors: [],
+      instances: [
+        {
+          id,
+          driver,
+          continuationFamily: driver === "acp" ? "acp:acp" : "claude",
+          device: "Home (PC)",
+          label: id,
+          initials: driver === "acp" ? "GA" : "PC",
+          enabled: true,
+          used5h,
+          used7d,
+          health: { installed: true, auth: "authenticated" },
+          source: "runner",
+        },
+      ],
+    });
+
+    let currentPicker = makePicker("acp", "acp", "gemini-4-neon", "Gemini 4 Neon");
+    let currentProviders = makeProviders("acp", "acp", 50, 60);
+    const client = {
+      getPicker: vi.fn(() => Promise.resolve(currentPicker)),
+      getProviders: vi.fn(() => Promise.resolve(currentProviders)),
+    } as unknown as EmberhutApiClient;
+
     const store = createWorkspaceStore({ demoMode: null });
     const baseState: EmberhutState = store.getState().state!;
-    // No server to ask for the picker: the chip names the room's model from the room state.
-    store.setState({ connectionMode: "live", getClient: () => null });
-    store.setState({
-      state: {
-        ...baseState,
-        emberModel: { provider: "gemini", model: "gemini-2.5-pro", label: "Gemini 2.5 Pro", own: false, available: true },
-        roomAccount: {
-          provider: "gemini",
-          mode: "providerManaged",
-          own: false,
-          label: "Gemini ACP",
-          available: true,
-          providerInfo: { kind: "gemini", label: "Gemini ACP", status: "connected", supportsUsage: false },
-        },
-      },
-    });
+    store.setState({ connectionMode: "live", getClient: () => client, state: { ...baseState } });
+
     const { rerender } = renderWithProviders(<RuntimeCapsule roomId={1} isMac={false} variant="inline" />, store);
+    await waitFor(() => expect(screen.getByTestId("room-runtime-capsule")).toHaveTextContent("Gemini 4 Neon"));
     expect(screen.queryByTestId("runtime-micro-meters")).not.toBeInTheDocument();
 
+    resetPickerStore();
+    resetProvidersStore();
+    currentPicker = makePicker("primary", "claude", "claude-sonnet-5-5", "Sonnet 5.5");
+    currentProviders = makeProviders("primary", "claude", 34, 48);
     store.setState({
       state: {
         ...baseState,
-        emberModel: { provider: "claude", model: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", own: true, available: true },
-        roomAccount: {
-          provider: "claude",
-          mode: "auto",
-          own: false,
-          label: "Work Account",
-          available: true,
-          used5h: 34,
-          used7d: 48,
-          providerInfo: { kind: "claude", label: "Claude Max", status: "connected", supportsUsage: true },
-        },
+        roomTarget: { label: "Home PC", machine: "home-pc", online: true, own: true },
       },
     });
     rerender(
       <ThemeProvider>
         <ToastProvider>
           <WorkspaceStoreProvider value={store}>
-            <RuntimeCapsule roomId={1} isMac={false} variant="inline" />
+            <RuntimeCapsule roomId={2} isMac={false} variant="inline" />
           </WorkspaceStoreProvider>
         </ToastProvider>
       </ThemeProvider>,
     );
-    expect(screen.getByTestId("runtime-micro-meters")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("runtime-micro-meters")).toBeInTheDocument());
     expect(screen.getByTestId("runtime-capsule-own")).toBeInTheDocument();
 
     // When usage values are missing or zero on Claude, no empty/stray usage bars should render next to the model name.
-    store.setState({
-      state: {
-        ...baseState,
-        emberModel: { provider: "claude", model: "claude-opus-5-5", label: "Claude Opus 5.5", own: true, available: true },
-        roomAccount: {
-          provider: "claude",
-          mode: "auto",
-          own: false,
-          label: "Work Account",
-          available: true,
-          used5h: null,
-          used7d: null,
-          providerInfo: { kind: "claude", label: "Claude Max", status: "connected", supportsUsage: true },
-        },
-      },
-    });
+    resetPickerStore();
+    resetProvidersStore();
+    currentPicker = makePicker("primary", "claude", "claude-opus-5-5", "Opus 5.5");
+    currentProviders = makeProviders("primary", "claude", null, null);
     rerender(
       <ThemeProvider>
         <ToastProvider>
           <WorkspaceStoreProvider value={store}>
-            <RuntimeCapsule roomId={1} isMac={false} variant="inline" />
+            <RuntimeCapsule roomId={3} isMac={false} variant="inline" />
           </WorkspaceStoreProvider>
         </ToastProvider>
       </ThemeProvider>,
     );
-    expect(screen.getByText("Claude Opus 5.5")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Opus 5.5")).toBeInTheDocument());
     expect(screen.getByTestId("runtime-capsule-own")).toBeInTheDocument();
     expect(screen.queryByTestId("runtime-micro-meters")).not.toBeInTheDocument();
 
-    store.setState({
-      state: {
-        ...baseState,
-        emberModel: { provider: "claude", model: "claude-opus-5-5", label: "Claude Opus 5.5", own: true, available: true },
-        roomAccount: {
-          provider: "claude",
-          mode: "auto",
-          own: false,
-          label: "Work Account",
-          available: true,
-          used5h: 0,
-          used7d: 0,
-          providerInfo: { kind: "claude", label: "Claude Max", status: "connected", supportsUsage: true },
-        },
-      },
-    });
+    resetPickerStore();
+    resetProvidersStore();
+    currentProviders = makeProviders("primary", "claude", 0, 0);
     rerender(
       <ThemeProvider>
         <ToastProvider>
           <WorkspaceStoreProvider value={store}>
-            <RuntimeCapsule roomId={1} isMac={false} variant="inline" />
+            <RuntimeCapsule roomId={4} isMac={false} variant="inline" />
           </WorkspaceStoreProvider>
         </ToastProvider>
       </ThemeProvider>,
     );
+    await waitFor(() => expect(screen.getByText("Opus 5.5")).toBeInTheDocument());
     expect(screen.queryByTestId("runtime-micro-meters")).not.toBeInTheDocument();
   });
 });

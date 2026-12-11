@@ -31,6 +31,9 @@ function emit(next: Partial<ProvidersSnapshot>): void {
 /** Whose data a source reads: Preview Mode's, or one server client's. */
 export const ownerOf = (src: ProvidersSource): unknown => (src.preview ? "preview" : src.client);
 
+/** Lazy loader for Preview Mode provider/pool/picker fixtures. */
+export const loadPreviewProviders = () => import("@/state/previewProviders.ts");
+
 /** The providers page for `src`, shared by every view that shows instances; empty until loaded. */
 export function useProviders(src: ProvidersSource): ProvidersSnapshot {
   const snap = useSyncExternalStore(
@@ -52,7 +55,7 @@ export function loadProviders(src: ProvidersSource, maxAgeMs = 60_000): void {
   const done = (next: Partial<ProvidersSnapshot>) => snapshot.owner === owner && emit({ loading: false, at: Date.now(), ...next });
   const client = src.client;
   (src.preview || !client
-    ? import("@/state/previewProviders.ts").then((m) => m.previewProvidersPage())
+    ? loadPreviewProviders().then((m) => m.previewProvidersPage())
     : Promise.resolve().then(() => client.getProviders())
   ).then(
     (page) => done(page?.descriptors && page.instances ? { page } : { error: "Could not load providers" }),

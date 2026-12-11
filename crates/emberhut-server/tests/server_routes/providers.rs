@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use emberhut_api::agent_provider::{ClaudeCliState, ClaudeCliStatus};
 use emberhut_api::approvals::{Approval, ApprovalReply};
-use emberhut_api::ember_model::Provider;
 use emberhut_api::ids::ApprovalId;
 use emberhut_api::paths;
 use emberhut_api::providers::picker::PickerPage;
@@ -25,7 +24,7 @@ use emberhut_server::app::{Dependencies, WorkerSetup};
 use emberhut_server::config::AuthMode;
 use emberhut_server::services::agent_provider::{ClaudeCliProbe, ClaudeProbeRequest};
 use emberhut_server::services::claude::AgentAccount;
-use emberhut_server::services::ember_model::{Catalog, EmberModels};
+use emberhut_server::services::ember_model::{Catalog, EmberModels, Provider};
 use emberhut_server::services::workers::WorkerRuntime;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
@@ -702,14 +701,17 @@ async fn picker_app() -> TestApp {
                 &["claude-opus-5-5".to_owned(), "claude-sonnet-5-5".to_owned()],
                 vec!["personal".to_owned(), "team".to_owned()],
             );
-            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(EmberModels::new(
-                db.settings(),
-                db.rooms(),
-                db.messages(),
-                clock,
-                catalog,
-                None,
-            ));
+            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(
+                EmberModels::new(
+                    db.settings(),
+                    db.rooms(),
+                    db.messages(),
+                    clock,
+                    catalog,
+                    None,
+                )
+                .with_prefs(db.prefs()),
+            );
             Arc::new(Scripted::default())
         },
         move |deps, _| Dependencies {

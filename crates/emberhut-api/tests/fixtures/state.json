@@ -161,34 +161,7 @@
   "ui": { "hideGoals": true, "hideProjects": true },
   "theme": { "preset": "blue", "appearance": "system", "accent": null, "emberTint": "ember", "density": "comfortable", "radius": "balanced", "font": "sans", "contrast": "standard", "chatStyle": "open", "at": null },
   "emberName": { "name": "Juniper", "custom": true, "at": "2026-11-24T21:57:53.410Z" },
-  "emberModel": { "provider": "gemini", "model": "gemini-pro-orchestrator-neon", "label": "Gemini Neon", "own": true, "available": true },
   "roomTarget": { "label": "workstation \u00b7 api", "machine": "workstation", "folder": "~/src/api", "online": false, "own": true, "waiting": true },
-  "roomAccount": {
-    "provider": "claude",
-    "mode": "pinned",
-    "own": true,
-    "accountId": "a-1",
-    "label": "Example",
-    "targetMachine": "workstation",
-    "used5h": 25.0,
-    "resets5h": "2026-11-25T01:00:00.000Z",
-    "used7d": 40.0,
-    "resets7d": "2026-11-28T00:00:00.000Z",
-    "limitedUntil": "2026-11-25T02:00:00.000Z",
-    "limitedWhy": "Hit usage limit",
-    "available": true,
-    "fallbackLabel": "Second",
-    "checked": "2026-11-24T21:57:00.000Z",
-    "providerInfo": {
-      "kind": "claude",
-      "label": "Example",
-      "plan": "max",
-      "authMode": "Subscription",
-      "status": "connected",
-      "note": "Normal headroom",
-      "supportsUsage": true
-    }
-  },
   "builds": { "ios": 120, "mac": 121 },
   "working": [
     {

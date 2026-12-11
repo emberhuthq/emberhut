@@ -87,17 +87,17 @@ describe("Ember by its name", () => {
   });
 });
 
-describe("Ember's model", () => {
-  it("opens its own screen and says the model in every room", () => {
-    const entry = entries.find((e) => e.id === "ember-model");
+describe("Failover pools", () => {
+  it("opens Providers and reflects configured failover pools", () => {
+    const entry = entries.find((e) => e.id === "pools");
     expect(entry && [entry.title, entry.group, pathOf(entry), entry.to]).toEqual([
-      "Ember's model",
+      "Failover pools",
       "ember",
       "Ember › What it thinks with",
-      { screen: "EmberModel" },
+      { screen: "Providers" },
     ]);
-    expect(entry && lineOf(entry, nothingKnown)).toBe("Claude or Gemini, for every room or just one");
-    expect(entry && lineOf(entry, { ...nothingKnown, model: "Claude Opus 5.5 · 1 room its own" })).toBe("Claude Opus 5.5 · 1 room its own");
+    expect(entry && lineOf(entry, nothingKnown)).toBe("Ordered failover across accounts, transcript relinking, and history");
+    expect(entry && lineOf(entry, { ...nothingKnown, pools: "2 failover pools · 1 active" })).toBe("2 failover pools · 1 active");
   });
 });
 
@@ -122,9 +122,10 @@ describe("search", () => {
   it("finds a setting by its other names", () => {
     for (const [query, id] of [
       ["MCP", "tools"],
-      ["model", "ember-model"],
-      ["gemini", "ember-model"],
-      ["opus", "ember-model"],
+      ["model", "thinks-with"],
+      ["failover", "pools"],
+      ["pool", "pools"],
+      ["gemini", "providers"],
       ["api key", "thinks-with"],
       ["provider", "providers"],
       ["pause", "on-duty"],

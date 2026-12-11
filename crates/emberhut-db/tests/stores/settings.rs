@@ -210,20 +210,14 @@ async fn room_target_agent_session_and_hut_unattended_keys_round_trip() {
     let settings = db.settings();
     let room = RoomId::new(3);
     let target_key: SettingKey<String> = emberhut_db::room_target_key(room);
-    let account_key: SettingKey<String> = emberhut_db::room_account_key(room);
     let session_key: SettingKey<String> = emberhut_db::agent_session_key(room);
     let unattended_key = emberhut_db::hut_unattended_key("workstation");
 
     assert_eq!(target_key.name(), "roomTarget:3");
-    assert_eq!(account_key.name(), "roomAccount:3");
     assert_eq!(session_key.name(), "agentSession:3");
     assert_eq!(unattended_key.name(), "hutUnattended:workstation");
 
     settings.set(&target_key, &"auto".to_owned()).await.unwrap();
-    settings
-        .set(&account_key, &"max-2".to_owned())
-        .await
-        .unwrap();
     settings
         .set(&session_key, &"r-1234".to_owned())
         .await
@@ -233,10 +227,6 @@ async fn room_target_agent_session_and_hut_unattended_keys_round_trip() {
     assert_eq!(
         settings.get(&target_key).await.unwrap().as_deref(),
         Some("auto")
-    );
-    assert_eq!(
-        settings.get(&account_key).await.unwrap().as_deref(),
-        Some("max-2")
     );
     assert_eq!(
         settings.get(&session_key).await.unwrap().as_deref(),

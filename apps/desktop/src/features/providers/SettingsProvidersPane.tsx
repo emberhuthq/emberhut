@@ -19,7 +19,15 @@ import { instanceKey } from "./providerModel.ts";
 import { loadProviders, patchProviderInstance, useProviders } from "./providersStore.ts";
 
 const ProviderEditor = lazy(() => import("./ProviderEditor.tsx"));
+const PoolEditor = lazy(() => import("./PoolEditor.tsx"));
 type Editing = { mode: "add" | "edit" | "remove" | "update"; instance?: ProviderInstance } | null;
+type SubView = "instances" | "pools" | "history";
+
+function initialSubView(): SubView {
+  if (typeof window === "undefined") return "instances";
+  const sub = new URLSearchParams(window.location.search).get("sub");
+  return sub === "pools" || sub === "history" ? sub : "instances";
+}
 
 const deviceName = (d: string) => (d === "server" ? "Server" : d);
 /** A toast for a change that didn't save (the instance is already back as it was). */
@@ -63,6 +71,7 @@ export function SettingsProvidersPane() {
   const preview = useWorkspace((s) => s.connectionMode === "preview");
   const src = useMemo(() => ({ client, preview }), [client, preview]);
   const { page, loading, error } = useProviders(src);
+  const [sub, setSub] = useState<SubView>(initialSubView);
   const [device, setDevice] = useState("");
   const [open, setOpen] = useState("");
   const [editing, setEditing] = useState<Editing>(null);
@@ -82,132 +91,153 @@ export function SettingsProvidersPane() {
 
   return (
     <section data-testid="settings-providers" aria-label="Providers" className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-2">
-        {devices.length > 1 ? (
-          <SegmentedControl
-            size="sm"
-            aria-label="Device"
-            value={device}
-            onChange={setDevice}
-            options={[{ value: "", label: "All" }, ...devices.map((d) => ({ value: d, label: deviceName(d) }))]}
-          />
-        ) : (
-          <span />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SegmentedControl
+          size="sm"
+          aria-label="Providers view"
+          value={sub}
+          onChange={setSub}
+          options={[
+            { value: "instances", label: "Instances" },
+            { value: "pools", label: "Failover Pools" },
+            { value: "history", label: "Failover History" },
+          ]}
+        />
+        {sub === "instances" && (
+          <div className="flex flex-wrap items-center gap-2">
+            {devices.length > 1 && (
+              <SegmentedControl
+                size="sm"
+                aria-label="Device"
+                value={device}
+                onChange={setDevice}
+                options={[{ value: "", label: "All" }, ...devices.map((d) => ({ value: d, label: deviceName(d) }))]}
+              />
+            )}
+            <span data-testid="providers-checked" className={cn("flex items-center gap-1", MUTED)}>
+              {checked && `Checked ${checked}`}
+              {page && (
+                <Button
+                  size="sm"
+                  className="ml-2"
+                  iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
+                  onClick={() => setEditing({ mode: "add" })}
+                >
+                  Add provider
+                </Button>
+              )}
+              <IconButton
+                variant="ghost"
+                aria-label="Check providers again"
+                disabled={loading}
+                onClick={() => loadProviders(src, 0)}
+                icon={<Icon name="refresh" className="h-4 w-4" />}
+              />
+            </span>
+          </div>
         )}
-        <span data-testid="providers-checked" className={cn("flex items-center gap-1", MUTED)}>
-          {checked && `Checked ${checked}`}
-          {page && (
-            <Button
-              size="sm"
-              className="ml-2"
-              iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
-              onClick={() => setEditing({ mode: "add" })}
-            >
-              Add provider
-            </Button>
-          )}
-          <IconButton
-            variant="ghost"
-            aria-label="Check providers again"
-            disabled={loading}
-            onClick={() => loadProviders(src, 0)}
-            icon={<Icon name="refresh" className="h-4 w-4" />}
-          />
-        </span>
       </div>
 
-      {unreachable.length > 0 && (
-        <p data-testid="providers-unreachable" className={MUTED}>
-          Not answering, so not listed: {unreachable.join(", ")}
-        </p>
-      )}
-      {(!page || all.length === 0) && (
-        <p data-testid="providers-status" className={MUTED}>
-          {error ? `Couldn't load providers: ${error}` : page ? "No providers yet." : "Loading…"}
-        </p>
-      )}
-
-      {all.length > 0 && (
-        <div className="flex items-start gap-4">
-          <Card data-testid="providers-list" className="min-w-0 flex-1 divide-y divide-[var(--eh-border-subtle)] overflow-hidden">
-            {all
-              .filter((i) => !device || i.device === device)
-              .map((i) => {
-                const key = instanceKey(i);
-                const [auth, tone] = authState(i);
-                const v = i.health.version;
-                return (
-                  <div
-                    key={key}
-                    data-testid={`provider-row-${key}`}
-                    data-enabled={i.enabled}
-                    className={cn(ROW, open === key && "bg-[var(--eh-selected-bg)]")}
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={open === key}
-                      aria-label={`${i.label} details`}
-                      onClick={() => setOpen(open === key ? "" : key)}
-                      className={cn("flex min-w-0 flex-1 items-center gap-3 text-left", !i.enabled && "opacity-50")}
-                    >
-                      <ProviderBadge instance={i} size="md" />
-                      <span className="flex min-w-0 flex-col gap-1">
-                        <span className="truncate text-list font-medium text-[var(--eh-text)]">
-                          {i.label}{" "}
-                          <span className="font-mono text-micro text-[var(--eh-text-faint)]">{v && /^\d/.test(v) ? `v${v}` : v}</span>
-                        </span>
-                        <span className="flex min-w-0 items-center gap-2">
-                          <Badge tone={tone} dot className="shrink-0">
-                            {auth}
-                          </Badge>
-                          {i.registry?.updateAvailable && (
-                            <Badge tone="info" data-testid="provider-update-badge" className="shrink-0">
-                              {`Update v${i.registry.latestVersion ?? i.registry.installedVersion}`}
-                            </Badge>
-                          )}
-                          <span className={cn("truncate", MUTED)}>
-                            {[i.driver, deviceName(i.device), ...(i.groups ?? [])].join(" · ")}
-                            {i.groups?.length ? (i.groupsOnly ? " group only" : " group") : ""}
-                          </span>
-                        </span>
-                      </span>
-                    </button>
-                    <span className="text-micro text-[var(--eh-text-muted)]">{ranks.get(key)}</span>
-                    <Switch
-                      checked={i.enabled}
-                      aria-label={`Use ${i.label}`}
-                      onCheckedChange={(on) => {
-                        patchProviderInstance(src, i, { enabled: on }).catch(failed(pushToast, i.label));
-                      }}
-                    />
-                  </div>
-                );
-              })}
-          </Card>
-          {current && page && (
-            <ProviderDetail
-              key={open}
-              i={current}
-              rank={ranks.get(open)}
-              src={src}
-              page={page}
-              onEdit={(mode) => setEditing({ mode, instance: current })}
-            />
-          )}
-        </div>
-      )}
-      {editing && page && (
+      {sub !== "instances" ? (
         <Suspense fallback={null}>
-          <ProviderEditor
-            {...editing}
-            page={page}
-            src={src}
-            onClose={(done) => {
-              setEditing(null);
-              if (done || editing.mode === "remove") setOpen(done ? instanceKey(done) : "");
-            }}
-          />
+          <PoolEditor view={sub} src={src} providersPage={page} />
         </Suspense>
+      ) : (
+        <>
+          {unreachable.length > 0 && (
+            <p data-testid="providers-unreachable" className={MUTED}>
+              Not answering, so not listed: {unreachable.join(", ")}
+            </p>
+          )}
+          {(!page || all.length === 0) && (
+            <p data-testid="providers-status" className={MUTED}>
+              {error ? `Couldn't load providers: ${error}` : page ? "No providers yet." : "Loading…"}
+            </p>
+          )}
+
+          {all.length > 0 && (
+            <div className="flex items-start gap-4">
+              <Card data-testid="providers-list" className="min-w-0 flex-1 divide-y divide-[var(--eh-border-subtle)] overflow-hidden">
+                {all
+                  .filter((i) => !device || i.device === device)
+                  .map((i) => {
+                    const key = instanceKey(i);
+                    const [auth, tone] = authState(i);
+                    const v = i.health.version;
+                    return (
+                      <div
+                        key={key}
+                        data-testid={`provider-row-${key}`}
+                        data-enabled={i.enabled}
+                        className={cn(ROW, open === key && "bg-[var(--eh-selected-bg)]")}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={open === key}
+                          aria-label={`${i.label} details`}
+                          onClick={() => setOpen(open === key ? "" : key)}
+                          className={cn("flex min-w-0 flex-1 items-center gap-3 text-left", !i.enabled && "opacity-50")}
+                        >
+                          <ProviderBadge instance={i} size="md" />
+                          <span className="flex min-w-0 flex-col gap-1">
+                            <span className="truncate text-list font-medium text-[var(--eh-text)]">
+                              {i.label}{" "}
+                              <span className="font-mono text-micro text-[var(--eh-text-faint)]">{v && /^\d/.test(v) ? `v${v}` : v}</span>
+                            </span>
+                            <span className="flex min-w-0 items-center gap-2">
+                              <Badge tone={tone} dot className="shrink-0">
+                                {auth}
+                              </Badge>
+                              {i.registry?.updateAvailable && (
+                                <Badge tone="info" data-testid="provider-update-badge" className="shrink-0">
+                                  {`Update v${i.registry.latestVersion ?? i.registry.installedVersion}`}
+                                </Badge>
+                              )}
+                              <span className={cn("truncate", MUTED)}>
+                                {[i.driver, deviceName(i.device), ...(i.groups ?? [])].join(" · ")}
+                                {i.groups?.length ? (i.groupsOnly ? " group only" : " group") : ""}
+                              </span>
+                            </span>
+                          </span>
+                        </button>
+                        <span className="text-micro text-[var(--eh-text-muted)]">{ranks.get(key)}</span>
+                        <Switch
+                          checked={i.enabled}
+                          aria-label={`Use ${i.label}`}
+                          onCheckedChange={(on) => {
+                            patchProviderInstance(src, i, { enabled: on }).catch(failed(pushToast, i.label));
+                          }}
+                        />
+                      </div>
+                    );
+                  })}
+              </Card>
+              {current && page && (
+                <ProviderDetail
+                  key={open}
+                  i={current}
+                  rank={ranks.get(open)}
+                  src={src}
+                  page={page}
+                  onEdit={(mode) => setEditing({ mode, instance: current })}
+                />
+              )}
+            </div>
+          )}
+          {editing && page && (
+            <Suspense fallback={null}>
+              <ProviderEditor
+                {...editing}
+                page={page}
+                src={src}
+                onClose={(done) => {
+                  setEditing(null);
+                  if (done || editing.mode === "remove") setOpen(done ? instanceKey(done) : "");
+                }}
+              />
+            </Suspense>
+          )}
+        </>
       )}
     </section>
   );

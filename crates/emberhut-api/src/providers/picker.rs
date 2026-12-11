@@ -11,10 +11,13 @@
 //! falls back to its default, and the mode is clamped to what the instance offers and the
 //! owner's ceiling, so an app can never raise a room past it.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::{AccessMode, Choice, ProviderAuth, ProviderDriver};
 use crate::open_enum::open_enum;
+use crate::serde_util::is_false;
 
 open_enum! {
     /// How a model option is picked.
@@ -173,6 +176,58 @@ pub struct ModelSelection {
     pub mode: Option<AccessMode>,
 }
 
+/// A failover pool entry exposed in the composer picker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PickerPool {
+    /// Pool id.
+    pub id: String,
+    /// Pool label.
+    pub label: String,
+    /// Driver kind.
+    pub driver: ProviderDriver,
+    /// Continuation family shared by members.
+    pub continuation_family: String,
+    /// Optional device pin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    /// Ordered member instance ids.
+    #[serde(default)]
+    pub member_ids: Vec<String>,
+    /// Currently active/selected eligible member id, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_instance_id: Option<String>,
+}
+
+/// Server-synced owner preferences shared across Desktop and Mobile (`GET/PUT /api/providers/preferences`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "validate", derive(garde::Validate))]
+pub struct ProviderPreferences {
+    /// Owner's pinned favourite models, in display order (max 32).
+    #[serde(default)]
+    #[cfg_attr(feature = "validate", garde(length(max = 32), dive))]
+    pub favorites: Vec<ModelKey>,
+    /// Custom per-instance model order (`instanceId -> ordered model ids`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub model_order: BTreeMap<String, Vec<String>>,
+    /// Models hidden from the picker across devices (max 128).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "validate", garde(length(max = 128), dive))]
+    pub hidden_models: Vec<ModelKey>,
+    /// Default chat model selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub default_chat: Option<ModelSelection>,
+    /// Default background/task worker model selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub default_tasks: Option<ModelSelection>,
+}
+
 /// `GET /api/rooms/{id}/picker`: everything the composer's picker shows for a room.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -181,9 +236,18 @@ pub struct PickerPage {
     /// The instances the room can run on, enabled ones only: the server's, then each
     /// runner's, each in failover order.
     pub instances: Vec<PickerInstance>,
-    /// The owner's favourite models, shared by every device, in the order they were starred.
+    /// Configured failover pools available in this room.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pools: Vec<PickerPool>,
+    /// The owner's favourite models, shared by every device, in the order they were starred/arranged.
     #[serde(default)]
     pub favorites: Vec<ModelKey>,
+    /// Custom per-instance model order (`instanceId -> ordered model ids`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_order: BTreeMap<String, Vec<String>>,
+    /// Models hidden from the picker across devices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_models: Vec<ModelKey>,
     /// What the room runs on now, already clamped; left out when nothing can run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<ModelSelection>,
@@ -203,8 +267,50 @@ pub struct PickerChange {
     pub selection: Option<ModelSelection>,
     /// The favourites, replacing the owner's (at most 32; the server refuses more).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "validate", garde(dive))]
+    #[cfg_attr(feature = "validate", garde(dive, custom(max_opt_favorites)))]
     pub favorites: Option<Vec<ModelKey>>,
+    /// Custom per-instance model order (`instanceId -> ordered model ids`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub model_order: Option<BTreeMap<String, Vec<String>>>,
+    /// Models hidden from the picker across devices (at most 128).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(dive, custom(max_opt_hidden)))]
+    pub hidden_models: Option<Vec<ModelKey>>,
+    /// When `true`, clears kept session/transcript continuity so the next turn starts afresh.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub start_afresh: bool,
+}
+
+#[cfg(feature = "validate")]
+#[expect(
+    clippy::ref_option,
+    clippy::trivially_copy_pass_by_ref,
+    reason = "garde custom validator signature"
+)]
+fn max_opt_favorites(value: &Option<Vec<ModelKey>>, (): &()) -> garde::Result {
+    if let Some(items) = value
+        && items.len() > 32
+    {
+        return Err(garde::Error::new("at most 32 favorites"));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "validate")]
+#[expect(
+    clippy::ref_option,
+    clippy::trivially_copy_pass_by_ref,
+    reason = "garde custom validator signature"
+)]
+fn max_opt_hidden(value: &Option<Vec<ModelKey>>, (): &()) -> garde::Result {
+    if let Some(items) = value
+        && items.len() > 128
+    {
+        return Err(garde::Error::new("at most 128 hidden models"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

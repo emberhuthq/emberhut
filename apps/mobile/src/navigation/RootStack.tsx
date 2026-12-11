@@ -16,10 +16,10 @@ import { RoomsScreen } from "@/features/chat/RoomsScreen";
 import { DiaryScreen } from "@/features/diary/DiaryScreen";
 import { QuickNoteScreen } from "@/features/diary/QuickNoteScreen";
 import { CredentialsScreen } from "@/features/ember/CredentialsScreen";
-import { EmberModelScreen } from "@/features/ember/EmberModelScreen";
-import { TasksModelScreen } from "@/features/ember/TasksModelScreen";
 import { AddProviderScreen } from "@/features/providers/AddProviderScreen";
 import { EditProviderScreen } from "@/features/providers/EditProviderScreen";
+import { FailoverHistoryScreen } from "@/features/providers/FailoverHistoryScreen";
+import { PoolEditorScreen } from "@/features/providers/PoolEditorScreen";
 import { ProviderDetailScreen } from "@/features/providers/ProviderDetailScreen";
 import { ProvidersScreen } from "@/features/providers/ProvidersScreen";
 import { FocusScreen } from "@/features/focus/FocusScreen";
@@ -173,9 +173,16 @@ export function RootStack() {
             component={AgentDetailScreen}
             options={({ route }) => ({ title: route.params.name ?? route.params.id })}
           />
-          <Stack.Screen name="EmberModel" component={EmberModelScreen} options={{ title: "Ember's model" }} />
-          <Stack.Screen name="TasksModel" component={TasksModelScreen} options={{ title: "Default tasks model" }} />
           <Stack.Screen name="Providers" component={ProvidersScreen} options={{ title: "Providers" }} />
+          <Stack.Screen
+            name="PoolEditor"
+            component={PoolEditorScreen}
+            options={({ route }) => ({
+              title: route.params?.id ? "Edit failover pool" : "New failover pool",
+              presentation: "modal",
+            })}
+          />
+          <Stack.Screen name="FailoverHistory" component={FailoverHistoryScreen} options={{ title: "Failover history" }} />
           <Stack.Screen
             name="ProviderDetail"
             component={ProviderDetailScreen}

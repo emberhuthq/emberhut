@@ -310,16 +310,6 @@ describe("WorkspaceStore SSE room_notifications sync & native Electron dispatch"
         const path = new URL(url).pathname;
         if (path === "/health") return Promise.resolve(jsonResponse(200, { ok: true }));
         if (path === "/api/theme") return Promise.resolve(jsonResponse(200, { appearance: "dark", preset: "ember", emberTint: "ember" }));
-        if (path === "/api/ember/model") {
-          return Promise.resolve(
-            jsonResponse(200, {
-              default: { provider: "claude", model: "claude-sonnet-4-5" },
-              label: "Claude Sonnet 4.5",
-              options: [],
-              rooms: [],
-            }),
-          );
-        }
         if (path === "/api/rooms/2/target") {
           return Promise.resolve(
             jsonResponse(200, {
@@ -329,19 +319,6 @@ describe("WorkspaceStore SSE room_notifications sync & native Electron dispatch"
               pinnable: false,
               huts: [],
               unavailable: [],
-            }),
-          );
-        }
-        if (path === "/api/rooms/2/account") {
-          return Promise.resolve(
-            jsonResponse(200, {
-              room: 2,
-              provider: "claude",
-              own: null,
-              defaultMode: "auto",
-              defaultLabel: "Auto",
-              current: { own: false, label: "Auto" },
-              accounts: [],
             }),
           );
         }

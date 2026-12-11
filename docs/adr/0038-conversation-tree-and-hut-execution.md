@@ -262,7 +262,8 @@ conversation can't move between machines with its CLI session (below).
 
 - **API (`emberhut-api`).**
   - `RoomTarget` (`auto`, or `{ machine, cwd, worktree }`) and its badge in the state
-    (`roomTarget`: label, machine, folder, online, own), beside `emberModel`.
+    (`roomTarget`: label, machine, folder, online, own), beside the composer picker selection
+    (`/api/rooms/{id}/picker`).
     `GET`/`POST /api/rooms/{id}/target` read and set it. Setting it needs a signed-in device in
     either auth mode, as opening a runner session does (ADR 0017).
   - `NewSession` gains `kind` (`room`; absent is today's session), `room`, `system` (appended

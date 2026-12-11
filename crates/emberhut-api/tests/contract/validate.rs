@@ -517,3 +517,84 @@ fn node_card_and_link_requests_validate_bounds() {
         .is_err()
     );
 }
+
+#[test]
+fn pool_write_history_query_and_preferences_validate_bounds() {
+    use emberhut_api::pools::{FailoverHistoryQuery, PoolMemberWrite, PoolWrite};
+    use emberhut_api::providers::ProviderDriver;
+    use emberhut_api::providers::picker::{ModelKey, PickerChange, ProviderPreferences};
+
+    let valid_pool = PoolWrite {
+        id: Some("codex-home".to_owned()),
+        label: "Codex Home".to_owned(),
+        continuation_family: "codex:~/.codex".to_owned(),
+        driver: ProviderDriver::Codex,
+        device: Some("runner".to_owned()),
+        groups: Vec::new(),
+        groups_only: false,
+        enabled: true,
+        default_cooldown_secs: Some(300),
+        relink_on_failover: Some(true),
+        members: vec![PoolMemberWrite {
+            instance_id: "codex-1".to_owned(),
+            device: "runner".to_owned(),
+            order: 0,
+            groups: Vec::new(),
+            groups_only: false,
+            opt_in: false,
+            enabled: true,
+        }],
+    };
+    valid_pool.validate().unwrap();
+
+    let bad_cooldown = PoolWrite {
+        default_cooldown_secs: Some(10),
+        ..valid_pool.clone()
+    };
+    assert!(bad_cooldown.validate().is_err());
+
+    let bad_label = PoolWrite {
+        label: String::new(),
+        ..valid_pool
+    };
+    assert!(bad_label.validate().is_err());
+
+    FailoverHistoryQuery {
+        limit: Some(50),
+        before: Some(10),
+        ..FailoverHistoryQuery::default()
+    }
+    .validate()
+    .unwrap();
+    assert!(
+        FailoverHistoryQuery {
+            limit: Some(500),
+            ..FailoverHistoryQuery::default()
+        }
+        .validate()
+        .is_err()
+    );
+
+    let too_many_favs: Vec<ModelKey> = (0..33)
+        .map(|i| ModelKey {
+            instance_id: "personal".to_owned(),
+            model: format!("m-{i}"),
+        })
+        .collect();
+    assert!(
+        ProviderPreferences {
+            favorites: too_many_favs.clone(),
+            ..ProviderPreferences::default()
+        }
+        .validate()
+        .is_err()
+    );
+    assert!(
+        PickerChange {
+            favorites: Some(too_many_favs),
+            ..PickerChange::default()
+        }
+        .validate()
+        .is_err()
+    );
+}

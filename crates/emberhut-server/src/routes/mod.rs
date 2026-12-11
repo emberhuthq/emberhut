@@ -20,8 +20,6 @@ use crate::app::AppState;
 use crate::error::ApiError;
 use crate::extract::{SignedIn, Viewer};
 
-mod accounts;
-mod agent_accounts;
 mod agent_permissions;
 mod agent_provider;
 mod agents;
@@ -37,7 +35,6 @@ mod calls;
 mod connect;
 mod dark;
 mod document;
-mod ember_model;
 mod ember_name;
 mod engine_setup;
 mod events;
@@ -59,10 +56,10 @@ mod picker;
 mod pins;
 mod plugins;
 mod plugins_external;
+mod pools;
 mod proposals;
 mod providers;
 mod push;
-mod room_account;
 mod room_notifications;
 mod room_target;
 mod runner;
@@ -76,7 +73,6 @@ mod talk;
 mod task_threads;
 mod task_views;
 mod tasks;
-mod tasks_model;
 mod theme;
 mod threads;
 mod trace;
@@ -110,6 +106,7 @@ const BEARER: &str = "bearer";
         (name = "setup", description = "What the server has set up, for the apps' onboarding"),
         (name = "agent", description = "The model provider the agent runs on"),
         (name = "providers", description = "Provider instances on every device, their health, and the owner's changes to them"),
+        (name = "pools", description = "Unified failover pools and failover history"),
         (name = "connect", description = "The machine's identity, and linking it to an account"),
         (name = "state", description = "What the app shows for a room"),
         (name = "rooms", description = "Per-room execution target and configuration"),
@@ -192,7 +189,6 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(settings::settings))
         .routes(routes!(theme::theme, theme::set_theme))
         .routes(routes!(ember_name::name, ember_name::set_name))
-        .routes(routes!(ember_model::model, ember_model::set_model))
         .routes(routes!(room_target::target, room_target::set_target))
         .routes(routes!(engine_setup::start))
         .routes(routes!(engine_setup::job))
@@ -203,13 +199,11 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(lab::labels, lab::label))
         .routes(routes!(lab::scoreboard))
         .routes(routes!(lab::replay))
-        .routes(routes!(room_account::account, room_account::set_account))
         .routes(routes!(picker::page, picker::change))
         .routes(routes!(room_notifications::get, room_notifications::patch))
         .routes(routes!(nodes::card, nodes::set_card))
         .routes(routes!(nodes::links, nodes::set_link))
         .routes(routes!(nodes::drop_link))
-        .routes(routes!(tasks_model::model, tasks_model::set_model))
         .routes({
             let (schemas, paths, method) = routes!(mcp::mcp_room);
             (schemas, paths, method.fallback(mcp::post_only))
@@ -239,6 +233,7 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(agent_provider::test))
         .routes(routes!(agent_provider::claude_status))
         .routes(routes!(providers::list, providers::create))
+        .routes(routes!(providers::preferences, providers::save_preferences))
         .routes(routes!(
             providers::change,
             providers::write,
@@ -247,7 +242,10 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(providers::acp_registry))
         .routes(routes!(providers::install_registry))
         .routes(routes!(providers::update_registry))
-        .routes(routes!(agent_accounts::accounts))
+        .routes(routes!(providers::check_usage))
+        .routes(routes!(pools::list, pools::create))
+        .routes(routes!(pools::failover_history))
+        .routes(routes!(pools::get, pools::update, pools::delete))
         .routes(routes!(agent_permissions::status, agent_permissions::save))
         .routes(routes!(waitlist::lists))
         .routes(routes!(waitlist::join))
@@ -304,10 +302,6 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(settings_pages::switches, settings_pages::switch))
         .routes(routes!(settings_pages::environments))
         .routes(routes!(settings_pages::check))
-        .routes(routes!(accounts::accounts))
-        .routes(routes!(accounts::use_account))
-        .routes(routes!(accounts::remove_account))
-        .routes(routes!(accounts::check_usage))
         .routes(routes!(calls::record))
         .routes(routes!(calls::track))
         .routes(routes!(calls::chunk))

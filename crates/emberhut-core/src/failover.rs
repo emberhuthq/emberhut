@@ -1,11 +1,11 @@
-//! The accounts the assistant's sessions run on, and moving a session to another when its
-//! account runs out of usage.
+//! Generalized failover pools across any provider driver sharing a `continuation_family`, plus
+//! structured failover history events and quota/login detection.
 //!
-//! A session stays on the account it is on while that one can take work; once it is out (the
+//! A session stays on the instance it is on while that one can take work; once it is out (the
 //! service refused a turn, or said so in the turn's answer), it is marked out until the time
-//! the service gave (an hour when it gave none) and the session moves to the first account in
-//! the configured order that can take work. With every account out, nothing moves and the
-//! answer reaches the chat as it came.
+//! the service gave (the pool's configured cooldown when it gave none) and the session moves to
+//! the next eligible member in priority order sharing the same `continuation_family`. With every
+//! eligible member out, nothing moves and the answer reaches the chat as it came.
 //!
 //! An answer that says the CLI isn't logged in at all ([`says_not_logged_in`]) is read here
 //! too. It is not an account running out, so nothing moves: the agent has nothing to think
@@ -15,13 +15,18 @@ use std::collections::BTreeMap;
 
 use jiff::{SignedDuration, Timestamp};
 
-/// How long an account is out when the service didn't say until when.
+use crate::RoomId;
+use crate::providers::continuation::ContinuationOutcome;
+use crate::providers::pools::{DEFAULT_COOLDOWN_SECS, PoolMember, PoolPolicy};
+use crate::providers::{DriverKind, ProviderRecord, continuation_family};
+
+/// How long an instance is out when the service didn't say until when and no pool cooldown overrides it.
 pub const OUT_WITHOUT_A_TIME: SignedDuration = SignedDuration::from_hours(1);
 
-/// How long a pretend limit (the `testLimit` setting) keeps an account out.
+/// How long a pretend limit (the `testLimit` setting) keeps an instance out.
 pub const TEST_LIMIT: SignedDuration = SignedDuration::from_mins(10);
 
-/// Why an account can't take work, and until when.
+/// Why an instance can't take work, and until when.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Limit {
     /// Until when it is out.
@@ -30,12 +35,12 @@ pub struct Limit {
     pub why: String,
 }
 
-/// A turn's account ran out: why, and until when if the service said.
+/// A turn's instance ran out: why, and until when if the service said.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LimitHit {
     /// Why, in a few words.
     pub why: String,
-    /// When the account takes work again, if the service said.
+    /// When the instance takes work again, if the service said.
     pub until: Option<Timestamp>,
 }
 
@@ -70,36 +75,243 @@ impl LimitHit {
     }
 }
 
-/// The accounts, in the order they are tried, and which are out.
+/// Policy attributes for one member inside [`AccountPool`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PoolMemberSpec {
+    /// Whether this member may be picked.
+    pub enabled: bool,
+    /// Work groups this member serves.
+    pub groups: Vec<String>,
+    /// Whether this member exclusively serves its listed groups.
+    pub groups_only: bool,
+    /// Whether this member is opt-in (picked only when asked or when regular members are out).
+    pub opt_in: bool,
+    /// Priority order (lower first).
+    pub order: i64,
+}
+
+impl Default for PoolMemberSpec {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            groups: Vec::new(),
+            groups_only: false,
+            opt_in: false,
+            order: 0,
+        }
+    }
+}
+
+impl From<&PoolMember> for PoolMemberSpec {
+    fn from(member: &PoolMember) -> Self {
+        Self {
+            enabled: member.enabled,
+            groups: member.groups.clone(),
+            groups_only: member.groups_only,
+            opt_in: member.opt_in,
+            order: member.order,
+        }
+    }
+}
+
+/// Parameters controlling [`AccountPool::choose_for`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PoolPickRequest<'a> {
+    /// Currently active instance id (kept sticky when still eligible).
+    pub current: Option<&'a str>,
+    /// Instance ids excluded for this pick (for example the instance that just failed).
+    pub exclude: &'a [&'a str],
+    /// Work groups of the session/room; empty means general (non-group) work.
+    pub work_groups: &'a [String],
+    /// Whether opt-in members may be picked alongside regular members.
+    pub allow_opt_in: bool,
+    /// Optional explicit allow-list of instance ids (for example pinned or model-restricted).
+    pub only_ids: Option<&'a [String]>,
+}
+
+/// A structured record emitted and persisted whenever a pool fails over, runs out, or resets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailoverEvent {
+    /// Event row id (`0` before persistence).
+    pub id: i64,
+    /// When the failover happened.
+    pub at: Timestamp,
+    /// Pool identifier (or `"direct"` when outside an explicit pool).
+    pub pool_id: String,
+    /// Continuation family shared by the pool.
+    pub continuation_family: String,
+    /// Driver kind (`claude`, `codex`, `opencode`, `http`, `acp`).
+    pub driver: DriverKind,
+    /// Device hosting the session (`"server"` or runner name).
+    pub device: String,
+    /// Room id, when linked to a room.
+    pub room_id: Option<RoomId>,
+    /// Runner session id, when linked to a runner session.
+    pub session_id: Option<String>,
+    /// Instance that hit a limit or was replaced.
+    pub from_instance: String,
+    /// Replacement instance (`None` when all members are exhausted).
+    pub to_instance: Option<String>,
+    /// Short reason (`"hit its five-hour limit"`, `"manual start afresh"`, ...).
+    pub reason: String,
+    /// How conversation continuation was handled.
+    pub outcome: ContinuationOutcome,
+    /// Optional detail line (for example relink target or reset note).
+    pub detail: Option<String>,
+    /// Earliest time an exhausted pool member becomes eligible again.
+    pub resume_at: Option<Timestamp>,
+}
+
+/// An ordered failover pool of provider instances sharing a `continuation_family`, with active
+/// cooldowns and per-member policy rules.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountPool {
     order: Vec<String>,
     out: BTreeMap<String, Limit>,
+    continuation_family: String,
+    default_cooldown: SignedDuration,
+    members: BTreeMap<String, PoolMemberSpec>,
+}
+
+impl Default for AccountPool {
+    fn default() -> Self {
+        Self {
+            order: Vec::new(),
+            out: BTreeMap::new(),
+            continuation_family: "claude".to_owned(),
+            default_cooldown: OUT_WITHOUT_A_TIME,
+            members: BTreeMap::new(),
+        }
+    }
 }
 
 impl AccountPool {
-    /// The accounts `ids`, tried in this order (a repeated id counts once).
+    /// An ordered pool of `ids` (repeated ids count once) in the default `"claude"` family.
     #[must_use]
     pub fn new(ids: impl IntoIterator<Item = String>) -> Self {
         let mut order: Vec<String> = Vec::new();
+        let mut members = BTreeMap::new();
         for id in ids {
             if !order.contains(&id) {
+                let idx = i64::try_from(order.len()).unwrap_or(i64::MAX);
+                members.insert(
+                    id.clone(),
+                    PoolMemberSpec {
+                        order: idx,
+                        ..PoolMemberSpec::default()
+                    },
+                );
                 order.push(id);
             }
         }
         Self {
             order,
             out: BTreeMap::new(),
+            continuation_family: "claude".to_owned(),
+            default_cooldown: OUT_WITHOUT_A_TIME,
+            members,
         }
     }
 
-    /// The accounts, in order.
+    /// Builds an [`AccountPool`] from a unified [`PoolPolicy`].
+    #[must_use]
+    pub fn from_policy(policy: &PoolPolicy) -> Self {
+        let mut pool = Self {
+            continuation_family: policy.continuation_family.clone(),
+            default_cooldown: cooldown_duration(policy.default_cooldown_secs),
+            ..Self::default()
+        };
+        pool.sync_policy(policy);
+        pool
+    }
+
+    /// Builds an [`AccountPool`] directly from runner [`ProviderRecord`]s belonging to the same
+    /// continuation family, ordered by `order` then `id`.
+    #[must_use]
+    pub fn from_records<'a>(
+        family: impl Into<String>,
+        records: impl IntoIterator<Item = &'a ProviderRecord>,
+    ) -> Self {
+        let family = family.into();
+        let mut matching: Vec<&ProviderRecord> = records
+            .into_iter()
+            .filter(|r| continuation_family(r) == family)
+            .collect();
+        matching.sort_by(|a, b| {
+            a.order
+                .unwrap_or(i64::MAX)
+                .cmp(&b.order.unwrap_or(i64::MAX))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let mut order = Vec::new();
+        let mut members = BTreeMap::new();
+        for (idx, record) in matching.into_iter().enumerate() {
+            let id = record.id.as_str().to_owned();
+            if order.contains(&id) {
+                continue;
+            }
+            members.insert(
+                id.clone(),
+                PoolMemberSpec {
+                    enabled: record.enabled,
+                    groups: record.groups.clone(),
+                    groups_only: record.groups_only,
+                    opt_in: record.opt_in,
+                    order: record
+                        .order
+                        .unwrap_or_else(|| i64::try_from(idx).unwrap_or(i64::MAX)),
+                },
+            );
+            order.push(id);
+        }
+        Self {
+            order,
+            out: BTreeMap::new(),
+            continuation_family: family,
+            default_cooldown: OUT_WITHOUT_A_TIME,
+            members,
+        }
+    }
+
+    /// Replaces membership, order, family, and cooldown from `policy`, keeping still-active
+    /// cooldowns for members that stay in the pool.
+    pub fn sync_policy(&mut self, policy: &PoolPolicy) {
+        self.continuation_family
+            .clone_from(&policy.continuation_family);
+        self.default_cooldown = cooldown_duration(policy.default_cooldown_secs);
+        let mut next_order = Vec::new();
+        let mut next_members = BTreeMap::new();
+        for member in policy.sorted_members() {
+            let id = member.instance_id.as_str().to_owned();
+            if !next_order.contains(&id) {
+                next_members.insert(id.clone(), PoolMemberSpec::from(member));
+                next_order.push(id);
+            }
+        }
+        self.out.retain(|id, _| next_members.contains_key(id));
+        self.order = next_order;
+        self.members = next_members;
+    }
+
+    /// The pool's continuation family key.
+    #[must_use]
+    pub fn continuation_family(&self) -> &str {
+        &self.continuation_family
+    }
+
+    /// Default cooldown when a limit omits a reset timestamp.
+    #[must_use]
+    pub fn default_cooldown(&self) -> SignedDuration {
+        self.default_cooldown
+    }
+
+    /// The member ids, in priority order.
     #[must_use]
     pub fn ids(&self) -> &[String] {
         &self.order
     }
 
-    /// Whether there are no accounts (sessions run on the CLI's own login, and never move).
+    /// Whether there are no members in the pool.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
@@ -111,41 +323,102 @@ impl AccountPool {
         self.out.get(id).filter(|limit| limit.until > now)
     }
 
-    /// Whether `id` is one of the accounts and can take work at `now`.
+    /// Whether `id` is an enabled member and can take work at `now`.
     #[must_use]
     pub fn can_work(&self, id: &str, now: Timestamp) -> bool {
-        self.order.iter().any(|known| known == id) && self.limit(id, now).is_none()
+        self.order.iter().any(|known| known == id)
+            && self.members.get(id).is_none_or(|spec| spec.enabled)
+            && self.limit(id, now).is_none()
     }
 
     /// Where a session on `current` runs at `now`: there while it can take work, else the
-    /// first account in order that can and isn't in `exclude`. None when none can.
+    /// first eligible member in order that isn't in `exclude`. None when none can.
     #[must_use]
     pub fn choose(&self, current: Option<&str>, exclude: &[&str], now: Timestamp) -> Option<&str> {
-        let usable = |id: &str| !exclude.contains(&id) && self.can_work(id, now);
-        if let Some(current) = current
-            && usable(current)
+        self.choose_for(
+            &PoolPickRequest {
+                current,
+                exclude,
+                work_groups: &[],
+                allow_opt_in: true,
+                only_ids: None,
+            },
+            now,
+        )
+    }
+
+    /// Picks the next member honoring group affinity, `opt_in`, explicit allow-lists, exclusions,
+    /// and cooldowns.
+    #[must_use]
+    pub fn choose_for(&self, req: &PoolPickRequest<'_>, now: Timestamp) -> Option<&str> {
+        let base_ok = |id: &str| -> bool {
+            !req.exclude.contains(&id)
+                && req
+                    .only_ids
+                    .is_none_or(|only| only.iter().any(|allowed| allowed == id))
+                && self.can_work(id, now)
+                && self.member_takes_groups(id, req.work_groups)
+        };
+        let is_opt_in = |id: &str| self.members.get(id).is_some_and(|spec| spec.opt_in);
+
+        // Pass 1: regular members (or opt-in members too when explicitly permitted).
+        let pass1 = |id: &str| base_ok(id) && (req.allow_opt_in || !is_opt_in(id));
+        if let Some(current) = req.current
+            && pass1(current)
             && let Some(kept) = self.order.iter().find(|id| id.as_str() == current)
         {
             return Some(kept);
         }
-        self.order.iter().map(String::as_str).find(|id| usable(id))
+        if let Some(found) = self.order.iter().map(String::as_str).find(|id| pass1(id)) {
+            return Some(found);
+        }
+
+        // Pass 2: if caller did not opt in explicitly, fall back to opt-in members only once all
+        // regular members are exhausted.
+        if !req.allow_opt_in {
+            if let Some(current) = req.current
+                && base_ok(current)
+                && let Some(kept) = self.order.iter().find(|id| id.as_str() == current)
+            {
+                return Some(kept);
+            }
+            return self.order.iter().map(String::as_str).find(|id| base_ok(id));
+        }
+        None
+    }
+
+    fn member_takes_groups(&self, id: &str, work_groups: &[String]) -> bool {
+        let Some(spec) = self.members.get(id) else {
+            return work_groups.is_empty();
+        };
+        if work_groups.is_empty() {
+            !spec.groups_only
+        } else {
+            work_groups.iter().any(|group| spec.groups.contains(group))
+        }
     }
 
     /// Takes `id` out of the pool for good (and forgets why it was out): `false` when it
     /// wasn't in it.
     pub fn remove(&mut self, id: &str) -> bool {
         self.out.remove(id);
+        self.members.remove(id);
         let before = self.order.len();
         self.order.retain(|known| known != id);
         self.order.len() != before
     }
 
-    /// Marks `id` out after `hit`, until its time (or [`OUT_WITHOUT_A_TIME`] from `now`).
+    /// Clears an active cooldown limit for `id`; returns `true` when one was present.
+    pub fn clear_limit(&mut self, id: &str) -> bool {
+        self.out.remove(id).is_some()
+    }
+
+    /// Marks `id` out after `hit`, until its time (or `default_cooldown` from `now`).
     pub fn mark_out(&mut self, id: &str, hit: &LimitHit, now: Timestamp) {
         let until = hit
             .until
             .filter(|until| *until > now)
-            .or_else(|| now.checked_add(OUT_WITHOUT_A_TIME).ok())
+            .or_else(|| now.checked_add(self.default_cooldown).ok())
             .unwrap_or(now);
         self.out.insert(
             id.to_owned(),
@@ -155,6 +428,45 @@ impl AccountPool {
             },
         );
     }
+
+    /// Earliest `until` timestamp among currently out members (`None` when none are limited).
+    #[must_use]
+    pub fn next_free(&self, now: Timestamp) -> Option<Timestamp> {
+        self.out
+            .values()
+            .map(|limit| limit.until)
+            .filter(|until| *until > now)
+            .min()
+    }
+}
+
+fn cooldown_duration(secs: u64) -> SignedDuration {
+    if secs == 0 {
+        return OUT_WITHOUT_A_TIME;
+    }
+    let clamped =
+        i64::try_from(secs).unwrap_or(i64::try_from(DEFAULT_COOLDOWN_SECS).unwrap_or(3600));
+    SignedDuration::from_secs(clamped)
+}
+
+/// Whether a turn's error output says its provider instance hit a quota or rate limit for `driver`.
+#[must_use]
+pub fn says_out_of_usage_for(driver: &DriverKind, text: &str) -> bool {
+    if says_out_of_usage(text) {
+        return true;
+    }
+    if matches!(driver, DriverKind::Claude) {
+        return false;
+    }
+    let lower = text.to_lowercase();
+    lower.contains("rate_limit_exceeded")
+        || lower.contains("insufficient_quota")
+        || lower.contains("quota exceeded")
+        || lower.contains("too many requests")
+        || lower.contains("credit balance is too low")
+        || lower.contains("usage limit")
+        || lower.contains("http 429")
+        || lower.contains("status 429")
 }
 
 /// Whether a turn's answer says its account ran out (`You've hit your limit · resets 5pm`,
@@ -237,6 +549,8 @@ fn rate_limited_until(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::providers::pools::{PoolId, PoolMember};
+    use crate::providers::{InstanceId, ProviderRecord};
 
     fn at(text: &str) -> Timestamp {
         text.parse().unwrap()
@@ -244,6 +558,10 @@ mod tests {
 
     fn pool() -> AccountPool {
         AccountPool::new(["personal", "work", "spare", "work"].map(str::to_owned))
+    }
+
+    fn id(s: &str) -> InstanceId {
+        InstanceId::new(s).unwrap()
     }
 
     #[test]
@@ -300,6 +618,117 @@ mod tests {
         assert!(AccountPool::default().is_empty());
         let test = LimitHit::test(now);
         assert_eq!(test.until, Some(at("2026-11-26T10:10:00Z")));
+    }
+
+    #[test]
+    fn generalized_policy_enforces_groups_opt_in_and_sync_preserves_limits() {
+        let now = at("2026-12-11T10:00:00Z");
+        let mut policy = PoolPolicy {
+            id: PoolId::new("codex-pool").unwrap(),
+            label: "Codex Pool".to_owned(),
+            continuation_family: "codex:~/.codex".to_owned(),
+            driver: DriverKind::Codex,
+            device: Some("runner".to_owned()),
+            groups: Vec::new(),
+            groups_only: false,
+            enabled: true,
+            default_cooldown_secs: 900,
+            relink_on_failover: true,
+            members: vec![
+                PoolMember {
+                    instance_id: id("codex-opt"),
+                    device: "runner".to_owned(),
+                    order: 0,
+                    groups: Vec::new(),
+                    groups_only: false,
+                    opt_in: true,
+                    enabled: true,
+                },
+                PoolMember {
+                    instance_id: id("codex-client"),
+                    device: "runner".to_owned(),
+                    order: 1,
+                    groups: vec!["client".to_owned()],
+                    groups_only: true,
+                    opt_in: false,
+                    enabled: true,
+                },
+                PoolMember {
+                    instance_id: id("codex-main"),
+                    device: "runner".to_owned(),
+                    order: 2,
+                    groups: Vec::new(),
+                    groups_only: false,
+                    opt_in: false,
+                    enabled: true,
+                },
+            ],
+        };
+        let mut pool = AccountPool::from_policy(&policy);
+        assert_eq!(pool.continuation_family(), "codex:~/.codex");
+
+        // General work skips opt-in and groups-only members.
+        let general = PoolPickRequest::default();
+        assert_eq!(pool.choose_for(&general, now), Some("codex-main"));
+
+        // Client group work ONLY sees client-group members.
+        let client_groups = ["client".to_owned()];
+        let client_req = PoolPickRequest {
+            work_groups: &client_groups,
+            ..PoolPickRequest::default()
+        };
+        assert_eq!(pool.choose_for(&client_req, now), Some("codex-client"));
+
+        // Exhausting regular member falls back to opt-in reserve.
+        pool.mark_out("codex-main", &LimitHit::usage(), now);
+        assert_eq!(
+            pool.limit("codex-main", now).map(|l| l.until),
+            Some(at("2026-12-11T10:15:00Z"))
+        );
+        assert_eq!(pool.choose_for(&general, now), Some("codex-opt"));
+
+        // Syncing policy preserves cooldown on retained member while updating order/membership.
+        policy
+            .members
+            .retain(|m| m.instance_id.as_str() != "codex-client");
+        pool.sync_policy(&policy);
+        assert!(!pool.can_work("codex-main", now));
+        assert!(pool.clear_limit("codex-main"));
+        assert_eq!(pool.choose_for(&general, now), Some("codex-main"));
+    }
+
+    #[test]
+    fn from_records_groups_matching_continuation_family() {
+        let now = at("2026-12-11T10:00:00Z");
+        let mut a = ProviderRecord::new(id("x-a"), DriverKind::Codex, "Codex A");
+        a.order = Some(2);
+        let mut b = ProviderRecord::new(id("x-b"), DriverKind::Codex, "Codex B");
+        b.order = Some(1);
+        let mut other = ProviderRecord::new(id("x-c"), DriverKind::Codex, "Codex C");
+        other.codex_home = Some("/tmp/separate".to_owned());
+        let pool = AccountPool::from_records("codex:~/.codex", [&a, &b, &other]);
+        assert_eq!(pool.ids(), ["x-b", "x-a"]);
+        assert_eq!(pool.choose(None, &[], now), Some("x-b"));
+    }
+
+    #[test]
+    fn non_claude_quota_phrases_are_detected() {
+        assert!(says_out_of_usage_for(
+            &DriverKind::Codex,
+            "Error: rate_limit_exceeded for model"
+        ));
+        assert!(says_out_of_usage_for(
+            &DriverKind::OpenCode,
+            "HTTP 429 too many requests"
+        ));
+        assert!(says_out_of_usage_for(
+            &DriverKind::Http,
+            "credit balance is too low"
+        ));
+        assert!(!says_out_of_usage_for(
+            &DriverKind::Codex,
+            "Build finished cleanly."
+        ));
     }
 
     #[test]

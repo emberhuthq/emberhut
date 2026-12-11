@@ -1,23 +1,30 @@
-import type { ProviderDescriptor, ProviderInstance } from "@/api";
-import { useProviders } from "@/state/queries";
-import { instanceById, instanceForModel } from "./catalog";
+import type { PoolView, ProviderDescriptor, ProviderInstance } from "@/api";
+import { usePools, useProviders } from "@/state/queries";
+import { instanceById, instanceForModel, poolById } from "./catalog";
 
-/** What a row's badge is looked up by. */
+/** Lookups for provider instances, pools, and descriptors across unified provider screens. */
 export interface ProviderBadges {
-  /** A Claude account's instance (its id is the account's), the one on `device` first. */
-  forAccount: (id: string, device?: string | null) => ProviderInstance | undefined;
-  /** A model's instance: the ACP agent's for a Gemini model; none for a Claude one (its account says). */
-  forModel: (model: string, provider?: string | null, device?: string | null) => ProviderInstance | undefined;
-  /** The server's descriptors, once read: what decides which driver a model runs on. */
+  /** A provider instance by id, preferring the copy on `device` when present. */
+  forInstance: (id: string, device?: string | null) => ProviderInstance | undefined;
+  /** A model's non-Claude instance (e.g. ACP); undefined for Claude. */
+  forModel: (model: string, driver?: string | null, device?: string | null) => ProviderInstance | undefined;
+  /** A failover pool by id. */
+  forPool: (id: string) => PoolView | undefined;
   descriptors: ProviderDescriptor[] | undefined;
+  instances: ProviderInstance[] | undefined;
+  pools: PoolView[] | undefined;
 }
 
-/** The badges for account and model rows; until the providers are read (or on an older server) none shows. */
+/** Unified provider and pool lookups backed by `useProviders` and `usePools`. */
 export function useProviderBadges(enabled = true): ProviderBadges {
-  const { data } = useProviders(enabled);
+  const { data: providersData } = useProviders(enabled);
+  const { data: poolsData } = usePools(enabled);
   return {
-    forAccount: (id, device) => instanceById(data, id, device),
-    forModel: (model, provider, device) => instanceForModel(data, model, provider, device),
-    descriptors: data?.descriptors,
+    forInstance: (id, device) => instanceById(providersData, id, device),
+    forModel: (model, driver, device) => instanceForModel(providersData, model, driver, device),
+    forPool: (id) => poolById(poolsData, id),
+    descriptors: providersData?.descriptors,
+    instances: providersData?.instances,
+    pools: poolsData?.pools,
   };
 }

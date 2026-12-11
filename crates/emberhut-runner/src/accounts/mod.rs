@@ -11,6 +11,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
+use emberhut_core::failover::{AccountPool, LimitHit, PoolPickRequest};
+use emberhut_core::providers::{DriverKind, ProviderRecord, continuation_family};
 use jiff::Timestamp;
 use regex::Regex;
 use sea_orm::{
@@ -95,6 +97,25 @@ pub struct Work {
     pub exclude: Vec<String>,
     /// Stay on this one while it has room, so nothing moves mid-run.
     pub prefer: Option<String>,
+}
+
+/// Work context for picking an eligible provider instance within a continuation family.
+#[derive(Debug, Clone, Default)]
+pub struct PoolWork<'a> {
+    /// Current active instance id (kept sticky while eligible).
+    pub current: Option<&'a str>,
+    /// Instance ids excluded from this pick (for example an instance that just hit a limit).
+    pub exclude: &'a [&'a str],
+    /// Session project name, used to resolve work groups.
+    pub project: Option<&'a str>,
+    /// Session working directory, used to resolve work groups.
+    pub cwd: Option<&'a str>,
+    /// Model requested by the session.
+    pub model: Option<&'a str>,
+    /// Whether opt-in instances were explicitly requested or the session is pinned to one.
+    pub opt_in: bool,
+    /// Explicit allow-list of instance ids (for example pinned or Bedrock-only models).
+    pub only: Option<&'a [String]>,
 }
 
 /// An account that can take work now, and its room (0-100).
@@ -355,7 +376,7 @@ impl Accounts {
     /// # Errors
     /// Its id is taken or isn't an instance id, or the list can't be read or written.
     pub fn add(&self, account: &Account) -> Result<(), AccountsError> {
-        let record = emberhut_core::providers::ProviderRecord::try_from(account)
+        let record = ProviderRecord::try_from(account)
             .map_err(|e| AccountsError(format!("{}: {e}", account.id)))?;
         self.providers.change(|list| {
             if list.iter().any(|r| r.id == record.id) {
@@ -366,13 +387,34 @@ impl Accounts {
         })
     }
 
-    /// An account's name, or its id, or "an account".
+    /// An instance's name, or its id, or "an account".
     #[must_use]
     pub fn name_of(&self, id: Option<&str>) -> String {
-        self.get(id)
-            .map(|a| a.name)
-            .or_else(|| id.map(str::to_owned))
-            .unwrap_or_else(|| "an account".to_owned())
+        let Some(id) = id else {
+            return "an account".to_owned();
+        };
+        self.providers
+            .list()
+            .into_iter()
+            .find(|r| r.id.as_str() == id)
+            .map_or_else(|| id.to_owned(), |r| r.label)
+    }
+
+    /// Whether `id` currently has an active cooldown limit in `accounts.db`.
+    #[must_use]
+    pub fn is_limited(&self, id: &str) -> bool {
+        limited(self.use_of(id).as_ref())
+    }
+
+    /// Whether `record` is enabled and accepts work in `in_groups`.
+    #[must_use]
+    pub fn record_takes(&self, record: &ProviderRecord, in_groups: &[String]) -> bool {
+        record.enabled
+            && if in_groups.is_empty() {
+                !record.groups_only
+            } else {
+                in_groups.iter().any(|g| record.groups.contains(g))
+            }
     }
 
     /// The default account, when it names a listed, enabled one.
@@ -739,13 +781,243 @@ impl Accounts {
     /// Why this machine never takes the work: it is in groups no account here takes.
     #[must_use]
     pub fn refusal(&self, project: Option<&str>, cwd: Option<&str>) -> Option<String> {
+        self.refusal_for_driver(None, project, cwd)
+    }
+
+    /// Why this machine never takes work for `driver` (`None` checks `Claude`/`Http` accounts).
+    #[must_use]
+    pub fn refusal_for_driver(
+        &self,
+        driver: Option<&DriverKind>,
+        project: Option<&str>,
+        cwd: Option<&str>,
+    ) -> Option<String> {
         let in_groups = self.groups_of(project, cwd);
-        if in_groups.is_empty() || self.list().iter().any(|a| a.takes(&in_groups)) {
+        if in_groups.is_empty() {
             return None;
         }
+        let records = self.providers.list();
+        let any_matching = match driver {
+            None | Some(DriverKind::Claude | DriverKind::Http) => records
+                .iter()
+                .any(|r| r.driver.is_account() && self.record_takes(r, &in_groups)),
+            Some(target) => records
+                .iter()
+                .any(|r| &r.driver == target && self.record_takes(r, &in_groups)),
+        };
+        if any_matching {
+            return None;
+        }
+        let what = match driver {
+            None | Some(DriverKind::Claude | DriverKind::Http) => "account".to_owned(),
+            Some(target) => format!("{} provider", target.as_str()),
+        };
         Some(format!(
-            "no account on this runner takes {} work: start it on a runner that has one",
+            "no {what} on this runner takes {} work: start it on a runner that has one",
             in_groups.join(" or ")
+        ))
+    }
+
+    /// Builds an [`AccountPool`] for `family` from `records`, seeded with active cooldowns
+    /// recorded in `accounts.db` at `now`.
+    #[must_use]
+    pub fn pool_for_family_from(
+        &self,
+        records: &[ProviderRecord],
+        family: &str,
+        now: Timestamp,
+    ) -> AccountPool {
+        let mut pool = AccountPool::from_records(family, records);
+        let ids = pool.ids().to_vec();
+        for id in ids {
+            if let Some(u) = self.use_of(&id)
+                && let Some(until) = u.limited_until.as_deref().and_then(parse_time)
+                && until > now
+            {
+                let hit = LimitHit {
+                    why: u.limited_why.unwrap_or_else(|| "rate limited".to_owned()),
+                    until: Some(until),
+                };
+                pool.mark_out(&id, &hit, now);
+            }
+        }
+        pool
+    }
+
+    /// Builds an [`AccountPool`] for `family` from the current `providers.json`.
+    #[must_use]
+    pub fn pool_for_family(&self, family: &str) -> AccountPool {
+        let records = self.providers.list();
+        self.pool_for_family_from(&records, family, Timestamp::now())
+    }
+
+    /// Picks the best eligible instance within `family` according to `req`, honoring `enabled`,
+    /// `groups`/`groups_only`, `opt_in` (only picked when requested or when all regular members are
+    /// limited), `order`, active cooldowns in `accounts.db`, and `Claude`/`Http` headroom & login state.
+    #[must_use]
+    pub fn pick_in_family(&self, family: &str, req: &PoolWork<'_>) -> Option<ProviderRecord> {
+        let records = self.providers.list();
+        let now = Timestamp::now();
+        let pool = self.pool_for_family_from(&records, family, now);
+        if family == "claude" {
+            let w = Work {
+                project: req.project.map(str::to_owned),
+                cwd: req.cwd.map(str::to_owned),
+                opt_in: req.opt_in,
+                only: req.only.map(<[String]>::to_vec),
+                model: req.model.map(str::to_owned),
+                exclude: req.exclude.iter().map(|s| (*s).to_owned()).collect(),
+                prefer: req.current.map(str::to_owned),
+            };
+            let picked = self.ranked(&w).into_iter().next()?.account;
+            if pool.can_work(&picked.id, now) {
+                return records.into_iter().find(|r| r.id.as_str() == picked.id);
+            }
+            return None;
+        }
+        let in_groups = self.groups_of(req.project, req.cwd);
+        let picked_id = pool.choose_for(
+            &PoolPickRequest {
+                current: req.current,
+                exclude: req.exclude,
+                work_groups: &in_groups,
+                allow_opt_in: req.opt_in,
+                only_ids: req.only,
+            },
+            now,
+        )?;
+        records.into_iter().find(|r| r.id.as_str() == picked_id)
+    }
+
+    /// Earliest cooldown expiry among compatible members of `family`, formatted as ISO-8601 UTC.
+    #[must_use]
+    pub fn next_free_in_family(&self, family: &str, req: &PoolWork<'_>) -> Option<String> {
+        let now = Timestamp::now();
+        let in_groups = self.groups_of(req.project, req.cwd);
+        let eligible: Vec<ProviderRecord> = self
+            .providers
+            .list()
+            .into_iter()
+            .filter(|r| {
+                continuation_family(r) == family
+                    && self.record_takes(r, &in_groups)
+                    && !req.exclude.contains(&r.id.as_str())
+                    && req
+                        .only
+                        .is_none_or(|o| o.iter().any(|allowed| allowed == r.id.as_str()))
+                    && if r.driver.is_account() {
+                        let a = Account::from(r);
+                        self.logins.logged_in(&a) && a.can_run(req.model)
+                    } else {
+                        true
+                    }
+            })
+            .collect();
+        let pool = self.pool_for_family_from(&eligible, family, now);
+        pool.next_free(now)
+            .map(|t| t.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+    }
+
+    /// Picks the initial non-Claude instance for a newly opened session when no explicit instance
+    /// was requested, enforcing `enabled`, `groups`/`groups_only`, `opt_in` fallback, `order`, and
+    /// active cooldowns in `accounts.db`. Returns `Ok(None)` only when no `ProviderRecord` exists
+    /// for `driver` (for example implicit ACP configured at runner level).
+    ///
+    /// # Errors
+    /// Returns a human-readable conflict message when matching instances exist but none can take
+    /// the work now (disabled, outside work groups, or all on cooldown).
+    pub fn pick_initial_non_claude(
+        &self,
+        driver: &DriverKind,
+        model: Option<&str>,
+        project: Option<&str>,
+        cwd: Option<&str>,
+    ) -> Result<Option<ProviderRecord>, String> {
+        let records = self.providers.list();
+        let of_driver: Vec<ProviderRecord> = records
+            .into_iter()
+            .filter(|r| &r.driver == driver)
+            .collect();
+        if of_driver.is_empty() {
+            return Ok(None);
+        }
+        let model_matched: Vec<ProviderRecord> = if let Some(m) = model {
+            let id = m.split('[').next().unwrap_or(m);
+            let matching: Vec<ProviderRecord> = of_driver
+                .iter()
+                .filter(|r| r.enabled && r.acp_models.iter().any(|x| x == m || x == id))
+                .cloned()
+                .collect();
+            if matching.is_empty() {
+                of_driver
+            } else {
+                matching
+            }
+        } else {
+            of_driver
+        };
+
+        let in_groups = self.groups_of(project, cwd);
+        if !in_groups.is_empty()
+            && !model_matched
+                .iter()
+                .any(|r| self.record_takes(r, &in_groups))
+        {
+            return Err(format!(
+                "no {} provider on this runner takes {} work: start it on a runner that has one",
+                driver.as_str(),
+                in_groups.join(" or ")
+            ));
+        }
+
+        let mut compatible: Vec<ProviderRecord> = model_matched
+            .iter()
+            .filter(|r| self.record_takes(r, &in_groups))
+            .cloned()
+            .collect();
+        if compatible.is_empty() {
+            let any_enabled = model_matched.iter().any(|r| r.enabled);
+            if !any_enabled && let Some(first) = model_matched.first() {
+                return Err(format!("{} is turned off on this runner", first.label));
+            }
+            return Err(format!(
+                "no {} provider on this runner accepts general work",
+                driver.as_str()
+            ));
+        }
+
+        compatible.sort_by(|a, b| {
+            a.opt_in
+                .cmp(&b.opt_in)
+                .then_with(|| {
+                    a.order
+                        .unwrap_or(i64::MAX)
+                        .cmp(&b.order.unwrap_or(i64::MAX))
+                })
+                .then_with(|| a.id.cmp(&b.id))
+        });
+
+        let now = Timestamp::now();
+        if let Some(found) = compatible
+            .iter()
+            .find(|r| !self.is_limited(r.id.as_str()))
+            .cloned()
+        {
+            return Ok(Some(found));
+        }
+        let earliest = compatible
+            .iter()
+            .filter_map(|r| {
+                self.use_of(r.id.as_str())
+                    .and_then(|u| u.limited_until)
+                    .and_then(|s| parse_time(&s).map(|t| (t, s)))
+                    .filter(|(t, _)| *t > now)
+            })
+            .min_by_key(|(t, _)| *t)
+            .map_or_else(String::new, |(_, s)| format!(" (the first is free at {s})"));
+        Err(format!(
+            "no {} instance is available now{earliest}",
+            driver.as_str()
         ))
     }
 
@@ -1073,5 +1345,155 @@ mod tests {
         assert_eq!(u.used5h, Some(100.0));
         assert!(limited(Some(&u)));
         assert!(says_limit("You've hit your limit · resets 3pm") && !says_limit("all good"));
+    }
+
+    #[tokio::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "covers groups_only, opt_in fallback, and non-Claude cooldowns"
+    )]
+    async fn generalized_pool_enforces_groups_only_opt_in_fallback_and_non_claude_cooldowns() {
+        use emberhut_core::providers::{
+            DriverKind, InstanceId, ProviderRecord, continuation_family,
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("runner");
+        std::fs::create_dir_all(&home).unwrap();
+        let work_dir = dir.path().join("work").join("repo");
+        let general_dir = dir.path().join("personal").join("repo");
+        std::fs::create_dir_all(&work_dir).unwrap();
+        std::fs::create_dir_all(&general_dir).unwrap();
+
+        let h_str = home.display().to_string();
+        let u_str = dir.path().display().to_string();
+        std::fs::write(
+            home.join(crate::config::CONFIG_FILE),
+            r#"{"groups": {"work": {"folders": "work"}}}"#,
+        )
+        .unwrap();
+        let env = move |k: &str| match k {
+            "EMBERHUT_RUNNER_HOME" => Some(h_str.clone()),
+            "HOME" => Some(u_str.clone()),
+            _ => None,
+        };
+        let c = Config::load(&env, "box").unwrap();
+        let logins = Logins::new(dir.path().to_path_buf(), dir.path().join("secrets"), false);
+        let a = Accounts::in_memory(&c, logins, Arc::new(NoEngine))
+            .await
+            .unwrap();
+
+        let shared_home = dir.path().join("shared-codex").display().to_string();
+        let mut cdx_work = ProviderRecord::new(
+            InstanceId::new("cdx-work").unwrap(),
+            DriverKind::Codex,
+            "Codex Work",
+        );
+        cdx_work.codex_home = Some(shared_home.clone());
+        cdx_work.shadow_home = Some(dir.path().join("sh-work").display().to_string());
+        cdx_work.groups = vec!["work".to_owned()];
+        cdx_work.groups_only = true;
+        cdx_work.order = Some(1);
+
+        let mut cdx_main = ProviderRecord::new(
+            InstanceId::new("cdx-main").unwrap(),
+            DriverKind::Codex,
+            "Codex Main",
+        );
+        cdx_main.codex_home = Some(shared_home.clone());
+        cdx_main.shadow_home = Some(dir.path().join("sh-main").display().to_string());
+        cdx_main.order = Some(2);
+
+        let mut cdx_opt = ProviderRecord::new(
+            InstanceId::new("cdx-opt").unwrap(),
+            DriverKind::Codex,
+            "Codex OptIn",
+        );
+        cdx_opt.codex_home = Some(shared_home);
+        cdx_opt.shadow_home = Some(dir.path().join("sh-opt").display().to_string());
+        cdx_opt.groups = vec!["work".to_owned()];
+        cdx_opt.opt_in = true;
+        cdx_opt.order = Some(0);
+
+        let mut cdx_other = ProviderRecord::new(
+            InstanceId::new("cdx-other").unwrap(),
+            DriverKind::Codex,
+            "Codex Other Home",
+        );
+        cdx_other.codex_home = Some(dir.path().join("other-codex").display().to_string());
+        cdx_other.order = Some(0);
+
+        let family = continuation_family(&cdx_main);
+        a.providers()
+            .write(&[cdx_work, cdx_main, cdx_opt, cdx_other.clone()])
+            .unwrap();
+        assert_ne!(continuation_family(&cdx_other), family);
+        assert_eq!(a.name_of(Some("cdx-work")), "Codex Work");
+
+        let general_str = general_dir.display().to_string();
+        let work_str = work_dir.display().to_string();
+
+        // General work skips groups_only (cdx-work) and opt_in (cdx-opt), picking cdx-main.
+        let picked = a
+            .pick_in_family(
+                &family,
+                &PoolWork {
+                    cwd: Some(&general_str),
+                    ..PoolWork::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(picked.id.as_str(), "cdx-main");
+
+        // When regular members for general work are limited, opt_in fallback picks cdx-opt, NEVER cdx-work or cdx-other.
+        a.mark_limited("cdx-main", None, "usage limit reached")
+            .await;
+        assert!(a.is_limited("cdx-main"));
+        let fallback = a
+            .pick_in_family(
+                &family,
+                &PoolWork {
+                    cwd: Some(&general_str),
+                    ..PoolWork::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(fallback.id.as_str(), "cdx-opt");
+
+        // Work in group "work" still picks cdx-work while cdx-main is limited.
+        let work_picked = a
+            .pick_in_family(
+                &family,
+                &PoolWork {
+                    cwd: Some(&work_str),
+                    ..PoolWork::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(work_picked.id.as_str(), "cdx-work");
+
+        // When cdx-work also hits limit, work falls back to opt_in (cdx-opt) and next_free_in_family reports reset time.
+        a.mark_limited("cdx-work", None, "usage limit reached")
+            .await;
+        let work_fallback = a
+            .pick_in_family(
+                &family,
+                &PoolWork {
+                    cwd: Some(&work_str),
+                    ..PoolWork::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(work_fallback.id.as_str(), "cdx-opt");
+        assert!(
+            a.next_free_in_family(
+                &family,
+                &PoolWork {
+                    cwd: Some(&general_str),
+                    ..PoolWork::default()
+                },
+            )
+            .is_some()
+        );
     }
 }

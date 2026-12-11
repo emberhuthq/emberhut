@@ -67,9 +67,6 @@ export type RootStackParamList = {
   Credentials: undefined;
   Agents: undefined;
   AgentDetail: { id: string; name?: string };
-  /** Your ember's model: the default for every room, and the rooms with their own. */
-  EmberModel: undefined;
-  TasksModel: undefined;
   /** Every agent runtime on every device (Claude logins, the ACP agent, API keys): badge, health and switch. */
   Providers: undefined;
   /** One provider instance on one device: its label, accent, switch and health. */
@@ -78,6 +75,10 @@ export type RootStackParamList = {
   AddProvider: undefined;
   /** One provider's Edit configuration: its identity and config form, secrets write-only. */
   EditProvider: { device: string; id: string; label?: string };
+  /** Create or edit a failover pool of compatible provider instances. */
+  PoolEditor: { id?: string; seedInstanceId?: string; seedDevice?: string } | undefined;
+  /** Recent failover transitions across pools and instances. */
+  FailoverHistory: { pool?: string; instance?: string } | undefined;
   /** Focus: how it keeps track of what each room is working on, and how it reads messages. */
   Focus: undefined;
   /** Phone push status and every room's notification settings. */

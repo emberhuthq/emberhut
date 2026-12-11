@@ -142,7 +142,7 @@ pub enum ProviderArg {
     Gemini,
 }
 
-impl From<ProviderArg> for emberhut_api::ember_model::Provider {
+impl From<ProviderArg> for crate::services::ember_model::Provider {
     fn from(arg: ProviderArg) -> Self {
         match arg {
             ProviderArg::Claude => Self::Claude,

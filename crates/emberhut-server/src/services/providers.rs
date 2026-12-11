@@ -32,17 +32,19 @@ use emberhut_api::providers::{
     ProviderPatch, ProviderSource, ProviderWrite, ProvidersPage, RunnerProviders, VisibleWhen,
 };
 use emberhut_core::Clock;
+use emberhut_core::account::{AccountUse, window};
 use emberhut_core::agents::AgentId;
 use emberhut_core::approvals::{ActionKind, SUMMARY_MAX};
+use emberhut_core::providers::pools::PoolPolicy;
 use emberhut_core::providers::registry::{
     RegistryDistributionKind, SandboxMode as CoreSandboxMode, canonical_install_payload,
     valid_agent_id, valid_version,
 };
 use emberhut_core::providers::{
     Control, DRIVERS, DriverKind, FieldSpec, InstanceId, ProviderRecord, RuntimeMode,
-    driver_for_model, initials,
+    continuation_family, driver_for_model, initials,
 };
-use emberhut_db::{PrefKey, PrefStore};
+use emberhut_db::{PoolStore, PrefKey, PrefStore, UsageStore};
 use futures_util::future::join_all;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::Value;
@@ -54,6 +56,7 @@ use crate::services::approvals::{
     ApprovalError, ApprovalService, Asked, StepAsk, StepUse, UseOutcome,
 };
 use crate::services::claude::AgentAccount;
+use crate::services::pools::{LivePools, SERVER_CLAUDE_POOL_ID, freshest_usage};
 use crate::services::runner_api::{RunnerError, Verb};
 use crate::services::runners::RunnerService;
 
@@ -149,6 +152,12 @@ pub struct ProviderParts {
     pub clock: Arc<dyn Clock>,
     /// The server's own agent accounts, in the order they are tried.
     pub accounts: Vec<AgentAccount>,
+    /// Usage readings for quota meters and cooldown checks.
+    pub usage: UsageStore,
+    /// Pool policies (`server-claude` + runner pools) for member policy and cooldown enrichment.
+    pub pools: PoolStore,
+    /// Live cooldown map shared with [`crate::services::pools::PoolService`].
+    pub live_pools: LivePools,
 }
 
 /// Provider instances on every device, and changes to a runner's.
@@ -174,9 +183,30 @@ impl ProviderService {
     /// runner's, runners by name, each runner's in its own order. A runner that doesn't answer
     /// within [`RUNNER_WAIT`] is named in `unreachable`.
     pub async fn page(&self) -> ProvidersPage {
-        let (mut instances, (theirs, unreachable)) =
-            tokio::join!(self.server_instances(), self.runner_instances());
+        let (pool_res, (mut instances, (theirs, unreachable), usage_res)) =
+            tokio::join!(self.parts.pools.all(), async {
+                tokio::join!(
+                    self.server_instances(),
+                    self.runner_instances(),
+                    self.parts.usage.all(),
+                )
+            });
         instances.extend(theirs);
+        let policies: Vec<PoolPolicy> = match pool_res {
+            Ok(stored) => stored.into_iter().map(|s| s.policy).collect(),
+            Err(error) => {
+                tracing::warn!(%error, "stored pools could not be read");
+                Vec::new()
+            }
+        };
+        let usage_rows: Vec<AccountUse> = match usage_res {
+            Ok(rows) => rows,
+            Err(error) => {
+                tracing::warn!(%error, "usage rows could not be read");
+                Vec::new()
+            }
+        };
+        self.enrich_instances(&mut instances, &policies, &usage_rows);
         let mut devices: Vec<String> = self
             .parts
             .runners
@@ -194,9 +224,9 @@ impl ProviderService {
         }
     }
 
-    /// Changes the instance `id` on the runner `device` as `change` says (its label, accent or
-    /// whether it may be picked), and reads the runner's accounts again so what they say follows
-    /// at once.
+    /// Changes the instance `id` on the runner `device` as `change` says (its label, accent,
+    /// pool policy metadata, or whether it may be picked), and reads the runner's accounts again
+    /// so what they say follows at once.
     ///
     /// # Errors
     ///
@@ -214,6 +244,10 @@ impl ProviderService {
                 enabled: change.enabled,
                 label: change.label.clone(),
                 accent: change.accent.clone(),
+                order: change.order,
+                groups: change.groups.clone(),
+                groups_only: change.groups_only,
+                opt_in: change.opt_in,
                 ..ProviderWrite::default()
             },
         )
@@ -816,31 +850,104 @@ impl ProviderService {
             .iter()
             .filter(|account| !removed.contains(&account.id))
             .collect();
+        let server_pool = match self.parts.pools.get(SERVER_CLAUDE_POOL_ID).await {
+            Ok(stored) => stored.map(|s| s.policy),
+            Err(error) => {
+                tracing::warn!(%error, "server-claude pool policy could not be read");
+                None
+            }
+        };
         let health = join_all(accounts.iter().map(|account| self.health_of(account))).await;
-        accounts
+        let mut instances: Vec<ProviderInstance> = accounts
             .into_iter()
             .zip(health)
             .zip(0_i64..)
-            .map(|((account, health), order)| ProviderInstance {
-                id: account.id.clone(),
-                driver: ProviderDriver::Claude,
-                device: SERVER_DEVICE.to_owned(),
-                label: account.id.clone(),
-                initials: initials(&account.id),
-                accent: None,
-                enabled: true,
-                order: Some(order),
-                groups: Vec::new(),
-                groups_only: false,
-                health,
-                source: ProviderSource::Server,
-                config: BTreeMap::new(),
-                secrets: BTreeMap::new(),
-                env: Vec::new(),
-                modes: Vec::new(),
-                registry: None,
+            .map(|((account, health), default_order)| {
+                let member = server_pool.as_ref().and_then(|policy| {
+                    policy
+                        .members
+                        .iter()
+                        .find(|m| m.device == SERVER_DEVICE && m.instance_id.as_str() == account.id)
+                });
+                let (enabled, order, groups, groups_only, opt_in) = match member {
+                    Some(m) => (
+                        m.enabled,
+                        Some(m.order),
+                        m.groups.clone(),
+                        m.groups_only,
+                        m.opt_in,
+                    ),
+                    None => (true, Some(default_order), Vec::new(), false, false),
+                };
+                ProviderInstance {
+                    id: account.id.clone(),
+                    driver: ProviderDriver::Claude,
+                    continuation_family: "claude".to_owned(),
+                    device: SERVER_DEVICE.to_owned(),
+                    label: account.id.clone(),
+                    initials: initials(&account.id),
+                    accent: None,
+                    enabled,
+                    order,
+                    groups,
+                    groups_only,
+                    opt_in,
+                    used_5h: None,
+                    used_7d: None,
+                    limited_until: None,
+                    limited_why: None,
+                    health,
+                    source: ProviderSource::Server,
+                    config: BTreeMap::new(),
+                    secrets: BTreeMap::new(),
+                    env: Vec::new(),
+                    modes: Vec::new(),
+                    registry: None,
+                }
             })
-            .collect()
+            .collect();
+        instances.sort_by(|a, b| {
+            a.order
+                .unwrap_or(i64::MAX)
+                .cmp(&b.order.unwrap_or(i64::MAX))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        instances
+    }
+
+    fn enrich_instances(
+        &self,
+        instances: &mut [ProviderInstance],
+        policies: &[PoolPolicy],
+        usage_rows: &[AccountUse],
+    ) {
+        let now = self.parts.clock.now();
+        for inst in instances {
+            if inst.continuation_family.is_empty() {
+                inst.continuation_family = fallback_continuation_family(&inst.driver, &inst.id);
+            }
+            if let Some(usage) = freshest_usage(usage_rows, &inst.device, &inst.id) {
+                let (five_hour, _) = window(usage.used5h, usage.resets5h, now);
+                let (seven_day, _) = window(usage.used7d, usage.resets7d, now);
+                if inst.used_5h.is_none() {
+                    inst.used_5h = five_hour;
+                }
+                if inst.used_7d.is_none() {
+                    inst.used_7d = seven_day;
+                }
+                if inst.limited_until.is_none() && usage.limited(now) {
+                    inst.limited_until = usage.limited_until.map(timestamp_to_api);
+                }
+            }
+            if let Some(limit) =
+                self.parts
+                    .live_pools
+                    .active_limit(policies, &inst.device, &inst.id, now)
+            {
+                inst.limited_until = Some(timestamp_to_api(limit.until));
+                inst.limited_why = Some(limit.why);
+            }
+        }
     }
 
     /// What the Claude probe found for `account`: kept when fresh, else looked at again (the
@@ -1005,9 +1112,26 @@ fn field_of(field: &FieldSpec) -> ProviderField {
 
 /// `instance` as one of `machine`'s runner's: the device is the name the server reaches the
 /// runner by, whatever the runner wrote.
+fn fallback_continuation_family(driver: &ProviderDriver, id: &str) -> String {
+    if let Ok(parsed_id) = InstanceId::new(id) {
+        let record = ProviderRecord::new(parsed_id, DriverKind::from(driver.as_str()), id);
+        return continuation_family(&record);
+    }
+    match DriverKind::from(driver.as_str()) {
+        DriverKind::Claude | DriverKind::Http => "claude".to_owned(),
+        DriverKind::Codex => "codex:~/.codex".to_owned(),
+        DriverKind::OpenCode => "opencode:local".to_owned(),
+        DriverKind::Acp => format!("acp:{id}"),
+        DriverKind::Other(w) => format!("{w}:{id}"),
+    }
+}
+
 fn on_runner(machine: &str, mut instance: ProviderInstance) -> ProviderInstance {
     machine.clone_into(&mut instance.device);
     instance.source = ProviderSource::Runner;
+    if instance.continuation_family.is_empty() {
+        instance.continuation_family = fallback_continuation_family(&instance.driver, &instance.id);
+    }
     instance
 }
 
@@ -1067,6 +1191,10 @@ fn check_write(id: &InstanceId, write: &ProviderWrite) -> Result<(), ProviderCha
             enabled: write.enabled,
             label: write.label.clone(),
             accent: write.accent.clone(),
+            order: write.order,
+            groups: write.groups.clone(),
+            groups_only: write.groups_only,
+            opt_in: write.opt_in,
         })
         .map_err(|error| invalid(format!("{error}.")))?;
     for variable in write.env.iter().flatten() {
@@ -1501,6 +1629,7 @@ mod tests {
             enabled: Some(false),
             label: label.map(str::to_owned),
             accent: accent.map(str::to_owned),
+            ..ProviderPatch::default()
         };
         let check = |p: ProviderPatch| {
             check_write(
@@ -1509,6 +1638,10 @@ mod tests {
                     enabled: p.enabled,
                     label: p.label,
                     accent: p.accent,
+                    order: p.order,
+                    groups: p.groups,
+                    groups_only: p.groups_only,
+                    opt_in: p.opt_in,
                     ..ProviderWrite::default()
                 },
             )

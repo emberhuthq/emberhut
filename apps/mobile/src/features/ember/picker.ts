@@ -4,10 +4,26 @@
  * level), and the instance's access modes. Everything comes from the room's picker page; nothing here names a model.
  */
 
-import type { AccessMode, ModelKey, ModelOptionSpec, ModelSelection, OptionValue, PickerInstance, PickerModel, PickerPage } from "@/api";
+import type {
+  AccessMode,
+  ModelKey,
+  ModelOptionSpec,
+  ModelSelection,
+  OptionValue,
+  PickerChange,
+  PickerInstance,
+  PickerModel,
+  PickerPage,
+} from "@/api";
 
 /** The most favourites the server keeps. */
 export const maxFavorites = 32;
+
+/** The most hidden models the server keeps. */
+export const maxHiddenModels = 128;
+
+/** Direction for reordering favourites or per-instance model lists. */
+export type MoveDirection = "up" | "down" | -1 | 1;
 
 /** A rail item: ★ Favorites, or one instance by id. */
 export type RailItem = { kind: "favorites" } | { kind: "instance"; id: string };
@@ -42,6 +58,7 @@ export interface PickerRow {
   /** The room runs on it now. */
   current: boolean;
   favorite: boolean;
+  hidden: boolean;
 }
 
 export const keyOf = (row: Pick<PickerRow, "instance" | "model">): ModelKey => ({ instanceId: row.instance.id, model: row.model.id });
@@ -52,10 +69,15 @@ export function isFavorite(page: PickerPage, key: ModelKey): boolean {
   return page.favorites.some((f) => sameKey(f, key));
 }
 
+/** Whether a model is hidden across devices. */
+export function isModelHidden(hiddenModels: readonly ModelKey[] | undefined, key: ModelKey): boolean {
+  return (hiddenModels ?? []).some((h) => sameKey(h, key));
+}
+
 /** Whether the selection is this model. */
 export function isCurrent(page: PickerPage, key: ModelKey): boolean {
   const s = page.selection;
-  return s !== undefined && s.instanceId === key.instanceId && s.model === key.model;
+  return s !== undefined && s !== null && s.instanceId === key.instanceId && s.model === key.model;
 }
 
 /** Whether a model matches what's typed: every word in its name, short name or id, any case. */
@@ -66,14 +88,43 @@ export function matches(model: PickerModel, query: string): boolean {
   return words.every((w) => hay.includes(w));
 }
 
+/** Orders `models` for `instanceId` according to `modelOrder[instanceId]`, appending any unlisted models in server order. */
+export function applyModelOrder(
+  models: readonly PickerModel[],
+  instanceId: string,
+  modelOrder?: Readonly<Record<string, readonly string[]>>,
+): PickerModel[] {
+  const custom = modelOrder?.[instanceId];
+  if (!custom || custom.length === 0) return [...models];
+  const rank = new Map<string, number>();
+  custom.forEach((id, idx) => {
+    if (!rank.has(id)) rank.set(id, idx);
+  });
+  return [...models].sort((a, b) => {
+    const ra = rank.get(a.id);
+    const rb = rank.get(b.id);
+    if (ra !== undefined && rb !== undefined) return ra - rb;
+    if (ra !== undefined) return -1;
+    if (rb !== undefined) return 1;
+    return 0;
+  });
+}
+
 /**
- * The model list for a rail item and a search: an instance's models in its order, or the favourites (in the order they
- * were starred) across instances, a favourite whose instance or model is gone left out.
+ * The model list for a rail item and a search: an instance's models in custom order, or the favourites (in the order
+ * they were starred/reordered) across instances, a favourite whose instance or model is gone left out.
  */
-export function pickerRows(page: PickerPage, rail: RailItem, query = ""): PickerRow[] {
+export function pickerRows(page: PickerPage, rail: RailItem, query = "", options?: { includeHidden?: boolean }): PickerRow[] {
+  const includeHidden = options?.includeHidden ?? false;
   const row = (instance: PickerInstance, model: PickerModel): PickerRow => {
     const key = { instanceId: instance.id, model: model.id };
-    return { instance, model, current: isCurrent(page, key), favorite: isFavorite(page, key) };
+    return {
+      instance,
+      model,
+      current: isCurrent(page, key),
+      favorite: isFavorite(page, key),
+      hidden: isModelHidden(page.hiddenModels, key),
+    };
   };
   let rows: PickerRow[];
   if (rail.kind === "favorites") {
@@ -84,15 +135,61 @@ export function pickerRows(page: PickerPage, rail: RailItem, query = ""): Picker
     });
   } else {
     const instance = instanceOf(page, rail.id);
-    rows = instance ? instance.models.map((m) => row(instance, m)) : [];
+    rows = instance ? applyModelOrder(instance.models, instance.id, page.modelOrder).map((m) => row(instance, m)) : [];
   }
-  return rows.filter((r) => matches(r.model, query));
+  return rows.filter((r) => (includeHidden || !r.hidden) && matches(r.model, query));
 }
 
 /** The favourites with `key` starred or unstarred: a new one goes last; at most 32, the oldest dropped. */
 export function toggledFavorites(page: PickerPage, key: ModelKey): ModelKey[] {
   if (isFavorite(page, key)) return page.favorites.filter((f) => !sameKey(f, key));
   return [...page.favorites, key].slice(-maxFavorites);
+}
+
+/** Moves the favourite at `index` up or down by one slot, returning a new array. */
+export function moveFavorite(favorites: readonly ModelKey[], index: number, direction: MoveDirection): ModelKey[] {
+  const delta = direction === "up" || direction === -1 ? -1 : 1;
+  const target = index + delta;
+  if (index < 0 || index >= favorites.length || target < 0 || target >= favorites.length) return [...favorites];
+  const next = [...favorites];
+  const current = next[index]!;
+  next[index] = next[target]!;
+  next[target] = current;
+  return next;
+}
+
+/** Moves `modelId` one slot up or down inside `modelOrder[instanceId]`. */
+export function moveModelInOrder(
+  models: readonly PickerModel[],
+  modelOrder: Readonly<Record<string, readonly string[]>> | undefined,
+  instanceId: string,
+  modelId: string,
+  direction: MoveDirection,
+): Record<string, string[]> {
+  const ordered = applyModelOrder(models, instanceId, modelOrder).map((m) => m.id);
+  const index = ordered.indexOf(modelId);
+  const delta = direction === "up" || direction === -1 ? -1 : 1;
+  const target = index + delta;
+  if (index >= 0 && target >= 0 && target < ordered.length) {
+    const current = ordered[index]!;
+    ordered[index] = ordered[target]!;
+    ordered[target] = current;
+  }
+  const next: Record<string, string[]> = {};
+  if (modelOrder) {
+    for (const [key, list] of Object.entries(modelOrder)) {
+      next[key] = [...list];
+    }
+  }
+  next[instanceId] = ordered;
+  return next;
+}
+
+/** Toggles whether `key` is hidden across devices (capped at 128, dropping oldest if exceeded). */
+export function toggleHiddenModel(hiddenModels: readonly ModelKey[] | undefined, key: ModelKey): ModelKey[] {
+  const current = hiddenModels ?? [];
+  if (isModelHidden(current, key)) return current.filter((h) => !sameKey(h, key));
+  return [...current, key].slice(-maxHiddenModels);
 }
 
 /** A model's reasoning option (Effort, Thinking level): the one with the reasoning role, else the one with id `effort`. */
@@ -185,11 +282,13 @@ export function chipText(page: PickerPage | undefined): string | undefined {
 }
 
 /** The page with a change shown at once, before the server answers. */
-export function applyChange(page: PickerPage, change: { selection?: ModelSelection; favorites?: ModelKey[] }): PickerPage {
+export function applyChange(page: PickerPage, change: PickerChange): PickerPage {
   return {
     ...page,
-    ...(change.selection ? { selection: change.selection } : {}),
-    ...(change.favorites ? { favorites: change.favorites } : {}),
+    ...(change.selection !== undefined ? { selection: change.selection } : {}),
+    ...(change.favorites !== undefined ? { favorites: change.favorites } : {}),
+    ...(change.modelOrder !== undefined ? { modelOrder: change.modelOrder } : {}),
+    ...(change.hiddenModels !== undefined ? { hiddenModels: change.hiddenModels } : {}),
   };
 }
 
@@ -197,7 +296,8 @@ export function applyChange(page: PickerPage, change: { selection?: ModelSelecti
 export function modelNames(page: PickerPage | undefined): { id: string; name: string }[] {
   const names: { id: string; name: string }[] = [];
   for (const i of page?.instances ?? [])
-    for (const m of i.models) if (!names.some((n) => n.id === m.id)) names.push({ id: m.id, name: m.name });
+    for (const m of applyModelOrder(i.models, i.id, page?.modelOrder))
+      if (!names.some((n) => n.id === m.id)) names.push({ id: m.id, name: m.name });
   return names;
 }
 
@@ -217,7 +317,8 @@ export function deviceModels(page: PickerPage | undefined, device: string): Devi
   const here = all.filter((i) => i.device === device);
   const models: DeviceModel[] = [];
   for (const i of here.length > 0 ? here : all) {
-    for (const m of i.models) {
+    for (const m of applyModelOrder(i.models, i.id, page?.modelOrder)) {
+      if (isModelHidden(page?.hiddenModels, { instanceId: i.id, model: m.id })) continue;
       if (models.some((d) => d.id === m.id)) continue;
       const reasoning = reasoningOption(m);
       models.push({ id: m.id, name: m.name, ...(reasoning ? { reasoning } : {}) });

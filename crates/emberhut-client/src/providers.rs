@@ -4,7 +4,10 @@
 
 use emberhut_api::ids::RoomId;
 use emberhut_api::paths;
-use emberhut_api::providers::picker::{PickerChange, PickerPage};
+use emberhut_api::pools::{
+    FailoverHistoryPage, FailoverHistoryQuery, PoolView, PoolWrite, PoolsPage,
+};
+use emberhut_api::providers::picker::{PickerChange, PickerPage, ProviderPreferences};
 use emberhut_api::providers::registry::{
     AcpRegistryPage, AcpRegistryQuery, RegistryInstallReply, RegistryInstallRequest,
     RegistryUpdateRequest,
@@ -165,6 +168,116 @@ impl Client {
         check_runner_device_and_id(device, id, || paths::provider_registry_update(device, id))?;
         exchange::json(self.post(&paths::provider_registry_update(device, id), request)?)
     }
+
+    /// Reads synced owner preferences (`GET /api/providers/preferences`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`], the transport's and decoding errors.
+    pub fn provider_preferences(&self) -> Result<ProviderPreferences, Error> {
+        exchange::json(self.get(paths::PROVIDER_PREFERENCES, "")?)
+    }
+
+    /// Saves synced owner preferences (`PUT /api/providers/preferences`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 400 when bounds are exceeded; [`Error::SignInRequired`], the
+    /// transport's and decoding errors.
+    pub fn save_provider_preferences(
+        &self,
+        prefs: &ProviderPreferences,
+    ) -> Result<ProviderPreferences, Error> {
+        exchange::json(self.put(paths::PROVIDER_PREFERENCES, prefs)?)
+    }
+
+    /// Lists configured failover pools (`GET /api/pools`) with live member states and any
+    /// unreachable runners.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`], the transport's and decoding errors.
+    pub fn pools(&self) -> Result<PoolsPage, Error> {
+        exchange::json(self.get(paths::POOLS, "")?)
+    }
+
+    /// Reads one failover pool (`GET /api/pools/{id}`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidPath`] when `id` is not a valid pool id; [`Error::Status`] 404 when not
+    /// found; [`Error::SignInRequired`], the transport's and decoding errors.
+    pub fn pool(&self, id: &str) -> Result<PoolView, Error> {
+        exchange::json(self.get(&pool_path(id)?, "")?)
+    }
+
+    /// Creates a failover pool (`POST /api/pools`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 400 on validation/family mismatch, 404 on missing member, 409 on
+    /// duplicate id; [`Error::SignInRequired`], the transport's and decoding errors.
+    pub fn create_pool(&self, write: &PoolWrite) -> Result<PoolView, Error> {
+        exchange::json(self.post(paths::POOLS, write)?)
+    }
+
+    /// Updates a failover pool (`PUT /api/pools/{id}`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidPath`] when `id` is not a valid pool id; [`Error::Status`] 400 on
+    /// validation/family mismatch, 404 when pool or member is missing; [`Error::SignInRequired`],
+    /// the transport's and decoding errors.
+    pub fn update_pool(&self, id: &str, write: &PoolWrite) -> Result<PoolView, Error> {
+        exchange::json(self.put(&pool_path(id)?, write)?)
+    }
+
+    /// Deletes a failover pool (`DELETE /api/pools/{id}`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidPath`] when `id` is not a valid pool id; [`Error::Status`] 404 when not
+    /// found; [`Error::SignInRequired`] and transport errors.
+    pub fn delete_pool(&self, id: &str) -> Result<(), Error> {
+        let answer = self.delete(&pool_path(id)?)?;
+        if answer.status().is_success() {
+            Ok(())
+        } else {
+            Err(exchange::refusal(answer))
+        }
+    }
+
+    /// Queries failover history (`GET /api/pools/failover-history`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 400 on invalid query parameters; [`Error::SignInRequired`], the
+    /// transport's and decoding errors.
+    pub fn failover_history(
+        &self,
+        query: &FailoverHistoryQuery,
+    ) -> Result<FailoverHistoryPage, Error> {
+        exchange::json(self.get(paths::POOL_FAILOVER_HISTORY, &failover_history_query(query))?)
+    }
+}
+
+/// Validates a pool id before formatting `/api/pools/{id}`.
+fn pool_path(id: &str) -> Result<String, Error> {
+    let path = paths::pool(id);
+    if !is_valid_pool_id(id) {
+        return Err(Error::InvalidPath(path));
+    }
+    Ok(path)
+}
+
+fn is_valid_pool_id(id: &str) -> bool {
+    let mut chars = id.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    first.is_ascii_alphanumeric()
+        && id.len() <= 64
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
 /// Validates a runner device name and instance id before sending a request.
@@ -221,6 +334,47 @@ fn acp_registry_query(query: &AcpRegistryQuery) -> String {
     }
     if query.refresh {
         append("refresh", "true");
+    }
+    out
+}
+
+/// Query string (without `?`) for [`FailoverHistoryQuery`].
+fn failover_history_query(query: &FailoverHistoryQuery) -> String {
+    let mut out = String::new();
+    let mut append = |key: &str, value: &str| {
+        const HEX: &[u8; 16] = b"0123456789ABCDEF";
+        if !out.is_empty() {
+            out.push('&');
+        }
+        out.push_str(key);
+        out.push('=');
+        for byte in value.as_bytes() {
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+                out.push(char::from(*byte));
+            } else {
+                out.push('%');
+                out.push(char::from(HEX[usize::from(byte >> 4)]));
+                out.push(char::from(HEX[usize::from(byte & 0x0F)]));
+            }
+        }
+    };
+    if let Some(pool) = query.pool.as_deref() {
+        append("pool", pool);
+    }
+    if let Some(instance) = query.instance.as_deref() {
+        append("instance", instance);
+    }
+    if let Some(device) = query.device.as_deref() {
+        append("device", device);
+    }
+    if let Some(room) = query.room {
+        append("room", &room.get().to_string());
+    }
+    if let Some(limit) = query.limit {
+        append("limit", &limit.to_string());
+    }
+    if let Some(before) = query.before {
+        append("before", &before.to_string());
     }
     out
 }

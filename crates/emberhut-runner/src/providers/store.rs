@@ -177,6 +177,15 @@ impl ProviderStore {
         read_file(&self.file)
     }
 
+    /// Every instance, in the file's order; empty with a warning if the file cannot be read.
+    #[must_use]
+    pub fn list(&self) -> Vec<ProviderRecord> {
+        self.read().unwrap_or_else(|e| {
+            tracing::warn!("providers: {e}");
+            Vec::new()
+        })
+    }
+
     /// One instance.
     ///
     /// # Errors
@@ -604,6 +613,7 @@ mod tests {
                     label: Some("Home".to_owned()),
                     accent: Some("#C2410C".to_owned()),
                     enabled: None,
+                    ..ProviderPatch::default()
                 },
             )
             .unwrap();
@@ -751,5 +761,34 @@ mod tests {
         )
         .unwrap();
         assert!(s.read().unwrap_err().0.contains("twice"));
+    }
+
+    #[test]
+    fn policy_fields_persist_through_configure_and_list() {
+        let d = tempfile::tempdir().unwrap();
+        let s = store(d.path(), None);
+        let updated = s
+            .configure(
+                "default",
+                &ProviderWrite {
+                    order: Some(3),
+                    groups: Some(vec!["work".to_owned(), "ops".to_owned()]),
+                    groups_only: Some(true),
+                    opt_in: Some(true),
+                    ..ProviderWrite::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(updated.order, Some(3));
+        assert_eq!(updated.groups, ["work", "ops"]);
+        assert!(updated.groups_only);
+        assert!(updated.opt_in);
+
+        let listed = s.list();
+        let found = listed.iter().find(|r| r.id.as_str() == "default").unwrap();
+        assert_eq!(found.order, Some(3));
+        assert_eq!(found.groups, ["work", "ops"]);
+        assert!(found.groups_only);
+        assert!(found.opt_in);
     }
 }

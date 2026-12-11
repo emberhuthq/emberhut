@@ -1,9 +1,8 @@
 import { accountConfig } from "@/config/account";
 import { savedLine } from "@/features/ember/credentials";
-import { modelLine, ownRooms } from "@/features/ember/model";
 import { customEmberName } from "@/features/ember/name";
 import { usePrefs, useSession } from "@/state/hooks";
-import { useAgentProvider, useEmberModel, useEmberhutState, useEnvironments, useFacts, useSwitches, useTasksModel } from "@/state/queries";
+import { useAgentProvider, useEmberhutState, useEnvironments, useFacts, usePools, useProviders, useSwitches } from "@/state/queries";
 import { currentTheme } from "@/state/theme";
 import { useTheme } from "@/theme";
 import type { Now } from "./entries";
@@ -14,8 +13,8 @@ export function useSettingsNow(): Now {
   const self = useSession((s) => s.device);
   const state = useEmberhutState();
   const provider = useAgentProvider(signedIn);
-  const model = useEmberModel(signedIn);
-  const tasksModel = useTasksModel(signedIn);
+  const providers = useProviders(signedIn);
+  const pools = usePools(signedIn);
   const facts = useFacts();
   const switches = useSwitches();
   const environments = useEnvironments();
@@ -28,14 +27,25 @@ export function useSettingsNow(): Now {
   const appearance = currentTheme({ themeCache: cache, theme: local }).choice.appearance;
   const devices = state.data?.auth?.devices;
   const sources = (environments.data?.groups ?? []).flatMap((g) => g.items).filter((e) => e.group === "connections");
+  const poolCount = pools.data?.pools.length;
+  const activePoolCount = pools.data?.pools.filter((p) => p.enabled).length ?? 0;
+  const poolsLine =
+    poolCount === undefined
+      ? undefined
+      : poolCount === 0
+        ? "No failover pools yet"
+        : `${poolCount} failover ${poolCount === 1 ? "pool" : "pools"} · ${activePoolCount} active`;
+  const providerCount = providers.data?.instances.length;
+  const savedProvider = provider.data ? savedLine(provider.data) : undefined;
   return {
     onDuty: state.data?.on ?? false,
     emberName: customEmberName(state.data),
     working: (state.data?.on ?? false) && (state.data?.busy ?? false),
     jobs: (state.data?.tasks ?? []).filter((job) => job.status === "running").length,
-    provider: provider.data ? savedLine(provider.data) : undefined,
-    model: model.data ? modelLine({ label: model.data.label, own: ownRooms(model.data).length }) : undefined,
-    tasksModel: tasksModel.data?.label,
+    provider:
+      savedProvider ??
+      (providerCount !== undefined ? `${providerCount} ${providerCount === 1 ? "provider" : "providers"} configured` : undefined),
+    pools: poolsLine,
     facts: facts.data?.facts.length,
     lessons: facts.data?.trials?.length ?? 0,
     dark: scheme === "dark",

@@ -5,7 +5,7 @@ use emberhut_api::environments::{EnvActionKind, EnvActionRequest, EnvGroupId, En
 use emberhut_api::ids::{EnvironmentId, MachineJobId, RoomId, TaskId};
 use emberhut_api::jobs::{JobActionRequest, JobKind, JobState, JobsPage};
 use emberhut_api::state::State;
-use emberhut_api::usage::{UsageCheckReply, UseAccountReply, UseAccountRequest};
+use emberhut_api::usage::UsageCheckReply;
 
 use crate::support::{
     assert_round_trip, assert_writes_shape, fixture, from_value, read, with_unknown_fields,
@@ -84,13 +84,7 @@ fn the_usage_card_reads_from_the_state() {
 }
 
 #[test]
-fn pinning_an_account_answers_with_the_choice_and_the_use() {
-    let request: UseAccountRequest = assert_round_trip("use_account_request.json");
-    assert_eq!(request, UseAccountRequest::pin("a-2"));
-    let reply: UseAccountReply = assert_writes_shape("use_account_reply.json", &[]);
-    assert!(reply.account.is_pinned());
-    assert_eq!(reply.account.waits.as_ref().map(Vec::len), Some(1));
-    assert_eq!(reply.usage.len(), 1);
+fn checking_usage_returns_whether_a_check_started() {
     let check: UsageCheckReply = assert_round_trip("usage_check_reply.json");
     assert!(check.ok && !check.asked);
 }

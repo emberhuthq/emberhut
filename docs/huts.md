@@ -98,8 +98,9 @@ on the hut. You can give the hut several logins (`EMBERHUT_AGENT_ACCOUNTS`). Whe
 usage in the middle of a turn, the session moves to the next login with room and carries on.
 
 Runners keep their own accounts and check their own use. The hut reads each runner's list every
-minute, and **Settings › Your ember › Claude usage** shows how much of each account's week is
-used and which one your ember runs on. You can pin your ember to one account there.
+minute and unifies failover configuration under **Settings › Failover pools** (`/api/pools`)
+alongside **Settings › Providers** (`/api/providers`), showing active limits, quota usage,
+and failover history across devices.
 
 Some builds also have an optional emberhut.com account, under **Settings › Account**. It lists
 your machines on every device you sign in on, each a Home or a Device of one, and is how

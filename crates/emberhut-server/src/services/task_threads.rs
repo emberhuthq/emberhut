@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use emberhut_api as api;
 use emberhut_api::chat::{ChatFile, ChatMessage};
-use emberhut_api::ember_model::{EmberModelChange, ModelChoice};
 use emberhut_api::room_target::RoomTargetChange;
 use emberhut_api::task_live::LiveState;
 use emberhut_api::task_message::MessageTo;
@@ -28,7 +27,7 @@ use emberhut_db::{
 use crate::convert::{
     message_from_api, message_to_api, room_to_api, task_to_api, timestamp_to_api,
 };
-use crate::services::ember_model::{EmberModels, ModelError};
+use crate::services::ember_model::{EmberModels, ModelChoice, ModelError};
 use crate::services::live::LiveHub;
 use crate::services::room_target::{RoomTargetError, RoomTargetService};
 use crate::services::runner_api::RunnerError;
@@ -275,10 +274,7 @@ impl TaskThreadService {
         if let Some(choice) = model_override {
             self.inner
                 .ember_models
-                .set(&EmberModelChange {
-                    room: Some(room_to_api(thread_room.id)),
-                    choice: Some(choice),
-                })
+                .set_room_choice(thread_room.id, Some(&choice))
                 .await?;
         }
         if let Some(target) = req.target {
