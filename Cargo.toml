@@ -178,14 +178,14 @@ strip = "debuginfo"
 
 [profile.dev]
 debug = "line-tables-only"
-opt-level = 1
 
-# Dev/test builds use light optimization across workspace crates and dependencies while keeping
-# line tables on workspace crates for backtraces (and debug assertions / overflow checks enabled).
-# External dependencies drop debug info to keep binaries small and macOS `__eh_frame` unwind tables
-# well below the linker's 16 MB compact-unwind limit.
+# Dependencies carry no debug info and use light optimization in dev/test builds: workspace crates
+# stay unoptimized with line tables for fast compiles and backtraces, while macOS CI sets
+# `CARGO_PROFILE_DEV_OPT_LEVEL=1` to keep `__eh_frame` below ld64's 16 MB compact-unwind limit
+# without slowing Windows MSVC compiles.
 [profile.dev.package."*"]
 debug = false
+opt-level = 1
 
 # Size-first build for shipping the desktop app.
 [profile.dist]
