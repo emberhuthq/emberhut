@@ -127,9 +127,20 @@ html[data-theme="light"] .gh-mark img.on-light { display: block !important; }
   letter-spacing: 0;
   white-space: nowrap;
 }
-.nav-links { display: flex; align-items: center; gap: 28px; font-size: 14px; font-weight: 450; color: var(--muted); letter-spacing: -.005em; }
-.nav-links a { text-decoration: none; white-space: nowrap; transition: color .15s ease; }
-.nav-links a:hover { color: var(--ink); }
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font: 450 14px/1 var(--ui);
+  letter-spacing: -.005em;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color .15s ease, background-color .15s ease;
+}
+.nav-link:hover { color: var(--ink); background: var(--paper-2); }
 
 .nav-actions { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
 .nav-theme {
@@ -185,62 +196,7 @@ html[data-theme="light"] .nav-theme .ic-moon { display: block; }
 }
 .nav-cta:hover { opacity: .88; }
 
-/* the mobile menu is a <details>: no script */
-.nav-mobile { display: none; position: relative; }
-.nav-mobile > summary {
-  list-style: none;
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-.nav-mobile > summary::-webkit-details-marker { display: none; }
-.nav-mobile > summary svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
-.nav-mobile[open] > summary { background: var(--paper-2); color: var(--ink); }
-.nav-mobile-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 12px);
-  width: min(240px, calc(100vw - 32px));
-  padding: 6px;
-  border-radius: 12px;
-  background: var(--card);
-  border: 1px solid var(--line-2);
-  box-shadow: var(--lift);
-  display: grid;
-  gap: 1px;
-  z-index: 50;
-}
-.nav-mobile-menu a {
-  display: flex;
-  align-items: center;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font: 450 14.5px/1.2 var(--ui);
-  color: var(--ink-2);
-  text-decoration: none;
-}
-.nav-mobile-menu a:hover { background: var(--paper-2); color: var(--ink); }
-
-/* shared section primitives */
-.eyebrow,
-.sec-label { margin: 0; font: 450 14px/1.4 var(--ui); letter-spacing: -.005em; color: var(--muted); }
-.h2 { margin: 0; font: 500 clamp(32px, 3.6vw, 48px)/1.06 var(--display); letter-spacing: -.038em; text-wrap: balance; color: var(--ink); }
-.h2 em, .h2-quiet { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 1.08em; letter-spacing: -.018em; color: var(--ink); }
-.lead { margin: 12px 0 0; max-width: 34em; font-size: 17px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
-.sec { padding: 120px 0 0; }
-.sec-head {
-  display: grid;
-  grid-template-columns: 282px minmax(0, 1fr);
-  gap: 16px 24px;
-  align-items: start;
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
-}
-.sec-head .sec-label { padding-top: 2px; }
+/* small labels (the download page, the research) */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -255,195 +211,55 @@ html[data-theme="light"] .nav-theme .ic-moon { display: block; }
 .badge.soon { border-style: dashed; color: var(--muted); }
 .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
 
-/* buttons beside .cta-main (cta.css) */
-.cta-quiet {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 0 4px;
-  color: var(--ink-2);
-  font: 450 15px/1 var(--ui);
-  letter-spacing: -.01em;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: color .15s ease;
-}
-.cta-quiet:hover { color: var(--ink); }
-.cta-quiet .gh-mark img { width: 16px; opacity: .85; }
-.cta-quiet .ext { color: var(--faint); transition: transform .2s ease, color .15s ease; }
-.cta-quiet:hover .ext { color: var(--ink-2); transform: translate(1px, -1px); }
-
-/* hero: the promise in plain words on the left; what it does, one download and the platforms on the right */
-.hero { padding: 76px 0 0; }
-.hero-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 352px);
-  gap: 32px 64px;
-  align-items: end;
-}
+/* Home: one centred column. A short promise, one example card, three short promises, the apps, one closing line,
+   with a lot of air between them. */
+.hero { padding: 112px 0 0; text-align: center; }
+.hero-in { display: grid; justify-items: center; }
 .hero h1 {
   margin: 0;
-  font: 500 clamp(40px, 4.7vw, 68px)/1.03 var(--display);
-  letter-spacing: -.045em;
+  font: 500 clamp(44px, 6.2vw, 92px)/1 var(--display);
+  letter-spacing: -.05em;
   color: var(--ink);
   text-wrap: balance;
 }
-.nowrap { white-space: nowrap; }
-.hero h1 em {
-  font-family: var(--serif);
-  font-style: italic;
-  font-weight: 400;
-  font-size: 1.09em;
-  letter-spacing: -.02em;
-}
+.hero h1 em { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 1.08em; letter-spacing: -.02em; }
 .hero h1 .stop { color: var(--ember); }
-.hero-side { padding-bottom: 8px; }
-.hero-side .lead { margin: 0 0 28px; font-size: 17px; line-height: 1.6; color: var(--ink-2); text-wrap: pretty; }
+.hero-lead { margin: 24px 0 0; max-width: 40em; font-size: 19px; line-height: 1.5; letter-spacing: -.01em; color: var(--muted); text-wrap: balance; }
+.hero .cta-main { margin-top: 36px; }
 
 /* the page's one big action, and the quiet line under it */
 .cta-main.cta-lg { min-height: 48px; padding: 0 22px; border-radius: 10px; font-size: 16px; }
-.cta-caption { margin: 14px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--faint); }
-.cta-caption a { color: var(--muted); text-decoration: underline; text-decoration-color: var(--line-3); text-decoration-thickness: 1px; text-underline-offset: 3px; transition: color .15s ease, text-decoration-color .15s ease; }
-.cta-caption a:hover { color: var(--ink); text-decoration-color: currentColor; }
+.cta-caption { margin: 16px 0 0; font-size: 13px; line-height: 1.5; color: var(--faint); }
 
-/* under a download button on the inner pages: a quiet GitHub link and the release line download.js fills in */
-.cta-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; margin-top: 14px; }
-.cta-sub .cta-quiet { min-height: 0; padding: 0; font-size: 14.5px; }
-.cta-sub .dlb-meta { margin: 0; font-size: 13.5px; color: var(--faint); }
-.cta-sub .dlb-ver, .cta-sub .dlb-ver + span { display: none; }
+/* the example card itself is in shared/app.css */
+.example { padding: 80px 0 0; }
 
-/* hero showcase: one workspace (shared/app.css) with the phone hand-off resting on its corner */
-.stage { position: relative; margin-top: 64px; padding-bottom: 52px; }
+/* three promises: type only, centred like the rest, with air around them */
+.pillars-sec { position: relative; padding: 176px 0 0; }
+.pillars { list-style: none; max-width: 1040px; margin: 0 auto; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px 64px; text-align: center; }
+.pillars h3 { margin: 0; font: italic 400 36px/1.1 var(--serif); letter-spacing: -.01em; color: var(--ink); }
+.pillars p { max-width: 19em; margin: 14px auto 0; font-size: 16.5px; line-height: 1.55; color: var(--muted); text-wrap: balance; }
+
+/* the apps: one line of the everyday ones, and the way to the rest */
+.apps-sec { position: relative; padding: 176px 0 0; text-align: center; }
+.apps-h { margin: 0; font: 500 clamp(32px, 3.4vw, 48px)/1.05 var(--display); letter-spacing: -.04em; color: var(--ink); }
+.apps-h em { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 1.08em; letter-spacing: -.02em; }
+.app-row { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 20px 44px; max-width: 980px; margin: 44px auto 0; padding: 0; }
+.app-row li { display: inline-flex; align-items: center; gap: 11px; font: 450 15.5px/1 var(--ui); letter-spacing: -.01em; color: var(--ink-2); white-space: nowrap; }
+.app-row img { width: 22px; height: 22px; display: block; }
+.app-heart { width: 22px; height: 22px; display: block; fill: #f2385a; }
+.apps-more { display: inline-flex; align-items: center; gap: 7px; margin-top: 36px; font: 450 14px/1 var(--ui); color: var(--muted); text-decoration: none; transition: color .15s ease; }
+.apps-more:hover { color: var(--ink); }
+.apps-more .arrow { transition: transform .2s ease; }
+.apps-more:hover .arrow { transform: translateX(2px); }
 
 /* old links (/#architecture, /#plugins) still land where the sections that replaced them begin */
-.sec { position: relative; }
 .anchor-alias { position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; }
 
-/* How it works: three promises on a hairline grid, each with one small, true-to-life artifact above its words */
-.promises {
-  list-style: none;
-  margin: 40px 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: auto auto;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-}
-.promise { display: grid; grid-template-rows: 1fr auto; grid-row: span 2; padding: 40px 36px 36px; border-left: 1px solid var(--line); }
-@supports (grid-template-rows: subgrid) {
-  .promise { grid-template-rows: subgrid; row-gap: 0; }
-}
-.promise:first-child { padding-left: 0; border-left: 0; }
-.promise:last-child { padding-right: 0; }
-/* each artifact sits on the same shelf, a fixed gap above its words */
-.promise-art { display: flex; align-items: flex-end; min-height: 236px; }
-.promise-copy { margin-top: 40px; }
-.promise-n { display: block; font: 450 13px/1.4 var(--ui); color: var(--faint); font-variant-numeric: tabular-nums; }
-.promise h3 { margin: 10px 0 0; font: 500 20px/1.28 var(--display); letter-spacing: -.02em; color: var(--ink); }
-.promise-copy p { margin: 8px 0 0; max-width: 30em; font-size: 15.5px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
-
-/* 01 remembers: a plan changed, the old time stays visible, crossed out, with where the new one came from */
-.art-change { width: 100%; }
-.chg-k { margin: 0; font-size: 13px; color: var(--faint); }
-.chg-v {
-  display: flex;
-  align-items: baseline;
-  gap: 18px;
-  margin: 12px 0 0;
-  font: 400 66px/1 var(--serif);
-  letter-spacing: -.02em;
-  white-space: nowrap;
-  font-variant-numeric: lining-nums;
-}
-.chg-v del { color: var(--faint); text-decoration-thickness: 2px; text-decoration-color: currentColor; }
-.chg-v ins { text-decoration: none; color: var(--ink); }
-.chg-arrow { font: 300 24px/1 var(--ui); color: var(--ember); translate: 0 -12px; }
-.chg-src { margin: 18px 0 0; font-size: 13px; color: var(--muted); }
-.chg-src span { color: var(--faint); }
-
-/* 02 does the work: what got done today, and the one thing that waits for your OK */
-.art-today { list-style: none; margin: 0; padding: 0; width: 100%; }
-.art-today li {
-  display: grid;
-  grid-template-columns: 68px minmax(0, 1fr);
-  gap: 12px;
-  align-items: baseline;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-  font-size: 14.5px;
-  line-height: 1.4;
-  color: var(--ink-2);
-}
-.art-today li:last-child { border-bottom: 1px solid var(--line); }
-.art-today .when { font-size: 12.5px; color: var(--faint); white-space: nowrap; }
-.art-today .is-ask { color: var(--ink); }
-.art-today .is-ask .when { color: var(--ember); }
-
-/* 03 private: one remembered person, as you'd see it in the app, with Edit and Delete */
-.art-card { width: min(100%, 312px); padding: 20px 22px 14px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--card); }
-.card-name { margin: 0; font: italic 400 30px/1 var(--serif); letter-spacing: -.01em; color: var(--ink); }
-.card-facts { list-style: none; margin: 14px 0 0; padding: 0; }
-.card-facts li { padding: 9px 0; border-top: 1px solid var(--line); font-size: 14.5px; line-height: 1.4; color: var(--ink-2); }
-.card-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--faint); }
-.card-acts { display: inline-flex; gap: 14px; color: var(--muted); }
-
-/* Apps: the everyday ones, up front, in plain words */
-.sec-head .lead { margin-top: 14px; font-size: 16.5px; }
-.apps {
-  list-style: none;
-  margin: 48px 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  column-gap: 40px;
-  border-bottom: 1px solid var(--line);
-}
-.app { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 16px; align-items: start; padding: 24px 0 26px; border-top: 1px solid var(--line); }
-.app-logo { width: 28px; height: 28px; display: grid; place-items: center; margin-top: -1px; }
-.app-logo img { width: 24px; height: 24px; display: block; }
-.app-logo.is-glyph svg { width: 24px; height: 24px; display: block; fill: #f2385a; }
-.app h3 { margin: 0; font: 500 16.5px/1.3 var(--ui); letter-spacing: -.015em; color: var(--ink); }
-.app p { margin: 4px 0 0; font-size: 14.5px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
-
-/* under the apps: every connection, folded away, and custom tools for the people who build them */
-.apps-foot { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; margin-top: 14px; }
-.apps-all { grid-column: 1 / -1; grid-row: 1; min-width: 0; }
-.apps-all > summary,
-.apps-mcp {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  font: 450 14px/1 var(--ui);
-  letter-spacing: -.005em;
-  color: var(--muted);
-  text-decoration: none;
-  cursor: pointer;
-  transition: color .15s ease;
-}
-.apps-all > summary { list-style: none; }
-.apps-all > summary::-webkit-details-marker { display: none; }
-.apps-all > summary::after {
-  content: "";
-  width: 6px;
-  height: 6px;
-  margin-left: 2px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  rotate: 45deg;
-  translate: 0 -2px;
-  transition: rotate .2s ease, translate .2s ease;
-}
-.apps-all[open] > summary::after { rotate: 225deg; translate: 0 2px; }
-.apps-all > summary:hover,
-.apps-mcp:hover { color: var(--ink); }
-.apps-mcp { grid-column: 2; grid-row: 1; justify-self: end; position: relative; z-index: 1; }
-.apps-mcp .arrow { transition: transform .2s ease; }
-.apps-mcp:hover .arrow { transform: translateX(2px); }
-.apps-all-body { padding: 8px 0 4px; }
-.apps-all-body .plugins-toolbar { margin-top: 12px; }
+/* /apps/: the full list of apps and tools (shared/plugins.js) */
+.apps-page-head { max-width: 760px; }
+.apps-page-head .lede { margin-bottom: 0; }
+.plugins-toolbar { margin-top: 12px; }
 
 .plugins-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; margin-top: 56px; }
 .plugins-search { position: relative; flex: 1 1 300px; max-width: 400px; }
@@ -563,33 +379,18 @@ html[data-theme="light"] .nav-theme .ic-moon { display: block; }
 .plugins-foot a { color: var(--muted); text-decoration: none; transition: color .15s ease; }
 .plugins-foot a:hover { color: var(--ink); }
 
-/* closing call to action */
-.final { margin: 72px 0 0; }
-.final-landing { margin-top: 160px; }
-.final-in {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 32px 64px;
-  align-items: end;
-  padding-top: 56px;
-  border-top: 1px solid var(--line);
-}
-.final h2 { margin: 0; font: 500 clamp(36px, 4.4vw, 60px)/1.02 var(--display); letter-spacing: -.045em; color: var(--ink); text-wrap: balance; }
+/* closing: one line and the button */
+.final { padding: 200px 0 0; text-align: center; }
+.final-in { display: grid; justify-items: center; }
+.final h2 { margin: 0; font: 500 clamp(40px, 5vw, 72px)/1 var(--display); letter-spacing: -.045em; color: var(--ink); }
 .final h2 em { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 1.08em; letter-spacing: -.02em; }
-.final-note { margin: 18px 0 0; color: var(--muted); font-size: 15px; }
-.final-cta { display: grid; justify-items: start; padding-bottom: 6px; }
+.final .cta-main { margin-top: 40px; }
 
-/* for builders: one quiet hairline strip above the footer */
-.open-strip { margin-top: 152px; border-top: 1px solid var(--line); }
-.open-in { display: grid; grid-template-columns: 282px minmax(0, 1fr) auto; gap: 10px 24px; align-items: baseline; padding: 22px 0 24px; }
-.open-h { margin: 0; font: italic 400 18px/1.3 var(--serif); letter-spacing: -.005em; color: var(--ink); }
-.open-facts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, max-content); gap: 4px 48px; font-size: 14px; line-height: 1.5; color: var(--muted); }
-.open-facts li { text-wrap: pretty; }
-.open-links { display: flex; gap: 22px; margin: 0; font-size: 14px; }
-.open-links a { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-2); text-decoration: none; transition: color .15s ease; }
-.open-links a:hover { color: var(--ink); }
-.open-links .gh-mark img { width: 14px; opacity: .85; }
-.foot.foot-home { margin-top: 0; }
+/* the home page's footer: one calm line */
+.foot.foot-line { margin-top: 176px; padding: 26px 0 40px; }
+.foot-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px 28px; }
+.foot-row a { color: var(--muted); text-decoration: none; transition: color .15s ease; }
+.foot-row a:hover { color: var(--ink); }
 
 /* download meta line */
 .dlb-meta { display: block; margin: 10px 0 0; font-size: 13px; color: var(--muted); }
@@ -724,66 +525,34 @@ html[data-theme="light"] .nav-theme .ic-moon { display: block; }
 
 /* responsive */
 @media (max-width: 1279px) { .nav-cta .nav-long { display: none; } }
-@media (max-width: 1120px) {
-  .nav-in { gap: 28px; }
-  .nav-links { gap: 22px; }
-  .hero-head { gap: 28px 56px; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); }
-  .promise { padding-right: 28px; padding-left: 28px; }
-  .promise:first-child { padding-left: 0; }
-  .promise:last-child { padding-right: 0; }
-  .chg-v { font-size: 56px; gap: 14px; }
-  .open-in { grid-template-columns: minmax(0, 1fr) auto; }
-  .open-facts { grid-column: 1 / -1; grid-row: 2; }
-  .hero h1 { font-size: clamp(40px, 4.4vw, 68px); }
-}
 @media (max-width: 960px) {
-  .nav-links, .nav-gh { display: none; }
-  .nav-mobile { display: block; }
-  .hero { padding-top: 64px; }
-  .hero-head { grid-template-columns: minmax(0, 1fr); }
-  .hero-side { max-width: 560px; }
-  .sec-head { grid-template-columns: minmax(0, 1fr); }
-  .promises { grid-template-columns: minmax(0, 1fr); }
-  .promise, .promise:first-child, .promise:last-child { padding: 36px 0 34px; border-left: 0; border-top: 1px solid var(--line); }
-  .promise:first-child { border-top: 0; }
-  .promise-art { min-height: 0; }
-  .promise-copy { margin-top: 28px; }
-  .art-today li:first-child { border-top: 0; padding-top: 0; }
-  .art-today li:last-child { border-bottom: 0; padding-bottom: 0; }
-  .apps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nav-gh { display: none; }
+  .hero { padding-top: 104px; }
+  .pillars { grid-template-columns: minmax(0, 1fr); gap: 44px; }
   .plugins-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .final-in { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 680px) {
   .wrap { width: calc(100% - 40px); }
   .nav-in { gap: 8px; height: 56px; }
   .nav-actions { gap: 2px; }
   .nav-cta { padding: 0 12px; font-size: 13px; margin-left: 4px; }
-  .hero { padding-top: 44px; }
-  .hero h1 { font-size: clamp(34px, 10vw, 52px); line-height: 1.04; letter-spacing: -.04em; }
-  .br-wide { display: none; }
-  .hero-side .lead { margin-bottom: 24px; font-size: 16.5px; }
-  .cta-main.cta-lg { width: 100%; }
-  .stage { margin-top: 48px; padding-bottom: 0; }
-  .sec { padding-top: 96px; }
-  .promises { margin-top: 32px; }
-  .chg-v { font-size: 56px; }
-  .apps { grid-template-columns: minmax(0, 1fr); margin-top: 36px; }
-  .app { padding: 18px 0 20px; }
-  .apps-foot { grid-template-columns: minmax(0, 1fr); }
-  .apps-mcp { grid-column: 1; grid-row: 2; justify-self: start; }
+  .hero { padding-top: 80px; }
+  .hero h1 { font-size: clamp(40px, 11.2vw, 56px); line-height: 1.02; letter-spacing: -.045em; }
+  .hero-lead { margin-top: 22px; font-size: 17.5px; }
+  .hero .cta-main { margin-top: 32px; }
+  .example { padding-top: 72px; }
+  .pillars-sec, .apps-sec { padding-top: 120px; }
+  .pillars { gap: 36px; }
+  .pillars h3 { font-size: 32px; }
+  .app-row { gap: 18px 28px; margin-top: 36px; }
+  .final { padding-top: 136px; }
+  .final .cta-main { margin-top: 32px; }
+  .foot.foot-line { margin-top: 120px; }
   .plugin-tile { padding: 16px 0 18px; }
   .plugins-toolbar { margin-top: 36px; }
   .plugins-grid { grid-template-columns: minmax(0, 1fr); }
   .plugins-search { flex-basis: 100%; max-width: none; }
-  .final-landing { margin-top: 112px; }
-  .final-in { padding-top: 40px; }
-  .final-cta { justify-items: stretch; }
-  .open-strip { margin-top: 104px; }
-  .open-in { grid-template-columns: minmax(0, 1fr); padding: 20px 0 22px; }
-  .open-facts { grid-row: auto; grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
   .foot { margin-top: 88px; }
-  .foot.foot-home { margin-top: 0; }
   .foot-in { grid-template-columns: 1fr; }
   .doc-main { padding: 36px 0 28px; }
   .doc-body th, .doc-body td { display: block; padding: 2px 0; border: 0; }
@@ -791,6 +560,7 @@ html[data-theme="light"] .nav-theme .ic-moon { display: block; }
   .doc-body thead { display: none; }
   .mobile-grid { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 420px) { .nav-link { display: none; } }
 
 /* thin themed scrollbars */
 html { scrollbar-color: var(--scroll-thumb) transparent; }

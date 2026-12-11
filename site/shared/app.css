@@ -1,177 +1,77 @@
-/* The hero's working model of OpenSecond: one calm workspace (a conversation on the left, the memory it used in the
-   margin on the right) and the phone hand-off resting on its corner. Tokens come from site.css; motion is CSS and stops
-   under prefers-reduced-motion. Markup: index.html; behaviour: shared/demo.js. */
-/* The demo's own buttons are soft fills, so the page's one solid button stays the real download. */
-.ws,
-.handoff {
+/* The home page's one example card: three small tabs, your request, Second's plain reply, what it remembered, and one
+   OK. Tokens come from site.css; motion is CSS and stops under prefers-reduced-motion. Markup: index.html; behaviour:
+   shared/demo.js. The card's own buttons are soft fills, so the page's one solid button stays the real download. */
+.card {
+  --bubble: rgba(255, 255, 255, .065);
   --btn-fill: rgba(255, 255, 255, .11);
   --btn-fill-hover: rgba(255, 255, 255, .16);
-}
-html[data-theme="light"] .ws,
-html[data-theme="light"] .handoff {
-  --btn-fill: rgba(20, 20, 19, .07);
-  --btn-fill-hover: rgba(20, 20, 19, .11);
-}
-.ws {
-  --bubble: rgba(255, 255, 255, .065);
-  --margin-bg: color-mix(in srgb, var(--card) 45%, var(--paper));
-  position: relative;
-  border-radius: 16px;
-  background: var(--card);
+  width: min(680px, 100%);
+  margin: 0 auto;
+  border-radius: 20px;
   border: 1px solid var(--line);
+  background: var(--card);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
   text-align: left;
   font-family: var(--ui);
-  font-size: 15px;
-  line-height: 1.5;
   color: var(--ink);
 }
-html[data-theme="light"] .ws {
+html[data-theme="light"] .card {
   --bubble: #f2f0eb;
-  --margin-bg: #fcfbf8;
+  --btn-fill: rgba(20, 20, 19, .07);
+  --btn-fill-hover: rgba(20, 20, 19, .11);
 }
 
-/* top bar: scenarios on the left, replay and presence on the right */
-.ws-bar {
-  display: flex;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: 16px;
-  height: 52px;
-  padding: 0 16px 0 12px;
-  border-bottom: 1px solid var(--line);
-}
-.ws-tabs { display: flex; align-items: stretch; gap: 2px; min-width: 0; }
-.ws-tab {
+/* three small tabs, centred, underlined when chosen */
+.card-tabs { display: flex; justify-content: center; gap: 32px; height: 52px; border-bottom: 1px solid var(--line); }
+.card-tabs button {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 14px;
+  padding: 0 2px;
   border: 0;
   background: none;
   color: var(--muted);
-  font: 450 14px/1 var(--ui);
-  letter-spacing: -.008em;
-  white-space: nowrap;
+  font: 450 13.5px/52px var(--ui);
+  letter-spacing: -.005em;
   cursor: pointer;
   transition: color .15s ease;
 }
-.ws-tab:hover { color: var(--ink-2); }
-.ws-tab[aria-current="true"] { color: var(--ink); }
-.ws-tab[aria-current="true"]::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: -1px; height: 1px; background: var(--ink); }
-.ws-tab:focus-visible { outline-offset: -6px; }
-.ws-tools { display: flex; align-items: center; gap: 12px; flex: none; }
-.ws-replay {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--faint);
-  font: 450 13px/1 var(--ui);
-  cursor: pointer;
-  transition: color .15s ease;
-}
-.ws-replay:hover { color: var(--ink-2); }
-.ws-replay svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.card-tabs button:hover { color: var(--ink-2); }
+.card-tabs button[aria-selected="true"] { color: var(--ink); }
+.card-tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--ink); }
+.card-tabs button:focus-visible { outline-offset: -6px; }
 
-/* body: conversation (wide) and memory margin (narrow) */
-.ws-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); height: 404px; }
-.ws-convo { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 30px 44px 26px; }
-.feed {
-  list-style: none;
+/* the exchange: your words on the right, Second's reply beside its orb, then what it remembered */
+.card-body { display: grid; gap: 22px; padding: 36px 40px 32px; }
+.msg-you {
+  justify-self: end;
+  max-width: 82%;
   margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-.feed > li { animation: ws-rise .6s cubic-bezier(.2, .7, .2, 1) both; }
-.feed p { margin: 0; }
-
-.say-you {
-  align-self: flex-end;
-  max-width: 78%;
   padding: 10px 16px;
   border-radius: 16px;
   background: var(--bubble);
-  color: var(--ink);
-  font-size: 15px;
+  font-size: 15.5px;
   line-height: 1.45;
   letter-spacing: -.005em;
 }
-.say-meta { align-self: flex-start; font-size: 13px; color: var(--faint); }
-/* Second's reply hangs on the same rail as the trace: the orb centred on the dots, the words on the step text. */
-.say-second {
-  display: grid;
-  grid-template-columns: 7px minmax(0, 1fr);
-  gap: 0 20px;
-  align-items: start;
-  font-size: 15.5px;
-  line-height: 1.55;
-  letter-spacing: -.006em;
-  color: var(--ink);
-}
-.say-second .who { display: flex; justify-content: center; width: 7px; padding-top: 2px; }
-.say-second .orb { --orb-size: 19px; }
+.msg-second { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 14px; align-items: start; }
+.msg-second .who { display: flex; justify-content: center; padding-top: 3px; }
+.msg-second .orb { --orb-size: 20px; }
+.msg-second p { margin: 0; font-size: 17px; line-height: 1.5; letter-spacing: -.01em; color: var(--ink); text-wrap: pretty; }
+.card-memory { margin: -6px 0 0 34px; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.mem-k { margin-right: 4px; font: italic 400 15px/1 var(--serif); letter-spacing: .005em; color: var(--ink-2); }
 
-/* the trace: what Second did, quiet, with where each step happened */
-.trace { position: relative; list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.trace::before { content: ""; position: absolute; left: 3px; top: 10px; bottom: 10px; width: 1px; background: var(--line-2); }
-.step {
-  position: relative;
-  display: grid;
-  grid-template-columns: 7px minmax(0, 1fr) auto;
-  gap: 0 20px;
-  align-items: center;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--muted);
-  transition: color .35s ease;
-}
-.step-dot {
-  position: relative;
-  z-index: 1;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--card);
-  box-shadow: inset 0 0 0 1px var(--line-3);
-  transition: background-color .35s ease, box-shadow .35s ease;
-}
-.step-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.step-src { font-size: 13px; color: var(--faint); white-space: nowrap; transition: opacity .35s ease; }
-.step[data-step="pending"] { color: var(--faint); }
-.step[data-step="pending"] .step-src { opacity: 0; }
-.step[data-step="running"] { color: var(--ink); }
-.step[data-step="running"] .step-dot { box-shadow: inset 0 0 0 1px var(--ink); }
-.step[data-step="done"] .step-dot { background: var(--faint); box-shadow: inset 0 0 0 1px var(--faint); }
-.step[data-step="waiting"] { color: var(--ink); }
-.step[data-step="waiting"] .step-dot { background: var(--ember-fill); box-shadow: inset 0 0 0 1px var(--ember-fill); }
-.step[data-step="stopped"] { color: var(--faint); }
-
-/* sign-off bar: plain words, two plain buttons */
-.askslot { margin-top: 20px; }
-.askslot[hidden] { display: none; }
-.ask {
+/* one OK: plain words, two plain buttons; once answered, one quiet line */
+.card-act {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  min-height: 62px;
-  padding: 12px 12px 12px 20px;
-  border-radius: 12px;
-  border: 1px solid var(--line-2);
-  animation: ws-rise .6s cubic-bezier(.2, .7, .2, 1) both;
+  gap: 16px;
+  min-height: 66px;
+  padding: 14px 16px 14px 40px;
+  border-top: 1px solid var(--line);
 }
-.ask-copy { min-width: 0; }
-.ask-t { margin: 0; font: 500 14.5px/1.35 var(--ui); letter-spacing: -.01em; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ask-d { margin: 2px 0 0; font-size: 13px; line-height: 1.35; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ask-b { display: flex; gap: 8px; flex: none; }
+.act-note { font-size: 13px; color: var(--faint); }
+.act-b { display: flex; gap: 8px; flex: none; }
 .btn-ghost,
 .btn-solid {
   height: 36px;
@@ -187,127 +87,22 @@ html[data-theme="light"] .ws {
 .btn-ghost:hover { border-color: var(--line-3); color: var(--ink); }
 .btn-solid { border: 1px solid transparent; background: var(--btn-fill); color: var(--ink); }
 .btn-solid:hover { background: var(--btn-fill-hover); }
-.ask.is-done { padding-right: 20px; }
-.ask.is-done .ask-copy { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 12px; align-items: center; }
-.ask.is-done .ask-d { grid-column: 2; }
-.ask-mark { width: 16px; height: 16px; fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.act-done { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 14.5px; color: var(--ink); }
+.act-mark { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
-/* memory margin: what Second remembered and used, each note above where it came from */
-.ws-margin { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 26px 36px; border-left: 1px solid var(--line); background: var(--margin-bg); }
-.margin-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 14px; }
-.margin-t { font: 500 14px/1.3 var(--ui); letter-spacing: -.008em; color: var(--ink); }
-.margin-s { font-size: 13px; color: var(--faint); }
-.notes { margin: 0; display: grid; }
-.note {
-  display: grid;
-  gap: 3px;
-  padding: 14px 0 15px;
-  border-top: 1px solid var(--line);
-  transition: opacity .5s ease;
-  animation: ws-rise .6s cubic-bezier(.2, .7, .2, 1) both;
-}
-.note-v { margin: 0; font-size: 15.5px; line-height: 1.4; letter-spacing: -.008em; color: var(--ink); }
-.note-v del { margin-left: 10px; color: var(--faint); text-decoration-thickness: 1px; }
-.note-src { margin: 0; font: italic 400 15px/1.3 var(--serif); letter-spacing: .005em; color: var(--muted); transition: color .3s ease; }
-.note[data-lit="false"] { opacity: .3; }
-.note[data-active] .note-src,
-.note[data-tone="urgent"] .note-src { color: var(--ember); }
-.note[data-tone="quiet"] .note-v { color: var(--faint); }
-
-/* phone hand-off: the same sign-off, on the phone, in sync */
-.handoff {
-  --handoff-bg: rgba(26, 26, 28, .94);
-  position: absolute;
-  right: 40px;
-  bottom: 0;
-  z-index: 3;
-  width: 316px;
-  padding: 13px 14px 14px;
-  border-radius: 20px;
-  background: var(--handoff-bg);
-  border: 1px solid var(--line-2);
-  box-shadow: var(--lift);
-  -webkit-backdrop-filter: blur(24px) saturate(1.2);
-  backdrop-filter: blur(24px) saturate(1.2);
-  text-align: left;
-  transition: opacity .5s ease, transform .6s cubic-bezier(.2, .8, .2, 1);
-  animation: handoff-in .8s cubic-bezier(.2, .8, .2, 1) both;
-}
-html[data-theme="light"] .handoff { --handoff-bg: rgba(255, 255, 255, .94); }
-.handoff-h { display: flex; align-items: center; gap: 9px; }
-.app-ic { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: #0b0b0c; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); flex: none; }
-.app-ic img { width: 14px; height: 14px; display: block; }
-.handoff-app { font: 500 12.5px/1 var(--ui); letter-spacing: .005em; color: var(--ink-2); }
-.handoff-when { margin-left: auto; font-size: 12.5px; color: var(--muted); }
-.handoff-t { margin: 10px 0 0 2px; font: 500 15px/1.38 var(--ui); letter-spacing: -.012em; color: var(--ink); }
-.handoff-d { margin: 2px 0 0 2px; font-size: 13.5px; line-height: 1.42; color: var(--muted); }
-.handoff-b { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-.handoff-b[hidden] { display: none; }
-.handoff-b button {
-  height: 36px;
-  border-radius: 10px;
-  border: 1px solid var(--line-2);
-  background: transparent;
-  color: var(--ink);
-  font: 500 14px/1 var(--ui);
-  cursor: pointer;
-  transition: background-color .15s ease, transform .15s ease, border-color .15s ease;
-}
-.handoff-b button:hover { border-color: var(--line-3); }
-.handoff-b .is-primary { border-color: transparent; background: var(--btn-fill); color: var(--ink); }
-.handoff-b .is-primary:hover { background: var(--btn-fill-hover); }
-.handoff-b button:active { transform: scale(.97); }
-.handoff[data-state="idle"] { opacity: 0; transform: translateY(12px); pointer-events: none; }
-
-/* first paint: the resting New York scene settles in once; after that demo.js drives every change */
-.stage:not(.is-live) .feed > li:nth-child(1) { animation-delay: .1s; }
-.stage:not(.is-live) .feed > li:nth-child(2) { animation-delay: .3s; }
-.stage:not(.is-live) .feed > li:nth-child(3) { animation-delay: .75s; }
-.stage:not(.is-live) .ask { animation-delay: 1s; }
-.stage:not(.is-live) .note:nth-child(1) { animation-delay: .4s; }
-.stage:not(.is-live) .note:nth-child(2) { animation-delay: .52s; }
-.stage:not(.is-live) .note:nth-child(3) { animation-delay: .64s; }
-.stage:not(.is-live) .step { animation: ws-rise .6s cubic-bezier(.2, .7, .2, 1) both; }
-.stage:not(.is-live) .step:nth-child(2) { animation-delay: .4s; }
-.stage:not(.is-live) .step:nth-child(3) { animation-delay: .5s; }
-.stage:not(.is-live) .step:nth-child(4) { animation-delay: .6s; }
-.stage:not(.is-live) .step:nth-child(1) { animation-delay: .3s; }
-.stage:not(.is-live) .handoff { animation-delay: 1.5s; }
-.stage.is-live .handoff { animation: none; }
-
-@keyframes ws-rise { from { opacity: 0; transform: translateY(6px); } }
-@keyframes handoff-in { from { opacity: 0; transform: translateY(14px); } }
-
+/* a scene or an answer settles in once */
+.card .is-new { animation: card-in .4s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes card-in { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) {
-  .feed > li, .ask, .note, .step, .handoff { animation: none !important; transition: none !important; }
+  .card .is-new { animation: none; }
 }
 
-@media (max-width: 1120px) {
-  .ws-body { grid-template-columns: minmax(0, 1fr) 340px; }
-  .ws-convo { padding: 30px 32px 26px; }
-  .ws-margin { padding: 26px 28px; }
-  .handoff { right: 28px; }
-}
-@media (max-width: 860px) {
-  .ws-body { grid-template-columns: minmax(0, 1fr); height: auto; }
-  .ws-convo { height: 440px; }
-  .ws-margin { border-left: 0; border-top: 1px solid var(--line); }
-  .handoff { position: relative; right: auto; bottom: auto; margin: 16px auto 0; width: min(360px, 100%); }
-}
 @media (max-width: 560px) {
-  .ws { border-radius: 14px; }
-  .ws-bar { height: 48px; padding: 0 6px; }
-  .ws-tabs { flex: 1; justify-content: space-between; }
-  .ws-tab { padding: 0 9px; font-size: 13px; }
-  .ws-tab[aria-current="true"]::after { left: 9px; right: 9px; }
-  .ws-tools { display: none; }
-  .ws-convo { height: auto; min-height: 420px; padding: 24px 20px 20px; }
-  .say-you { max-width: 88%; }
-  .say-second { gap: 0 14px; font-size: 15px; }
-  .step { gap: 0 14px; font-size: 13.5px; align-items: start; }
-  .step-dot { margin-top: 7px; }
-  .step-t { white-space: normal; text-wrap: pretty; }
-  .ask { flex-direction: column; align-items: stretch; gap: 12px; padding: 14px; }
-  .ask-b { display: grid; grid-template-columns: 1fr 1fr; }
-  .ws-margin { padding: 22px 20px; }
+  .card { border-radius: 16px; }
+  .card-tabs { gap: 24px; height: 48px; }
+  .card-tabs button { line-height: 48px; font-size: 13px; }
+  .card-body { gap: 18px; padding: 26px 20px 24px; }
+  .msg-second p { font-size: 16px; }
+  .card-act { flex-direction: column; align-items: stretch; gap: 12px; padding: 16px 20px 18px; }
+  .act-b { display: grid; grid-template-columns: 1fr 1fr; }
 }

@@ -1,7 +1,7 @@
 # site
 
 The public website's hand-written pages, served at [opensecond.ai](https://opensecond.ai): the home page, the download
-page, the privacy/terms/trademarks pages, the pairing page, the OAuth callback handoff, and the 404 page. The docs
+page, the apps page, the privacy/terms/trademarks pages, the pairing page, the OAuth callback handoff, and the 404 page. The docs
 (`/docs/`, from `docs/`) and the research (`/research/`, from `research/`) are built around these pages by
 `website/`, which publishes this folder beside them; see [website/README.md](../website/README.md).
 
@@ -10,6 +10,7 @@ images, scripts and release metadata all load from this site, and nothing tracks
 
 ```
 index.html              the home page
+apps/                   every app and tool OpenSecond works with, searchable (shared/plugins.js)
 privacy/ terms/         one index.html each; trademarks/ holds third-party trademark notices
 download/               the download page: platform card, provider expectations, mobile testing, checksum verification
 pair/                   for a pairing link opened in a browser: shows the code after "#", which never reaches a server
@@ -20,8 +21,8 @@ site.css, site.js       the pages' own styles and the home page's script
 shared/
   cbase.css, cta.css    base styles and primary action buttons
   orb.css, orb.js       Direction 4 Companion Presence Orb and status pill
-  app.css, demo.js      the hero's workspace: a conversation, the memory it used, one sign-off synced to the phone
-  plugins.js            client-side plugin catalog renderer & search/tab filter
+  app.css, demo.js      the home page's example card: one request, one reply, what it remembered, one OK
+  plugins.js            the apps page's catalog: renderer, search and tab filter
   reveal.js, copy.js    scroll-in reveal and copy buttons
   doc.js, pair.js       inner page script and pairing code parser
   oauth.js              passes desktop sign-in OAuth params back to the app
@@ -36,9 +37,10 @@ favicon.svg, favicon.ico, apple-touch-icon.png, og.png, robots.txt, sitemap.xml
 
 ## What the page may say
 
-The home page is written for someone who has never set up an assistant and gives it five seconds: everyday words, one
-download button, and the technical detail (licences, files, MCP, model choice) kept to the quiet "Built in the open"
-strip at the bottom, the docs and the research.
+The home page is written for someone who has never set up an assistant and gives it five seconds: a short headline,
+one line under it, one download button, one example, three short promises and the everyday apps. Licences, files,
+tools and model choice live in the docs, the research and on GitHub, all linked from the footer, and the full list of
+apps and tools is on /apps/.
 
 Every claim on the home page describes what the code does today. OpenSecond is in alpha (MIT or Apache-2.0): local-first
 engine on your own computer, rooms/tasks/approvals, unified AI providers (Claude Code, Codex, OpenCode, or API keys

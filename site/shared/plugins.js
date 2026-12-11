@@ -1,4 +1,5 @@
-// Searchable Plugins & Connections Library backed by /plugins/catalog.json.
+// Searchable Plugins & Connections Library backed by /plugins/catalog.json, shown on /apps/. It mounts itself on a
+// page with [data-plugins], like download.js does.
 // All DOM is built via element/text APIs; icons are pure monochrome SVGs or unaltered brand logos.
 
 const CATALOG_URL = "/plugins/catalog.json";
@@ -292,3 +293,5 @@ export async function mountPlugins(root = typeof document !== "undefined" ? docu
 
   return { filterPlugins, setKind, clearSearch };
 }
+
+if (typeof document !== "undefined") mountPlugins();

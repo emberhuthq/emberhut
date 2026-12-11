@@ -1,40 +1,9 @@
-import "./shared/reveal.js?v=9b07135a15";
-import "./shared/copy.js?v=9b07135a15";
-import "./shared/download.js?v=9b07135a15";
-import { mountAll, pulse, setState } from "./shared/orb.js?v=9b07135a15";
-import { demo } from "./shared/demo.js?v=9b07135a15";
-import { mountPlugins } from "./shared/plugins.js?v=9b07135a15";
+// The home page: scroll-in reveals, the plain download buttons, the Presence Orb beside Second's reply, and the one
+// example card.
+import "./shared/reveal.js?v=879bfdad7a";
+import "./shared/download.js?v=879bfdad7a";
+import { mountAll } from "./shared/orb.js?v=879bfdad7a";
+import { demo } from "./shared/demo.js?v=879bfdad7a";
 
 mountAll();
-
-// The presence pill says whether Second is working right now; the sign-off itself lives in the workspace and on the phone.
-const pill = document.querySelector("[data-presence-pill]");
-const pillOrb = pill?.querySelector("[data-orb]");
-const pillLabel = pill?.querySelector("[data-presence-label]");
-const PRESENCE = { active: "Active", working: "Working" };
-
-function presence(state) {
-  const key = PRESENCE[state] ? state : "active";
-  if (pill) {
-    pill.dataset.state = key;
-    pill.setAttribute("aria-label", `Second is ${PRESENCE[key].toLowerCase()}`);
-  }
-  if (pillLabel) pillLabel.textContent = PRESENCE[key];
-  if (pillOrb) setState(pillOrb, key);
-}
-
-pill?.addEventListener("click", () => pulse(pillOrb));
-
-demo(document.querySelector("[data-demo]"), {
-  stage: document.querySelector("[data-stage]"),
-  phone: document.querySelector("[data-phone-demo]"),
-  onPresence: presence,
-  onApproved: () => pulse(pillOrb),
-});
-
-const mobileNav = document.querySelector(".nav-mobile");
-mobileNav?.addEventListener("click", (e) => {
-  if (e.target instanceof Element && e.target.closest("a")) mobileNav.open = false;
-});
-
-mountPlugins();
+demo(document.querySelector("[data-demo]"));
