@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "deepLinkBase": "emberhut://plugin/",
-  "hubDeepLink": "emberhut://plugins",
+  "deepLinkBase": "opensecond://plugin/",
+  "hubDeepLink": "opensecond://plugins",
   "categories": [
     { "id": "all", "label": "All" },
     { "id": "builtin", "label": "Built-in Connections" },
@@ -18,7 +18,7 @@
       "setup": "Built-in · 1-click connect",
       "actionLabel": "Connect",
       "logo": "/shared/logos/whatsapp.svg",
-      "deepLink": "emberhut://plugin/whatsapp",
+      "deepLink": "opensecond://plugin/whatsapp",
       "keywords": ["whatsapp", "wa", "chat", "chats", "messages", "messaging", "dm", "groups"]
     },
     {
@@ -31,7 +31,7 @@
       "setup": "Built-in · Read-only Google OAuth",
       "actionLabel": "Connect",
       "logo": "/shared/logos/gmail.png",
-      "deepLink": "emberhut://plugin/gmail",
+      "deepLink": "opensecond://plugin/gmail",
       "keywords": ["gmail", "email", "mail", "google", "inbox"]
     },
     {
@@ -44,7 +44,7 @@
       "setup": "Built-in · Posts only with your OK",
       "actionLabel": "Connect",
       "logo": "/shared/logos/slack.svg",
-      "deepLink": "emberhut://plugin/slack",
+      "deepLink": "opensecond://plugin/slack",
       "keywords": ["slack", "chat", "workspace", "channels", "team", "messaging"]
     },
     {
@@ -57,7 +57,7 @@
       "setup": "Built-in · Schedule & reminders",
       "actionLabel": "Connect",
       "logo": "/shared/logos/google-calendar.png",
-      "deepLink": "emberhut://plugin/calendar",
+      "deepLink": "opensecond://plugin/calendar",
       "keywords": ["calendar", "google calendar", "schedule", "meetings", "events", "reminders"]
     },
     {
@@ -70,7 +70,7 @@
       "setup": "Built-in · Dedicated tab group",
       "actionLabel": "Connect",
       "logo": "/shared/logos/chrome.svg",
-      "deepLink": "emberhut://plugin/chrome",
+      "deepLink": "opensecond://plugin/chrome",
       "keywords": ["chrome", "browser", "google chrome", "extension", "web", "tabs"]
     },
     {
@@ -83,7 +83,7 @@
       "setup": "Built-in · macOS 15+ helper",
       "actionLabel": "Open in OpenSecond",
       "icon": "mac",
-      "deepLink": "emberhut://plugin/mac",
+      "deepLink": "opensecond://plugin/mac",
       "keywords": ["mac", "macos", "hands", "apps", "desktop", "calls", "transcription"]
     },
     {
@@ -96,7 +96,7 @@
       "setup": "Built-in · Pair any machine",
       "actionLabel": "Open in OpenSecond",
       "icon": "runners",
-      "deepLink": "emberhut://plugin/runners",
+      "deepLink": "opensecond://plugin/runners",
       "keywords": ["runners", "machines", "remote", "linux", "server", "compute", "sessions"]
     },
     {
@@ -110,7 +110,7 @@
       "actionLabel": "Open in OpenSecond",
       "logo": "/shared/logos/github-mark-black.svg",
       "logoDark": "/shared/logos/github-mark-white.svg",
-      "deepLink": "emberhut://plugin/github",
+      "deepLink": "opensecond://plugin/github",
       "keywords": ["github", "git", "repos", "pr", "pull requests", "issues", "code", "mcp"]
     },
     {
@@ -123,7 +123,7 @@
       "setup": "MCP plugin · Issues & cycles",
       "actionLabel": "Open in OpenSecond",
       "icon": "linear",
-      "deepLink": "emberhut://plugin/linear",
+      "deepLink": "opensecond://plugin/linear",
       "keywords": ["linear", "issues", "tickets", "tasks", "sprint", "tracker", "mcp"]
     },
     {
@@ -136,7 +136,7 @@
       "setup": "MCP plugin · Wikis & databases",
       "actionLabel": "Open in OpenSecond",
       "icon": "notion",
-      "deepLink": "emberhut://plugin/notion",
+      "deepLink": "opensecond://plugin/notion",
       "keywords": ["notion", "wiki", "notes", "docs", "knowledge", "database", "mcp"]
     },
     {
@@ -149,7 +149,7 @@
       "setup": "MCP plugin · Scoped local folders",
       "actionLabel": "Open in OpenSecond",
       "icon": "filesystem",
-      "deepLink": "emberhut://plugin/filesystem",
+      "deepLink": "opensecond://plugin/filesystem",
       "keywords": ["filesystem", "files", "folders", "local", "documents", "fs", "mcp"]
     },
     {
@@ -162,7 +162,7 @@
       "setup": "MCP plugin · Schema & SQL queries",
       "actionLabel": "Open in OpenSecond",
       "icon": "postgres",
-      "deepLink": "emberhut://plugin/postgres",
+      "deepLink": "opensecond://plugin/postgres",
       "keywords": ["postgres", "postgresql", "sql", "database", "db", "data", "mcp"]
     },
     {
@@ -175,7 +175,7 @@
       "setup": "MCP plugin · Web & news search",
       "actionLabel": "Open in OpenSecond",
       "icon": "search",
-      "deepLink": "emberhut://plugin/brave-search",
+      "deepLink": "opensecond://plugin/brave-search",
       "keywords": ["brave", "brave-search", "search", "web", "news", "research", "mcp"]
     },
     {
@@ -188,7 +188,7 @@
       "setup": "MCP plugin · Local knowledge graph",
       "actionLabel": "Open in OpenSecond",
       "icon": "memory",
-      "deepLink": "emberhut://plugin/bunyan-memory",
+      "deepLink": "opensecond://plugin/bunyan-memory",
       "keywords": ["bunyan", "bunyan-memory", "memory", "graph", "knowledge", "context", "mcp"]
     },
     {
@@ -201,7 +201,7 @@
       "setup": "MCP · Any stdio or HTTP/SSE server",
       "actionLabel": "Add custom MCP",
       "logo": "/shared/logos/mcp.svg",
-      "deepLink": "emberhut://plugin/custom-mcp",
+      "deepLink": "opensecond://plugin/custom-mcp",
       "keywords": ["custom", "custom-mcp", "mcp", "plugin", "plugins", "stdio", "sse", "http", "server", "tools"]
     }
   ]

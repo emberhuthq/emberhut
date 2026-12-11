@@ -99,10 +99,10 @@ function buildLogo(item) {
 }
 
 function safeDeepLink(item) {
-  if (typeof item.deepLink === "string" && item.deepLink.startsWith("emberhut://plugin/")) {
+  if (typeof item.deepLink === "string" && item.deepLink.startsWith("opensecond://plugin/")) {
     return item.deepLink;
   }
-  return `emberhut://plugin/${encodeURIComponent(item.id)}`;
+  return `opensecond://plugin/${encodeURIComponent(item.id)}`;
 }
 
 /** Pure filter & relevance sort for catalog items. */

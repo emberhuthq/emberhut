@@ -9,8 +9,11 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const REPO = "opensecond/opensecond";
-export const PRODUCT = "emberhut-desktop";
-export const ACCEPTED_PRODUCTS = [PRODUCT, "opensecond-desktop"];
+export const PRODUCT = "opensecond-desktop";
+// Releases published before the rename carry emberhut-desktop feed assets: they are still read, and their
+// signed entries are passed on as they are, inside feeds that carry the product the app checks (PRODUCT).
+export const LEGACY_PRODUCTS = ["emberhut-desktop"];
+export const ACCEPTED_PRODUCTS = [PRODUCT, ...LEGACY_PRODUCTS];
 export const FORMAT = 1;
 export const PLATFORMS = ["macos", "windows"];
 export const CHANNELS = ["alpha", "beta", "stable"];
@@ -18,6 +21,7 @@ export const MAX_RELEASES_PER_CHANNEL = 10;
 export const MAX_INDEX_RELEASES = 20;
 export const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`;
 export const RELEASE_PAGE_PREFIX = `https://github.com/${REPO}/releases/`;
+// Signed entries of releases published before the repository moved name the old address (GitHub redirects it).
 export const ACCEPTED_DOWNLOAD_PREFIXES = [
   DOWNLOAD_PREFIX,
   "https://github.com/emberhuthq/emberhut/releases/download/",
@@ -387,13 +391,13 @@ export async function generateReleaseFeeds(
     nowIso = new Date().toISOString(),
   } = {},
 ) {
-  const skip = env.EMBERHUT_RELEASES_SKIP === "1" || env.EMBERHUT_RELEASES_SKIP === "true";
+  const skip = env.OPENSECOND_RELEASES_SKIP === "1" || env.OPENSECOND_RELEASES_SKIP === "true";
   const required =
-    env.EMBERHUT_RELEASES_REQUIRED === "1" || env.EMBERHUT_RELEASES_REQUIRED === "true";
+    env.OPENSECOND_RELEASES_REQUIRED === "1" || env.OPENSECOND_RELEASES_REQUIRED === "true";
   const token = env.GITHUB_TOKEN || "";
 
   if (skip) {
-    logger.info("releases: EMBERHUT_RELEASES_SKIP set; writing empty static release feeds");
+    logger.info("releases: OPENSECOND_RELEASES_SKIP set; writing empty static release feeds");
     writeFeeds(outDir, emptyFeeds(nowIso));
     return;
   }

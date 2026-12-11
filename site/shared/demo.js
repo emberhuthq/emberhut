@@ -1,7 +1,7 @@
 // Working model of the OpenSecond desktop & synced mobile apps: rooms, live plan checklist ticks,
 // companion Presence Orb states, and synchronized approval card ("Go ahead" / "Stop") across Desktop and Phone.
 // Respects prefers-reduced-motion and stops auto-cycling immediately on any user interaction.
-import { mount, setState, pulse } from "./orb.js?v=d405ec0a01";
+import { mount, setState, pulse } from "./orb.js?v=750095d271";
 
 const still = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 const wait = (ms) => new Promise((r) => setTimeout(r, still.matches ? 0 : ms));

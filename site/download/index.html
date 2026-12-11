@@ -19,12 +19,12 @@
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/shared/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/shared/brand/apple-touch-icon.png">
-<link rel="stylesheet" href="/shared/cbase.css?v=d405ec0a01">
-<link rel="stylesheet" href="/shared/orb.css?v=d405ec0a01">
-<link rel="stylesheet" href="/shared/app.css?v=d405ec0a01">
-<link rel="stylesheet" href="/shared/cta.css?v=d405ec0a01">
-<link rel="stylesheet" href="/site.css?v=d405ec0a01">
-<script src="/shared/theme.js?v=d405ec0a01"></script>
+<link rel="stylesheet" href="/shared/cbase.css?v=750095d271">
+<link rel="stylesheet" href="/shared/orb.css?v=750095d271">
+<link rel="stylesheet" href="/shared/app.css?v=750095d271">
+<link rel="stylesheet" href="/shared/cta.css?v=750095d271">
+<link rel="stylesheet" href="/site.css?v=750095d271">
+<script src="/shared/theme.js?v=750095d271"></script>
 </head>
 <body class="doc">
 <a class="skip" href="#main">Skip to content</a>
@@ -134,13 +134,13 @@
 </section>
 
 <h2>What's in a release</h2>
-<p>Each release on <a href="https://github.com/opensecond/opensecond/releases">GitHub</a> holds these files, where <code>V</code> is its version. OpenSecond is in alpha: early and changing fast, with your data on your own computer. Current alpha packages retain the <code>Emberhut-*</code> / <code>emberhut-server-*</code> filename prefix while packaging transitions to OpenSecond.</p>
+<p>Each release on <a href="https://github.com/opensecond/opensecond/releases">GitHub</a> holds these files, where <code>V</code> is its version. OpenSecond is in alpha: early and changing fast, with your data on your own computer.</p>
 <table>
 <thead><tr><th>File</th><th>What it is</th></tr></thead>
 <tbody>
-<tr><td><code>Emberhut-V-macos-arm64.dmg</code>, <code>Emberhut-V-macos-x64.dmg</code></td><td>The Mac app, with the local engine built in. Apple Silicon (<code>arm64</code>) and Intel (<code>x64</code>), macOS 13 or later. Signed and notarized by Apple.</td></tr>
-<tr><td><code>Emberhut-V-windows-x64.exe</code></td><td>The Windows app, with the local engine built in. Windows 10 and 11, 64-bit. Installs for you alone, with no admin prompt. Not code-signed yet.</td></tr>
-<tr><td><code>emberhut-server-V-linux-x64.tar.gz</code>, <code>…-linux-arm64.tar.gz</code>, <code>…-macos-universal.tar.gz</code>, <code>…-windows-x64.zip</code></td><td>The standalone local engine as a server, for Linux or an always-on computer.</td></tr>
+<tr><td><code>OpenSecond-V-macos-arm64.dmg</code>, <code>OpenSecond-V-macos-x64.dmg</code></td><td>The Mac app, with the local engine built in. Apple Silicon (<code>arm64</code>) and Intel (<code>x64</code>), macOS 13 or later. Signed and notarized by Apple.</td></tr>
+<tr><td><code>OpenSecond-V-windows-x64.exe</code></td><td>The Windows app, with the local engine built in. Windows 10 and 11, 64-bit. Installs for you alone, with no admin prompt. Not code-signed yet.</td></tr>
+<tr><td><code>opensecond-server-V-linux-x64.tar.gz</code>, <code>…-linux-arm64.tar.gz</code>, <code>…-macos-universal.tar.gz</code>, <code>…-windows-x64.zip</code></td><td>The standalone local engine as a server, for Linux or an always-on computer.</td></tr>
 <tr><td><code>SHA256SUMS</code>, <code>SHA256SUMS.minisig</code></td><td>The checksum of every file, and their signature.</td></tr>
 </tbody>
 </table>
@@ -155,9 +155,9 @@
 
 <h2 id="check-download">Check a download</h2>
 <p>Compare a file's SHA-256 with its line in <code>SHA256SUMS</code>:</p>
-<pre><code>shasum -a 256 Emberhut-V-macos-arm64.dmg          # macOS
-certutil -hashfile Emberhut-V-windows-x64.exe SHA256  # Windows
-sha256sum -c SHA256SUMS --ignore-missing              # Linux</code></pre>
+<pre><code>shasum -a 256 OpenSecond-V-macos-arm64.dmg              # macOS
+certutil -hashfile OpenSecond-V-windows-x64.exe SHA256  # Windows
+sha256sum -c SHA256SUMS --ignore-missing                # Linux</code></pre>
 <p>Then check that <code>SHA256SUMS</code> itself is authentic, with <a href="https://jedisct1.github.io/minisign/">minisign</a> and the release key:</p>
 <pre><code>minisign -Vm SHA256SUMS -P RWRER1atPjEA/9GrQdW+h0cy57Fiy526c7fbp1tkAabdvdSNURP3nnyD</code></pre>
 <p>The <a href="/docs/install/">install guide</a> has every step, for each system.</p>
@@ -177,6 +177,6 @@ sha256sum -c SHA256SUMS --ignore-missing              # Linux</code></pre>
     <span class="foot-links"><a href="/download/">Download</a><a href="/docs/">Docs</a><a href="/research/">Research</a><a href="https://github.com/opensecond/opensecond">GitHub</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/trademarks/">Trademarks</a><a href="mailto:hello@emberhut.com">Contact</a><button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Light mode</button></span>
   </div>
 </footer>
-<script type="module" src="/shared/doc.js?v=d405ec0a01"></script>
+<script type="module" src="/shared/doc.js?v=750095d271"></script>
 </body>
 </html>

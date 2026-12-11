@@ -20,9 +20,9 @@ function walk(dir, out = []) {
   return out;
 }
 
-export function emberhutSite() {
+export function openSecondSite() {
   return {
-    name: "emberhut-site",
+    name: "opensecond-site",
     hooks: {
       "astro:build:done": async ({ dir, logger }) => {
         const out = fileURLToPath(dir);

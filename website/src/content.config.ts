@@ -26,7 +26,7 @@ function repoDocs(): Loader {
   const docs = glob({ base: DOCS_DIR, pattern: ["**/*.md", "**/*.mdx"], generateId: ({ entry }) => docsId(entry) });
   const contributing = glob({ base: ROOT, pattern: "CONTRIBUTING.md", generateId: () => "docs/contributing" });
   return {
-    name: "emberhut-docs",
+    name: "opensecond-docs",
     load: async (ctx) => {
       await docs.load(withTitles(ctx) as never);
       // The root holds the whole repo: no watcher there, and only this entry is the second loader's to keep or drop.

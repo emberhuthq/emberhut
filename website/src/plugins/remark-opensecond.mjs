@@ -6,7 +6,7 @@ import path from "node:path";
 import { visit } from "unist-util-visit";
 import { githubFor, pageFor } from "../lib/paths.mjs";
 
-export function remarkEmberhut() {
+export function remarkOpenSecond() {
   return (tree, file) => {
     const src = file.path;
     if (!src) return;
