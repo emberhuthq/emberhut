@@ -1,10 +1,20 @@
 /* The hero's working model of OpenSecond: one calm workspace (a conversation on the left, the memory it used in the
    margin on the right) and the phone hand-off resting on its corner. Tokens come from site.css; motion is CSS and stops
    under prefers-reduced-motion. Markup: index.html; behaviour: shared/demo.js. */
+/* The demo's own buttons are soft fills, so the page's one solid button stays the real download. */
+.ws,
+.handoff {
+  --btn-fill: rgba(255, 255, 255, .11);
+  --btn-fill-hover: rgba(255, 255, 255, .16);
+}
+html[data-theme="light"] .ws,
+html[data-theme="light"] .handoff {
+  --btn-fill: rgba(20, 20, 19, .07);
+  --btn-fill-hover: rgba(20, 20, 19, .11);
+}
 .ws {
   --bubble: rgba(255, 255, 255, .065);
   --margin-bg: color-mix(in srgb, var(--card) 45%, var(--paper));
-  --handoff-bg: rgba(24, 24, 26, .9);
   position: relative;
   border-radius: 16px;
   background: var(--card);
@@ -76,15 +86,10 @@ html[data-theme="light"] .ws {
   list-style: none;
   margin: 0;
   padding: 0;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  scrollbar-width: none;
   display: flex;
   flex-direction: column;
   gap: 20px;
 }
-.feed::-webkit-scrollbar { display: none; }
 .feed > li { animation: ws-rise .6s cubic-bezier(.2, .7, .2, 1) both; }
 .feed p { margin: 0; }
 
@@ -100,22 +105,22 @@ html[data-theme="light"] .ws {
   letter-spacing: -.005em;
 }
 .say-meta { align-self: flex-start; font-size: 13px; color: var(--faint); }
+/* Second's reply hangs on the same rail as the trace: the orb centred on the dots, the words on the step text. */
 .say-second {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 7px minmax(0, 1fr);
+  gap: 0 20px;
   align-items: start;
-  max-width: 580px;
   font-size: 15.5px;
   line-height: 1.55;
   letter-spacing: -.006em;
   color: var(--ink);
 }
-.say-second .who { display: flex; padding-top: 3px; }
+.say-second .who { display: flex; justify-content: center; width: 7px; padding-top: 2px; }
 .say-second .orb { --orb-size: 19px; }
 
 /* the trace: what Second did, quiet, with where each step happened */
-.trace { position: relative; list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-width: 500px; }
+.trace { position: relative; list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .trace::before { content: ""; position: absolute; left: 3px; top: 10px; bottom: 10px; width: 1px; background: var(--line-2); }
 .step {
   position: relative;
@@ -150,7 +155,7 @@ html[data-theme="light"] .ws {
 .step[data-step="stopped"] { color: var(--faint); }
 
 /* sign-off bar: plain words, two plain buttons */
-.askslot { margin-top: 22px; }
+.askslot { margin-top: 20px; }
 .askslot[hidden] { display: none; }
 .ask {
   display: flex;
@@ -176,12 +181,12 @@ html[data-theme="light"] .ws {
   letter-spacing: -.01em;
   white-space: nowrap;
   cursor: pointer;
-  transition: opacity .15s ease, border-color .15s ease, color .15s ease;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
 }
 .btn-ghost { border: 1px solid var(--line-2); background: transparent; color: var(--ink-2); }
 .btn-ghost:hover { border-color: var(--line-3); color: var(--ink); }
-.btn-solid { border: 1px solid transparent; background: var(--cta-bg); color: var(--cta-fg); }
-.btn-solid:hover { opacity: .88; }
+.btn-solid { border: 1px solid transparent; background: var(--btn-fill); color: var(--ink); }
+.btn-solid:hover { background: var(--btn-fill-hover); }
 .ask.is-done { padding-right: 20px; }
 .ask.is-done .ask-copy { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 12px; align-items: center; }
 .ask.is-done .ask-d { grid-column: 2; }
@@ -236,7 +241,7 @@ html[data-theme="light"] .handoff { --handoff-bg: rgba(255, 255, 255, .94); }
 .app-ic { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: #0b0b0c; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); flex: none; }
 .app-ic img { width: 14px; height: 14px; display: block; }
 .handoff-app { font: 500 12.5px/1 var(--ui); letter-spacing: .005em; color: var(--ink-2); }
-.handoff-when { margin-left: auto; font-size: 12.5px; color: var(--faint); }
+.handoff-when { margin-left: auto; font-size: 12.5px; color: var(--muted); }
 .handoff-t { margin: 10px 0 0 2px; font: 500 15px/1.38 var(--ui); letter-spacing: -.012em; color: var(--ink); }
 .handoff-d { margin: 2px 0 0 2px; font-size: 13.5px; line-height: 1.42; color: var(--muted); }
 .handoff-b { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
@@ -249,11 +254,11 @@ html[data-theme="light"] .handoff { --handoff-bg: rgba(255, 255, 255, .94); }
   color: var(--ink);
   font: 500 14px/1 var(--ui);
   cursor: pointer;
-  transition: opacity .15s ease, transform .15s ease, border-color .15s ease;
+  transition: background-color .15s ease, transform .15s ease, border-color .15s ease;
 }
 .handoff-b button:hover { border-color: var(--line-3); }
-.handoff-b .is-primary { border-color: transparent; background: var(--cta-bg); color: var(--cta-fg); }
-.handoff-b .is-primary:hover { opacity: .88; }
+.handoff-b .is-primary { border-color: transparent; background: var(--btn-fill); color: var(--ink); }
+.handoff-b .is-primary:hover { background: var(--btn-fill-hover); }
 .handoff-b button:active { transform: scale(.97); }
 .handoff[data-state="idle"] { opacity: 0; transform: translateY(12px); pointer-events: none; }
 
@@ -289,8 +294,8 @@ html[data-theme="light"] .handoff { --handoff-bg: rgba(255, 255, 255, .94); }
 @media (max-width: 860px) {
   .ws-body { grid-template-columns: minmax(0, 1fr); height: auto; }
   .ws-convo { height: 440px; }
-  .ws-margin { border-left: 0; border-top: 1px solid var(--line); padding-bottom: 56px; }
-  .handoff { position: relative; right: auto; bottom: auto; margin: -36px auto 0; width: min(340px, calc(100% - 32px)); }
+  .ws-margin { border-left: 0; border-top: 1px solid var(--line); }
+  .handoff { position: relative; right: auto; bottom: auto; margin: 16px auto 0; width: min(360px, 100%); }
 }
 @media (max-width: 560px) {
   .ws { border-radius: 14px; }
@@ -301,11 +306,11 @@ html[data-theme="light"] .handoff { --handoff-bg: rgba(255, 255, 255, .94); }
   .ws-tools { display: none; }
   .ws-convo { height: auto; min-height: 420px; padding: 24px 20px 20px; }
   .say-you { max-width: 88%; }
-  .say-second { grid-template-columns: 18px minmax(0, 1fr); gap: 12px; font-size: 15px; }
+  .say-second { gap: 0 14px; font-size: 15px; }
   .step { gap: 0 14px; font-size: 13.5px; align-items: start; }
   .step-dot { margin-top: 7px; }
-  .step-t { white-space: normal; }
+  .step-t { white-space: normal; text-wrap: pretty; }
   .ask { flex-direction: column; align-items: stretch; gap: 12px; padding: 14px; }
   .ask-b { display: grid; grid-template-columns: 1fr 1fr; }
-  .ws-margin { padding: 22px 20px 52px; }
+  .ws-margin { padding: 22px 20px; }
 }

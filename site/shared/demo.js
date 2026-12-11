@@ -1,14 +1,16 @@
 // The hero's working model of OpenSecond. Three scenes (a trip to book, a reply to send, a morning brief), each a short
-// trace of what Second did, the notes from memory it used and, when the next step is sensitive, one sign-off that can be
-// given on the Mac or on the phone and shows on both. index.html ships the New York scene already drawn, so the page
-// reads without JavaScript; this script takes over on the first tab, replay or answer. Motion follows
-// prefers-reduced-motion: with it, every scene is drawn at once.
-import { mount } from "./orb.js?v=18758008fc";
+// trace of what Second did, the notes from memory it used, and one sign-off that can be given on the Mac or on the
+// phone and shows on both. index.html ships the New York scene already drawn, so the page reads without JavaScript;
+// this script takes over on the first tab, replay or answer. Motion follows prefers-reduced-motion: with it, every
+// scene is drawn at once.
+import { mount } from "./orb.js?v=f067307bea";
 
 const still = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, still.matches ? 0 : ms));
 
 const WAITING = { text: "Waiting for your sign-off", where: "Mac · Phone" };
+const ALSO_ON_PHONE = "Also on your phone";
+const APPROVE_HERE = "Approve here or on your Mac";
 
 export const SCENES = {
   nyc: {
@@ -25,61 +27,58 @@ export const SCENES = {
       { label: "Hotel", value: "Check-in SoHo, Tue 3 PM", from: "Gmail · Nov 28" },
     ],
     signoff: {
-      title: "8:15 AM nonstop to JFK",
-      detail: "Tuesday · Aisle seat · Your saved card",
+      title: "Checkout in Chrome",
+      detail: `Your saved card · ${ALSO_ON_PHONE}`,
       yes: "Confirm $248",
       phoneTitle: "Book 8:15 AM nonstop to JFK for $248?",
-      phoneDetail: "Aisle seat · Pays with your saved card",
-      approved: { step: "Booked after your sign-off", line: "Booked. The confirmation is in your inbox." },
-      cancelled: { step: "Cancelled, nothing was booked", line: "Cancelled. The itinerary stays saved." },
+      approved: { step: "Booked after your sign-off", short: "Booked", line: "Booked. The confirmation is in your inbox." },
+      cancelled: { step: "Cancelled at your sign-off", short: "Not booked", line: "Not booked. The itinerary stays saved." },
     },
   },
   alex: {
     request: "Reply to Alex about the Q1 scope.",
     steps: [
       { doing: "Reading Alex's message", done: "Read Alex's message", where: "Slack", recalls: [0] },
-      { doing: "Checking the latest budget", done: "Used the revised budget", where: "Memory", recalls: [1] },
+      { doing: "Checking the latest budget", done: "Checked the revised budget", where: "Memory", recalls: [1] },
       { doing: "Drafting in your usual tone", done: "Drafted in your usual tone", where: "Memory", recalls: [2] },
     ],
-    reply: "Drafted a two-line reply with the updated $18k budget. It goes out when you say so.",
+    reply: "Drafted a short confirmation of the revised $18k budget. It goes out when you say so.",
     memory: [
       { label: "Alex", value: "Waiting on Q1 scope", from: "Slack · 2h ago" },
       { label: "Budget", value: "$18k", was: "$12k", from: "updated 2 days ago" },
       { label: "Tone", value: "Short plain text, no bullets", from: "learned" },
     ],
     signoff: {
-      title: "“Hi Alex, Q1 scope is $18k. Doc coming today.”",
-      detail: "Slack · Direct message to Alex",
+      title: "“Hi Alex, confirmed: $18k works for Q1. Signed doc today.”",
+      detail: `Slack · Direct message · ${ALSO_ON_PHONE}`,
       yes: "Send reply",
       phoneTitle: "Send your reply to Alex in Slack?",
-      phoneDetail: "“Hi Alex, Q1 scope is $18k. Doc coming today.”",
-      approved: { step: "Sent after your sign-off", line: "Sent to Alex in Slack. Loop closed." },
-      cancelled: { step: "Cancelled, nothing was sent", line: "Kept as a draft. Nothing was sent." },
+      approved: { step: "Sent after your sign-off", short: "Reply sent", line: "Sent to Alex in Slack. Loop closed." },
+      cancelled: { step: "Cancelled at your sign-off", short: "Not sent", line: "Kept as a draft. Nothing was sent." },
     },
   },
   morning: {
-    meta: "Tuesday, 8:30 AM EST · Morning brief",
+    meta: "Monday, 8:30 AM EST · Morning brief",
     steps: [
       { doing: "Reading overnight email and Slack", done: "Read overnight email and Slack", where: "Gmail · Slack", recalls: [0, 1] },
       { doing: "Checking today's calendar", done: "Checked today's calendar", where: "Google Calendar" },
       { doing: "Setting aside low-priority mail", done: "Set aside 14 newsletters", where: "Memory", recalls: [2] },
     ],
-    reply: "Good morning. Two things need you today: the Stripe webhook key expires in 3 hours, and Maya is waiting on the investor update. A draft is ready.",
+    reply: "Good morning. Two things need you today: the Stripe webhook key expires in 3 hours, and Maya is waiting on the investor update. A draft is ready.",
     memory: [
       { label: "Urgent", value: "Stripe webhook key expires in 3h", from: "surfacing now", tone: "urgent" },
       { label: "Waiting", value: "Maya on investor update", from: "draft ready" },
       { label: "Ignored", value: "14 low-priority newsletters", from: "filtered", tone: "quiet" },
     ],
     signoff: {
-      title: "Send Maya the investor update draft",
-      detail: "Slack · Direct message to Maya",
+      title: "Investor update draft for Maya",
+      detail: `Slack · Direct message · ${ALSO_ON_PHONE}`,
       no: "Not now",
       held: "Held",
       yes: "Send draft",
       phoneTitle: "Send Maya the investor update draft?",
-      phoneDetail: "Slack · Drafted from your notes",
-      approved: { step: "Sent after your sign-off", line: "Sent to Maya in Slack. Next: the Stripe key." },
-      cancelled: { step: "Held, nothing was sent", line: "Held for later. The draft stays saved." },
+      approved: { step: "Sent after your sign-off", short: "Draft sent", line: "Sent to Maya in Slack. Next: the Stripe key." },
+      cancelled: { step: "Held at your sign-off", short: "Held for later", line: "Held for later. The draft stays saved." },
     },
   },
 };
@@ -225,8 +224,8 @@ export function demo(root, { stage = null, phone = null, onPresence, onApproved 
     }
     const verb = verbOf(scene, answer.choice);
     phoneState("done", {
-      title: answer.device === "phone" ? verb : `${verb} on your Mac`,
-      body: outcome.line,
+      title: outcome.short,
+      body: answer.device === "phone" ? `${verb} here · synced to your Mac` : `${verb} on your Mac · synced here`,
     });
   }
 
@@ -323,7 +322,7 @@ export function demo(root, { stage = null, phone = null, onPresence, onApproved 
     showSignoff(scene);
     if (!quick) await pause(650);
     if (gone()) return;
-    phoneState("ask", { title: scene.signoff.phoneTitle, body: scene.signoff.phoneDetail, no: scene.signoff.no || "Cancel" });
+    phoneState("ask", { title: scene.signoff.phoneTitle, body: APPROVE_HERE, no: scene.signoff.no || "Cancel" });
   }
 
   function answerWith(choice, device) {
