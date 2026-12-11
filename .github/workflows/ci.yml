@@ -165,7 +165,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.changes.outputs.os) }}
     runs-on: ${{ matrix.os == 'macos' && 'macos-15' || matrix.os == 'windows' && 'windows-2025' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ matrix.os == 'windows' && 75 || 40 }}
+    timeout-minutes: ${{ matrix.os == 'windows' && 75 || matrix.os == 'macos' && 60 || 40 }}
     env:
       # macOS ld64 has a 16 MB compact-unwind (`__eh_frame`) limit; opt-level 1 on workspace
       # crates keeps binaries safely below it without slowing Linux/Windows MSVC dev compiles.
