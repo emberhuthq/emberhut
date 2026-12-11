@@ -22,12 +22,13 @@
 <meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme: light)">
 <link rel="preload" href="/shared/fonts/instrument-sans-var-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/shared/fonts/instrument-serif-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
-<script src="/shared/theme.js?v=879bfdad7a"></script>
-<link rel="stylesheet" href="/shared/cbase.css?v=879bfdad7a">
-<link rel="stylesheet" href="/site.css?v=879bfdad7a">
-<link rel="stylesheet" href="/shared/cta.css?v=879bfdad7a">
-<link rel="stylesheet" href="/shared/app.css?v=879bfdad7a">
-<link rel="stylesheet" href="/shared/orb.css?v=879bfdad7a">
+<script src="/shared/theme.js?v=4813882d51"></script>
+<link rel="stylesheet" href="/shared/cbase.css?v=4813882d51">
+<link rel="stylesheet" href="/site.css?v=4813882d51">
+<link rel="stylesheet" href="/shared/cta.css?v=4813882d51">
+<link rel="stylesheet" href="/shared/app.css?v=4813882d51">
+<link rel="stylesheet" href="/shared/features.css?v=4813882d51">
+<link rel="stylesheet" href="/shared/orb.css?v=4813882d51">
 </head>
 <body class="home">
 <a class="skip" href="#main">Skip to content</a>
@@ -87,15 +88,189 @@
     </div>
   </section>
 
-  <section class="pillars-sec" id="how-it-works" aria-labelledby="how-h">
+  <section class="showcase" id="how-it-works" aria-labelledby="show-h">
     <span class="anchor-alias" id="architecture" aria-hidden="true"></span>
     <div class="wrap">
-      <h2 id="how-h" class="sr">How it works</h2>
-      <ul class="pillars">
-        <li class="reveal"><h3>Remembers</h3><p>People, plans, and preferences. Updates itself when things change.</p></li>
-        <li class="reveal"><h3>Asks first</h3><p>Does the prep work, then pings your phone before spending or sending.</p></li>
-        <li class="reveal"><h3>Private</h3><p>Lives on your computer, not someone else’s cloud.</p></li>
-      </ul>
+      <h2 id="show-h" class="show-h">How it <em>works.</em></h2>
+      <div class="show" data-show>
+        <div class="show-tabs" role="tablist" aria-label="What OpenSecond does">
+          <button type="button" class="feat" role="tab" id="feat-memory" aria-controls="scene-memory" aria-selected="true" data-feat="memory">
+            <span class="feat-t"><span class="feat-long">SuperMemory</span><span class="feat-short" aria-hidden="true">Memory</span></span>
+            <span class="feat-d"><span>Remembers your life, and updates itself when plans change.</span></span>
+            <span class="feat-bar" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="feat" role="tab" id="feat-router" aria-controls="scene-router" aria-selected="false" tabindex="-1" data-feat="router">
+            <span class="feat-t"><span class="feat-long">Smart Model Router</span><span class="feat-short" aria-hidden="true">Router</span></span>
+            <span class="feat-d"><span>Uses fast, fine-tuned open models alongside top frontier models — great answers, lower cost, zero downtime.</span></span>
+            <span class="feat-bar" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="feat" role="tab" id="feat-swarms" aria-controls="scene-swarms" aria-selected="false" tabindex="-1" data-feat="swarms">
+            <span class="feat-t"><span class="feat-long">Agent Swarms &amp; Live Board</span><span class="feat-short" aria-hidden="true">Swarms</span></span>
+            <span class="feat-d"><span>A team of specialists works in parallel on one clean shared board you can watch live.</span></span>
+            <span class="feat-bar" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="feat" role="tab" id="feat-tokens" aria-controls="scene-tokens" aria-selected="false" tabindex="-1" data-feat="tokens">
+            <span class="feat-t"><span class="feat-long">Token Efficiency</span><span class="feat-short" aria-hidden="true">Tokens</span></span>
+            <span class="feat-d"><span>Sends only what matters, not your entire history — faster, sharper, and far cheaper.</span></span>
+            <span class="feat-bar" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="feat" role="tab" id="feat-gates" aria-controls="scene-gates" aria-selected="false" tabindex="-1" data-feat="gates">
+            <span class="feat-t"><span class="feat-long">Deterministic Gates</span><span class="feat-short" aria-hidden="true">Gates</span></span>
+            <span class="feat-d"><span>Predictable rules — not guesswork — decide when to wake you, tidy old chats, and keep topics separate.</span></span>
+            <span class="feat-bar" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p class="show-desc" data-show-desc aria-hidden="true">Remembers your life, and updates itself when plans change.</p>
+
+        <div class="stage" data-stage>
+          <div class="scene s-memory" id="scene-memory" role="tabpanel" aria-labelledby="feat-memory" data-scene="memory">
+            <p class="sr">Alex emails that Friday dinner moved to 8 PM. The Friday dinner note crosses out 7 PM and updates itself to 8 PM, next to the aisle seat and SoHo hotel notes.</p>
+            <div class="sc" aria-hidden="true">
+              <div class="m-mail" data-node="mail">
+                <span class="m-from"><img src="/shared/logos/gmail.png" alt="" width="14" height="14">Alex<span class="m-when">· just now</span></span>
+                <span class="m-text">Moved Friday dinner to 8&nbsp;PM.</span>
+              </div>
+              <div class="m-notes">
+                <div class="m-note m-dinner" data-node="dinner">
+                  <span class="m-k">Friday dinner</span>
+                  <span class="m-time"><span class="m-old">7&nbsp;PM</span><span class="m-new">8&nbsp;PM</span></span>
+                  <span class="m-upd"><svg class="ok" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></svg>Updated on its own</span>
+                </div>
+                <div class="m-note m-side"><span class="m-k">Aisle seat</span><span class="m-v">Mornings</span></div>
+                <div class="m-note m-side"><span class="m-k">SoHo hotel</span><span class="m-v">Tue, 3&nbsp;PM</span></div>
+              </div>
+              <svg class="links"><path class="link is-copper m-l1" data-link="mail dinner" pathLength="1"/></svg>
+            </div>
+          </div>
+
+          <div class="scene s-router" id="scene-router" role="tabpanel" aria-labelledby="feat-router" data-scene="router" hidden>
+            <p class="sr">Sorting 40 morning emails goes to a fast, low-cost tuned open model, and reviewing a term sheet goes to a top frontier model for deep reasoning. When that model is busy, the work switches to a backup frontier model on its own.</p>
+            <div class="sc" aria-hidden="true">
+              <div class="r-col r-tasks">
+                <span class="cap">Your tasks</span>
+                <span class="chip r-task" data-node="t1">Sort 40 morning emails</span>
+                <span class="chip r-task" data-node="t2">Review term sheet</span>
+              </div>
+              <div class="r-col r-models">
+                <span class="cap">Models</span>
+                <span class="r-model r-open" data-node="open"><b>Tuned Open Model</b><small>Instant · low cost</small></span>
+                <span class="r-model r-top" data-node="top"><span class="r-in"><b>Top Frontier Model</b><small>Deep reasoning</small></span><em class="r-busy">Busy</em></span>
+                <span class="r-model r-backup" data-node="backup"><b>Backup Frontier Model</b><small class="r-sub"><span class="r-standby">Standing by</span><span class="r-switched"><svg class="ok" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></svg>Switched automatically</span></small></span>
+              </div>
+              <svg class="links">
+                <path class="link r-l1" data-link="t1 open" pathLength="1"/>
+                <path class="link r-l2" data-link="t2 top" pathLength="1"/>
+                <path class="link r-l3" data-link="t2 backup" pathLength="1"/>
+                <path class="pulse r-p1" data-link="t1 open" pathLength="1"/>
+                <path class="pulse r-p2" data-link="t2 top" pathLength="1"/>
+                <path class="pulse r-p3" data-link="t2 backup" pathLength="1"/>
+              </svg>
+            </div>
+          </div>
+
+          <div class="scene s-swarms" id="scene-swarms" role="tabpanel" aria-labelledby="feat-swarms" data-scene="swarms" hidden>
+            <p class="sr">Three agents work at the same time, on flights, the hotel and your calendar. Each drops a checked card on one shared board: the 8:15 AM flight to JFK for $248, the SoHo hotel at 3 PM, and free before 2 PM. The board becomes one card: New York trip ready, approve?</p>
+            <div class="sc" aria-hidden="true">
+              <span class="cap w-c1">Working</span>
+              <span class="cap w-c2">Shared board</span>
+              <span class="cap w-c3">Ready for you</span>
+              <div class="w-agents">
+                <span class="chip w-agent" data-node="a1">Flights<svg class="ok" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></svg><i class="w-run"></i></span>
+                <span class="chip w-agent" data-node="a2">Hotel<svg class="ok" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></svg><i class="w-run"></i></span>
+                <span class="chip w-agent" data-node="a3">Calendar<svg class="ok" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></svg><i class="w-run"></i></span>
+              </div>
+              <div class="w-board">
+                <span class="w-slot" data-node="c1"><span class="w-card">JFK 8:15&nbsp;AM · $248<svg class="ok" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></svg></span></span>
+                <span class="w-slot" data-node="c2"><span class="w-card">SoHo · 3&nbsp;PM<svg class="ok" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></svg></span></span>
+                <span class="w-slot" data-node="c3"><span class="w-card">Free before 2&nbsp;PM<svg class="ok" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></svg></span></span>
+              </div>
+              <div class="w-ready" data-node="ready">
+                <b>New York trip ready</b>
+                <span class="w-q">Approve?</span>
+                <span class="w-btn">Approve</span>
+              </div>
+              <svg class="links">
+                <path class="link w-l1" data-link="a1 c1" pathLength="1"/>
+                <path class="link w-l2" data-link="a2 c2" pathLength="1"/>
+                <path class="link w-l3" data-link="a3 c3" pathLength="1"/>
+                <path class="link is-copper w-l4" data-link="c1 ready" pathLength="1"/>
+                <path class="link is-copper w-l5" data-link="c2 ready" pathLength="1"/>
+                <path class="link is-copper w-l6" data-link="c3 ready" pathLength="1"/>
+              </svg>
+            </div>
+          </div>
+
+          <div class="scene s-tokens" id="scene-tokens" role="tabpanel" aria-labelledby="feat-tokens" data-scene="tokens" hidden>
+            <p class="sr">A tall pile of old chats, receipts and repeated files goes through a filter, and only three cards come out: aisle seat in the mornings, free before 2 PM, and the SoHo hotel at 3 PM. A meter shrinks to a short bar: only what matters, up to five times lighter.</p>
+            <div class="sc" aria-hidden="true">
+              <span class="cap k-c1">Everything</span>
+              <span class="cap k-c2">What it sends</span>
+              <ul class="k-pile">
+                <li>Old chat · March</li>
+                <li>Receipt · $12.40</li>
+                <li>Aisle seat, mornings</li>
+                <li>Same PDF, 3 copies</li>
+                <li>Newsletter</li>
+                <li>Free before 2&nbsp;PM</li>
+                <li>Old chat · June</li>
+                <li>SoHo hotel, 3&nbsp;PM</li>
+              </ul>
+              <span class="k-filter"></span>
+              <ul class="k-sent">
+                <li>Aisle seat, mornings</li>
+                <li>Free before 2&nbsp;PM</li>
+                <li>SoHo hotel, 3&nbsp;PM</li>
+              </ul>
+              <div class="k-meter"><span class="k-track"><span class="k-bar"></span></span><span class="k-label">Only what matters · up to 5x lighter</span></div>
+            </div>
+          </div>
+
+          <div class="scene s-gates" id="scene-gates" role="tabpanel" aria-labelledby="feat-gates" data-scene="gates" hidden>
+            <p class="sr">Three simple rules. Wake: 14 newsletters are filtered, and only the urgent note, flight delayed 40 minutes, wakes you. Compact: a long thread folds into one summary card. Focus: switching from the New York trip to a reply to Alex parks the trip intact, so topics never mix.</p>
+            <div class="sc" aria-hidden="true">
+              <div class="g-row g-wake">
+                <span class="g-name">Wake</span>
+                <span class="g-in">
+                  <span class="chip g-news">14 newsletters</span>
+                  <span class="chip g-urgent">Flight delayed 40 min</span>
+                  <span class="g-tag g-filtered">Filtered</span>
+                </span>
+                <span class="g-gate"><i></i><i></i></span>
+                <span class="g-out">
+                  <span class="chip g-on g-urgent-out">Flight delayed 40 min</span>
+                  <span class="g-tag is-copper g-woke">Woke you</span>
+                </span>
+              </div>
+              <div class="g-row g-compact">
+                <span class="g-name">Compact</span>
+                <span class="g-in">
+                  <span class="g-thread"><i></i><i></i><i></i><i></i><i></i></span>
+                  <span class="g-tag g-count">24 messages</span>
+                </span>
+                <span class="g-gate"><i></i><i></i></span>
+                <span class="g-out">
+                  <span class="chip g-on g-sum">Alex approved $18k</span>
+                  <span class="g-tag g-tidied">History tidied</span>
+                </span>
+              </div>
+              <div class="g-row g-focus">
+                <span class="g-name">Focus</span>
+                <span class="g-in">
+                  <span class="chip g-wait">Reply to Alex</span>
+                  <span class="chip g-parked">New York trip</span>
+                  <span class="g-tag g-parked-tag">Parked, intact</span>
+                </span>
+                <span class="g-gate"><i></i><i></i></span>
+                <span class="g-out">
+                  <span class="chip g-on g-act1">New York trip</span>
+                  <span class="chip g-on g-act2">Reply to Alex</span>
+                  <span class="g-tag g-nomix">Topics never mix</span>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -134,6 +309,6 @@
     <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Light mode</button>
   </div>
 </footer>
-<script type="module" src="/site.js?v=879bfdad7a"></script>
+<script type="module" src="/site.js?v=4813882d51"></script>
 </body>
 </html>

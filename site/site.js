@@ -1,9 +1,11 @@
-// The home page: scroll-in reveals, the plain download buttons, the Presence Orb beside Second's reply, and the one
-// example card.
-import "./shared/reveal.js?v=879bfdad7a";
-import "./shared/download.js?v=879bfdad7a";
-import { mountAll } from "./shared/orb.js?v=879bfdad7a";
-import { demo } from "./shared/demo.js?v=879bfdad7a";
+// The home page: scroll-in reveals, the plain download buttons, the Presence Orb beside Second's reply, the one
+// example card, and the feature showcase.
+import "./shared/reveal.js?v=4813882d51";
+import "./shared/download.js?v=4813882d51";
+import { mountAll } from "./shared/orb.js?v=4813882d51";
+import { demo } from "./shared/demo.js?v=4813882d51";
+import { mountShowcase } from "./shared/features.js?v=4813882d51";
 
 mountAll();
 demo(document.querySelector("[data-demo]"));
+mountShowcase();

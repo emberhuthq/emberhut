@@ -22,6 +22,7 @@ shared/
   cbase.css, cta.css    base styles and primary action buttons
   orb.css, orb.js       Direction 4 Companion Presence Orb and status pill
   app.css, demo.js      the home page's example card: one request, one reply, what it remembered, one OK
+  features.css, features.js  the home page's feature showcase: five tabs, one stage, one short CSS story each
   plugins.js            the apps page's catalog: renderer, search and tab filter
   reveal.js, copy.js    scroll-in reveal and copy buttons
   doc.js, pair.js       inner page script and pairing code parser
@@ -38,7 +39,8 @@ favicon.svg, favicon.ico, apple-touch-icon.png, og.png, robots.txt, sitemap.xml
 ## What the page may say
 
 The home page is written for someone who has never set up an assistant and gives it five seconds: a short headline,
-one line under it, one download button, one example, three short promises and the everyday apps. Licences, files,
+one line under it, one download button, one example, a showcase of five features in plain words, and the everyday
+apps. Licences, files,
 tools and model choice live in the docs, the research and on GitHub, all linked from the footer, and the full list of
 apps and tools is on /apps/.
 

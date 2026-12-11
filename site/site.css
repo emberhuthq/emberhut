@@ -234,11 +234,7 @@ html[data-theme="light"] .nav-theme .ic-moon { display: block; }
 /* the example card itself is in shared/app.css */
 .example { padding: 80px 0 0; }
 
-/* three promises: type only, centred like the rest, with air around them */
-.pillars-sec { position: relative; padding: 176px 0 0; }
-.pillars { list-style: none; max-width: 1040px; margin: 0 auto; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px 64px; text-align: center; }
-.pillars h3 { margin: 0; font: italic 400 36px/1.1 var(--serif); letter-spacing: -.01em; color: var(--ink); }
-.pillars p { max-width: 19em; margin: 14px auto 0; font-size: 16.5px; line-height: 1.55; color: var(--muted); text-wrap: balance; }
+/* the feature showcase that follows the card is in shared/features.css */
 
 /* the apps: one line of the everyday ones, and the way to the rest */
 .apps-sec { position: relative; padding: 176px 0 0; text-align: center; }
@@ -528,7 +524,6 @@ html[data-theme="light"] .nav-theme .ic-moon { display: block; }
 @media (max-width: 960px) {
   .nav-gh { display: none; }
   .hero { padding-top: 104px; }
-  .pillars { grid-template-columns: minmax(0, 1fr); gap: 44px; }
   .plugins-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 680px) {
@@ -541,9 +536,7 @@ html[data-theme="light"] .nav-theme .ic-moon { display: block; }
   .hero-lead { margin-top: 22px; font-size: 17.5px; }
   .hero .cta-main { margin-top: 32px; }
   .example { padding-top: 72px; }
-  .pillars-sec, .apps-sec { padding-top: 120px; }
-  .pillars { gap: 36px; }
-  .pillars h3 { font-size: 32px; }
+  .apps-sec { padding-top: 120px; }
   .app-row { gap: 18px 28px; margin-top: 36px; }
   .final { padding-top: 136px; }
   .final .cta-main { margin-top: 32px; }
