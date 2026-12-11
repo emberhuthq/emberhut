@@ -1,7 +1,7 @@
 name: Website
 
 # Builds opensecond.ai (website/README.md): the pages in site/, the docs from docs/ and the research from research/.
-# A pull request gets a preview at pr-<number>.emberhut.pages.dev, linked in a comment; a push to main publishes.
+# A pull request gets a preview at pr-<number>.opensecond.pages.dev, linked in a comment; a push to main publishes.
 # The build runs the pull request's code with no secrets; the deploy job only uploads the built files, and runs only
 # for branches of this repository (pull requests from forks don't get the deploy token, so they're built, not
 # deployed).
@@ -113,11 +113,11 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN isn't set for this repository"; exit 1; }
           if [ -n "$PR" ]; then branch="pr-$PR"; message="Preview of pull request #$PR"; else branch=main; message="main"; fi
-          npx --yes wrangler@4.169.0 pages deploy dist --project-name emberhut --branch "$branch" \
+          npx --yes wrangler@4.169.0 pages deploy dist --project-name opensecond --branch "$branch" \
             --commit-hash "$SHA" --commit-message "$message" --commit-dirty=true | tee deploy.log
-          url=$(grep -oE 'https://[a-z0-9-]+\.emberhut\.pages\.dev' deploy.log | head -n1 || true)
+          url=$(grep -oE 'https://[a-z0-9-]+\.opensecond\.pages\.dev' deploy.log | head -n1 || true)
           echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "alias=https://$branch.emberhut.pages.dev" >> "$GITHUB_OUTPUT"
+          echo "alias=https://$branch.opensecond.pages.dev" >> "$GITHUB_OUTPUT"
       - name: Link the preview on the pull request
         if: github.event_name == 'pull_request'
         env:
