@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenSecond — Your open-source second brain</title>
-<meta name="description" content="OpenSecond builds a living memory of your people, preferences, and open loops on your own machine, then acts across your tools and asks before anything sensitive.">
-<meta property="og:title" content="OpenSecond — Your open-source second brain">
-<meta property="og:description" content="A living, inspectable memory kept on your own machine, and an assistant that acts across your tools and asks for your sign-off.">
+<title>OpenSecond — A personal AI assistant that remembers your life</title>
+<meta name="description" content="Connect your calendar, email, and messages. OpenSecond remembers what matters, works in the background, and asks your OK on your phone before spending money or sending anything. Free and open source.">
+<meta property="og:title" content="OpenSecond — A personal AI assistant that remembers your life">
+<meta property="og:description" content="It remembers what matters, handles the busywork, and asks your OK on your phone before spending money or sending anything.">
 <meta property="og:image" content="https://opensecond.ai/og.png">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://opensecond.ai/">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="OpenSecond — Your open-source second brain">
-<meta name="twitter:description" content="Open source (MIT OR Apache-2.0). A living memory kept on your machine, and an assistant that asks before anything sensitive.">
+<meta name="twitter:title" content="OpenSecond — A personal AI assistant that remembers your life">
+<meta name="twitter:description" content="Free and open source. It remembers what matters, handles the busywork, and asks before spending money or sending anything.">
 <meta name="twitter:image" content="https://opensecond.ai/og.png">
 <link rel="canonical" href="https://opensecond.ai/">
 <link rel="icon" href="/favicon.ico" sizes="any">
@@ -22,19 +22,19 @@
 <meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme: light)">
 <link rel="preload" href="/shared/fonts/instrument-sans-var-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/shared/fonts/instrument-serif-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
-<script src="/shared/theme.js?v=f067307bea"></script>
-<link rel="stylesheet" href="/shared/cbase.css?v=f067307bea">
-<link rel="stylesheet" href="/site.css?v=f067307bea">
-<link rel="stylesheet" href="/shared/cta.css?v=f067307bea">
-<link rel="stylesheet" href="/shared/app.css?v=f067307bea">
-<link rel="stylesheet" href="/shared/orb.css?v=f067307bea">
+<script src="/shared/theme.js?v=9b07135a15"></script>
+<link rel="stylesheet" href="/shared/cbase.css?v=9b07135a15">
+<link rel="stylesheet" href="/site.css?v=9b07135a15">
+<link rel="stylesheet" href="/shared/cta.css?v=9b07135a15">
+<link rel="stylesheet" href="/shared/app.css?v=9b07135a15">
+<link rel="stylesheet" href="/shared/orb.css?v=9b07135a15">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="nav">
   <div class="wrap nav-in">
-    <a class="brand" href="/">
+    <a class="brand" href="/" aria-label="OpenSecond, alpha, home">
       <span class="brand-mark-wrap" aria-hidden="true">
         <img class="on-dark" src="/shared/brand/mark.svg" alt="" width="22" height="22">
         <img class="on-light" src="/shared/brand/mark-light.svg" alt="" width="22" height="22">
@@ -43,35 +43,25 @@
       <span class="alpha-tag">Alpha</span>
     </a>
     <nav class="nav-links" aria-label="Primary navigation">
-      <a href="#architecture">How it works</a>
-      <a href="#plugins">Integrations</a>
+      <a href="#how-it-works">How it works</a>
+      <a href="#apps">Apps</a>
       <a href="/docs/">Docs</a>
-      <a href="/research/">Research</a>
     </nav>
     <div class="nav-actions">
       <button type="button" class="nav-theme" data-theme-toggle="icon" aria-pressed="false" aria-label="Switch to light mode" title="Switch to light mode">
         <svg class="ic-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.2M12 19.8V22M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2 12h2.2M19.8 12H22M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"/></svg>
         <svg class="ic-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.35 14.35A8.5 8.5 0 0 1 9.65 3.65a8.5 8.5 0 1 0 10.7 10.7Z"/></svg>
       </button>
-      <a class="nav-gh" href="https://github.com/opensecond/opensecond">
-        <span class="gh-mark">
-          <img class="on-light" src="/shared/logos/github-mark-black.svg" width="98" height="96" alt="">
-          <img class="on-dark" src="/shared/logos/github-mark-white.svg" width="98" height="96" alt="">
-        </span>
-        <span>GitHub</span>
-      </a>
-      <a class="nav-cta" data-dl-button data-dl-compact href="/download/">Download</a>
+      <a class="nav-cta" href="/download/">Download</a>
       <details class="nav-mobile">
         <summary aria-label="Open navigation menu">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg>
         </summary>
         <div class="nav-mobile-menu" role="menu">
-          <a href="#architecture" role="menuitem">How it works</a>
-          <a href="#plugins" role="menuitem">Integrations</a>
+          <a href="#how-it-works" role="menuitem">How it works</a>
+          <a href="#apps" role="menuitem">Apps</a>
           <a href="/docs/" role="menuitem">Docs</a>
-          <a href="/research/" role="menuitem">Research</a>
           <a href="/download/" role="menuitem">Download</a>
-          <a href="https://github.com/opensecond/opensecond" role="menuitem">GitHub</a>
         </div>
       </details>
     </div>
@@ -82,27 +72,18 @@
   <section class="hero" aria-labelledby="hero-h">
     <div class="wrap">
       <div class="hero-head">
-        <h1 id="hero-h">Your <span class="nowrap">open-source</span><br> <em>second brain<span class="stop">.</span></em></h1>
+        <h1 id="hero-h">A personal AI assistant<br class="br-wide"> that remembers your life&nbsp;—<br class="br-wide"> <em>and handles the busywork<span class="stop">.</span></em></h1>
         <div class="hero-side">
-          <p class="lead">OpenSecond builds a living memory of your people, preferences, and open loops on your own machine, then acts across your tools and asks before anything sensitive.</p>
-          <a class="cta-main" data-dl-button href="/download/">Download OpenSecond <span class="arrow" aria-hidden="true">→</span></a>
-          <div class="cta-sub">
-            <a class="cta-quiet" href="https://github.com/opensecond/opensecond">
-              <span class="gh-mark">
-                <img class="on-light" src="/shared/logos/github-mark-black.svg" width="16" height="16" alt="">
-                <img class="on-dark" src="/shared/logos/github-mark-white.svg" width="16" height="16" alt="">
-              </span>
-              <span>View on GitHub</span>
-            </a>
-            <p class="dlb-meta" data-dl-meta><span class="dlb-ver">Alpha</span><span aria-hidden="true"> · </span><a href="/download/">All platforms &amp; checksums</a></p>
-          </div>
+          <p class="lead">Connect your calendar, email, and messages. OpenSecond remembers what matters, works in the background, and asks your OK on your phone before spending money or sending anything.</p>
+          <a class="cta-main cta-lg" data-dl-button data-dl-plain href="/download/">Download for Mac <span class="arrow" aria-hidden="true">→</span></a>
+          <p class="cta-caption">Free &amp; open source<span aria-hidden="true"> · </span><a href="/download/">macOS, Windows, iOS &amp; Android</a></p>
         </div>
       </div>
 
       <div class="stage" data-stage>
         <div class="ws" data-demo data-active-room="nyc" aria-label="Interactive preview of OpenSecond on a Mac">
           <div class="ws-bar">
-            <div class="ws-tabs" role="group" aria-label="Scenarios">
+            <div class="ws-tabs" role="group" aria-label="Examples">
               <button type="button" class="ws-tab" data-room-tab="nyc" aria-current="true">New York trip</button>
               <button type="button" class="ws-tab" data-room-tab="alex" aria-current="false">Reply to Alex</button>
               <button type="button" class="ws-tab" data-room-tab="morning" aria-current="false">Morning brief</button>
@@ -127,38 +108,38 @@
                 <li class="trace-li">
                   <ol class="trace" aria-label="What Second did">
                     <li class="step" data-step="done"><span class="step-dot" aria-hidden="true"></span><span class="step-t">Searched nonstop flights to JFK</span><span class="step-src">Chrome</span></li>
-                    <li class="step" data-step="done"><span class="step-dot" aria-hidden="true"></span><span class="step-t">Matched your preferences and calendar</span><span class="step-src">Memory</span></li>
+                    <li class="step" data-step="done"><span class="step-dot" aria-hidden="true"></span><span class="step-t">Checked your usual seat and your calendar</span><span class="step-src">From memory</span></li>
                     <li class="step" data-step="done"><span class="step-dot" aria-hidden="true"></span><span class="step-t">Filled in checkout</span><span class="step-src">Chrome</span></li>
-                    <li class="step" data-step="waiting"><span class="step-dot" aria-hidden="true"></span><span class="step-t">Waiting for your sign-off</span><span class="step-src">Mac · Phone</span></li>
+                    <li class="step" data-step="waiting"><span class="step-dot" aria-hidden="true"></span><span class="step-t">Waiting for your OK</span><span class="step-src">Mac · Phone</span></li>
                   </ol>
                 </li>
-                <li class="say-second"><span class="who" aria-hidden="true"><span data-orb="mini" data-tap="off"></span></span><p><span class="sr">Second: </span>Found the 8:15 AM nonstop to JFK for $248, aisle seat. Checkout is ready.</p></li>
+                <li class="say-second"><span class="who" aria-hidden="true"><span data-orb="mini" data-tap="off"></span></span><p><span class="sr">Second: </span>Found the 8:15&nbsp;AM nonstop to JFK for $248, aisle seat. Checkout is ready.</p></li>
               </ol>
               <div class="askslot" data-askslot>
-                <div class="ask" role="group" aria-label="Second needs your sign-off">
+                <div class="ask" role="group" aria-label="Second needs your OK">
                   <div class="ask-copy"><p class="ask-t">Checkout in Chrome</p><p class="ask-d">Your saved card · Also on your phone</p></div>
                   <div class="ask-b"><button type="button" class="btn-ghost" data-answer="no">Cancel</button><button type="button" class="btn-solid" data-answer="yes">Confirm $248</button></div>
                 </div>
               </div>
             </section>
-            <aside class="ws-margin" data-brain aria-label="Memory Second used">
-              <div class="margin-h"><span class="margin-t">Memory</span><span class="margin-s">Kept on this Mac</span></div>
+            <aside class="ws-margin" data-brain aria-label="What Second remembered">
+              <div class="margin-h"><span class="margin-t">What it remembered</span></div>
               <dl class="notes" data-brain-list>
-                <div class="note" data-lit="true"><dt>Preferences</dt><dd class="note-src">saved</dd><dd class="note-v">Morning nonstop, aisle seat</dd></div>
-                <div class="note" data-lit="true"><dt>Calendar</dt><dd class="note-src">Google Calendar</dd><dd class="note-v">Open Tue before 2 PM EST</dd></div>
-                <div class="note" data-lit="true"><dt>Hotel</dt><dd class="note-src">Gmail · Nov 28</dd><dd class="note-v">Check-in SoHo, Tue 3 PM</dd></div>
+                <div class="note" data-lit="true"><dt class="note-v">Morning aisle seat</dt><dd class="note-src">From your past trips</dd></div>
+                <div class="note" data-lit="true"><dt class="note-v">Free before 2&nbsp;PM EST</dt><dd class="note-src">Google Calendar</dd></div>
+                <div class="note" data-lit="true"><dt class="note-v">Hotel in SoHo, 3&nbsp;PM</dt><dd class="note-src">Gmail · Nov 28</dd></div>
               </dl>
             </aside>
           </div>
         </div>
 
-        <aside class="handoff" data-phone-demo data-state="ask" aria-label="The same sign-off on your phone">
+        <aside class="handoff" data-phone-demo data-state="ask" aria-label="The same OK on your phone">
           <div class="handoff-h">
             <span class="app-ic" aria-hidden="true"><img src="/shared/brand/mark.svg" alt="" width="14" height="14"></span>
             <span class="handoff-app">OpenSecond · Phone</span>
             <span class="handoff-when">now</span>
           </div>
-          <p class="handoff-t" data-phone-title>Book 8:15 AM nonstop to JFK for $248?</p>
+          <p class="handoff-t" data-phone-title>Book 8:15&nbsp;AM nonstop to JFK for $248?</p>
           <p class="handoff-d" data-phone-body>Approve here or on your Mac</p>
           <div class="handoff-b" data-phone-actions>
             <button type="button" data-answer="no">Cancel</button>
@@ -169,149 +150,129 @@
     </div>
   </section>
 
-  <section class="sec brain-sec" id="architecture" aria-labelledby="arch-h">
+  <section class="sec" id="how-it-works" aria-labelledby="how-h">
+    <span class="anchor-alias" id="architecture" aria-hidden="true"></span>
     <div class="wrap">
       <header class="sec-head">
         <p class="sec-label">How it works</p>
-        <h2 id="arch-h" class="h2">Kept on your machine.<br> <span class="h2-quiet">Never starts from zero.</span></h2>
+        <h2 id="how-h" class="h2">It remembers, it helps,<br> <span class="h2-quiet">and it stays yours.</span></h2>
       </header>
 
-      <ol class="panels">
-        <li class="panel reveal">
-          <div class="panel-art" aria-hidden="true">
-            <div class="art-extract">
-              <figure>
-                <blockquote>“Updated the Q1 scope to $18k. Can you confirm by Thursday?”</blockquote>
-                <figcaption>Alex, on Slack</figcaption>
-              </figure>
-              <svg class="art-lines" viewBox="0 0 300 46" preserveAspectRatio="none"><path d="M150 0C150 26 50 18 50 46"/><path d="M150 0V46"/><path d="M150 0C150 26 250 18 250 46"/></svg>
-              <dl class="extract">
-                <div><dt>Person</dt><dd>Alex</dd></div>
-                <div><dt>Fact</dt><dd>Q1 scope, $18k</dd></div>
-                <div><dt>Open loop</dt><dd>Confirm by Thu</dd></div>
-              </dl>
+      <ol class="promises">
+        <li class="promise reveal">
+          <div class="promise-art" aria-hidden="true">
+            <div class="art-change">
+              <p class="chg-k">Dinner with Alex · Friday</p>
+              <p class="chg-v"><del>7 PM</del><span class="chg-arrow">→</span><ins>8 PM</ins></p>
+              <p class="chg-src">From Alex’s email, Dec 9 <span>· updated on its own</span></p>
             </div>
           </div>
-          <div class="panel-copy">
-            <span class="panel-n">01</span>
-            <h3>Extracts &amp; links</h3>
-            <p>Turns messages and work into people, facts, goals, and open loops.</p>
+          <div class="promise-copy">
+            <span class="promise-n">01</span>
+            <h3>Remembers what matters</h3>
+            <p>People, preferences, and deadlines. When plans change, it updates itself.</p>
           </div>
         </li>
 
-        <li class="panel reveal">
-          <div class="panel-art" aria-hidden="true">
-            <ol class="art-rank">
-              <li class="is-now"><span class="when">Now</span><span class="what">Stripe webhook key expires in 3h</span></li>
-              <li class="is-today"><span class="when">Today</span><span class="what">Maya is waiting on the investor update</span></li>
-              <li class="is-faded"><span class="when">Faded</span><span class="what">14 low-priority newsletters</span></li>
+        <li class="promise reveal">
+          <div class="promise-art" aria-hidden="true">
+            <ol class="art-today">
+              <li><span class="when">Done</span><span class="what">Drafted a reply to Alex</span></li>
+              <li><span class="when">Done</span><span class="what">Compared 6 flights to San Francisco</span></li>
+              <li><span class="when">Tracking</span><span class="what">The landlord hasn’t replied yet</span></li>
+              <li class="is-ask"><span class="when">Your OK</span><span class="what">Book the 7:05&nbsp;AM flight for $312</span></li>
             </ol>
           </div>
-          <div class="panel-copy">
-            <span class="panel-n">02</span>
-            <h3>Surfaces what matters</h3>
-            <p>Weighs urgency and decay so real priorities wake you and noise fades.</p>
+          <div class="promise-copy">
+            <span class="promise-n">02</span>
+            <h3>Does the work, asks before acting</h3>
+            <p>Drafts replies, compares flights, and tracks follow-ups. Before it spends money or sends anything, it pings your phone.</p>
           </div>
         </li>
 
-        <li class="panel reveal">
-          <div class="panel-art" aria-hidden="true">
-            <div class="art-revise">
-              <p class="rev-k">Q1 budget</p>
-              <p class="rev-v"><del>$12k</del><span class="rev-arrow">→</span><ins>$18k</ins></p>
-              <p class="rev-src">Alex on Slack, Dec 9 <span>· replaces the older note</span></p>
-            </div>
-          </div>
-          <div class="panel-copy">
-            <span class="panel-n">03</span>
-            <h3>Revises when truth changes</h3>
-            <p>Supersedes outdated facts instead of repeating stale context.</p>
-          </div>
-        </li>
-
-        <li class="panel reveal">
-          <div class="panel-art" aria-hidden="true">
-            <div class="art-files">
-              <ul class="tree">
-                <li>context/</li>
-                <li class="in">people/alex.md</li>
-                <li class="in is-sel">money/q1-budget.md</li>
-                <li class="in">travel/seats.md</li>
-                <li>opensecond.db</li>
+        <li class="promise reveal">
+          <div class="promise-art" aria-hidden="true">
+            <div class="art-card">
+              <p class="card-name">Maya</p>
+              <ul class="card-facts">
+                <li>Runs the Toronto office</li>
+                <li>Oat milk latte, no sugar</li>
+                <li>Birthday, June 14</li>
               </ul>
-<pre class="peek"><i>---</i>
-<i>title:</i> Q1 budget
-<i>source:</i> Alex on Slack, Dec 9
-<i>updated:</i> 2026-12-09
-<i>---</i>
-<b>$18k for the Q1 scope.</b></pre>
+              <p class="card-foot"><span>Kept on this Mac</span><span class="card-acts"><span>Edit</span><span>Delete</span></span></p>
             </div>
           </div>
-          <div class="panel-copy">
-            <span class="panel-n">04</span>
-            <h3>Plain files on your disk</h3>
-            <p>Inspectable SQLite and Markdown you can read, edit, or delete anytime.</p>
+          <div class="promise-copy">
+            <span class="promise-n">03</span>
+            <h3>Private on your computer</h3>
+            <p>What it knows about your life stays on your machine, never sold or trained on. View, edit, or delete anything, anytime.</p>
           </div>
         </li>
       </ol>
-
-      <ul class="commits">
-        <li class="reveal"><h3>Explicit sign-off</h3><p>Payments, messages and anything sensitive wait for your OK, on Mac or phone.</p></li>
-        <li class="reveal"><h3>Any model, auto-failover</h3><p>Runs through Claude Code, Codex, OpenCode or your own API keys, and fails over on its own.</p></li>
-        <li class="reveal"><h3>Local &amp; end-to-end sealed</h3><p>Memory stays on your disk. Device sync is <span class="nowrap">end-to-end</span> encrypted.</p></li>
-      </ul>
     </div>
   </section>
 
-  <section class="sec plugins-sec" id="plugins" aria-labelledby="plugins-h" data-plugins>
+  <section class="sec" id="apps" aria-labelledby="apps-h">
+    <span class="anchor-alias" id="plugins" aria-hidden="true"></span>
     <div class="wrap">
       <header class="sec-head">
-        <p class="sec-label">Integrations</p>
-        <div class="plugins-intro">
-          <div>
-            <h2 id="plugins-h" class="h2">Connect your accounts.<br> <span class="h2-quiet">Plug in any MCP.</span></h2>
-            <p class="lead">Built-in connections and custom MCP servers. Credentials stay on your machine.</p>
-          </div>
-          <div class="plugins-ctas">
-            <a class="cta-main cta-sm" href="opensecond://plugins">Open in OpenSecond <span class="arrow" aria-hidden="true">→</span></a>
-            <a class="btn-hub" href="opensecond://plugin/custom-mcp">Build a custom MCP</a>
-          </div>
+        <p class="sec-label">Apps</p>
+        <div>
+          <h2 id="apps-h" class="h2">Works with the apps<br> <span class="h2-quiet">you already use.</span></h2>
+          <p class="lead">Connect them once. Your sign-ins stay on your computer, and nothing goes out without your OK.</p>
         </div>
       </header>
 
-      <div class="plugins-toolbar">
-        <div class="plugins-search" role="search">
-          <svg class="search-ic" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-            <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" />
-            <path d="m12.8 12.8 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-          </svg>
-          <label class="sr" for="plugin-search">Search plugins and connections</label>
-          <input id="plugin-search" type="search" data-plugin-search placeholder="Search WhatsApp, Gmail, GitHub, MCP…" autocomplete="off" spellcheck="false">
-          <button type="button" class="search-clear" data-plugin-clear hidden aria-label="Clear search">×</button>
-        </div>
-        <div class="plugins-tabs" role="tablist" aria-label="Filter plugins by type">
-          <button type="button" role="tab" aria-selected="true" data-plugin-tab="all">All <span class="tab-count" data-count="all">15</span></button>
-          <button type="button" role="tab" aria-selected="false" data-plugin-tab="builtin">Built-in <span class="tab-count" data-count="builtin">7</span></button>
-          <button type="button" role="tab" aria-selected="false" data-plugin-tab="mcp">MCP <span class="tab-count" data-count="mcp">8</span></button>
-        </div>
-      </div>
+      <ul class="apps">
+        <li class="app"><span class="app-logo" aria-hidden="true"><img src="/shared/logos/gmail.png" alt="" width="24" height="24"></span><div><h3>Gmail</h3><p>Reads your inbox and flags what needs you.</p></div></li>
+        <li class="app"><span class="app-logo" aria-hidden="true"><img src="/shared/logos/google-calendar.png" alt="" width="24" height="24"></span><div><h3>Google Calendar</h3><p>Knows when you’re free and plans around it.</p></div></li>
+        <li class="app"><span class="app-logo" aria-hidden="true"><img src="/shared/logos/slack.svg" alt="" width="24" height="24"></span><div><h3>Slack</h3><p>Follows your chats and drafts replies for your OK.</p></div></li>
+        <li class="app"><span class="app-logo" aria-hidden="true"><img src="/shared/logos/whatsapp.svg" alt="" width="24" height="24"></span><div><h3>WhatsApp</h3><p>Keeps up with your threads and drafts replies.</p></div></li>
+        <li class="app"><span class="app-logo" aria-hidden="true"><img src="/shared/logos/chrome.svg" alt="" width="24" height="24"></span><div><h3>Chrome</h3><p>Books and fills in forms in its own tabs.</p></div></li>
+        <li class="app"><span class="app-logo is-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.35-7.5-10.05A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.55C19.5 15.65 12 20 12 20Z"/></svg></span><div><h3>Apple Health</h3><p>Notices your sleep and steps, only if you allow it.</p></div></li>
+      </ul>
 
-      <p class="plugins-status" data-plugin-status aria-live="polite">Loading integrations…</p>
-      <ul class="plugins-grid" data-plugins-grid></ul>
-      <noscript>
-        <p class="plugins-noscript">JavaScript is turned off. <a href="opensecond://plugins">Open Plugins in OpenSecond</a> or <a href="/download/">download the desktop app</a>.</p>
-      </noscript>
+      <div class="apps-foot">
+        <details class="apps-all" data-plugins>
+          <summary>See every connection</summary>
+          <div class="apps-all-body">
+            <div class="plugins-toolbar">
+              <div class="plugins-search" role="search">
+                <svg class="search-ic" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                  <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+                  <path d="m12.8 12.8 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                </svg>
+                <label class="sr" for="plugin-search">Search connections and tools</label>
+                <input id="plugin-search" type="search" data-plugin-search placeholder="Search WhatsApp, Gmail, GitHub…" autocomplete="off" spellcheck="false">
+                <button type="button" class="search-clear" data-plugin-clear hidden aria-label="Clear search">×</button>
+              </div>
+              <div class="plugins-tabs" role="tablist" aria-label="Filter connections by type">
+                <button type="button" role="tab" aria-selected="true" data-plugin-tab="all">All <span class="tab-count" data-count="all">15</span></button>
+                <button type="button" role="tab" aria-selected="false" data-plugin-tab="builtin">Built-in <span class="tab-count" data-count="builtin">7</span></button>
+                <button type="button" role="tab" aria-selected="false" data-plugin-tab="mcp">MCP <span class="tab-count" data-count="mcp">8</span></button>
+              </div>
+            </div>
 
-      <div class="plugins-empty" data-plugin-empty hidden>
-        <p>No built-in connections or curated plugins match that search.</p>
-        <div class="plugins-empty-actions">
-          <button type="button" class="plugin-empty-btn" data-plugin-empty-clear>Show all integrations</button>
-          <a class="plugin-empty-mcp" href="opensecond://plugin/custom-mcp">Add a custom MCP server →</a>
-        </div>
-      </div>
+            <p class="plugins-status" data-plugin-status aria-live="polite">Loading connections…</p>
+            <ul class="plugins-grid" data-plugins-grid></ul>
+            <noscript>
+              <p class="plugins-noscript">JavaScript is turned off. <a href="opensecond://plugins">Open Plugins in OpenSecond</a> or <a href="/download/">download the desktop app</a>.</p>
+            </noscript>
 
-      <div class="plugins-foot">
-        <p>Every tile opens in the desktop app · <a href="/download/">Download OpenSecond</a> · <a href="/docs/connections/">Permissions</a></p>
+            <div class="plugins-empty" data-plugin-empty hidden>
+              <p>Nothing matches that search.</p>
+              <div class="plugins-empty-actions">
+                <button type="button" class="plugin-empty-btn" data-plugin-empty-clear>Show all connections</button>
+                <a class="plugin-empty-mcp" href="opensecond://plugin/custom-mcp">Add a custom MCP server →</a>
+              </div>
+            </div>
+
+            <div class="plugins-foot">
+              <p>Each tile opens in the desktop app · <a href="opensecond://plugins">Open in OpenSecond</a> · <a href="/docs/connections/">What each one may do</a></p>
+            </div>
+          </div>
+        </details>
+        <a class="apps-mcp" href="/docs/connections/#tool-servers-mcp-and-skills">Connect custom tools (MCP) <span class="arrow" aria-hidden="true">→</span></a>
       </div>
     </div>
   </section>
@@ -319,23 +280,33 @@
   <section class="final final-landing" aria-labelledby="final-h">
     <div class="wrap">
       <div class="final-in">
-        <div>
-          <h2 id="final-h">Build your second brain<br> <em>on your own hardware.</em></h2>
-          <p class="final-note">MIT or Apache-2.0&nbsp;· macOS, Windows and Linux&nbsp;· Companion phone apps</p>
-        </div>
+        <h2 id="final-h">Ready in 2 minutes.<br> <em>Free on your Mac, PC, <span class="nowrap">and phone.</span></em></h2>
         <div class="final-cta">
-          <a class="cta-main" data-dl-button href="/download/">Download OpenSecond <span class="arrow" aria-hidden="true">→</span></a>
-          <div class="cta-sub">
-            <a class="cta-quiet" href="https://github.com/opensecond/opensecond">View on GitHub <span class="ext" aria-hidden="true">↗</span></a>
-            <p class="dlb-meta" data-dl-meta><span class="dlb-ver">Alpha</span><span aria-hidden="true"> · </span><a href="/download/">All platforms &amp; checksums</a></p>
-          </div>
+          <a class="cta-main cta-lg" data-dl-button data-dl-plain href="/download/">Download for Mac <span class="arrow" aria-hidden="true">→</span></a>
+          <p class="cta-caption">Open source<span aria-hidden="true"> · </span><a href="/download/">See all platforms</a></p>
         </div>
       </div>
     </div>
   </section>
+
+  <section class="open-strip" aria-labelledby="open-h">
+    <div class="wrap open-in">
+      <h2 id="open-h" class="open-h">Built in the open</h2>
+      <ul class="open-facts">
+        <li>MIT or Apache-2.0</li>
+        <li>Memory in plain SQLite &amp; Markdown files</li>
+        <li>Custom tools over MCP</li>
+        <li>Your own model: Claude, Codex, OpenCode, or API keys</li>
+      </ul>
+      <p class="open-links">
+        <a href="https://github.com/opensecond/opensecond"><span class="gh-mark" aria-hidden="true"><img class="on-light" src="/shared/logos/github-mark-black.svg" width="14" height="14" alt=""><img class="on-dark" src="/shared/logos/github-mark-white.svg" width="14" height="14" alt=""></span>GitHub</a>
+        <a href="/research/">Research</a>
+      </p>
+    </div>
+  </section>
 </main>
 
-<footer class="foot">
+<footer class="foot foot-home">
   <div class="wrap foot-in">
     <span class="foot-brand">
       <span class="brand-mark-wrap" aria-hidden="true">
@@ -347,6 +318,6 @@
     <span class="foot-links"><a href="/download/">Download</a><a href="/docs/">Docs</a><a href="/research/">Research</a><a href="https://github.com/opensecond/opensecond">GitHub</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/trademarks/">Trademarks</a><a href="mailto:hello@emberhut.com">Contact</a><button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Light mode</button></span>
   </div>
 </footer>
-<script type="module" src="/site.js?v=f067307bea"></script>
+<script type="module" src="/site.js?v=9b07135a15"></script>
 </body>
 </html>

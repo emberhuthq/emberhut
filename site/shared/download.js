@@ -1,6 +1,7 @@
 // Download: picks the right installer for this visitor from the site's static release feed, for every download button
-// ([data-dl-button], with its [data-dl-meta] line), the download card ([data-download]), and mobile beta links
-// ([data-mobile-card]). Without JavaScript, or if the feed doesn't answer, the plain links in the page stay.
+// ([data-dl-button], with its [data-dl-meta] line; [data-dl-plain] ones say only "Download for Mac/Windows/Linux"), the
+// download card ([data-download]), and mobile beta links ([data-mobile-card]). Without JavaScript, or if the feed
+// doesn't answer, the plain links in the page stay.
 // Reads /releases/v1/index.json (and desktop SHA-256 feeds on the download page) from this site only (zero third-party
 // API requests, zero cookies) and caches the result in sessionStorage for ten minutes.
 const REPO = "opensecond/opensecond";
@@ -538,6 +539,7 @@ export function pick(list, os, arch = null) {
       short: "Download",
       shortLabel: "Linux",
       href: found.asset.browser_download_url,
+      server: !found.isAppImage,
     };
   }
   return null;
@@ -554,16 +556,41 @@ export function fallback(os, newest = null, arch = null) {
       short: "Download",
       shortLabel: DESKTOP[desktopKey].shortLabel,
       href,
+      fallback: true,
     };
   }
-  if (os === "linux") return { kind: "linux", text: "Download for Linux", short: "Download", shortLabel: "Linux", href };
+  if (os === "linux") return { kind: "linux", text: "Download for Linux", short: "Download", shortLabel: "Linux", href, fallback: true };
   if (os === "ios" || os === "android") return pick([], os);
   return null;
+}
+
+// The home page's buttons ([data-dl-button][data-dl-plain]) speak plainly: the everyday name of the visitor's system,
+// with no chip, version or archive type.
+const PLAIN = { mac: "Mac", macIntel: "Mac", windows: "Windows", linux: "Linux" };
+
+/**
+ * What a plain button says and where it goes for a pick: straight to the installer when there is one for this system,
+ * or href null to keep the page's own link (/download/, which explains every platform). Null keeps the button as is.
+ */
+export function plain(p) {
+  if (!p) return null;
+  const name = PLAIN[p.kind];
+  if (!name && p.kind !== "phone") return null;
+  const href = p.local ? targetHref(p.targetId) : p.fallback || p.server ? null : p.href;
+  return { text: name ? `Download for ${name}` : "Get OpenSecond", href };
 }
 
 function setButton(btn, p) {
   const compact = btn.hasAttribute("data-dl-compact");
   if (!p) return;
+  if (btn.hasAttribute("data-dl-plain")) {
+    const words = plain(p);
+    if (!words) return;
+    if (words.href) btn.href = words.href;
+    btn.dataset.dlKind = p.kind;
+    btn.replaceChildren(`${words.text} `, arrow());
+    return;
+  }
   btn.href = p.local ? targetHref(p.targetId) : p.href;
   btn.dataset.dlKind = p.kind;
   if (compact) {

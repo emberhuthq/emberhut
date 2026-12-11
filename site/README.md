@@ -36,6 +36,10 @@ favicon.svg, favicon.ico, apple-touch-icon.png, og.png, robots.txt, sitemap.xml
 
 ## What the page may say
 
+The home page is written for someone who has never set up an assistant and gives it five seconds: everyday words, one
+download button, and the technical detail (licences, files, MCP, model choice) kept to the quiet "Built in the open"
+strip at the bottom, the docs and the research.
+
 Every claim on the home page describes what the code does today. OpenSecond is in alpha (MIT or Apache-2.0): local-first
 engine on your own computer, rooms/tasks/approvals, unified AI providers (Claude Code, Codex, OpenCode, or API keys
 with failover) plus built-in Lite setup mode, Bunyan memory and cognitive plugins, and companion desktop/mobile apps.

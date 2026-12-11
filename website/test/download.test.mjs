@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildOf, choose, fallback, pick, stageOf } from "../../site/shared/download.js";
+import { buildOf, choose, fallback, pick, plain, stageOf } from "../../site/shared/download.js";
 
 function release(tag, { prerelease = false, legacy = false, prefix = "OpenSecond-", serverPrefix = "opensecond-server-" } = {}) {
   const version = tag.replace(/^v/, "");
@@ -90,4 +90,20 @@ test("download.js picks newest and stable from static index releases", () => {
     pick(legacy, "linux", "x64").href,
     "https://github.com/opensecond/opensecond/releases/download/v0.0.9/emberhut-server-0.0.9-linux-x64.tar.gz",
   );
+});
+
+test("plain home-page buttons name the system in everyday words and only link straight to an installer", () => {
+  const list = [release("v0.2.0-alpha.1", { prerelease: true })];
+  const asset = (name) => `https://github.com/opensecond/opensecond/releases/download/v0.2.0-alpha.1/${name}`;
+
+  assert.deepEqual(plain(pick(list, "mac")), { text: "Download for Mac", href: asset("OpenSecond-0.2.0-alpha.1-macos-arm64.dmg") });
+  assert.deepEqual(plain(pick(list, "mac", "x64")), { text: "Download for Mac", href: asset("OpenSecond-0.2.0-alpha.1-macos-x64.dmg") });
+  assert.deepEqual(plain(pick(list, "windows")), { text: "Download for Windows", href: asset("OpenSecond-0.2.0-alpha.1-windows-x64.exe") });
+  // Linux has only the server archive: the button names Linux and keeps its /download/ link, where that's explained.
+  assert.deepEqual(plain(pick(list, "linux", "x64")), { text: "Download for Linux", href: null });
+  // The feed didn't answer: the system's name, and the page's own /download/ link rather than GitHub's release page.
+  assert.deepEqual(plain(fallback("windows")), { text: "Download for Windows", href: null });
+  assert.deepEqual(plain(pick(list, "ios")), { text: "Get OpenSecond", href: "/download/#mobile" });
+  assert.equal(plain(pick(list, "other")), null);
+  assert.equal(plain(null), null);
 });

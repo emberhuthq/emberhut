@@ -173,6 +173,25 @@ test("site HTML enforces strict CSP, Direction 4 dark default, OpenSecond brandi
   assert.ok(!pluginsJs.includes("opensecond://connect"));
 });
 
+test("home page speaks plainly: a calm nav, one plain download button, and checksums only on /download/", () => {
+  const html = fs.readFileSync(path.join(SITE_DIR, "index.html"), "utf8");
+  const nav = html.match(/<nav class="nav-links"[\s\S]*?<\/nav>/)?.[0] ?? "";
+  assert.deepEqual([...nav.matchAll(/>([^<]+)<\/a>/g)].map((m) => m[1]), ["How it works", "Apps", "Docs"]);
+  assert.match(html, /<a class="nav-cta" href="\/download\/">Download<\/a>/);
+  const buttons = [...html.matchAll(/<a class="cta-main[^"]*"([^>]*)>([^<]*)/g)];
+  assert.ok(buttons.length >= 2);
+  for (const [, attrs, text] of buttons) {
+    assert.match(attrs, /data-dl-button data-dl-plain href="\/download\/"/);
+    assert.equal(text.trim(), "Download for Mac");
+  }
+  assert.ok(!/SHA256SUMS|checksum/i.test(html), "checksums belong on /download/, not the home page");
+  // Old links to the sections the plain ones replaced still land.
+  assert.ok(html.includes('id="architecture"') && html.includes('id="plugins"'));
+
+  const download = fs.readFileSync(path.join(SITE_DIR, "download/index.html"), "utf8");
+  assert.ok(download.includes("SHA256SUMS") && download.includes('id="check-download"'));
+});
+
 // Runs site/shared/oauth.js against a page at `search`, with just the DOM it touches.
 function runOauthPage(search) {
   const el = () => ({ hidden: true, href: "#" });
