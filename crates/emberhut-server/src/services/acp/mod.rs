@@ -104,6 +104,69 @@ pub enum AcpError {
     /// The session's id could not be kept.
     #[error("could not keep the session's id")]
     Database(#[from] DbError),
+    /// Its model's provider refused the turn's request, and the agent said so as its reply.
+    #[error("{0}")]
+    Model(ModelRefusal),
+}
+
+/// What the model's provider said when it refused a request: Antigravity ends such a turn with
+/// `⚠ INVALID_ARGUMENT (code 400): Request contains an invalid argument.` as its last text, as
+/// if it were the answer, and reports the turn ended normally.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelRefusal {
+    /// Google's status (`INVALID_ARGUMENT`, `RESOURCE_EXHAUSTED`).
+    pub status: String,
+    /// Its HTTP code.
+    pub code: u16,
+    /// What it said.
+    pub message: String,
+}
+
+impl ModelRefusal {
+    /// The refusal in the agent's last line of `text`, if that line is one.
+    fn in_line(line: &str) -> Option<Self> {
+        let rest = line.trim().strip_prefix('⚠')?.trim_start();
+        let (status, rest) = rest.split_once(" (code ")?;
+        let (code, message) = rest.split_once("):")?;
+        let message = message.trim();
+        let status_ok =
+            !status.is_empty() && status.chars().all(|c| c.is_ascii_uppercase() || c == '_');
+        let code = code.trim().parse::<u16>().ok()?;
+        (status_ok && (100..600).contains(&code) && !message.is_empty()).then(|| Self {
+            status: status.to_owned(),
+            code,
+            message: message.to_owned(),
+        })
+    }
+
+    /// Whether it is about the plan's quota.
+    fn is_limit(&self) -> bool {
+        self.code == 429 || self.status == "RESOURCE_EXHAUSTED"
+    }
+}
+
+impl fmt::Display for ModelRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let said = self.message.trim_end_matches('.');
+        let lead = if self.is_limit() {
+            "Gemini's plan limit was reached"
+        } else if (400..500).contains(&self.code) {
+            "Gemini refused this request"
+        } else {
+            "Gemini couldn't answer"
+        };
+        write!(f, "{lead}: {said} ({}, HTTP {})", self.status, self.code)
+    }
+}
+
+/// What the room reads when the model refused a turn in the middle: the refusal, and what
+/// happens next.
+fn refusal_note(refusal: &ModelRefusal) -> String {
+    format!(
+        "{refusal}. Google didn't say more. The next message starts Gemini again on this \
+         conversation; if it's refused again, switch this room to Claude from the model in its \
+         header."
+    )
 }
 
 /// How a turn on the ACP agent failed, and whether anything happened before it did: a turn
@@ -264,6 +327,22 @@ impl Reading {
             .find(|piece| !piece.is_empty())
             .map(str::to_owned)
     }
+
+    /// The refusal the agent wrote as the reply's last line, if it did, with the reply's text
+    /// before it, and whether the turn did anything before it (a tool call, or other text).
+    fn refusal(&self) -> Option<(ModelRefusal, String, bool)> {
+        let reply = self.reply()?;
+        let (before, last) = reply.rsplit_once('\n').unwrap_or(("", &reply));
+        let refusal = ModelRefusal::in_line(last)?;
+        let before = before.trim().to_owned();
+        let written = self
+            .pieces
+            .iter()
+            .filter(|piece| !piece.trim().is_empty())
+            .count();
+        let did = !self.calls.is_empty() || written > 1 || !before.is_empty();
+        Some((refusal, before, did))
+    }
 }
 
 impl AcpAssistant {
@@ -374,6 +453,33 @@ impl AcpAssistant {
         }
         let blocks = prompt_blocks(turn).await;
         let read = self.read_turn(&mut session, turn, live, blocks).await;
+        let refused = match &read {
+            Ok(Some(reading)) => reading.refusal(),
+            _ => None,
+        };
+        if let Some((refusal, before, did)) = refused {
+            // The agent wrote its model's refusal as the answer and keeps the process as if the
+            // turn went well: it is closed, so the next turn resumes the conversation in a fresh
+            // one, and the room reads why instead of the raw error.
+            tracing::warn!(
+                %room,
+                session = %session.id,
+                status = %refusal.status,
+                code = refusal.code,
+                message = %refusal.message,
+                "the ACP agent's model refused the turn"
+            );
+            session.pipes.close().await;
+            if !did {
+                return Err(Failed::before(AcpError::Model(refusal)));
+            }
+            let note = refusal_note(&refusal);
+            return Ok(Some(if before.is_empty() {
+                note
+            } else {
+                format!("{before}\n\n{note}")
+            }));
+        }
         match read {
             Ok(Some(reading)) => {
                 session.used_at = self.clock.now();
@@ -1311,6 +1417,83 @@ mod tests {
             .map(|step| format!("{} {} {}", step.status, step.kind, step.label))
             .collect();
         (lines, reading, trail, live)
+    }
+
+    /// Antigravity's line for a 400 from Gemini, as a room saw it.
+    const INVALID: &str = "⚠ INVALID_ARGUMENT (code 400): Request contains an invalid argument.";
+
+    fn text(text: &str) -> Value {
+        json!({ "sessionUpdate": "agent_message_chunk",
+            "content": { "type": "text", "text": text } })
+    }
+
+    #[test]
+    fn the_agent_s_error_line_is_read_as_the_model_s_refusal() {
+        let refusal = ModelRefusal::in_line(INVALID).unwrap();
+        assert_eq!(
+            refusal,
+            ModelRefusal {
+                status: "INVALID_ARGUMENT".to_owned(),
+                code: 400,
+                message: "Request contains an invalid argument.".to_owned(),
+            }
+        );
+        assert_eq!(
+            refusal.to_string(),
+            "Gemini refused this request: Request contains an invalid argument \
+             (INVALID_ARGUMENT, HTTP 400)"
+        );
+        let limit =
+            ModelRefusal::in_line("⚠ RESOURCE_EXHAUSTED (code 429): Quota exceeded.").unwrap();
+        assert_eq!(
+            limit.to_string(),
+            "Gemini's plan limit was reached: Quota exceeded (RESOURCE_EXHAUSTED, HTTP 429)"
+        );
+        let down = ModelRefusal::in_line("⚠ UNAVAILABLE (code 503): Try later").unwrap();
+        assert!(
+            down.to_string()
+                .starts_with("Gemini couldn't answer: Try later")
+        );
+        for not in [
+            "⚠ Careful: this deletes the branch.",
+            "INVALID_ARGUMENT (code 400): no sign",
+            "⚠ invalid (code 400): lower case",
+            "⚠ INVALID_ARGUMENT (code 4000): odd code",
+            "⚠ INVALID_ARGUMENT (code 400):",
+        ] {
+            assert_eq!(ModelRefusal::in_line(not), None, "{not}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_after_a_tool_call_is_one_the_turn_acted_before() {
+        let (_, reading, _) = shown(&[
+            text("Let me look."),
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "c-1", "name": "read_file",
+                "rawInput": {}, "status": "completed" }),
+            text("\n"),
+            text(INVALID),
+            text("\n"),
+        ]);
+        let (refusal, before, did) = reading.refusal().unwrap();
+        assert_eq!(refusal.code, 400);
+        assert_eq!(before, "");
+        assert!(did, "a tool ran first");
+
+        let (_, alone, _) = shown(&[text(INVALID)]);
+        let (_, before, did) = alone.refusal().unwrap();
+        assert_eq!(
+            (before.as_str(), did),
+            ("", false),
+            "nothing happened first"
+        );
+
+        let (_, written, _) = shown(&[text("Half an answer.\n"), text(INVALID)]);
+        let (_, before, did) = written.refusal().unwrap();
+        assert_eq!((before.as_str(), did), ("Half an answer.", true));
+
+        let (_, fine, _) = shown(&[text("All done. ⚠ INVALID_ARGUMENT is a status name.")]);
+        assert!(fine.refusal().is_none(), "an answer that only mentions it");
     }
 
     fn shown(updates: &[Value]) -> (Vec<Option<String>>, Reading, Vec<String>) {

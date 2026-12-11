@@ -213,6 +213,10 @@ fn why(error: &AcpError) -> String {
         AcpError::Spawn(_) => "it couldn't start on this server".to_owned(),
         AcpError::Ended => "it stopped answering".to_owned(),
         AcpError::Database(_) => "its session couldn't be kept".to_owned(),
+        AcpError::Model(refusal) if refusal.code == 401 || refusal.status == "UNAUTHENTICATED" => {
+            "its sign-in expired".to_owned()
+        }
+        AcpError::Model(refusal) => refusal.to_string(),
         AcpError::Refused { message, .. } => {
             let lower = message.to_lowercase();
             if [
