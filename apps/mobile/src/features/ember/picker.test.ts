@@ -2,13 +2,17 @@ import { describe, expect, it } from "vitest";
 import type { ModelOptionSpec, PickerPage } from "@/api";
 import {
   applyChange,
+  applyModelOrder,
   chipText,
   deviceModels,
   favoritesRail,
   initialRail,
+  isModelHidden,
   matches,
   modeLines,
   modelNames,
+  moveFavorite,
+  moveModelInOrder,
   optionValue,
   pickerRows,
   railItems,
@@ -16,6 +20,7 @@ import {
   reasoningOption,
   selectionFor,
   toggledFavorites,
+  toggleHiddenModel,
   withMode,
   withOption,
 } from "./picker";
@@ -256,5 +261,47 @@ describe("names from the picker", () => {
     expect(modelNames(page).map((m) => m.name)).toEqual(["Large Model 9", "Small Model 9", "Agent Pro", "Agent Lite"]);
     expect(reasoningChoices(page, "agent-pro").map((c) => c.label)).toEqual(["Low", "High"]);
     expect(reasoningChoices(page, "unknown")).toEqual([]);
+  });
+});
+
+describe("synced favourites, model ordering, and hidden models", () => {
+  it("moves favourites up and down cleanly within bounds", () => {
+    const movedDown = moveFavorite(page.favorites, 0, "down");
+    expect(movedDown).toEqual([page.favorites[1]!, page.favorites[0]!, page.favorites[2]!]);
+    expect(moveFavorite(movedDown, 1, "up")).toEqual(page.favorites);
+    expect(moveFavorite(page.favorites, 0, "up")).toEqual(page.favorites);
+    expect(moveFavorite(page.favorites, 2, "down")).toEqual(page.favorites);
+  });
+
+  it("applies custom per-instance modelOrder and appends new unlisted models", () => {
+    const models = page.instances[0]!.models;
+    expect(applyModelOrder(models, "personal", { personal: ["model-small", "model-large"] }).map((m) => m.id)).toEqual([
+      "model-small",
+      "model-large",
+    ]);
+    expect(applyModelOrder(models, "personal", { personal: ["model-small"] }).map((m) => m.id)).toEqual(["model-small", "model-large"]);
+    const nextOrder = moveModelInOrder(models, undefined, "personal", "model-small", "up");
+    expect(nextOrder.personal).toEqual(["model-small", "model-large"]);
+
+    const customPage = applyChange(page, { modelOrder: nextOrder });
+    expect(pickerRows(customPage, { kind: "instance", id: "personal" }).map((r) => r.model.id)).toEqual(["model-small", "model-large"]);
+  });
+
+  it("hides and unhides models across pickerRows and deviceModels, while keeping them visible in includeHidden mode", () => {
+    const key = { instanceId: "personal", model: "model-small" };
+    const hiddenModels = toggleHiddenModel([], key);
+    expect(isModelHidden(hiddenModels, key)).toBe(true);
+    expect(toggleHiddenModel(hiddenModels, key)).toEqual([]);
+
+    const withHidden = applyChange(page, { hiddenModels });
+    expect(pickerRows(withHidden, { kind: "instance", id: "personal" }).map((r) => r.model.id)).toEqual(["model-large"]);
+    expect(pickerRows(withHidden, favoritesRail).map((r) => r.model.id)).toEqual(["agent-pro"]);
+    expect(
+      pickerRows(withHidden, { kind: "instance", id: "personal" }, "", { includeHidden: true }).map((r) => [r.model.id, r.hidden]),
+    ).toEqual([
+      ["model-large", false],
+      ["model-small", true],
+    ]);
+    expect(deviceModels(withHidden, "Home (PC)").map((m) => m.id)).toEqual(["model-large", "agent-pro", "agent-lite"]);
   });
 });

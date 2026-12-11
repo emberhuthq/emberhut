@@ -1,4 +1,3 @@
-use emberhut_api::ember_model::{EmberModel, Provider};
 use emberhut_api::mcp::{CallToolResult, RpcResponse};
 use emberhut_api::paths;
 use emberhut_api::room_target::{RoomTarget, RoomTargetPage};
@@ -6,6 +5,7 @@ use emberhut_api::state::State;
 use emberhut_api::task_thread::BranchTaskReply;
 use emberhut_core::RoomId;
 use emberhut_core::task::TaskId;
+use emberhut_server::services::ember_model::{ModelChoice, Provider};
 use serde_json::{Value, json};
 
 use crate::common::{Call, text};
@@ -13,6 +13,10 @@ use crate::support::{api_room_id, create_room, send_room_turn, setup_box, thread
 use crate::worker_common::until_ended;
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "end-to-end inheritance integration test"
+)]
 async fn thread_inherits_model_and_target_main_thread_is_pinnable_and_wake_skips_threads() {
     let app = thread_app(None, true).await;
     setup_box(&app, true).await;
@@ -30,15 +34,18 @@ async fn thread_inherits_model_and_target_main_thread_is_pinnable_and_wake_skips
         .status,
         200
     );
-    assert_eq!(
-        app.call(Call::post(paths::EMBER_MODEL).token(&session).json(&json!({
-            "room": api_room.id.get(),
-            "choice": { "provider": "gemini", "model": "gemini-neon" }
-        })),)
-            .await
-            .status,
-        200
-    );
+    app.state
+        .ember_models()
+        .set_room_choice(
+            RoomId::new(api_room.id.get()),
+            Some(&ModelChoice {
+                provider: Provider::Gemini,
+                model: "gemini-neon".to_owned(),
+                account: None,
+            }),
+        )
+        .await
+        .unwrap();
 
     let anchor = send_room_turn(&app, &session, api_room.id, "Inherit settings check").await;
     let branched: BranchTaskReply = app
@@ -76,17 +83,20 @@ async fn thread_inherits_model_and_target_main_thread_is_pinnable_and_wake_skips
         )
         .await
         .read_as();
-    let badge = thread_state.ember_model.expect("ember_model badge");
-    assert_eq!(badge.provider, Provider::Gemini);
-    assert_eq!(badge.model, "gemini-neon");
-    assert!(!badge.own);
-
-    // Model view excludes task threads.
-    let models_view: EmberModel = app
-        .call(Call::get(paths::EMBER_MODEL).token(&session))
+    let (choice, own) = app
+        .state
+        .ember_models()
+        .of(RoomId::new(branched.room.get()))
         .await
-        .read_as();
-    assert!(!models_view.rooms.iter().any(|r| r.room == branched.room));
+        .unwrap()
+        .expect("inherited model choice");
+    assert_eq!(choice.provider, Provider::Gemini);
+    assert_eq!(choice.model, "gemini-neon");
+    assert!(!own);
+
+    // Model status list excludes task threads.
+    let statuses = app.state.ember_models().room_statuses().await.unwrap();
+    assert!(!statuses.iter().any(|r| r.room.get() == branched.room.get()));
 
     // A task thread branched from Main is pinnable even though Main itself is not.
     let main_anchor = send_room_turn(&app, &session, RoomId::MAIN, "Main message to branch").await;

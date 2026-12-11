@@ -108,6 +108,30 @@ pub struct ProviderWrite {
         serde(default, skip_serializing_if = "Option::is_none")
     )]
     pub modes: Option<Vec<RuntimeMode>>,
+    /// Failover priority order (lower tried first).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub order: Option<i64>,
+    /// Work groups it takes inside a pool.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub groups: Option<Vec<String>>,
+    /// Whether it takes only its groups' work.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub groups_only: Option<bool>,
+    /// Whether it is opt-in only inside a pool.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub opt_in: Option<bool>,
 }
 
 impl ProviderWrite {
@@ -118,6 +142,10 @@ impl ProviderWrite {
             enabled: self.enabled,
             label: self.label.clone(),
             accent: self.accent.clone(),
+            order: self.order,
+            groups: self.groups.clone(),
+            groups_only: self.groups_only,
+            opt_in: self.opt_in,
         }
     }
 }
@@ -128,6 +156,10 @@ impl From<ProviderPatch> for ProviderWrite {
             enabled: p.enabled,
             label: p.label,
             accent: p.accent,
+            order: p.order,
+            groups: p.groups,
+            groups_only: p.groups_only,
+            opt_in: p.opt_in,
             ..Self::default()
         }
     }

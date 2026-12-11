@@ -2,20 +2,17 @@ import type { PluginDescriptor } from "@/api/types/plugins.ts";
 import type {
   Approval,
   ChatMsg,
-  EmberModel,
   EmberhutState,
   Issue,
   Live,
   PinnedMessage,
   QueuedMessage,
-  RoomAccountPage,
   RoomRow,
   RoomTargetPage,
   RunnerSession,
   WorkRow,
 } from "@/api/types.ts";
 import {
-  PREVIEW_ACCOUNTS,
   PREVIEW_AGENTS,
   PREVIEW_AREAS,
   PREVIEW_AUTH_DEVICES,
@@ -37,26 +34,7 @@ export const PREVIEW_REPORT_HTML = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <title>Architecture Benchmark & Memory Profile</title>
-  <style>
-    :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
-    body { margin: 0; padding: 24px 28px; background: #1e1915; color: #f5ede3; line-height: 1.55; }
-    .card { padding: 14px; border-radius: 10px; border: 1px solid #3b3027; background: #26201b; color: #f5ede3; }
-    p.muted { margin: 0 0 20px; color: #b7aa99; font-size: 13px; }
-    html[data-eh-scheme="light"] body { background: #fffdf9; color: #1d1712; }
-    html[data-eh-scheme="light"] .card { background: #f6f0e6; border-color: #dfd6c7; color: #1d1712; }
-    html[data-eh-scheme="light"] p.muted { color: #6a5f53; }
-    @media (prefers-color-scheme: light) {
-      html:not([data-eh-scheme="dark"]) body { background: #fffdf9; color: #1d1712; }
-      html:not([data-eh-scheme="dark"]) .card { background: #f6f0e6; border-color: #dfd6c7; color: #1d1712; }
-      html:not([data-eh-scheme="dark"]) p.muted { color: #6a5f53; }
-    }
-    h1 { font-size: 20px; margin: 0 0 6px; letter-spacing: -0.02em; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 10px; margin-bottom: 18px; }
-    .kpi { font-size: 18px; font-weight: 700; margin-bottom: 3px; font-variant-numeric: tabular-nums; line-height: 1.2; }
-    .label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.72; overflow-wrap: anywhere; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(150, 130, 110, 0.25); }
-  </style>
+  <style>:root{color-scheme:light dark;font-family:sans-serif}body{margin:0;padding:24px;background:#1e1915;color:#f5ede3}.card{padding:14px;border-radius:10px;border:1px solid #3b3027;background:#26201b}p.muted{color:#b7aa99;font-size:13px}html[data-eh-scheme="light"] body{background:#fffdf9;color:#1d1712}html[data-eh-scheme="light"] .card{background:#f6f0e6;border-color:#dfd6c7}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:8px;border-bottom:1px solid #44382e}</style>
 </head>
 <body>
   <h1>Electron + Rust Hut Runtime Profile</h1>
@@ -175,17 +153,10 @@ export const PREVIEW_MESSAGES_BY_ROOM: Record<number, readonly ChatMsg[]> = {
       time: "09:39",
       at: "2026-12-03T06:39:00Z",
       pinned: true,
-      text: `Flagship chat parity is wired on top of the Phase 1 design system:
+      text: `Flagship chat parity on top of the Phase 1 design system:
 
-- **Virtualized history:** smoothly loads earlier pages via \`GET /api/history\` and supports jump-to-message highlights.
-- **Native DOM text-selection quoting:** highlight any sentence in prose, lists, tables, or code blocks to surface the floating **Quote** pill or press \`⌘⇧Q\`.
-- **Pinned messages & message queue:** optimistic pin/unpin bar, FIFO queued tray (the only place a queued message shows until its turn) with **Edit** / **Run now** / **Cancel**, and **Queue vs Interrupt & send** toggle.
-
-| Capability | Server Contract | Desktop Target |
-| --- | --- | --- |
-| Live Stream | \`GET /api/live?v=3\` | Chronicle Spine + Plan Dock |
-| Quoted Replies | \`POST /api/talk\` (\`replyQuote\`) | Excerpt badge + jump link |
-| Busy Send Mode | \`POST /api/settings\` (\`busySendMode\`) | Queue tray + Interrupt toggle |`,
+- **Virtualized history:** loads via \`GET /api/history\`.
+- **Selection quoting & queue:** floating **Quote** pill, pinned bar, and FIFO queue tray.`,
       refs: [
         {
           kind: "report",
@@ -230,125 +201,64 @@ export const PREVIEW_MESSAGES_BY_ROOM: Record<number, readonly ChatMsg[]> = {
       text: "Confirmed — clicking the quoted excerpt scrolls back cleanly to message #102 and highlights it.",
     },
   ],
-  2: [
-    {
-      id: 201,
-      mine: true,
-      time: "09:20",
-      at: "2026-12-03T06:20:00Z",
-      text: "Check Spotlight keyboard navigation and SplitPane clamping across narrow window sizes.",
-    },
-    {
-      id: 202,
-      mine: false,
-      time: "09:22",
-      at: "2026-12-03T06:22:00Z",
-      text: "Sidebar SplitPane clamps between `190px` and `420px`, and the right-hand HTML Report pane clamps at `minPanel = 380px` while protecting `minChat = 360px`.",
-      trace: { steps: 3, files: 2, added: 42, removed: 9, commands: 1 },
-    },
-  ],
-  3: [
-    {
-      id: 301,
-      mine: false,
-      time: "Yesterday",
-      at: "2026-12-02T14:10:00Z",
-      text: "All components consume `--eh-*` CSS variables mapped directly from `/api/theme` (`Paper Dark`, `Paper Light`, and `Blue`).",
-    },
-  ],
-  4: [
-    {
-      id: 401,
-      mine: false,
-      time: "Yesterday",
-      at: "2026-12-02T11:05:00Z",
-      text: "Rust `emberhut-server` sidecar owns SQLite, Recall, MCP, and agent runs on loopback `18990..19010`.",
-    },
-  ],
-  5: [
-    {
-      id: 501,
-      mine: false,
-      time: "Yesterday",
-      at: "2026-12-02T10:00:00Z",
-      text: "CI validates `tsc`, ESLint `--max-warnings 0`, Prettier, Vitest, Vite renderer, and Electron bundles.",
-    },
-  ],
+  2: [{ id: 201, mine: true, time: "09:20", at: "2026-12-03T06:20:00Z", text: "Check SplitPane clamping." }],
+  3: [{ id: 301, mine: false, time: "Yesterday", at: "2026-12-02T14:10:00Z", text: "Tokens mapped from /api/theme." }],
+  4: [{ id: 401, mine: false, time: "Yesterday", at: "2026-12-02T11:05:00Z", text: "Loopback sidecar running." }],
+  5: [{ id: 501, mine: false, time: "Yesterday", at: "2026-12-02T10:00:00Z", text: "CI checks passed." }],
 };
 
 export const PREVIEW_PINNED_BY_ROOM: Record<number, readonly PinnedMessage[]> = {
-  1: [
-    {
-      id: 102,
-      mine: false,
-      at: "2026-12-03T06:39:00Z",
-      pinnedAt: "2026-12-03T06:40:00Z",
-      text: "Flagship chat parity is wired on top of the Phase 1 design system: Virtualized history, Native DOM text-selection quoting, Pinned messages & message queue.",
-    },
-  ],
+  1: [{ id: 102, mine: false, at: "2026-12-03T06:39:00Z", pinnedAt: "2026-12-03T06:40:00Z", text: "Flagship chat parity." }],
 };
 
 export const PREVIEW_LIVE_TURN: Live = {
   turn: 14,
   doing: "Running the layout checks",
-  thinkingHeading: "Checking the plan dock alignment",
-  thinking:
-    "Checking header deduplication when a thinking heading matches generic working copy, verifying subagent cards stay compact at 2-column width, and confirming frame-paced streaming reveals smoothly.",
+  thinkingHeading: "Checking plan dock alignment",
+  thinking: "Checking header deduplication and compact subagent card layout.",
   startedAt: new Date(Date.now() - 28_000).toISOString(),
-  text: "Auditing the live stream components now:\n\n- **Phase word**: one shimmering word beside the live mark, with no clock.\n- **Plan Dock**: tracks structured step progress directly above the composer.",
+  text: "Auditing live stream components:\n\n- **Phase word**: shimmering indicator.\n- **Plan Dock**: step progress above composer.",
   steps: [
     {
       id: "step-1",
       kind: "tool",
-      label: "Read src/design-system/primitives/SplitPane.tsx",
+      label: "Read SplitPane.tsx",
       status: "done",
-      detail: { files: [{ path: "apps/desktop/src/design-system/primitives/SplitPane.tsx", added: 12, removed: 0 }] },
+      detail: { files: [{ path: "SplitPane.tsx", added: 12, removed: 0 }] },
     },
-    {
-      id: "step-2",
-      kind: "tool",
-      label: "Run pnpm --filter @emberhut/desktop test",
-      status: "running",
-      detail: { command: "pnpm --filter @emberhut/desktop test", exit: 0 },
-    },
+    { id: "step-2", kind: "tool", label: "Run vitest", status: "running", detail: { command: "pnpm test", exit: 0 } },
   ],
   groups: [
     {
       id: "grp-read",
       kind: "read",
-      summary: "Inspected 3 design-system files",
+      summary: "Read 3 files",
       status: "done",
       count: 3,
-      files: [{ path: "SplitPane.tsx" }, { path: "Markdown.tsx" }, { path: "tokens.css" }],
+      files: [{ path: "SplitPane.tsx" }, { path: "Markdown.tsx" }],
     },
-    {
-      id: "grp-run",
-      kind: "run",
-      summary: "Running Vitest & Playwright checks",
-      status: "running",
-      count: 2,
-    },
+    { id: "grp-run", kind: "run", summary: "Running tests", status: "running", count: 2 },
   ],
   subagents: [
     {
       id: "sub-1",
-      role: "API Contract Verifier",
+      role: "API Verifier",
       model: "claude-sonnet-4-5",
       status: "done",
-      currentStep: "Verified /api/messages/{id}/pin & BusySendMode schema",
+      currentStep: "Verified pins",
       toolCount: 4,
-      recentSteps: ["Checked openapi.json", "Verified PR #199 replyQuote", "Verified PR #200 pins"],
+      recentSteps: ["Checked openapi"],
       startedAt: new Date(Date.now() - 25_000).toISOString(),
       finishedAt: new Date(Date.now() - 12_000).toISOString(),
     },
     {
       id: "sub-2",
-      role: "Accessibility Contrast Auditor",
+      role: "Contrast Auditor",
       model: "claude-sonnet-4-5",
       status: "running",
-      currentStep: "Checking focus rings & Paper Light bubble contrast",
+      currentStep: "Checking focus rings",
       toolCount: 2,
-      recentSteps: ["Scanned custom properties", "Testing keyboard nav"],
+      recentSteps: ["Scanned tokens"],
       startedAt: new Date(Date.now() - 18_000).toISOString(),
     },
   ],
@@ -367,20 +277,19 @@ export const PREVIEW_INLINE_APPROVAL: Approval = {
   kind: "post",
   target: "#design-review",
   summary: "Post the release notes to #design-review",
-  text: "Shares the alpha 14 notes with the design channel; nothing else is sent.",
+  text: "Shares alpha 14 notes.",
   payloadHash: "sha256:5a1c0b7e2f9d4c3a8b6e1f0d2c4b6a8e9f1d3c5b7a9e0f2d4c6b8a0e1f3d5c7b",
   approver: "owner",
   state: "pending",
   createdAt: "2026-12-03T06:40:00Z",
 };
 
-/** `?demo=approval`: the reply that asks for it, finished after 1m 4s of work. */
 export const PREVIEW_RECAP_REPLY: ChatMsg = {
   id: 104,
   mine: false,
   time: "09:42",
   at: "2026-12-03T06:42:04Z",
-  text: "# Alpha 14 release notes\n\nDone. The release notes are drafted and the changelog is grouped by area.\n\n## What changed\n\n- **Desktop**: Ask Home, the phase word and the inline cards.\n- **Mobile**: matching bubbles, recap and the Needs you card.\n\n### Next step\n\n> Nothing is posted until you approve it.\n\nPosting them needs your approval below.",
+  text: "# Alpha 14\n\nRelease notes drafted. Approval required below.",
   trace: { steps: 5, files: 3, added: 96, removed: 14, commands: 2 },
 };
 
@@ -453,34 +362,17 @@ export const PREVIEW_INLINE_QUESTION: WorkRow = {
 export const PREVIEW_QUEUED: readonly QueuedMessage[] = [
   {
     id: 901,
-    text: "Run a quick dark-mode contrast check on the queued tray and composer buttons.",
-    fullText: "Run a quick dark-mode contrast check on the queued tray and composer buttons.",
+    text: "Check dark-mode contrast on queued tray.",
+    fullText: "Check dark-mode contrast on queued tray.",
     at: "2026-12-03T06:42:10Z",
   },
   {
     id: 902,
-    text: "Open runtime-profile.html in the right-hand SplitPane afterward.",
-    fullText: "Open runtime-profile.html in the right-hand SplitPane afterward.",
+    text: "Open runtime-profile.html.",
+    fullText: "Open runtime-profile.html.",
     at: "2026-12-03T06:42:28Z",
   },
 ];
-
-export const PREVIEW_MODELS: EmberModel = {
-  default: { provider: "claude", model: "claude-sonnet-4-5", account: "primary" },
-  label: "Claude Sonnet 4.5",
-  options: [
-    { provider: "claude", model: "claude-opus-4-5", label: "Claude Opus 4.5", accounts: ["primary"], available: true },
-    { provider: "claude", model: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", accounts: ["primary"], available: true },
-    { provider: "gemini", model: "gemini-4-neon", label: "Gemini 4 Neon", accounts: ["acp"], available: false },
-  ],
-  rooms: PREVIEW_ROOMS.map((r) => ({
-    room: r.id,
-    name: r.name,
-    own: r.id === 2 ? { provider: "claude", model: "claude-opus-4-5" } : null,
-    current: { provider: "claude", model: r.id === 2 ? "claude-opus-4-5" : "claude-sonnet-4-5" },
-    label: r.id === 2 ? "Claude Opus 4.5" : "Claude Sonnet 4.5",
-  })),
-};
 
 export const PREVIEW_ROOM_TARGET: RoomTargetPage = {
   room: 1,
@@ -502,67 +394,6 @@ export const PREVIEW_ROOM_TARGET: RoomTargetPage = {
       canAutoSetup: true,
       fallbackMachine: "home-pc",
       fallbackLabel: "Home PC",
-    },
-  ],
-};
-
-export const PREVIEW_ROOM_ACCOUNT: RoomAccountPage = {
-  room: 1,
-  provider: "claude",
-  own: null,
-  defaultMode: "auto",
-  defaultLabel: "Auto (Work)",
-  current: {
-    provider: "claude",
-    mode: "auto",
-    own: false,
-    accountId: "primary",
-    label: "Work Account",
-    available: true,
-    used5h: 34,
-    used7d: 48,
-    resets5h: new Date(Date.now() + 2 * 3600_000).toISOString(),
-    resets7d: new Date(Date.now() + 4 * 86_400_000).toISOString(),
-    providerInfo: {
-      kind: "claude",
-      label: "Claude Max",
-      plan: "Max",
-      status: "connected",
-      supportsUsage: true,
-    },
-  },
-  selectable: true,
-  providerInfo: {
-    kind: "claude",
-    label: "Claude Max",
-    plan: "Max",
-    status: "connected",
-    supportsUsage: true,
-  },
-  accounts: [
-    {
-      id: "primary",
-      name: "Work Account",
-      provider: "claude",
-      scope: "any",
-      loggedIn: true,
-      used5h: 34,
-      used7d: 48,
-      best: true,
-      availableOnTarget: true,
-      places: ["Server", "Workstation"],
-    },
-    {
-      id: "backup",
-      name: "Research Account",
-      provider: "claude",
-      scope: "any",
-      loggedIn: true,
-      used5h: 79,
-      used7d: 62,
-      best: false,
-      availableOnTarget: true,
-      places: ["Server"],
     },
   ],
 };
@@ -606,15 +437,7 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
       updatedAt: "2026-12-03T06:38:00Z",
     },
     emberName: { name: "Ember", custom: false, at: null },
-    emberModel: {
-      provider: "claude",
-      model: roomId === 2 ? "claude-opus-4-5" : "claude-sonnet-4-5",
-      label: roomId === 2 ? "Claude Opus 4.5" : "Claude Sonnet 4.5",
-      own: roomId === 2,
-      available: true,
-    },
     roomTarget: PREVIEW_ROOM_TARGET.current,
-    roomAccount: PREVIEW_ROOM_ACCOUNT.current,
     roomNotifications: PREVIEW_ROOMS.find((r) => r.id === roomId)?.notifications ?? null,
     voice: true,
     needs: { total: 3, tasks: 2, sessions: 0, approvals: 1, later: 1 },
@@ -624,7 +447,6 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
     areas: [...PREVIEW_AREAS],
     todos: [...PREVIEW_TODOS],
     report: PREVIEW_REPORT,
-    accounts: [...PREVIEW_ACCOUNTS],
     usage: [...PREVIEW_USAGE],
     auth: { mode: "report", bound: true, devices: [...PREVIEW_AUTH_DEVICES] },
     chrome: [...PREVIEW_CHROME],

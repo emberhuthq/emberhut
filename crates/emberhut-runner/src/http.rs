@@ -212,20 +212,6 @@ async fn route(
             api.accounts.probe_all().await;
             Ok(ok(&json!({ "accounts": api.accounts.summary() })))
         }
-        ("DELETE", p) if p.starts_with("/accounts/") => {
-            let id = &p["/accounts/".len()..];
-            if !crate::accounts::list::is_account_id(id) {
-                return Err(Refused::bad("an account id is letters, digits, - and _"));
-            }
-            let gone = api
-                .accounts
-                .remove(id)
-                .await
-                .map_err(|e| Refused::new(500, e.0))?;
-            Ok(ok(
-                &json!({ "ok": true, "removed": gone.is_some(), "accounts": api.accounts.summary() }),
-            ))
-        }
         ("GET", "/acp-registry") => acp_registry(api, q).await,
         (_, p) if p == "/providers" || p.starts_with("/providers/") => {
             providers(api, method, p, body).await
@@ -403,13 +389,12 @@ async fn update_provider(api: &Api, id: &str, body: Body) -> Result<Response, Re
     Ok(ok(&provider_answer(api, &record)))
 }
 
-/// Takes a provider instance off (`DELETE /providers/{id}`) with its secrets; an account's use
-/// is forgotten too. Its agent folder (and any login in it) stays on disk.
+/// Takes a provider instance off (`DELETE /providers/{id}`) with its secrets; any cached
+/// usage or cooldown telemetry is forgotten too. Its agent folder (and any login in it) stays on
+/// disk.
 async fn delete_provider(api: &Api, id: &str) -> Result<Response, Refused> {
     let gone = api.accounts.providers().delete(id).map_err(store_refusal)?;
-    if gone.driver.is_account() {
-        api.accounts.forget(id).await;
-    }
+    api.accounts.forget(id).await;
     Ok(ok(&json!({ "ok": true, "removed": gone.id.as_str() })))
 }
 

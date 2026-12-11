@@ -8,11 +8,10 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use emberhut_api::ember_model::Provider;
 use emberhut_core::{MessageId, RoomId};
 use emberhut_db::Database;
 use emberhut_server::app::{Dependencies, WorkerSetup};
-use emberhut_server::services::ember_model::{Catalog, EmberModels};
+use emberhut_server::services::ember_model::{Catalog, EmberModels, Provider};
 use emberhut_server::services::talk::{Assistant, AssistantError, LiveSink, Turn};
 use emberhut_server::services::tasks::NoWorkers;
 use emberhut_server::services::workers::WorkerRuntime;
@@ -63,14 +62,17 @@ pub(crate) async fn thread_app(cli: Option<Arc<FakeCli>>, with_catalog: bool) ->
                         &["gemini-neon=Gemini Neon".to_owned()],
                         vec!["plan-a".to_owned()],
                     );
-                *models_slot.lock().unwrap() = Some(EmberModels::new(
-                    db.settings(),
-                    db.rooms(),
-                    db.messages(),
-                    clock as _,
-                    catalog,
-                    None,
-                ));
+                *models_slot.lock().unwrap() = Some(
+                    EmberModels::new(
+                        db.settings(),
+                        db.rooms(),
+                        db.messages(),
+                        clock as _,
+                        catalog,
+                        None,
+                    )
+                    .with_prefs(db.prefs()),
+                );
             }
             Arc::new(EchoAssistant)
         },

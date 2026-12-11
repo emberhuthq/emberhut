@@ -387,6 +387,22 @@ impl RoomContextService {
         Ok(())
     }
 
+    /// Clears `room`'s persisted context snapshot and always emits `RoomContextEvent { context: None }`
+    /// so subscribers reset immediately on unified "start afresh" and failover resets.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when deleting from SQLite fails.
+    pub async fn clear_and_emit(&self, room: RoomId) -> Result<(), DbError> {
+        let _ = self.store.clear(room).await?;
+        self.live.set_context_if_working(room, None);
+        self.events.send(RoomContextEvent {
+            room: room_to_api(room),
+            context: None,
+        });
+        Ok(())
+    }
+
     async fn persist_and_emit(
         &self,
         snapshot: RoomContextSnapshot,

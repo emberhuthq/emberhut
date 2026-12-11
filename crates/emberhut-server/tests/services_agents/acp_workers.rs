@@ -15,16 +15,15 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use emberhut_api::ember_model::{ModelChoice, Provider};
 use emberhut_api::mcp::RpcResponse;
+use emberhut_api::providers::picker::ModelSelection;
 use emberhut_core::task::{TaskChange, TaskId, Who};
-use emberhut_db::Database;
+use emberhut_db::{Database, PrefKey};
 use emberhut_server::app::{Dependencies, WorkerSetup};
 use emberhut_server::config::AuthMode;
 use emberhut_server::services::acp::worker::{AcpWorkerConfig, AcpWorkers, SKIP_PERMISSIONS};
 use emberhut_server::services::claude::{CliPipes, CliSpawner, Launch, SpawnError};
 use emberhut_server::services::workers::WorkerRuntime;
-use emberhut_server::services::workers::engine::TASKS_MODEL;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -522,15 +521,15 @@ async fn the_default_tasks_model_puts_a_task_with_none_on_the_acp_agent() {
     let (driven, mut wires) = Driven::new();
     let app = app_on(&cli, Some(&driven)).await;
     let db = Database::connect(&app.url).await.unwrap();
-    db.settings()
-        .set(
-            &TASKS_MODEL,
-            &ModelChoice {
-                provider: Provider::Gemini,
-                model: NEON.to_owned(),
-                account: None,
-            },
-        )
+    let gemini = serde_json::to_string(&ModelSelection {
+        instance_id: "server-acp".to_owned(),
+        model: NEON.to_owned(),
+        options: Vec::new(),
+        mode: None,
+    })
+    .unwrap();
+    db.prefs()
+        .set(PrefKey::DefaultTasksModel, Some(&gemini))
         .await
         .unwrap();
     let task = task_on(&app, "the inbox sweep", None, false).await;
@@ -542,15 +541,15 @@ async fn the_default_tasks_model_puts_a_task_with_none_on_the_acp_agent() {
     assert_eq!(cli.launches().len(), 0);
 
     // Set back to Claude, the next task runs on the CLI.
-    db.settings()
-        .set(
-            &TASKS_MODEL,
-            &ModelChoice {
-                provider: Provider::Claude,
-                model: "claude-sonnet-5-5".to_owned(),
-                account: None,
-            },
-        )
+    let claude = serde_json::to_string(&ModelSelection {
+        instance_id: "server-claude".to_owned(),
+        model: "claude-sonnet-5-5".to_owned(),
+        options: Vec::new(),
+        mode: None,
+    })
+    .unwrap();
+    db.prefs()
+        .set(PrefKey::DefaultTasksModel, Some(&claude))
         .await
         .unwrap();
     let other = task_on(&app, "the calendar sweep", None, false).await;

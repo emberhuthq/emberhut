@@ -21,6 +21,7 @@ mod paired_runners;
 mod pairing;
 mod pinned_messages;
 mod plugins;
+mod pools;
 mod push;
 mod queued_messages;
 mod room_context;

@@ -1,28 +1,25 @@
 /**
- * Which provider a model or an account runs on, read from `GET /api/providers`: a model whose id starts with one of a
- * driver's `modelPrefixes` runs on that driver (Gemini's on the ACP agent); a Claude account's id is its instance's id.
- * Before the providers are read (or from a server without them), the option's own `provider` decides, and a model with
- * neither runs on Claude Code, as the server's choices default to.
+ * Which provider a model or instance runs on, read from `GET /api/providers` and `GET /api/pools`: a model whose id
+ * starts with one of a driver's `modelPrefixes` runs on that driver. Before descriptors load, a supplied driver or
+ * alias resolves it, defaulting to `"claude"`.
  */
 
-import type { ProviderDescriptor, ProviderDriver, ProviderInstance, ProvidersPage } from "@/api";
+import type { PoolView, PoolsPage, ProviderDescriptor, ProviderDriver, ProviderInstance, ProvidersPage } from "@/api";
 
-/** The model provider the older routes name (`ModelOption.provider`), as its driver. */
-const driverOfProvider: Record<string, ProviderDriver> = { claude: "claude", gemini: "acp" };
+const driverAlias: Record<string, ProviderDriver> = { claude: "claude", gemini: "acp" };
 
 /**
- * The driver `model` runs on: the descriptor whose prefix it starts with, else what the server's option says
- * (`provider`), else Claude Code.
+ * The driver `model` runs on: the descriptor whose prefix it starts with, else the supplied driver (or alias), else `"claude"`.
  */
 export function driverOfModel(
   model: string,
   descriptors: readonly ProviderDescriptor[] | null | undefined,
-  provider?: string | null,
+  driver?: string | null,
 ): ProviderDriver {
   for (const d of descriptors ?? []) {
     if ((d.modelPrefixes ?? []).some((prefix) => prefix !== "" && model.startsWith(prefix))) return d.driver;
   }
-  if (provider) return driverOfProvider[provider] ?? provider;
+  if (driver) return driverAlias[driver] ?? driver;
   return "claude";
 }
 
@@ -35,6 +32,11 @@ export function runsOnAcp(model: string, descriptors?: readonly ProviderDescript
 export function instanceById(page: ProvidersPage | null | undefined, id: string, device?: string | null): ProviderInstance | undefined {
   const all = page?.instances.filter((i) => i.id === id) ?? [];
   return (device ? all.find((i) => i.device === device) : undefined) ?? all[0];
+}
+
+/** The pool with `id`. */
+export function poolById(page: PoolsPage | null | undefined, id: string): PoolView | undefined {
+  return page?.pools.find((p) => p.id === id);
 }
 
 /**

@@ -19,8 +19,11 @@ use emberhut_api as api;
 use emberhut_api::chat::ChatFile;
 use emberhut_api::wire::session_meta;
 use emberhut_core::account::AccountUse;
+use emberhut_core::failover::FailoverEvent;
 use emberhut_core::guard::key_mask::mask as mask_secrets;
 use emberhut_core::message::{Author, HistoryQuery, NewMessage};
+use emberhut_core::providers::DriverKind;
+use emberhut_core::providers::continuation::ContinuationOutcome;
 use emberhut_core::runner::{LAST_LENGTH, QUESTION_LENGTH, asked, clip, status_line};
 use emberhut_core::task::session as task_session;
 use emberhut_core::task::session::session_label;
@@ -28,8 +31,8 @@ use emberhut_core::task::{Owner, TaskId, Who};
 use emberhut_core::thread::{CodingThread, ThreadStatus};
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{
-    DbError, MessageStore, MessageTraceStore, RoomStore, SettingKey, SettingStore, ThreadStore,
-    UsageStore,
+    DbError, MessageStore, MessageTraceStore, PrefKey, PrefStore, RoomStore, SettingKey,
+    SettingStore, ThreadStore, UsageStore,
 };
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
@@ -243,8 +246,8 @@ pub struct RunnerParts {
     pub clock: Arc<dyn Clock>,
     /// The tasks the sessions work on: their links and runs.
     pub tasks: TaskService,
-    /// The model a session opens on when it names none.
-    pub models: crate::services::tasks_model::TasksDefault,
+    /// Preferences store (`DefaultTasksModel`) for the model a session opens on when it names none.
+    pub prefs: PrefStore,
 }
 
 /// What the server last saw of a runner's engines (`GET /accounts`).
@@ -294,6 +297,7 @@ pub struct RunnerService {
     /// lands only once the runner has opened it, and no worker takes the task meanwhile.
     starting: Arc<Mutex<BTreeSet<i64>>>,
     threads: OnceLock<RunnerThreads>,
+    pools: OnceLock<crate::services::pools::PoolService>,
     mirrored_turns: Arc<Mutex<HashSet<(RoomId, String)>>>,
     mirrored_prompts: Arc<Mutex<HashSet<(RoomId, String)>>>,
 }
@@ -326,9 +330,16 @@ impl RunnerService {
             tasking: Arc::default(),
             starting: Arc::default(),
             threads: OnceLock::new(),
+            pools: OnceLock::new(),
             mirrored_turns: Arc::default(),
             mirrored_prompts: Arc::default(),
         }
+    }
+
+    /// Binds [`PoolService`](crate::services::pools::PoolService) so runner `account` failover
+    /// events are recorded into structured failover history.
+    pub fn use_pools(&self, pools: crate::services::pools::PoolService) {
+        drop(self.pools.set(pools));
     }
 
     /// Binds task-thread stores and live hub for mirroring runner turns into task threads.
@@ -851,6 +862,8 @@ impl RunnerService {
                 }
             }
             "account" => {
+                self.record_account_failover(machine, &id, &working_on, at, event)
+                    .await;
                 let line = self.moved_line(machine, event).await?;
                 self.note(format!("Runner session \"{title}\": {line}"))
                     .await;
@@ -1234,6 +1247,84 @@ impl RunnerService {
                 %error,
                 "a runner session's turn could not be kept on its task"
             );
+        }
+    }
+
+    /// Records a runner's structured `"account"` failover event into [`PoolService`].
+    async fn record_account_failover(
+        &self,
+        machine: &str,
+        session_id: &str,
+        working_on: &[TaskId],
+        at: Timestamp,
+        event: &Value,
+    ) {
+        let Some(pools) = self.pools.get() else {
+            return;
+        };
+        let driver = text(event, "driver")
+            .filter(|s| !s.is_empty())
+            .map_or(DriverKind::Claude, |d| DriverKind::from(d.as_str()));
+        let continuation_family = text(event, "continuationFamily")
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| match &driver {
+                DriverKind::Claude | DriverKind::Http => "claude".to_owned(),
+                DriverKind::Codex => "codex:~/.codex".to_owned(),
+                DriverKind::OpenCode => "opencode:local".to_owned(),
+                other => other.as_str().to_owned(),
+            });
+        let pool_id = text(event, "poolId")
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("{machine}-{}", driver.as_str()));
+        let from_instance = text(event, "from")
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "unknown".to_owned());
+        let to_instance = text(event, "to").filter(|s| !s.is_empty());
+        let outcome = text(event, "outcome")
+            .and_then(|o| ContinuationOutcome::parse(&o))
+            .unwrap_or_else(|| {
+                if to_instance.is_some() {
+                    ContinuationOutcome::Relinked
+                } else {
+                    ContinuationOutcome::Exhausted
+                }
+            });
+        let reason = text(event, "why")
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "account failover".to_owned());
+        let detail = text(event, "detail").filter(|s| !s.is_empty());
+        let resume_at = text(event, "resumeAt")
+            .filter(|s| !s.is_empty())
+            .and_then(|s| s.parse::<Timestamp>().ok());
+        let mut room_id = text(event, "roomId")
+            .and_then(|r| r.parse::<i64>().ok())
+            .or_else(|| event.get("roomId").and_then(Value::as_i64))
+            .map(RoomId::new);
+        if room_id.is_none()
+            && let Some(task) = working_on.first()
+            && let Some(rt) = self.threads.get()
+            && let Ok(Some(room)) = rt.rooms.of_task(*task).await
+        {
+            room_id = Some(room.id);
+        }
+        let failover = FailoverEvent {
+            id: 0,
+            at,
+            pool_id,
+            continuation_family,
+            driver,
+            device: machine.to_owned(),
+            room_id,
+            session_id: Some(session_id.to_owned()),
+            from_instance,
+            to_instance,
+            reason,
+            outcome,
+            detail,
+            resume_at,
+        };
+        if let Err(error) = pools.record_failover(failover).await {
+            tracing::warn!(%machine, %session_id, %error, "could not record runner failover event");
         }
     }
 
@@ -1833,7 +1924,20 @@ impl RunnerService {
         asked: Option<&str>,
     ) -> Result<Option<String>, SessionError> {
         let asked = asked.filter(|asked| !asked.is_empty());
-        let Some(model) = self.parts.models.model_for(asked).await? else {
+        let default_model = match asked {
+            Some(explicit) => Some(explicit.to_owned()),
+            None => self
+                .parts
+                .prefs
+                .get(PrefKey::DefaultTasksModel)
+                .await?
+                .and_then(|json| {
+                    serde_json::from_str::<api::providers::picker::ModelSelection>(&json).ok()
+                })
+                .map(|sel| sel.model)
+                .filter(|m| !m.is_empty()),
+        };
+        let Some(model) = default_model else {
             return Ok(None);
         };
         if !is_acp_model(&model, &self.engines(machine).acp_models) || self.runs_acp(machine).await

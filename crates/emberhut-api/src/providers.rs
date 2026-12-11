@@ -262,7 +262,7 @@ impl Default for ProviderHealth {
 }
 
 /// One provider instance on one device. Never a key, a folder or a token.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ProviderInstance {
@@ -270,6 +270,9 @@ pub struct ProviderInstance {
     pub id: String,
     /// Its driver.
     pub driver: ProviderDriver,
+    /// Continuation family key for failover pool compatibility.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub continuation_family: String,
     /// The device it runs on: a runner's name, or `server`.
     pub device: String,
     /// Its name in words.
@@ -290,6 +293,21 @@ pub struct ProviderInstance {
     /// Whether it takes only its groups' work.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub groups_only: bool,
+    /// Whether it is opt-in only inside a pool.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opt_in: bool,
+    /// 5-hour usage percentage (`0..100`), when known.
+    #[serde(default, rename = "used5h", skip_serializing_if = "Option::is_none")]
+    pub used_5h: Option<f64>,
+    /// 7-day usage percentage (`0..100`), when known.
+    #[serde(default, rename = "used7d", skip_serializing_if = "Option::is_none")]
+    pub used_7d: Option<f64>,
+    /// Cooldown expiry timestamp when currently limited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited_until: Option<Timestamp>,
+    /// Short reason for current cooldown, if limited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited_why: Option<String>,
     /// Its health.
     pub health: ProviderHealth,
     /// Where its record is kept.
@@ -343,7 +361,7 @@ pub struct ProviderDescriptor {
 }
 
 /// `GET /api/providers`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ProvidersPage {
@@ -380,6 +398,22 @@ pub struct ProviderPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(inner(length(max = 7))))]
     pub accent: Option<String>,
+    /// Failover priority order (lower tried first).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub order: Option<i64>,
+    /// Work groups it takes inside a pool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(inner(length(max = 32))))]
+    pub groups: Option<Vec<String>>,
+    /// Whether it takes only its groups' work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub groups_only: Option<bool>,
+    /// Whether it is opt-in only inside a pool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub opt_in: Option<bool>,
 }
 
 /// `PUT /api/providers/{device}/{id}` (and a runner's `PUT /providers/{id}`): each part given
@@ -414,6 +448,22 @@ pub struct ProviderWrite {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(skip))]
     pub modes: Option<Vec<AccessMode>>,
+    /// Failover priority order (lower tried first).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub order: Option<i64>,
+    /// Work groups it takes inside a pool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(inner(length(max = 32))))]
+    pub groups: Option<Vec<String>>,
+    /// Whether it takes only its groups' work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub groups_only: Option<bool>,
+    /// Whether it is opt-in only inside a pool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub opt_in: Option<bool>,
 }
 
 /// `POST /api/providers`: a new instance on a device.
@@ -454,7 +504,7 @@ pub struct NewProvider {
 }
 
 /// A runner's `GET /providers`: its own instances, in failover order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RunnerProviders {

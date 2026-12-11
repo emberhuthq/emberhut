@@ -11,6 +11,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use emberhut_api::error::ErrorBody;
+use emberhut_api::providers::picker::ProviderPreferences;
 use emberhut_api::providers::registry::{
     AcpRegistryPage, AcpRegistryQuery, RegistryInstallReply, RegistryInstallRequest,
     RegistryInstallStatus, RegistryUpdateRequest,
@@ -18,11 +19,13 @@ use emberhut_api::providers::registry::{
 use emberhut_api::providers::{
     ProviderCreate, ProviderInstance, ProviderPatch, ProviderWrite, ProvidersPage,
 };
+use emberhut_api::usage::UsageCheckReply;
 use garde::Validate as _;
 
 use crate::app::AppState;
 use crate::error::ApiError;
-use crate::extract::{Invalid, SignedIn, Valid};
+use crate::extract::{Invalid, SignedIn, Valid, Viewer};
+use crate::services::picker::PickerError;
 use crate::services::providers::ProviderChangeError;
 
 /// The drivers this server knows and every provider instance: the server's own agent accounts
@@ -464,6 +467,99 @@ fn failure(error: &ProviderChangeError) -> Response {
         }
     };
     refusal(status, &error.to_string())
+}
+
+/// Reads synced provider/model preferences shared across Desktop and Mobile.
+#[utoipa::path(
+    get,
+    path = "/api/providers/preferences",
+    tag = "providers",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Synced provider preferences", body = ProviderPreferences),
+        (status = 401, description = "No signed-in device (in either auth mode)", body = ErrorBody),
+    )
+)]
+pub(super) async fn preferences(
+    State(app): State<AppState>,
+    device: Result<SignedIn, ApiError>,
+) -> Response {
+    if let Err(error) = SignedIn::acting(device) {
+        return error.into_response();
+    }
+    match app.picker().preferences().await {
+        Ok(prefs) => Json(prefs).into_response(),
+        Err(PickerError::Invalid(why)) => refusal(StatusCode::BAD_REQUEST, &why),
+        Err(PickerError::NoRoom) => refusal(StatusCode::NOT_FOUND, "No such room."),
+        Err(PickerError::Database(err)) => {
+            tracing::error!(error = %err, "provider preferences read failed");
+            refusal(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Something went wrong on the server.",
+            )
+        }
+    }
+}
+
+/// Replaces synced provider/model preferences shared across Desktop and Mobile.
+#[utoipa::path(
+    put,
+    path = "/api/providers/preferences",
+    tag = "providers",
+    security(("bearer" = [])),
+    request_body = ProviderPreferences,
+    responses(
+        (status = 200, description = "Saved provider preferences", body = ProviderPreferences),
+        (status = 400, description = "Invalid preference bounds", body = ErrorBody),
+        (status = 401, description = "No signed-in device (in either auth mode)", body = ErrorBody),
+    )
+)]
+pub(super) async fn save_preferences(
+    State(app): State<AppState>,
+    device: Result<SignedIn, ApiError>,
+    body: Result<Valid<ProviderPreferences>, Invalid>,
+) -> Response {
+    if let Err(error) = SignedIn::acting(device) {
+        return error.into_response();
+    }
+    let prefs = match body {
+        Ok(Valid(prefs)) => prefs,
+        Err(error) => return error.into_response(),
+    };
+    match app.picker().save_preferences(&prefs).await {
+        Ok(saved) => Json(saved).into_response(),
+        Err(PickerError::Invalid(why)) => refusal(StatusCode::BAD_REQUEST, &why),
+        Err(PickerError::NoRoom) => refusal(StatusCode::NOT_FOUND, "No such room."),
+        Err(PickerError::Database(err)) => {
+            tracing::error!(error = %err, "provider preferences save failed");
+            refusal(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Something went wrong on the server.",
+            )
+        }
+    }
+}
+
+/// Asks every runner to look at its accounts' use now, in the background (at most once in 2
+/// minutes); the state's `usage` brings the numbers as they land.
+#[utoipa::path(
+    post,
+    path = "/api/usage/check",
+    tag = "runners",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "`asked`: a look was started now", body = UsageCheckReply),
+        (status = 401, description = "Sign-in is enforced and there is no session", body = ErrorBody),
+    )
+)]
+pub(super) async fn check_usage(
+    State(app): State<AppState>,
+    _viewer: Viewer,
+) -> Json<UsageCheckReply> {
+    Json(UsageCheckReply {
+        ok: true,
+        asked: app.accounts().check_usage(),
+    })
 }
 
 /// `status` with `{ ok: false, error }`.

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EmberhutApiClient } from "@/api/client.ts";
-import type { PickerChange, PickerPage } from "@/api/types.ts";
+import type { PickerChange, PickerPage, ProviderPreferences } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { RuntimeCapsule } from "@/features/chat/RuntimeCapsule.tsx";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
@@ -55,11 +55,11 @@ describe("composer chip", () => {
     expect(within(chip).getByTestId("provider-badge")).toHaveTextContent("PC");
   });
 
-  it("falls back to the room's model name when the picker can't be loaded", async () => {
+  it("falls back to Default model when the picker can't be loaded", async () => {
     const client = pickerClient(new Error("Not Found"));
     renderCapsule(client);
     expect(await screen.findByText("Couldn't load this room's models.")).toBeInTheDocument();
-    expect(screen.getByTestId("room-runtime-capsule")).toHaveTextContent("Claude Sonnet 4.5");
+    expect(screen.getByTestId("room-runtime-capsule")).toHaveTextContent("Default model");
     expect(screen.queryByTestId("model-picker")).not.toBeInTheDocument();
   });
 });
@@ -188,9 +188,119 @@ describe("model picker", () => {
     expect(screen.getByTestId("model-picker")).toHaveTextContent("Not signed in on MacBook");
     for (const row of screen.getAllByRole("option")) expect(row).toBeDisabled();
   });
+
+  it("supports reordering models & favorites, hiding/unhiding, active pool badge, and Start afresh", async () => {
+    const prefsSpy = vi.fn((p: ProviderPreferences) => Promise.resolve(p));
+    const client = {
+      ...pickerClient(),
+      getProviderPreferences: vi.fn().mockResolvedValue({ favorites: previewPickerPage().favorites, modelOrder: {}, hiddenModels: [] }),
+      saveProviderPreferences: prefsSpy,
+    };
+    const store = renderCapsule(client);
+    const picker = await screen.findByTestId("model-picker");
+    expect(screen.getByTestId("picker-active-pool")).toHaveTextContent("Pool: Claude Home Pool");
+
+    fireEvent.click(screen.getByTestId("picker-reorder-toggle"));
+    fireEvent.click(within(picker).getByRole("button", { name: "Move Claude Haiku 5.5 up" }));
+    await waitFor(() =>
+      expect(prefsSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ modelOrder: { primary: ["claude-opus-5-5", "claude-haiku-5-5", "claude-sonnet-5-5"] } }),
+      ),
+    );
+    expect(
+      within(picker)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Claude Opus 5.5", "Claude Haiku 5.5", "Claude Sonnet 5.5"]);
+
+    fireEvent.click(within(picker).getByRole("button", { name: "Hide Claude Opus 5.5" }));
+    await waitFor(() =>
+      expect(
+        within(picker)
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toEqual(["Claude Haiku 5.5", "Claude Sonnet 5.5"]),
+    );
+    fireEvent.click(screen.getByTestId("picker-show-hidden"));
+    expect(within(picker).getByRole("option", { name: /Claude Opus 5.5/ })).toHaveTextContent("Hidden");
+    fireEvent.click(within(picker).getByRole("button", { name: "Unhide Claude Opus 5.5" }));
+    await waitFor(() => expect(within(picker).getAllByRole("option")).toHaveLength(3));
+
+    fireEvent.click(within(picker).getByRole("tab", { name: "Favorites" }));
+    const favOpts = within(picker).getAllByRole("option");
+    const firstFavRow = favOpts[0]!.closest(".mp-row")!;
+    const secondFavRow = favOpts[1]!.closest(".mp-row")!;
+    fireEvent.dragStart(firstFavRow);
+    fireEvent.dragOver(secondFavRow);
+    fireEvent.drop(secondFavRow);
+    await waitFor(() =>
+      expect(prefsSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          favorites: [
+            { instanceId: "acp", model: "gemini-4-neon" },
+            { instanceId: "primary", model: "claude-opus-5-5" },
+          ],
+        }),
+      ),
+    );
+
+    const callsBeforeAfresh = prefsSpy.mock.calls.length;
+    fireEvent.click(screen.getByTestId("picker-start-afresh"));
+    await waitFor(() => expect(client.putPicker).toHaveBeenCalledWith(1, { startAfresh: true }));
+    expect(prefsSpy).toHaveBeenCalledTimes(callsBeforeAfresh);
+    await waitFor(() => expect(store.getState().refreshRoomState).toHaveBeenCalledWith(1));
+    expect(await screen.findByText("Next turn will start afresh")).toBeInTheDocument();
+  });
 });
 
 describe("picker store", () => {
+  it("syncs favorites, modelOrder, and hiddenModels across cached rooms and rolls back if preferences save fails", async () => {
+    let failPrefs = false;
+    const base = previewPickerPage();
+    const client = {
+      ...pickerClient(base),
+      getProviderPreferences: vi.fn().mockResolvedValue({ favorites: base.favorites, modelOrder: {}, hiddenModels: [] }),
+      saveProviderPreferences: vi.fn((p: ProviderPreferences) =>
+        failPrefs ? Promise.reject(new Error("Sync failed")) : Promise.resolve(p),
+      ),
+    };
+    const src = { client: client as unknown as EmberhutApiClient, preview: false };
+    const Probe = () => {
+      const r1 = usePicker(src, 1);
+      const r2 = usePicker(src, 2);
+      return (
+        <div>
+          <span data-testid="r1">
+            {JSON.stringify({ fav: r1?.favorites.length ?? 0, order: r1?.modelOrder ?? {}, hidden: r1?.hiddenModels?.length ?? 0 })}
+          </span>
+          <span data-testid="r2">
+            {JSON.stringify({ fav: r2?.favorites.length ?? 0, order: r2?.modelOrder ?? {}, hidden: r2?.hiddenModels?.length ?? 0 })}
+          </span>
+        </div>
+      );
+    };
+    render(<Probe />);
+    loadPicker(src, 1);
+    loadPicker(src, 2);
+    await waitFor(() => expect(screen.getByTestId("r2")).toHaveTextContent('"fav":2'));
+
+    await act(() =>
+      changePicker(src, 1, {
+        favorites: [{ instanceId: "primary", model: "claude-opus-5-5" }],
+        modelOrder: { primary: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"] },
+        hiddenModels: [{ instanceId: "acp", model: "gemini-4-carbon" }],
+      }),
+    );
+    expect(screen.getByTestId("r1")).toHaveTextContent('"fav":1');
+    expect(screen.getByTestId("r2")).toHaveTextContent('"fav":1');
+    expect(screen.getByTestId("r2")).toHaveTextContent('"primary":["claude-haiku-5-5","claude-sonnet-5-5","claude-opus-5-5"]');
+    expect(screen.getByTestId("r2")).toHaveTextContent('"hidden":1');
+
+    failPrefs = true;
+    await act(() => changePicker(src, 1, { favorites: [] }).catch(() => undefined));
+    expect(screen.getByTestId("r1")).toHaveTextContent('"fav":1');
+    expect(screen.getByTestId("r2")).toHaveTextContent('"fav":1');
+  });
   it("puts the page back and rethrows when the server refuses a change", async () => {
     const client = pickerClient();
     client.putPicker.mockRejectedValueOnce(new Error("Room not found"));

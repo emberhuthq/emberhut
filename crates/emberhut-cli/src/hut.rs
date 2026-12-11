@@ -6,11 +6,13 @@ use std::time::{Duration, SystemTime};
 use emberhut_api::auth::AuthStatus;
 use emberhut_api::chat::{ChatPage, HistoryQuery};
 use emberhut_api::connect::MachineIdentity;
-use emberhut_api::ember_model::{EmberModel, EmberModelChange};
 use emberhut_api::health::Health;
-use emberhut_api::ids::{DeviceId, RoomId, TaskId};
+use emberhut_api::ids::DeviceId;
+use emberhut_api::ids::RoomId;
+use emberhut_api::ids::TaskId;
 use emberhut_api::live::LiveEvent;
 use emberhut_api::machines::MachinesPage;
+use emberhut_api::providers::picker::{PickerChange, PickerPage, ProviderPreferences};
 use emberhut_api::runner::pairing::{RunnerCode, RunnersPage};
 use emberhut_api::state::State;
 use emberhut_api::talk::{TalkReply, TalkRequest};
@@ -39,10 +41,17 @@ pub(crate) trait Hut: Send + Sync {
     fn auth_status(&self) -> Result<AuthStatus, Error>;
     /// A room's whole state.
     fn state(&self, room: RoomId) -> Result<State, Error>;
-    /// The ember's model: the default, the options, every room's.
-    fn ember_model(&self) -> Result<EmberModel, Error>;
-    /// Changes the default model or a room's.
-    fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error>;
+    /// Server-synced provider preferences (defaults, favorites, model order).
+    fn provider_preferences(&self) -> Result<ProviderPreferences, Error>;
+    /// Saves server-synced provider preferences.
+    fn save_provider_preferences(
+        &self,
+        prefs: &ProviderPreferences,
+    ) -> Result<ProviderPreferences, Error>;
+    /// A room's composer picker (available instances, models, current selection).
+    fn picker(&self, room: RoomId) -> Result<PickerPage, Error>;
+    /// Updates a room's composer picker selection/preferences.
+    fn change_picker(&self, room: RoomId, change: &PickerChange) -> Result<PickerPage, Error>;
     /// The machines page: every hut and its runner.
     fn machines(&self) -> Result<MachinesPage, Error>;
     /// Tasks from the whole list.
@@ -117,12 +126,23 @@ impl Hut for Client {
         }
     }
 
-    fn ember_model(&self) -> Result<EmberModel, Error> {
-        Client::ember_model(self)
+    fn provider_preferences(&self) -> Result<ProviderPreferences, Error> {
+        Client::provider_preferences(self)
     }
 
-    fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error> {
-        Client::set_ember_model(self, change)
+    fn save_provider_preferences(
+        &self,
+        prefs: &ProviderPreferences,
+    ) -> Result<ProviderPreferences, Error> {
+        Client::save_provider_preferences(self, prefs)
+    }
+
+    fn picker(&self, room: RoomId) -> Result<PickerPage, Error> {
+        Client::picker(self, room)
+    }
+
+    fn change_picker(&self, room: RoomId, change: &PickerChange) -> Result<PickerPage, Error> {
+        Client::change_picker(self, room, change)
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {

@@ -267,24 +267,6 @@ a model, and for finding a local Ollama. 200 is `ProviderTest`:
 | `ollama` | `GET <base>/api/version` (0.14 or later), then `GET <base>/api/tags` |
 | `claude` | nothing (`checked: false`): only the CLI can check its own login |
 
-### GET /api/agent/accounts
-
-The agent CLI accounts the sessions run on (`EMBERHUT_AGENT_ACCOUNTS`), in the order they are
-tried, as the server's failover sees them (`AgentAccounts`). It reads no token and asks no
-provider: an account is out once a turn on it ran out of usage, until the time the service gave
-(an hour when it gave none). Any session (`Viewer`).
-
-```json
-{ "moves": true, "accounts": [
-  { "id": "first", "canWork": false, "restingUntil": "<instant>", "why": "hit its five-hour limit", "on": false },
-  { "id": "second", "canWork": true, "restingUntil": null, "why": null, "on": true }
-] }
-```
-
-`moves` is `true` with more than one account: a session whose account runs out moves to the next
-that can take work. `on` marks the account the main room runs on now. With no account
-configured, `accounts` is empty and `moves` is `false`.
-
 ## Providers
 
 A provider instance is one configured agent runtime on one device: a Claude login in its
@@ -296,14 +278,18 @@ runner keeps its instances in its own `providers.json` and reports them with the
 
 The drivers this server knows and every instance (`ProvidersPage`), on a signed-in device: the
 server's own agent accounts first (device `server`), then each runner's, by runner name, each
-in its failover order. A runner that doesn't answer in time is named in `unreachable`.
+in its failover order. Each instance includes its `continuationFamily`, pool scheduling policy
+(`order`, `groups`, `groupsOnly`, `optIn`), active quota meters (`used5h`, `used7d`), and
+live cooldown status (`limitedUntil`, `limitedWhy`). A runner that doesn't answer in time is
+named in `unreachable`.
 
 ```json
 { "descriptors": [ { "driver": "acp", "label": "ACP agent", "multiInstance": false,
                      "modelPrefixes": ["gemini-"] } ],
   "instances": [
-    { "id": "personal", "driver": "claude", "device": "runner", "label": "Personal",
-      "initials": "PE", "accent": "#c2410c", "enabled": true, "order": 4,
+    { "id": "personal", "driver": "claude", "continuationFamily": "claude", "device": "runner",
+      "label": "Personal", "initials": "PE", "accent": "#c2410c", "enabled": true, "order": 4,
+      "used5h": 18.0, "used7d": 12.5,
       "health": { "installed": true, "version": "2.1.341", "auth": "authenticated",
                   "authDetail": "max", "checkedAt": "<instant>" },
       "source": "runner" } ],
@@ -319,11 +305,12 @@ when an enabled ACP instance lists it or it starts with one of the ACP descripto
 
 ### PATCH /api/providers/{device}/{id}
 
-Changes an instance's `label` (1 to 60 characters), `accent` (`#rrggbb`; `""` clears it) or
-`enabled`, on a signed-in device; each field given replaces the instance's, and its id, driver
-and login never change. The runner holding it writes the change and the answer is the updated
-instance. 400 for a bad body, 404 for an unknown device or instance, 409 for the server's own
-accounts (its configuration), 502 when the runner can't be reached.
+Changes an instance's `label` (1 to 60 characters), `accent` (`#rrggbb`; `""` clears it),
+`enabled`, `order`, `groups`, `groupsOnly`, or `optIn`, on a signed-in device; each field given
+replaces the instance's, and its id, driver and login never change. The runner holding it writes
+the change and the answer is the updated instance. 400 for a bad body, 404 for an unknown device
+or instance, 409 for the server's own accounts (its configuration), 502 when the runner can't
+be reached.
 
 Each descriptor lists its instances' config `fields` (`key`, `title`, `help`, `control`:
 `text`, `path`, `args`, `list`, `secret` or `select` with `options`, `required`, and
@@ -386,16 +373,40 @@ version when `version` is omitted). Returns `202` without `approvalId`, or verif
 the approval once and returns `200` after updating on the runner. Same refusal statuses as install,
 plus 400 when `id` is not a registry instance and 404 when `id` is missing on `device`.
 
+### GET / PUT /api/providers/preferences
+
+Reads or replaces server-synced provider/model preferences (`ProviderPreferences`) shared across
+Desktop and Mobile, on a signed-in device: `favorites` (at most 32), `modelOrder` (per-instance
+model ordering), `hiddenModels` (at most 128), `defaultChat`, and `defaultTasks`. 400 when
+validation bounds are exceeded.
+
+## Failover Pools
+
+Unified failover pools coordinate automatic failover and transcript/shared continuation across
+provider instances sharing a `continuationFamily` (`"claude"`, `"codex:~/.codex"`, etc.). Server
+`--agent-accounts` are seeded into the `"server-claude"` pool at startup. All endpoints require a
+signed-in device.
+
+- `GET /api/pools`: lists all configured failover pools (`PoolsPage`), with live member availability
+  (`canWork`, `limitedUntil`, `limitedWhy`, `used5h`, `used7d`) and `unreachable` runners.
+- `POST /api/pools`: creates a pool (`PoolWrite` → `201 PoolView`) and syncs runner member policy
+  fields via `PUT /providers/{id}`. Returns `400` on invalid bounds, duplicate member, device
+  mismatch, or incompatible `continuationFamily`; `404` for unknown member instances; `409` on
+  duplicate pool id.
+- `GET /api/pools/{id}`: reads one pool (`PoolView`); `404` when absent.
+- `PUT /api/pools/{id}`: updates a pool (`PoolWrite` → `PoolView`) while preserving live
+  cooldowns and syncing runner members; `400` / `404` on invalid input or unknown pool/member.
+- `DELETE /api/pools/{id}`: deletes a pool (`204`); `404` when absent.
+- `GET /api/pools/failover-history`: queries structured failover and manual reset events
+  (`FailoverHistoryPage` with `pool`, `instance`, `device`, `room`, `limit`, and `before` cursor
+  parameters), newest first with resolved `fromLabel` and `toLabel`.
+
 ### GET /api/rooms/{id}/picker
 
 The composer's model picker for a room (`PickerPage`), on a signed-in device: every enabled
-instance (the server's, then each runner's) with its `models` (a Claude Code instance offers the
-server's Claude model catalog; `codex` and `opencode` instances offer `config.models` or their
-driver defaults; an ACP instance offers the models it lists and its agent reported, each level
-folded into its model), each model's `options` (`effort`: "Effort" low…max for Claude, low…xhigh
-for Codex, "Thinking level" for an ACP agent that reports levels), the access `modes` with whether each can
-be picked and why not; the owner's `favorites`; the room's `selection`; and the `ceiling`, the
-most a room may run with.
+instance (the server's, then each runner's) with visible `models` ordered by `modelOrder` and
+filtered by `hiddenModels`, available failover `pools`, `favorites`, `modelOrder`, `hiddenModels`,
+the room's `selection`, and the `ceiling`.
 
 ```json
 { "instances": [ { "id": "personal", "driver": "claude", "device": "server", "label": "personal",
@@ -406,6 +417,9 @@ most a room may run with.
                                                 "role": "reasoning", "default": "high",
                                                 "choices": [ { "value": "low", "label": "Low" } ] } ] } ],
                    "modes": [ { "mode": "full", "label": "Full access", "allowed": true } ] } ],
+  "pools": [ { "id": "server-claude", "label": "Server Claude", "driver": "claude",
+               "continuationFamily": "claude", "device": "server", "memberIds": ["personal"],
+               "activeInstanceId": "personal" } ],
   "favorites": [ { "instanceId": "personal", "model": "claude-opus-5-5" } ],
   "selection": { "instanceId": "personal", "model": "claude-opus-5-5",
                  "options": [ { "id": "effort", "value": "high" } ], "mode": "full" },
@@ -414,13 +428,11 @@ most a room may run with.
 
 ### PUT /api/rooms/{id}/picker
 
-Changes the room's `selection` (from its next message) or the `favorites` (at most 32), and
-answers with the page. The selection is clamped: an option value the model doesn't take becomes
-its default, and the mode the highest one no higher than asked that the driver, the instance and
-the owner's ceiling allow. It becomes the room's model (`/api/ember/model`): an ACP instance's
-model on the ACP agent at its level, a Claude Code instance's on Claude with the instance as its
-account. 400 for an instance or model the room can't run on, an unknown mode or too many
-favourites; 404 for an unknown room.
+Updates the room's `selection`, `favorites` (at most 32), `modelOrder`, `hiddenModels` (at most
+128), or triggers a unified conversation reset (`startAfresh: true`), returning the refreshed
+`PickerPage`. When `startAfresh: true`, clears `agentSession:<room>`, clears `room_context`
+(emitting `RoomContextEvent { context: None }`), drops any live cached session, and records a
+`manual_reset` failover event. 400 on validation errors; 404 for an unknown room.
 
 ## Waitlists
 
@@ -1210,13 +1222,10 @@ events, earlier }`, 400 steps by default, 1000 at most), `GET .../w-{task}/live`
 when the worker doesn't take it), `POST .../w-{task}/stop` and `/interrupt` (both stop it). 404
 `{ ok: false, error: "no such task" }`.
 
-### GET /api/accounts, POST /api/accounts/use, POST /api/usage/check
+### POST /api/usage/check
 
-`{ accounts: AccountRow[], assistantAccount }` (`assistantAccount`, the account the assistant
-runs on); `{ account: "<id>" | "auto" }` pins the assistant to an account or lets it pick
-(200 `{ ok: true, ...assistantAccount, waits, usage }`, 400 `{ ok: false,
-error }` for an account no runner lists or one the assistant doesn't run on); and a look at
-every account's use now (`{ ok: true, asked }`, `asked` false within 2 minutes of the last).
+Asks every connected runner to probe its accounts' quota usage right away (`{ ok: true, asked }`,
+at most once every 2 minutes). Live readings populate `GET /api/providers` and `GET /api/pools`.
 
 ### GET /api/jobs?fresh, POST /api/jobs/stop
 

@@ -4,8 +4,6 @@
 // Every module is `cfg(test)` (always true here) so clippy treats its helpers as test code,
 // where the workspace lets them unwrap and panic.
 #[cfg(test)]
-mod agent_accounts;
-#[cfg(test)]
 mod agent_permissions;
 #[cfg(test)]
 mod agent_provider;
@@ -27,8 +25,6 @@ mod connect;
 mod dark;
 mod days;
 #[cfg(test)]
-mod ember_model;
-#[cfg(test)]
 mod errors;
 #[cfg(test)]
 mod health;
@@ -48,13 +44,13 @@ mod openapi;
 #[cfg(test)]
 mod places;
 #[cfg(test)]
+mod pools;
+#[cfg(test)]
 mod push;
 #[cfg(test)]
 mod releases;
 #[cfg(test)]
 mod requests;
-#[cfg(test)]
-mod room_account;
 #[cfg(test)]
 mod room_context;
 #[cfg(test)]

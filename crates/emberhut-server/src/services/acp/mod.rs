@@ -292,6 +292,11 @@ impl AcpAssistant {
         drop(self.room_context.set(context));
     }
 
+    /// Drops any open in-memory ACP session for `room` so its next turn starts fresh.
+    pub fn reset_room_session(&self, room: RoomId) {
+        self.state().open.remove(&room);
+    }
+
     /// Overrides the directory scanned for local ACP subagent transcripts.
     #[must_use]
     pub fn with_transcripts_dir(mut self, dir: Option<PathBuf>) -> Self {

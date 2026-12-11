@@ -19,15 +19,22 @@ use std::fmt;
 use jiff::Timestamp;
 
 pub mod compaction;
+pub mod continuation;
 pub mod models;
 pub mod modes;
+pub mod pools;
 pub mod registry;
 pub mod schema;
 pub mod secrets;
 pub mod write;
 
 pub use compaction::{CompactionPolicy, IdleCompactionMode};
+pub use continuation::{
+    ContinuationOutcome, ContinuationStrategy, STARTED_AFRESH_PREFACE, claude_project_slug,
+    claude_transcript_relpath, strategy_for,
+};
 pub use modes::{ModePolicy, ModeRefusal, ModeScope, RuntimeMode};
+pub use pools::{InvalidPoolId, PoolError, PoolId, PoolMember, PoolPolicy};
 pub use registry::{
     DEFAULT_REGISTRY_URL, REGISTRY_CDN_HOST, RegistryAgent, RegistryDistributionKind,
     RegistryIntegrity, RegistryManifest, RegistryPin, ResolvedDistribution, SandboxMode,
@@ -237,23 +244,39 @@ pub fn instance_for_model<'a>(
     None
 }
 
+/// Strips surrounding whitespace and trailing path separators so equivalent paths match across
+/// POSIX and Windows formats.
+fn normalize_family_key(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if trimmed == "/" || trimmed == "\\" {
+        return trimmed;
+    }
+    let stripped = trimmed.trim_end_matches(['/', '\\']);
+    if stripped.is_empty() {
+        trimmed
+    } else {
+        stripped
+    }
+}
+
 /// Stable continuation family key for transcript/resume compatibility across pool members.
+///
+/// All `claude` and `http` instances share `"claude"` because runner/server transcript relinking
+/// bridges sessions across distinct `CLAUDE_CONFIG_DIR` folders. Codex instances share a family
+/// when they point at the same `codex_home` (even with separate `shadow_home` auth folders).
 #[must_use]
 pub fn continuation_family(record: &ProviderRecord) -> String {
     match &record.driver {
+        DriverKind::Claude | DriverKind::Http => "claude".to_owned(),
         DriverKind::Codex => {
             format!(
                 "codex:{}",
-                record.codex_home.as_deref().unwrap_or("~/.codex")
+                normalize_family_key(record.codex_home.as_deref().unwrap_or("~/.codex"))
             )
         }
-        DriverKind::Claude | DriverKind::Http => format!(
-            "claude:{}",
-            record.config_dir.as_deref().unwrap_or("~/.claude")
-        ),
         DriverKind::OpenCode => format!(
             "opencode:{}",
-            record.server_url.as_deref().unwrap_or("local")
+            normalize_family_key(record.server_url.as_deref().unwrap_or("local"))
         ),
         DriverKind::Acp => format!("acp:{}", record.id),
         DriverKind::Other(w) => format!("{w}:{}", record.id),
@@ -593,8 +616,9 @@ impl ProviderRecord {
         }
     }
 
-    /// Applies an owner's change. Only the label, accent and enabled switch change; an empty
-    /// label is refused, and an empty accent clears it.
+    /// Applies an owner's change. The label, accent, enabled switch, and pool policy fields
+    /// (`order`, `groups`, `groups_only`, `opt_in`) change when given; an empty label is refused,
+    /// and an empty accent clears it.
     ///
     /// # Errors
     /// The label is empty after trimming, or the accent isn't `#rrggbb`.
@@ -617,6 +641,22 @@ impl ProviderRecord {
         }
         if let Some(enabled) = patch.enabled {
             next.enabled = enabled;
+        }
+        if let Some(order) = patch.order {
+            next.order = Some(order);
+        }
+        if let Some(groups) = &patch.groups {
+            next.groups = groups
+                .iter()
+                .map(|g| g.trim().to_owned())
+                .filter(|g| !g.is_empty())
+                .collect();
+        }
+        if let Some(groups_only) = patch.groups_only {
+            next.groups_only = groups_only;
+        }
+        if let Some(opt_in) = patch.opt_in {
+            next.opt_in = opt_in;
         }
         let changed = next != *self;
         *self = next;
@@ -647,6 +687,30 @@ pub struct ProviderPatch {
         serde(default, skip_serializing_if = "Option::is_none")
     )]
     pub accent: Option<String>,
+    /// Failover priority order (lower tried first).
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub order: Option<i64>,
+    /// Work groups it takes inside a pool.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub groups: Option<Vec<String>>,
+    /// Whether it takes only its groups' work.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub groups_only: Option<bool>,
+    /// Whether it is opt-in only inside a pool.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub opt_in: Option<bool>,
 }
 
 /// A change that can't be made.
@@ -736,6 +800,8 @@ pub struct ProviderInstanceView {
     pub id: InstanceId,
     /// Its driver.
     pub driver: DriverKind,
+    /// Stable continuation family key for failover pool compatibility.
+    pub continuation_family: String,
     /// The device it runs on (a runner's name).
     pub device: String,
     /// Its name in words.
@@ -752,6 +818,8 @@ pub struct ProviderInstanceView {
     pub groups: Vec<String>,
     /// Whether it takes only its groups' work.
     pub groups_only: bool,
+    /// Whether it is opt-in only inside a pool.
+    pub opt_in: bool,
     /// Its health.
     pub health: RuntimeHealth,
     /// Where its record came from.
@@ -765,6 +833,7 @@ impl ProviderInstanceView {
         Self {
             id: record.id.clone(),
             driver: record.driver.clone(),
+            continuation_family: continuation_family(record),
             device: device.to_owned(),
             label: record.label.clone(),
             initials: initials(&record.label),
@@ -773,6 +842,7 @@ impl ProviderInstanceView {
             order: record.order,
             groups: record.groups.clone(),
             groups_only: record.groups_only,
+            opt_in: record.opt_in,
             health,
             source: InstanceSource::Runner,
         }
@@ -867,5 +937,42 @@ mod tests {
         })
         .unwrap();
         assert!(r.accent.is_none());
+    }
+
+    #[test]
+    fn continuation_family_groups_compatible_instances() {
+        let mut claude_a = ProviderRecord::new(id("ca"), DriverKind::Claude, "Claude A");
+        claude_a.config_dir = Some("~/.claude-a".to_owned());
+        let mut claude_b = ProviderRecord::new(id("cb"), DriverKind::Claude, "Claude B");
+        claude_b.config_dir = Some("~/.claude-b".to_owned());
+        let http = ProviderRecord::new(id("api"), DriverKind::Http, "API");
+        assert_eq!(continuation_family(&claude_a), "claude");
+        assert_eq!(continuation_family(&claude_b), "claude");
+        assert_eq!(continuation_family(&http), "claude");
+
+        let mut codex_a = ProviderRecord::new(id("xa"), DriverKind::Codex, "Codex A");
+        codex_a.shadow_home = Some("~/.codex-a".to_owned());
+        let mut codex_b = ProviderRecord::new(id("xb"), DriverKind::Codex, "Codex B");
+        codex_b.codex_home = Some("~/.codex/".to_owned());
+        codex_b.shadow_home = Some("~/.codex-b".to_owned());
+        let mut codex_c = ProviderRecord::new(id("xc"), DriverKind::Codex, "Codex C");
+        codex_c.codex_home = Some("/var/tmp/codex-other\\".to_owned());
+        assert_eq!(continuation_family(&codex_a), "codex:~/.codex");
+        assert_eq!(continuation_family(&codex_b), "codex:~/.codex");
+        assert_eq!(continuation_family(&codex_c), "codex:/var/tmp/codex-other");
+
+        let mut oc_a = ProviderRecord::new(id("oca"), DriverKind::OpenCode, "OC A");
+        oc_a.server_url = Some("http://127.0.0.1:4096/".to_owned());
+        let mut oc_b = ProviderRecord::new(id("ocb"), DriverKind::OpenCode, "OC B");
+        oc_b.server_url = Some("http://127.0.0.1:4096".to_owned());
+        let oc_local = ProviderRecord::new(id("ocl"), DriverKind::OpenCode, "OC Local");
+        assert_eq!(continuation_family(&oc_a), "opencode:http://127.0.0.1:4096");
+        assert_eq!(continuation_family(&oc_a), continuation_family(&oc_b));
+        assert_eq!(continuation_family(&oc_local), "opencode:local");
+
+        let acp_a = ProviderRecord::new(id("acp_a"), DriverKind::Acp, "ACP A");
+        let acp_b = ProviderRecord::new(id("acp_b"), DriverKind::Acp, "ACP B");
+        assert_eq!(continuation_family(&acp_a), "acp:acp_a");
+        assert_ne!(continuation_family(&acp_a), continuation_family(&acp_b));
     }
 }

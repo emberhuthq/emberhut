@@ -180,13 +180,13 @@ describe("emberhutStatus", () => {
 
   it("leaves Claude's quota out of a room thinking with another provider", () => {
     const now = Date.parse("2026-11-24T12:00:00Z");
-    const badge = (provider: "claude" | "gemini") => ({ provider, model: "m", label: "M", own: true, available: true });
+    const runtime = (driver: "claude" | "acp") => ({ driver });
     const out = state({ account: { used5h: 0.97, limitedUntil: "2026-11-24T14:00:00Z" } });
-    expect(emberhutStatus(out, false, false, badge("gemini"), now)).toEqual({ text: "Ready", tone: "secondary" });
+    expect(emberhutStatus(out, false, false, runtime("acp"), now)).toEqual({ text: "Ready", tone: "secondary" });
     const jobs = [{ id: "a", description: "", type: "", status: "running", startedAt: "" }];
     const low = state({ tasks: jobs, account: { used5h: 0.9 } });
-    expect(emberhutStatus(low, true, false, badge("gemini"), now).text).toBe("Working… · 1 job");
-    expect(emberhutStatus(low, true, false, badge("claude"), now).text).toBe("Working… · 1 job · 90% of 5-hour used");
+    expect(emberhutStatus(low, true, false, runtime("acp"), now).text).toBe("Working… · 1 job");
+    expect(emberhutStatus(low, true, false, { driver: "claude", used5h: 90 }, now).text).toBe("Working… · 1 job · 90% of 5-hour used");
     expect(emberhutStatus(out, false, false, null, now).text).toMatch(/^Out of quota until/);
   });
 });

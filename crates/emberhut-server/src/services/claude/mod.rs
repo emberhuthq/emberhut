@@ -61,7 +61,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-use emberhut_core::failover::{AccountPool, LimitHit, says_not_logged_in, says_out_of_usage};
+use emberhut_core::failover::{
+    AccountPool, FailoverEvent, LimitHit, says_not_logged_in, says_out_of_usage,
+};
+use emberhut_core::providers::DriverKind;
+use emberhut_core::providers::continuation::{ContinuationOutcome, STARTED_AFRESH_PREFACE};
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{DbError, PrefKey, RoomStore, SettingKey, SettingStore};
 use futures_util::future::BoxFuture;
@@ -130,12 +134,6 @@ to confirm it (fact_confirm, only when they say so in their own message). When t
 corrects you, log it with correction_log and the lesson that would have avoided it; your \
 standing and trial rules follow. Keep health and money only when the owner brings them up.";
 
-/// What goes before a turn's message when its session started afresh because the kept
-/// conversation could not be resumed, with the room's recent context after it.
-const STARTED_AFRESH: &str = "(Your earlier conversation in this room could not be \
-resumed, so this is a fresh session. What the room said recently:)";
-
-/// What goes before an updated profile at the start of a turn.
 const PROFILE_CHANGED: &str =
     "(What you always know about the user changed since this session started. It is now:)";
 
@@ -293,7 +291,8 @@ struct Rooms {
     busy: HashSet<RoomId>,
     /// Rooms whose next answer is a pretend limit.
     test_limit: Vec<RoomId>,
-    pool: AccountPool,
+    /// Standalone fallback account pool when [`PoolService`] is not bound (unit tests).
+    fallback_pool: AccountPool,
     /// When each background task the sessions reported started.
     started: HashMap<String, Timestamp>,
     /// Background tasks to stop, by room, for a turn that holds its room's session.
@@ -324,8 +323,8 @@ pub struct ClaudeAssistant {
     nodes: OnceLock<crate::services::nodes::NodeService>,
     /// Usage store for Auto headroom account ranking, once set.
     usage: Option<emberhut_db::UsageStore>,
-    /// Room account override service, once set.
-    room_accounts: OnceLock<crate::services::room_account::RoomAccountService>,
+    /// Unified failover pool service (owns the live `"server-claude"` pool + history), once set.
+    pools: OnceLock<crate::services::pools::PoolService>,
     /// Per-room conversation context window tracker, once set.
     room_context: OnceLock<crate::services::room_context::RoomContextService>,
 }
@@ -381,6 +380,15 @@ struct TurnProgress {
     tool_outputs: Vec<u32>,
 }
 
+struct PendingFailover {
+    from: String,
+    to: String,
+    reason: String,
+    session_id: Option<String>,
+    relinked: bool,
+    started_afresh: bool,
+}
+
 /// How a turn's reading ended.
 enum Ending {
     /// Its answer, and whether the CLI answered on its login (a result that is no error).
@@ -413,7 +421,8 @@ impl ClaudeAssistant {
         rooms: RoomStore,
         clock: Arc<dyn Clock>,
     ) -> Self {
-        let pool = AccountPool::new(config.accounts.iter().map(|account| account.id.clone()));
+        let fallback_pool =
+            AccountPool::new(config.accounts.iter().map(|account| account.id.clone()));
         Self {
             config,
             spawner,
@@ -421,7 +430,7 @@ impl ClaudeAssistant {
             rooms,
             clock,
             state: Mutex::new(Rooms {
-                pool,
+                fallback_pool,
                 ..Rooms::default()
             }),
             jobs: None,
@@ -432,7 +441,7 @@ impl ClaudeAssistant {
             providers: None,
             nodes: OnceLock::new(),
             usage: None,
-            room_accounts: OnceLock::new(),
+            pools: OnceLock::new(),
             room_context: OnceLock::new(),
         }
     }
@@ -457,10 +466,83 @@ impl ClaudeAssistant {
         self
     }
 
-    /// Binds [`RoomAccountService`](crate::services::room_account::RoomAccountService) for
-    /// per-room account overrides.
-    pub fn use_room_accounts(&self, accounts: crate::services::room_account::RoomAccountService) {
-        drop(self.room_accounts.set(accounts));
+    /// Binds [`PoolService`](crate::services::pools::PoolService) so Claude sessions share the
+    /// live `"server-claude"` failover pool and record failover outcomes.
+    pub fn use_pools(&self, pools: crate::services::pools::PoolService) {
+        drop(self.pools.set(pools));
+    }
+
+    /// Closes any open in-memory CLI session for `room` so its next turn starts fresh.
+    pub fn reset_room_session(&self, room: RoomId) {
+        self.state().open.remove(&room);
+    }
+
+    fn with_pool<R>(&self, f: impl FnOnce(&AccountPool) -> R) -> R {
+        let cb = if let Some(pools) = self.pools.get() {
+            match pools
+                .live_pools()
+                .try_with_pool(crate::services::pools::SERVER_CLAUDE_POOL_ID, f)
+            {
+                Ok(out) => return out,
+                Err(unused) => unused,
+            }
+        } else {
+            f
+        };
+        let state = self.state();
+        cb(&state.fallback_pool)
+    }
+
+    fn with_pool_mut<R>(&self, f: impl FnOnce(&mut AccountPool) -> R) -> R {
+        let cb = if let Some(pools) = self.pools.get() {
+            match pools
+                .live_pools()
+                .try_with_pool_mut(crate::services::pools::SERVER_CLAUDE_POOL_ID, f)
+            {
+                Ok(out) => return out,
+                Err(unused) => unused,
+            }
+        } else {
+            f
+        };
+        let mut state = self.state();
+        cb(&mut state.fallback_pool)
+    }
+
+    fn account_config_dir(&self, id: &str) -> Option<PathBuf> {
+        self.config
+            .accounts
+            .iter()
+            .find(|known| known.id == id)
+            .and_then(|known| {
+                known.config_dir.clone().or_else(|| {
+                    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude"))
+                })
+            })
+    }
+
+    fn all_account_dirs(&self) -> Vec<PathBuf> {
+        self.config
+            .accounts
+            .iter()
+            .filter_map(|known| known.config_dir.clone())
+            .collect()
+    }
+
+    fn relink_enabled(&self) -> bool {
+        self.pools.get().is_none_or(|pools| {
+            pools
+                .live_pools()
+                .relink_on_failover(crate::services::pools::SERVER_CLAUDE_POOL_ID)
+        })
+    }
+
+    async fn record_failover_event(&self, event: FailoverEvent) {
+        if let Some(pools) = self.pools.get()
+            && let Err(error) = pools.record_failover(event).await
+        {
+            tracing::warn!(%error, "could not record Claude failover event");
+        }
     }
 
     /// Runs the sessions on the model provider saved in `store` while no account is
@@ -516,7 +598,8 @@ impl ClaudeAssistant {
             }
         };
         let now = self.clock.now();
-        self.state().pool.can_work(&pin, now).then_some(pin)
+        self.with_pool(|pool| pool.can_work(&pin, now))
+            .then_some(pin)
     }
 
     /// Puts the owner's standing rules and the rules on trial (`learning`'s) in each session's
@@ -612,17 +695,23 @@ impl ClaudeAssistant {
         }
     }
 
-    /// The account a turn on `chosen` prefers: the room's override while it can take work, else
-    /// the owner's pin.
+    /// The account a turn on `chosen` prefers: the room's chosen/picked account while it can take
+    /// work, else the owner's pin.
     async fn preferred(&self, room: RoomId, chosen: &RoomChoice) -> Option<String> {
         if let Some(account) = chosen.account.clone().filter(|id| self.can_take(id)) {
             return Some(account);
         }
-        if let Some(service) = self.room_accounts.get()
-            && let Ok(Some(account)) = service.resolved_override_for(room).await
-            && self.can_take(&account)
+        if let Ok(Some(pick)) = self
+            .settings
+            .get(&crate::services::picker::pick_key(room))
+            .await
+            && matches!(
+                DriverKind::from(pick.driver.as_str()),
+                DriverKind::Claude | DriverKind::Http
+            )
+            && self.can_take(&pick.instance_id)
         {
-            return Some(account);
+            return Some(pick.instance_id);
         }
         self.pinned().await
     }
@@ -632,16 +721,13 @@ impl ClaudeAssistant {
     async fn best_auto_account(&self, exclude: &[&str], keep: Option<&str>) -> Option<String> {
         let usage = self.usage.as_ref()?;
         let now = self.clock.now();
-        let eligible_ids: Vec<String> = {
-            let state = self.state();
-            state
-                .pool
-                .ids()
+        let eligible_ids: Vec<String> = self.with_pool(|pool| {
+            pool.ids()
                 .iter()
-                .filter(|id| !exclude.contains(&id.as_str()) && state.pool.can_work(id, now))
+                .filter(|id| !exclude.contains(&id.as_str()) && pool.can_work(id, now))
                 .cloned()
                 .collect()
-        };
+        });
         if eligible_ids.len() <= 1 {
             return eligible_ids.into_iter().next();
         }
@@ -726,8 +812,9 @@ impl ClaudeAssistant {
     /// Whether account `id` is one of the runtime's and can take work now.
     fn can_take(&self, id: &str) -> bool {
         let now = self.clock.now();
-        let state = self.state();
-        state.pool.ids().iter().any(|known| known == id) && state.pool.limit(id, now).is_none()
+        self.with_pool(|pool| {
+            pool.ids().iter().any(|known| known == id) && pool.limit(id, now).is_none()
+        })
     }
 
     /// The model the sessions run on when none is chosen for a room.
@@ -739,14 +826,14 @@ impl ClaudeAssistant {
     /// The accounts' ids, in the order they are tried.
     #[must_use]
     pub fn account_ids(&self) -> Vec<String> {
-        self.state().pool.ids().to_vec()
+        self.with_pool(|pool| pool.ids().to_vec())
     }
 
     /// Which account `id` is out until, if it is (for the app and the tests).
     #[must_use]
     pub fn out_until(&self, id: &str) -> Option<Timestamp> {
         let now = self.clock.now();
-        self.state().pool.limit(id, now).map(|limit| limit.until)
+        self.with_pool(|pool| pool.limit(id, now).map(|limit| limit.until))
     }
 
     /// Rooms whose session is open now (between turns).
@@ -876,6 +963,7 @@ impl ClaudeAssistant {
             prompt = format!("{PROFILE_CHANGED}\n{about}\n\n{prompt}");
             session.profile = Some(about);
         }
+        let mut pending_failover: Option<PendingFailover> = None;
         loop {
             let heard = session.heard;
             let read = self
@@ -905,6 +993,38 @@ impl ClaudeAssistant {
             kept_open = false;
             match read {
                 Ok(Ending::Answer { text, answered }) => {
+                    if let Some(pending) = pending_failover.take() {
+                        let (outcome, detail) = if pending.started_afresh {
+                            (
+                                ContinuationOutcome::StartedAfresh,
+                                Some("relink disabled; started afresh".to_owned()),
+                            )
+                        } else {
+                            (
+                                ContinuationOutcome::Relinked,
+                                pending
+                                    .relinked
+                                    .then(|| "transcript relinked and resumed".to_owned()),
+                            )
+                        };
+                        self.record_failover_event(FailoverEvent {
+                            id: 0,
+                            at: self.clock.now(),
+                            pool_id: crate::services::pools::SERVER_CLAUDE_POOL_ID.to_owned(),
+                            continuation_family: "claude".to_owned(),
+                            driver: DriverKind::Claude,
+                            device: crate::services::providers::SERVER_DEVICE.to_owned(),
+                            room_id: Some(room),
+                            session_id: pending.session_id,
+                            from_instance: pending.from,
+                            to_instance: Some(pending.to),
+                            reason: pending.reason,
+                            outcome,
+                            detail,
+                            resume_at: None,
+                        })
+                        .await;
+                    }
                     session.used_at = self.clock.now();
                     self.state().open.insert(room, session);
                     if answered {
@@ -919,6 +1039,38 @@ impl ClaudeAssistant {
                     answer,
                     stepped,
                 }) => {
+                    if let Some(pending) = pending_failover.take() {
+                        let (outcome, detail) = if pending.started_afresh {
+                            (
+                                ContinuationOutcome::StartedAfresh,
+                                Some("relink disabled; started afresh".to_owned()),
+                            )
+                        } else {
+                            (
+                                ContinuationOutcome::Relinked,
+                                pending
+                                    .relinked
+                                    .then(|| "transcript relinked and resumed".to_owned()),
+                            )
+                        };
+                        self.record_failover_event(FailoverEvent {
+                            id: 0,
+                            at: self.clock.now(),
+                            pool_id: crate::services::pools::SERVER_CLAUDE_POOL_ID.to_owned(),
+                            continuation_family: "claude".to_owned(),
+                            driver: DriverKind::Claude,
+                            device: crate::services::providers::SERVER_DEVICE.to_owned(),
+                            room_id: Some(room),
+                            session_id: pending.session_id,
+                            from_instance: pending.from,
+                            to_instance: Some(pending.to),
+                            reason: pending.reason,
+                            outcome,
+                            detail,
+                            resume_at: None,
+                        })
+                        .await;
+                    }
                     let from = session.account.clone();
                     let next = self.move_on(from.as_deref(), &hit);
                     let Some(next) = next else {
@@ -928,6 +1080,24 @@ impl ClaudeAssistant {
                             why = hit.why,
                             "the account ran out and no other has room"
                         );
+                        let resume_at = from.as_deref().and_then(|id| self.out_until(id));
+                        self.record_failover_event(FailoverEvent {
+                            id: 0,
+                            at: self.clock.now(),
+                            pool_id: crate::services::pools::SERVER_CLAUDE_POOL_ID.to_owned(),
+                            continuation_family: "claude".to_owned(),
+                            driver: DriverKind::Claude,
+                            device: crate::services::providers::SERVER_DEVICE.to_owned(),
+                            room_id: Some(room),
+                            session_id: kept.id.clone(),
+                            from_instance: from.unwrap_or_else(|| "default".to_owned()),
+                            to_instance: None,
+                            reason: hit.why,
+                            outcome: ContinuationOutcome::Exhausted,
+                            detail: None,
+                            resume_at,
+                        })
+                        .await;
                         session.used_at = self.clock.now();
                         self.state().open.insert(room, session);
                         return Ok(Some(answer));
@@ -939,6 +1109,45 @@ impl ClaudeAssistant {
                         why = hit.why,
                         "moved the session to another account"
                     );
+                    let cwd = match agent {
+                        agent_room::RoomAgent::Configured(setup) => Some(setup.folder.as_path()),
+                        _ => self.config.workdir.as_deref(),
+                    }
+                    .and_then(|p| p.to_str());
+                    let old_session_id = kept.id.clone();
+                    let relink_on_failover = self.relink_enabled();
+                    let (relinked, started_afresh) = if !relink_on_failover {
+                        if kept.id.take().is_some() {
+                            self.clear_room_context_and_emit(room).await;
+                            self.settings.set(&kept_key(room), &kept).await?;
+                        }
+                        (false, true)
+                    } else if let (Some(session_id), Some(to_dir)) =
+                        (old_session_id.as_deref(), self.account_config_dir(&next))
+                    {
+                        let from_dir = from.as_deref().and_then(|id| self.account_config_dir(id));
+                        let all_dirs = self.all_account_dirs();
+                        (
+                            crate::services::continuation::relink_claude_transcript_for_cwd(
+                                from_dir.as_deref(),
+                                &to_dir,
+                                &all_dirs,
+                                cwd,
+                                session_id,
+                            ),
+                            false,
+                        )
+                    } else {
+                        (false, false)
+                    };
+                    pending_failover = Some(PendingFailover {
+                        from: from.unwrap_or_else(|| "default".to_owned()),
+                        to: next.clone(),
+                        reason: hit.why,
+                        session_id: old_session_id,
+                        relinked,
+                        started_afresh,
+                    });
                     drop(session);
                     session = self
                         .start(
@@ -961,7 +1170,7 @@ impl ClaudeAssistant {
                         return Ok(Some(text));
                     };
                     afresh = true;
-                    self.clear_room_context(room).await;
+                    self.clear_room_context_and_emit(room).await;
                     tracing::warn!(
                         %room,
                         session = gone,
@@ -970,6 +1179,43 @@ impl ClaudeAssistant {
                     );
                     self.settings.set(&kept_key(room), &kept).await?;
                     let account = session.account.clone();
+                    let event = match pending_failover.take() {
+                        Some(pending) => FailoverEvent {
+                            id: 0,
+                            at: self.clock.now(),
+                            pool_id: crate::services::pools::SERVER_CLAUDE_POOL_ID.to_owned(),
+                            continuation_family: "claude".to_owned(),
+                            driver: DriverKind::Claude,
+                            device: crate::services::providers::SERVER_DEVICE.to_owned(),
+                            room_id: Some(room),
+                            session_id: Some(gone),
+                            from_instance: pending.from,
+                            to_instance: Some(pending.to),
+                            reason: pending.reason,
+                            outcome: ContinuationOutcome::StartedAfresh,
+                            detail: Some(
+                                "transcript could not be resumed; started afresh".to_owned(),
+                            ),
+                            resume_at: None,
+                        },
+                        None => FailoverEvent {
+                            id: 0,
+                            at: self.clock.now(),
+                            pool_id: crate::services::pools::SERVER_CLAUDE_POOL_ID.to_owned(),
+                            continuation_family: "claude".to_owned(),
+                            driver: DriverKind::Claude,
+                            device: crate::services::providers::SERVER_DEVICE.to_owned(),
+                            room_id: Some(room),
+                            session_id: Some(gone),
+                            from_instance: account.clone().unwrap_or_else(|| "default".to_owned()),
+                            to_instance: account.clone(),
+                            reason: "kept conversation could not be resumed".to_owned(),
+                            outcome: ContinuationOutcome::StartedAfresh,
+                            detail: None,
+                            resume_at: None,
+                        },
+                    };
+                    self.record_failover_event(event).await;
                     drop(session);
                     session = self
                         .start(
@@ -989,7 +1235,9 @@ impl ClaudeAssistant {
                     } else {
                         turn.prompt.clone()
                     };
-                    prompt = self.with_context(room, STARTED_AFRESH, message).await;
+                    prompt = self
+                        .with_context(room, STARTED_AFRESH_PREFACE, message)
+                        .await;
                 }
                 Err(error) => return Err(error),
             }
@@ -1019,12 +1267,13 @@ impl ClaudeAssistant {
     /// room.
     fn move_on(&self, from: Option<&str>, hit: &LimitHit) -> Option<String> {
         let now = self.clock.now();
-        let mut state = self.state();
-        if let Some(from) = from {
-            state.pool.mark_out(from, hit, now);
-        }
-        let exclude: Vec<&str> = from.into_iter().collect();
-        state.pool.choose(from, &exclude, now).map(str::to_owned)
+        self.with_pool_mut(|pool| {
+            if let Some(from) = from {
+                pool.mark_out(from, hit, now);
+            }
+            let exclude: Vec<&str> = from.into_iter().collect();
+            pool.choose(from, &exclude, now).map(str::to_owned)
+        })
     }
 
     /// `turn`'s CLI isn't logged in: kept so, and [`CANT_THINK`] for the chat when the owner
@@ -1055,12 +1304,11 @@ impl ClaudeAssistant {
     /// The account a session on `current` runs on now; none without accounts.
     fn choose(&self, current: Option<&str>, exclude: &[&str]) -> Option<String> {
         let now = self.clock.now();
-        let state = self.state();
-        state
-            .pool
-            .choose(current, exclude, now)
-            .or_else(|| state.pool.ids().first().map(String::as_str))
-            .map(str::to_owned)
+        self.with_pool(|pool| {
+            pool.choose(current, exclude, now)
+                .or_else(|| pool.ids().first().map(String::as_str))
+                .map(str::to_owned)
+        })
     }
 
     /// Resolves effective permissions for the default agent's room session; `None` for
@@ -1852,6 +2100,15 @@ Rooms: you are in {}{}.",
         }
     }
 
+    async fn clear_room_context_and_emit(&self, room: RoomId) {
+        let Some(service) = self.room_context.get() else {
+            return;
+        };
+        if let Err(error) = service.clear_and_emit(room).await {
+            tracing::warn!(%room, %error, "failed clearing Claude room context");
+        }
+    }
+
     /// How a turn that got its result ends: moved for a limit, stopped, failed to reach the
     /// service, or answered.
     fn ending(
@@ -2130,17 +2387,16 @@ impl Assistant for ClaudeAssistant {
 
     fn accounts(&self) -> Vec<(String, Option<emberhut_core::failover::Limit>)> {
         let now = self.clock.now();
-        let state = self.state();
-        state
-            .pool
-            .ids()
-            .iter()
-            .map(|id| (id.clone(), state.pool.limit(id, now).cloned()))
-            .collect()
+        self.with_pool(|pool| {
+            pool.ids()
+                .iter()
+                .map(|id| (id.clone(), pool.limit(id, now).cloned()))
+                .collect()
+        })
     }
 
     fn remove_account(&self, id: &str) -> bool {
-        self.state().pool.remove(id)
+        self.with_pool_mut(|pool| pool.remove(id))
     }
 
     fn open_room_accounts(&self) -> Vec<(RoomId, String)> {
@@ -2154,8 +2410,12 @@ impl Assistant for ClaudeAssistant {
         rooms
     }
 
-    fn use_room_accounts(&self, accounts: crate::services::room_account::RoomAccountService) {
-        Self::use_room_accounts(self, accounts);
+    fn use_pools(&self, pools: crate::services::pools::PoolService) {
+        Self::use_pools(self, pools);
+    }
+
+    fn reset_room_session(&self, room: RoomId) {
+        Self::reset_room_session(self, room);
     }
 
     /// As the saved provider and the CLI's turns say ([`ProviderStore::thinks_with`]); with

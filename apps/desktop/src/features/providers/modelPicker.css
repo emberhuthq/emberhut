@@ -74,6 +74,68 @@
   padding: 0 8px;
 }
 
+.mp-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mp-bar > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.mp-foot .mp-bar > :first-child {
+  flex: 0 1 auto;
+}
+
+.mp-handle {
+  flex-shrink: 0;
+  padding-left: 6px;
+  color: var(--eh-text-faint);
+  font-size: var(--text-micro);
+  cursor: grab;
+}
+
+.mp-btn,
+.mp-move {
+  flex-shrink: 0;
+  border-radius: var(--eh-radius-row);
+  color: var(--eh-text-muted);
+  font-size: var(--text-micro);
+}
+
+.mp-btn {
+  padding: 3px 8px;
+  border: 1px solid var(--eh-border-subtle);
+}
+
+.mp-btn[aria-pressed="true"] {
+  border-color: var(--eh-selected-border);
+  background: var(--eh-selected-bg);
+  color: var(--eh-text);
+}
+
+.mp-move {
+  width: 22px;
+  height: 24px;
+}
+
+.mp-btn:hover:not(:disabled),
+.mp-move:hover:not(:disabled) {
+  background: var(--eh-hover);
+  color: var(--eh-text);
+}
+
+.mp-move:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.mp-row[data-hidden] {
+  opacity: 0.6;
+}
+
 .mp-list {
   flex: 1;
   overflow-y: auto;
@@ -191,12 +253,22 @@
 
 .mp-foot {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
+  flex-direction: column;
+  gap: 6px;
   margin-top: 8px;
   padding: 8px 4px 0;
   border-top: 1px solid var(--eh-border-subtle);
+}
+
+.mp-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.mp-bar > :last-child:not(:first-child) {
+  margin-left: auto;
 }
 
 .mp-mode {

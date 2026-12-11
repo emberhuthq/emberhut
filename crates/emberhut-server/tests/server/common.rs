@@ -324,6 +324,7 @@ impl TestApp {
             None => dependencies,
         };
         let state = AppState::new(&db, dependencies, mode);
+        state.seed_pools().await.unwrap();
         state.plugins().boot().await.unwrap();
         Self {
             clock,

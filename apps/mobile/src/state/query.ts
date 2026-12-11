@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import type { AcpRegistryQuery, ApprovalsQuery, RunnerMachine, TaskQueryRequest, TasksQuery } from "@/api";
+import type { AcpRegistryQuery, ApprovalsQuery, FailoverHistoryQuery, RunnerMachine, TaskQueryRequest, TasksQuery } from "@/api";
 
 /** Server data: one cache for the app, importable outside React. */
 export const queryClient = new QueryClient({
@@ -15,6 +15,20 @@ export function normalizeAcpRegistryQuery(query: AcpRegistryQuery = {}): AcpRegi
     ...(query.device ? { device: query.device } : {}),
     ...(query.limit !== undefined ? { limit: query.limit } : {}),
     ...(query.refresh ? { refresh: true } : {}),
+  };
+}
+
+export function normalizeFailoverHistoryQuery(query: FailoverHistoryQuery = {}): FailoverHistoryQuery {
+  const pool = query.pool?.trim();
+  const instance = query.instance?.trim();
+  const device = query.device?.trim();
+  return {
+    ...(pool ? { pool } : {}),
+    ...(instance ? { instance } : {}),
+    ...(device ? { device } : {}),
+    ...(query.room !== undefined ? { room: query.room } : {}),
+    ...(query.limit !== undefined ? { limit: query.limit } : {}),
+    ...(query.before !== undefined ? { before: query.before } : {}),
   };
 }
 
@@ -46,8 +60,6 @@ export const queryKeys = {
   trustedRequesters: ["trustedRequesters"] as const,
   /** What the agent thinks with: the saved model provider, never its key. */
   agentProvider: ["agentProvider"] as const,
-  /** The ember's model: the default, each room's and the options. */
-  emberModel: ["emberModel"] as const,
   /** Whether Focus is on, and how it stands now. */
   focusConfig: ["focusConfig"] as const,
   /** How the built-in services (Focus, Memory, Guided Setup) run: Ember Lite, on this device, your own model, or off. */
@@ -56,20 +68,24 @@ export const queryKeys = {
   roomTarget: (room: number) => ["roomTarget", room] as const,
   /** Every room target query. */
   allRoomTargets: ["roomTarget"] as const,
-  /** The account & usage page for `room` (`GET /api/rooms/{id}/account`). */
-  roomAccount: (room: number) => ["roomAccount", room] as const,
-  /** Every room account query. */
-  allRoomAccounts: ["roomAccount"] as const,
   /** Per-room notification preferences (`GET /api/rooms/{id}/notifications`). */
   roomNotifications: (room: number) => ["roomNotifications", room] as const,
   /** Every room notifications query. */
   allRoomNotifications: ["roomNotifications"] as const,
   /** Full persisted tool trace for assistant message `id`. */
   messageTrace: (id: number) => ["messageTrace", id] as const,
-  /** The tasks' model: what coding sessions on the runners run on when they name none. */
-  tasksModel: ["tasksModel"] as const,
   /** Every provider instance on every device, with its health (`GET /api/providers`). */
   providers: ["providers"] as const,
+  /** Unified failover pools (`GET /api/pools`). */
+  pools: ["pools"] as const,
+  /** One failover pool (`GET /api/pools/{id}`). */
+  pool: (id: string) => ["pools", id] as const,
+  /** Every failover history query. */
+  allFailoverHistory: ["failoverHistory"] as const,
+  /** Failover timeline (`GET /api/pools/failover-history`). */
+  failoverHistory: (query: FailoverHistoryQuery = {}) => ["failoverHistory", query] as const,
+  /** Owner-synced provider preferences (`GET /api/providers/preferences`). */
+  providerPreferences: ["providerPreferences"] as const,
   /** Every ACP Registry search query. */
   allAcpRegistry: ["acpRegistry"] as const,
   /** Host-compatible ACP Registry catalog (`GET /api/acp-registry`). */

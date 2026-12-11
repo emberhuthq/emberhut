@@ -696,81 +696,164 @@ fn room_target_and_message_trace_routes_round_trip() {
 }
 
 #[test]
-fn room_account_routes_round_trip() {
-    let page = json!({
-        "room": 2,
-        "provider": "claude",
-        "own": "max-2",
-        "defaultMode": "auto",
-        "defaultLabel": "Auto (Max 1)",
-        "current": {
-            "provider": "claude",
-            "mode": "pinned",
-            "own": true,
-            "accountId": "max-2",
-            "label": "Max 2",
-            "used5h": 42.0,
-            "used7d": 19.0,
-            "available": true
-        },
-        "selectable": true,
-        "accounts": [
-            {
-                "id": "max-1",
-                "name": "Max 1",
-                "provider": "claude",
-                "scope": "any",
-                "loggedIn": true,
-                "used5h": 15.0,
-                "used7d": 10.0,
-                "best": true,
-                "availableOnTarget": true,
-                "places": ["Workstation"]
-            },
-            {
-                "id": "max-2",
-                "name": "Max 2",
-                "provider": "claude",
-                "scope": "any",
-                "loggedIn": true,
-                "used5h": 42.0,
-                "used7d": 19.0,
-                "best": false,
-                "availableOnTarget": true,
-                "places": ["Workstation"]
-            }
-        ]
+fn provider_preferences_route_round_trip() {
+    use emberhut_api::providers::picker::{ModelKey, ProviderPreferences};
+
+    let prefs_body = json!({
+        "favorites": [{ "instanceId": "personal", "model": "claude-sonnet-4-6" }],
+        "modelOrder": { "personal": ["claude-opus-4-6", "claude-sonnet-4-6"] },
+        "hiddenModels": [{ "instanceId": "work", "model": "claude-haiku-4-5" }]
     });
-    let fake = Fake::new([json_answer(200, &page), json_answer(200, &page)]);
+    let fake = Fake::new([json_answer(200, &prefs_body), json_answer(200, &prefs_body)]);
     let client = client(&fake);
 
-    let fetched = client.room_account(RoomId::new(2)).unwrap();
-    assert_eq!(fetched.provider, "claude");
-    assert_eq!(fetched.own.as_deref(), Some("max-2"));
-    assert!(fetched.selectable);
-    assert_eq!(fetched.accounts.len(), 2);
-
-    let updated = client
-        .set_room_account(
-            RoomId::new(2),
-            &emberhut_api::room_account::RoomAccountChange {
-                account: Some("max-2".to_owned()),
-            },
-        )
+    let prefs = client.provider_preferences().unwrap();
+    assert_eq!(prefs.favorites.len(), 1);
+    let saved_prefs = client
+        .save_provider_preferences(&ProviderPreferences {
+            favorites: vec![ModelKey {
+                instance_id: "personal".to_owned(),
+                model: "claude-sonnet-4-6".to_owned(),
+            }],
+            ..ProviderPreferences::default()
+        })
         .unwrap();
-    assert!(updated.current.own);
+    assert_eq!(saved_prefs.hidden_models.len(), 1);
 
-    let [req_get, req_post] = <[Sent; 2]>::try_from(fake.sent()).unwrap();
+    let sent = fake.sent();
     assert_eq!(
-        (&req_get.method, req_get.path.as_str()),
-        (&Method::GET, "/api/rooms/2/account")
+        (&sent[0].method, sent[0].path.as_str()),
+        (&Method::GET, "/api/providers/preferences")
     );
     assert_eq!(
-        (&req_post.method, req_post.path.as_str()),
-        (&Method::POST, "/api/rooms/2/account")
+        (&sent[1].method, sent[1].path.as_str()),
+        (&Method::PUT, "/api/providers/preferences")
     );
-    let sent_change: Value = serde_json::from_slice(&req_post.body).unwrap();
-    assert_eq!(sent_change, json!({ "account": "max-2" }));
+}
+
+#[test]
+fn pools_routes_round_trip() {
+    use emberhut_api::pools::{PoolMemberWrite, PoolWrite};
+    use emberhut_api::providers::ProviderDriver;
+
+    let pool_view = json!({
+        "id": "server-claude",
+        "label": "Server Claude",
+        "continuationFamily": "claude",
+        "driver": "claude",
+        "device": "server",
+        "enabled": true,
+        "defaultCooldownSecs": 3600,
+        "relinkOnFailover": true,
+        "members": [],
+        "updatedAt": "2026-06-01T12:00:00Z"
+    });
+    let pools_page = json!({ "pools": [pool_view], "unreachable": [] });
+
+    let fake = Fake::new([
+        json_answer(200, &pools_page),
+        json_answer(201, &pool_view),
+        json_answer(200, &pool_view),
+        json_answer(200, &pool_view),
+        Then::Answer(204, Vec::new(), Vec::new()),
+    ]);
+    let client = client(&fake);
+
+    assert_eq!(client.pools().unwrap().pools.len(), 1);
+    let write = PoolWrite {
+        id: Some("server-claude".to_owned()),
+        label: "Server Claude".to_owned(),
+        continuation_family: "claude".to_owned(),
+        driver: ProviderDriver::Claude,
+        device: Some("server".to_owned()),
+        groups: Vec::new(),
+        groups_only: false,
+        enabled: true,
+        default_cooldown_secs: Some(3600),
+        relink_on_failover: Some(true),
+        members: vec![PoolMemberWrite {
+            instance_id: "personal".to_owned(),
+            device: "server".to_owned(),
+            order: 0,
+            groups: Vec::new(),
+            groups_only: false,
+            opt_in: false,
+            enabled: true,
+        }],
+    };
+    assert_eq!(client.create_pool(&write).unwrap().id, "server-claude");
+    assert_eq!(client.pool("server-claude").unwrap().id, "server-claude");
+    assert_eq!(
+        client.update_pool("server-claude", &write).unwrap().id,
+        "server-claude"
+    );
+    client.delete_pool("server-claude").unwrap();
+
+    let sent = fake.sent();
+    assert_eq!(
+        (&sent[0].method, sent[0].path.as_str()),
+        (&Method::GET, "/api/pools")
+    );
+    assert_eq!(
+        (&sent[1].method, sent[1].path.as_str()),
+        (&Method::POST, "/api/pools")
+    );
+    assert_eq!(
+        (&sent[2].method, sent[2].path.as_str()),
+        (&Method::GET, "/api/pools/server-claude")
+    );
+    assert_eq!(
+        (&sent[3].method, sent[3].path.as_str()),
+        (&Method::PUT, "/api/pools/server-claude")
+    );
+    assert_eq!(
+        (&sent[4].method, sent[4].path.as_str()),
+        (&Method::DELETE, "/api/pools/server-claude")
+    );
+}
+
+#[test]
+fn failover_history_route_round_trip() {
+    use emberhut_api::pools::{ContinuationOutcome, FailoverHistoryQuery};
+
+    let history_page = json!({
+        "events": [{
+            "id": 9,
+            "at": "2026-06-01T12:05:00Z",
+            "poolId": "server-claude",
+            "continuationFamily": "claude",
+            "driver": "claude",
+            "device": "server",
+            "fromInstance": "personal",
+            "fromLabel": "Personal",
+            "toInstance": "work",
+            "toLabel": "Work",
+            "reason": "hit limit",
+            "outcome": "relinked"
+        }],
+        "hasMore": false
+    });
+    let fake = Fake::new([json_answer(200, &history_page)]);
+    let client = client(&fake);
+
+    let history = client
+        .failover_history(&FailoverHistoryQuery {
+            pool: Some("server-claude".to_owned()),
+            limit: Some(10),
+            ..FailoverHistoryQuery::default()
+        })
+        .unwrap();
+    assert_eq!(history.events.len(), 1);
+    assert_eq!(history.events[0].outcome, ContinuationOutcome::Relinked);
+
+    let sent = fake.sent();
+    assert_eq!(
+        (&sent[0].method, sent[0].path.as_str()),
+        (
+            &Method::GET,
+            "/api/pools/failover-history?pool=server-claude&limit=10"
+        )
+    );
 }
 
 #[test]

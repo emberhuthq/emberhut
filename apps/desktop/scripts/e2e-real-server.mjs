@@ -234,7 +234,6 @@ async function run() {
   const pageErrors = [];
   const networkLogs = [];
   const unexpectedHttpErrors = [];
-  let sawExpectedUnconfiguredModel503 = false;
 
   const screenshotDir = process.env.E2E_SCREENSHOT_DIR ? path.resolve(process.env.E2E_SCREENSHOT_DIR) : null;
   if (screenshotDir) {
@@ -294,11 +293,7 @@ async function run() {
     const page = await context.newPage();
     page.on("console", (msg) => {
       if (msg.type() === "error") {
-        const txt = msg.text();
-        if (sawExpectedUnconfiguredModel503 && txt.includes("status of 503 (Service Unavailable)")) {
-          return;
-        }
-        consoleErrors.push(txt);
+        consoleErrors.push(msg.text());
       }
     });
     page.on("pageerror", (err) => {
@@ -310,11 +305,7 @@ async function run() {
     page.on("response", (res) => {
       if (networkLogs.length < 100) networkLogs.push(`<- ${res.status()} ${res.url()}`);
       if (res.url().includes("/api/") && res.status() >= 400) {
-        if (res.url().includes("/api/ember/model") && res.status() === 503) {
-          sawExpectedUnconfiguredModel503 = true;
-        } else {
-          unexpectedHttpErrors.push(`${res.status()} ${res.url()}`);
-        }
+        unexpectedHttpErrors.push(`${res.status()} ${res.url()}`);
       }
     });
     page.on("requestfailed", (req) => {

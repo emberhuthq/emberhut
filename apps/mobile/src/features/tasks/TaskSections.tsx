@@ -5,8 +5,8 @@ import { parseDay, parseInstant, shortDate } from "@/format/time";
 import { openTask, resolveThreadRoom } from "@/navigation/openTask";
 import type { RootScreenProps } from "@/navigation/types";
 import { prefsStore } from "@/services";
-import { taskModelLine } from "@/features/ember/tasksModel";
-import { useTasksModel } from "@/state/queries";
+import { taskModelLine } from "./taskModelChoices";
+import { usePicker, useProviderPreferences } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { FoldRow, ListRow, ProgressBar, Section, Text } from "@/ui";
 import { countText, fraction, isMine, rollupSummary } from "./model";
@@ -120,7 +120,9 @@ export function Details({
 }) {
   const [open, setOpen] = useState(false);
   const [pickingModel, setPickingModel] = useState(false);
-  const tasksModel = useTasksModel(open && !isMine(task));
+  const room = prefsStore.getState().room;
+  const picker = usePicker(room, open && !isMine(task));
+  const prefs = useProviderPreferences(open && !isMine(task));
   const parent = task.parent != null ? state?.issues?.find((t) => t.id === task.parent) : undefined;
   const project = state?.ui?.hideProjects ? undefined : state?.projects?.find((p) => p.id === task.pid);
   const decideBy = parseDay(task.decideBy);
@@ -159,7 +161,12 @@ export function Details({
       ) : null}
       {open ? <ListRow key="size" title="Size" subtitle={task.size ? (sizeNames[task.size] ?? task.size) : "Not sized"} /> : null}
       {open && !isMine(task) ? (
-        <ListRow key="model" title="Model" subtitle={taskModelLine(tasksModel.data, task.model)} onPress={() => setPickingModel(true)} />
+        <ListRow
+          key="model"
+          title="Model"
+          subtitle={taskModelLine(picker.data, prefs.data, task.model)}
+          onPress={() => setPickingModel(true)}
+        />
       ) : null}
       {open && !isMine(task) ? (
         <ListRow key="ultra" title="Ultra mode" subtitle={task.ultra ? "On: its runs split across many agents" : "Off"} />

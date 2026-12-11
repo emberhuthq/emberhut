@@ -24,14 +24,21 @@ use std::time::{Duration, Instant};
 
 use std::fmt::Write as _;
 
-use emberhut_core::providers::{CompactionPolicy, DriverKind, IdleCompactionMode, compaction};
+use emberhut_core::failover::says_out_of_usage_for;
+use emberhut_core::providers::continuation::{
+    ContinuationOutcome, ContinuationStrategy, strategy_for,
+};
+use emberhut_core::providers::{
+    CompactionPolicy, DriverKind, IdleCompactionMode, ProviderRecord, compaction,
+    continuation_family,
+};
 use serde_json::{Map, Value, json};
 use tokio::sync::{Mutex, mpsc};
 
 use super::folders::{self, WorktreeAsk};
 use super::live::Watchers;
 use super::prompts;
-use crate::accounts::{self, Account, Accounts, Provider, Work};
+use crate::accounts::{self, Account, Accounts, PoolWork, Provider, Work};
 use crate::config::Config;
 use crate::engine::switch::{Engines, Route};
 use crate::engine::{Agent, AgentOutput, Engine, Launch, SessionStart};
@@ -57,6 +64,13 @@ const CODEX_THREAD: &str = "codexThread";
 const OPENCODE_SESSION: &str = "opencodeSession";
 
 type Boxed<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
+/// Controls whether an emitted `ev::ACCOUNT` payload omits or includes `resumeAt`.
+#[derive(Clone, Copy)]
+enum ResumeAtField<'a> {
+    Omit,
+    Emit(Option<&'a str>),
+}
 
 /// The running turn's output tokens so far.
 #[derive(Debug, Clone, Copy, Default)]
@@ -741,6 +755,140 @@ impl Sessions {
         })
     }
 
+    fn pool_id_of(meta: &Map<String, Value>) -> String {
+        meta.get("poolId")
+            .and_then(Value::as_str)
+            .filter(|p| !p.is_empty())
+            .unwrap_or("direct")
+            .to_owned()
+    }
+
+    fn session_record(&self, s: &session::Model) -> Option<ProviderRecord> {
+        let model = s.model.as_deref().or(self.config.model.as_deref());
+        let providers = self.accounts.providers().list();
+        if let Some(id) = s.account.as_deref()
+            && let Some(rec) = providers.iter().find(|r| r.id.as_str() == id)
+        {
+            return Some(rec.clone());
+        }
+        self.engines.record_for(s.account.as_deref(), model)
+    }
+
+    fn family_of(&self, s: &session::Model, rec: Option<&ProviderRecord>) -> String {
+        if let Some(r) = rec {
+            return continuation_family(r);
+        }
+        match self.session_driver(s) {
+            DriverKind::Claude | DriverKind::Http => "claude".to_owned(),
+            DriverKind::Codex => "codex:~/.codex".to_owned(),
+            DriverKind::OpenCode => "opencode:local".to_owned(),
+            DriverKind::Acp => format!("acp:{}", s.account.as_deref().unwrap_or("acp")),
+            DriverKind::Other(w) => format!("{w}:{}", s.account.as_deref().unwrap_or(w.as_str())),
+        }
+    }
+
+    fn pool_pick_for(&self, s: &session::Model, exclude: &[&str]) -> Option<ProviderRecord> {
+        let rec = self.session_record(s);
+        let family = self.family_of(s, rec.as_ref());
+        let w = self.work(s);
+        let cwd = w.cwd.as_deref();
+        let req = PoolWork {
+            current: s.account.as_deref(),
+            exclude,
+            project: s.project.as_deref(),
+            cwd,
+            model: w.model.as_deref(),
+            opt_in: w.opt_in,
+            only: w.only.as_deref(),
+        };
+        self.accounts.pick_in_family(&family, &req)
+    }
+
+    fn continuation_outcome_for(
+        from_rec: Option<&ProviderRecord>,
+        to_rec: &ProviderRecord,
+        resumed: bool,
+        force_afresh: bool,
+    ) -> (ContinuationOutcome, String) {
+        if force_afresh {
+            return (
+                ContinuationOutcome::ManualReset,
+                "manual start afresh".to_owned(),
+            );
+        }
+        let strategy = from_rec.map_or_else(
+            || match to_rec.driver {
+                DriverKind::Claude | DriverKind::Http => ContinuationStrategy::RelinkTranscript,
+                DriverKind::Codex | DriverKind::OpenCode => ContinuationStrategy::SharedStore,
+                DriverKind::Acp | DriverKind::Other(_) => ContinuationStrategy::FreshOnly,
+            },
+            |from| strategy_for(from, to_rec, true, false),
+        );
+        match (strategy, resumed) {
+            (ContinuationStrategy::RelinkTranscript, true) => (
+                ContinuationOutcome::Relinked,
+                format!("relinked transcript to {}", to_rec.id),
+            ),
+            (ContinuationStrategy::SharedStore, true) => {
+                let what = match to_rec.driver {
+                    DriverKind::Codex => "codex thread",
+                    DriverKind::OpenCode => "opencode session",
+                    _ => "shared session",
+                };
+                (
+                    ContinuationOutcome::ResumedShared,
+                    format!("resumed shared {what} on {}", to_rec.id),
+                )
+            }
+            _ => (
+                ContinuationOutcome::StartedAfresh,
+                format!("started fresh session on {}", to_rec.id),
+            ),
+        }
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "structured ev::ACCOUNT builder keeps failover and manual-switch payloads uniform"
+    )]
+    fn account_event_payload(
+        turn: Option<&turn::Model>,
+        from: Option<&str>,
+        to: Option<&str>,
+        why: &str,
+        from_name: &str,
+        to_name: Option<&str>,
+        resume_at: ResumeAtField<'_>,
+        pool_id: &str,
+        family: &str,
+        driver: &DriverKind,
+        outcome: ContinuationOutcome,
+        detail: Option<&str>,
+    ) -> Value {
+        let mut obj = Map::new();
+        if let Some(t) = turn {
+            obj.insert("turn".to_owned(), Self::turn_shape(Some(t)));
+        }
+        obj.insert("from".to_owned(), from.map_or(Value::Null, |f| json!(f)));
+        obj.insert("to".to_owned(), to.map_or(Value::Null, |t| json!(t)));
+        obj.insert("why".to_owned(), json!(why));
+        obj.insert("fromName".to_owned(), json!(from_name));
+        if let Some(tn) = to_name {
+            obj.insert("toName".to_owned(), json!(tn));
+        }
+        if let ResumeAtField::Emit(ra) = resume_at {
+            obj.insert("resumeAt".to_owned(), json!(ra));
+        }
+        obj.insert("poolId".to_owned(), json!(pool_id));
+        obj.insert("continuationFamily".to_owned(), json!(family));
+        obj.insert("driver".to_owned(), json!(driver.as_str()));
+        obj.insert("outcome".to_owned(), json!(outcome.as_str()));
+        if let Some(d) = detail {
+            obj.insert("detail".to_owned(), json!(d));
+        }
+        Value::Object(obj)
+    }
+
     fn name_of(&self, id: Option<&str>) -> String {
         self.accounts.name_of(id)
     }
@@ -1071,28 +1219,96 @@ impl Sessions {
     }
 
     /// Opens the session's agent on a non-Claude engine (`acp`, `codex`, or `opencode`).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "resolves non-Claude pool instance, updates session metadata, and spawns launch"
+    )]
     async fn open_non_claude(&self, l: &mut Live, s: &session::Model) -> Result<bool, String> {
         let driver = self.session_driver(s);
         let model = s.model.clone().or_else(|| self.config.model.clone());
-        let resolved_rec = self
-            .engines
-            .record_for(s.account.as_deref(), model.as_deref());
+        let origin = PathBuf::from(s.origin.clone().unwrap_or_else(|| s.cwd.clone()));
+        let cwd = PathBuf::from(&s.cwd);
+        let providers = self.accounts.providers().list();
+        let current_non_claude = s
+            .account
+            .as_deref()
+            .and_then(|id| providers.iter().find(|r| r.id.as_str() == id))
+            .filter(|r| !r.driver.is_account())
+            .cloned();
         // If s.account held a Claude account before switching to a non-Claude model, clear it.
-        if let Some(acc_id) = s.account.as_deref() {
-            let is_claude_account = resolved_rec
-                .as_ref()
-                .is_none_or(|r| r.id.as_str() != acc_id || r.driver.is_account());
-            if is_claude_account {
+        if s.account.is_some() && current_non_claude.is_none() {
+            self.change(
+                &l.id,
+                SessionChange {
+                    account: Some(None),
+                    ..SessionChange::default()
+                },
+            )
+            .await;
+        }
+        let target_rec = if let Some(cur) = current_non_claude {
+            let family = continuation_family(&cur);
+            let w = self.work(s);
+            let req = PoolWork {
+                current: Some(cur.id.as_str()),
+                exclude: &[],
+                project: s.project.as_deref(),
+                cwd: w.cwd.as_deref(),
+                model: model.as_deref(),
+                opt_in: w.opt_in,
+                only: w.only.as_deref(),
+            };
+            if let Some(picked) = self.accounts.pick_in_family(&family, &req) {
+                if Some(picked.id.as_str()) != s.account.as_deref() {
+                    self.change(
+                        &l.id,
+                        SessionChange {
+                            account: Some(Some(picked.id.as_str().to_owned())),
+                            ..SessionChange::default()
+                        },
+                    )
+                    .await;
+                }
+                Some(picked)
+            } else if let Some(free) = self.accounts.next_free_in_family(&family, &req) {
+                return Err(format!(
+                    "no {} instance is available now (the first is free at {free})",
+                    cur.driver.as_str()
+                ));
+            } else if !cur.enabled {
+                return Err(format!(
+                    "{} is turned off on {}",
+                    cur.label, self.config.name
+                ));
+            } else {
+                return Err(format!(
+                    "no {} instance can take this session now",
+                    cur.driver.as_str()
+                ));
+            }
+        } else if matches!(driver, DriverKind::Codex | DriverKind::OpenCode) {
+            let origin_str = origin.display().to_string();
+            let picked = self.accounts.pick_initial_non_claude(
+                &driver,
+                model.as_deref(),
+                s.project.as_deref(),
+                Some(&origin_str),
+            )?;
+            if let Some(rec) = &picked {
                 self.change(
                     &l.id,
                     SessionChange {
-                        account: Some(None),
+                        account: Some(Some(rec.id.as_str().to_owned())),
                         ..SessionChange::default()
                     },
                 )
                 .await;
             }
-        }
+            picked
+        } else {
+            self.engines.record_for(None, model.as_deref())
+        };
+
         l.moving = false;
         l.reopen = false;
         let meta = meta_of(s);
@@ -1108,8 +1324,6 @@ impl Sessions {
             .filter(|k| !k.is_empty())
             .map(str::to_owned);
         let resumed = kept.is_some();
-        let origin = PathBuf::from(s.origin.clone().unwrap_or_else(|| s.cwd.clone()));
-        let cwd = PathBuf::from(&s.cwd);
         let (mcp_servers, append_system_prompt, permission_mode, ask_runner) =
             self.room_launch_parts(l, s, &cwd, &origin);
         let mut set_env = vec![(wire::SESSION_VAR.to_owned(), l.id.clone())];
@@ -1118,10 +1332,11 @@ impl Sessions {
         {
             set_env.push(("EMBERHUT_MCP_TOKEN".to_owned(), tok.clone()));
         }
-        let instance_id = resolved_rec
+        let instance_id = target_rec
             .as_ref()
             .filter(|r| !r.driver.is_account())
             .map(|r| r.id.as_str().to_owned());
+        let listen_account = instance_id.clone().unwrap_or_default();
         let launch = Launch {
             cwd: cwd.clone(),
             set_env,
@@ -1156,7 +1371,7 @@ impl Sessions {
         l.generation = self.generations.fetch_add(1, Ordering::Relaxed);
         l.set_agent(Some(agent));
         if let Some(me) = self.me.upgrade() {
-            tokio::spawn(listen(me, l.id.clone(), l.generation, rx, String::new()));
+            tokio::spawn(listen(me, l.id.clone(), l.generation, rx, listen_account));
         }
         Ok(resumed)
     }
@@ -1194,6 +1409,17 @@ impl Sessions {
             return;
         }
         tracing::warn!(session = %l.id, "ended mid-turn: {why}");
+        if !l.interrupting
+            && !l.stopping
+            && let Some(s) = self.session(&l.id).await
+        {
+            let driver = self.session_driver(&s);
+            if says_out_of_usage_for(&driver, why) || accounts::says_limit(why) {
+                let flat: String = why.split_whitespace().collect::<Vec<_>>().join(" ");
+                let reason = format!("hit its usage limit ({})", clip(&flat, 120));
+                return Box::pin(self.move_account(l, &reason, None)).await;
+            }
+        }
         l.crashes += 1;
         if l.crashes <= 2 {
             let turn = l.turn.clone();
@@ -1676,10 +1902,6 @@ impl Sessions {
         .await;
     }
 
-    #[expect(
-        clippy::many_single_char_names,
-        reason = "the live state, the message and its parts, read side by side"
-    )]
     async fn end_of_turn(&self, l: &mut Live, m: &Value) {
         if l.turn.is_none() {
             if l.compacting {
@@ -1714,32 +1936,17 @@ impl Sessions {
             self.send_context(l, &ctx);
         }
         let is_error = m.get("is_error") == Some(&Value::Bool(true));
-        // An error result saying so, never an answer that talks about limits.
-        let limit_text = is_error && accounts::says_limit(&answer);
-        let session = self.session(&l.id).await;
-        let non_claude = session.as_ref().is_some_and(|s| self.is_non_claude(s));
-        let on = match &session {
-            Some(s) => self.accounts.get(s.account.as_deref()),
-            None => None,
+        let joined_errors = Self::join_result_errors(m);
+        let err_probe = if answer.is_empty() {
+            &joined_errors
+        } else {
+            &answer
         };
-        if l.limit.is_none()
-            && is_error
-            && on.is_some_and(|a| a.provider() != Provider::Claude)
-            && accounts::says_provider_down(&answer)
+        if self
+            .try_failover_on_turn_limit(l, is_error, err_probe)
+            .await
         {
-            let flat: String = answer.split_whitespace().collect::<Vec<_>>().join(" ");
-            l.limit = Some((
-                Some(accounts::from_now(Duration::from_mins(15))),
-                format!("was refused by its provider ({})", clip(&flat, 120)),
-            ));
-        }
-        // A non-Claude session has no Claude account to fail over from: its turn fails as it is.
-        if !non_claude && !l.interrupting && !l.stopping && (l.limit.is_some() || limit_text) {
-            let (until, why) = l
-                .limit
-                .clone()
-                .unwrap_or((None, "hit its usage limit".to_owned()));
-            return self.move_account(l, &why, until).await;
+            return;
         }
         let outcome = if l.interrupting || l.stopping {
             "interrupted"
@@ -1765,6 +1972,67 @@ impl Sessions {
             }
         };
         self.finish_turn(l, outcome, &last).await;
+    }
+
+    fn join_result_errors(m: &Value) -> String {
+        m.get("errors")
+            .and_then(Value::as_array)
+            .map_or_default(|arr| {
+                arr.iter()
+                    .map(|x| text(Some(x)))
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
+    }
+
+    async fn try_failover_on_turn_limit(
+        &self,
+        live: &mut Live,
+        is_error: bool,
+        err_probe: &str,
+    ) -> bool {
+        let session = self.session(&live.id).await;
+        let driver = session
+            .as_ref()
+            .map_or(DriverKind::Claude, |row| self.session_driver(row));
+        // An error result saying so, never an answer that talks about limits.
+        let limit_text = is_error
+            && (says_out_of_usage_for(&driver, err_probe) || accounts::says_limit(err_probe));
+        let on = session
+            .as_ref()
+            .and_then(|row| self.accounts.get(row.account.as_deref()));
+        if live.limit.is_none()
+            && is_error
+            && on.is_some_and(|acc| acc.provider() != Provider::Claude)
+            && accounts::says_provider_down(err_probe)
+        {
+            let flat: String = err_probe.split_whitespace().collect::<Vec<_>>().join(" ");
+            live.limit = Some((
+                Some(accounts::from_now(Duration::from_mins(15))),
+                format!("was refused by its provider ({})", clip(&flat, 120)),
+            ));
+        }
+        if live.interrupting || live.stopping || (live.limit.is_none() && !limit_text) {
+            return false;
+        }
+        let has_pool_target = session
+            .as_ref()
+            .is_some_and(|row| row.account.is_some() || self.session_record(row).is_some());
+        if !has_pool_target {
+            return false;
+        }
+        let (until, why) = live.limit.clone().unwrap_or_else(|| {
+            let flat: String = err_probe.split_whitespace().collect::<Vec<_>>().join(" ");
+            let reason = if flat.is_empty() {
+                "hit its usage limit".to_owned()
+            } else {
+                format!("hit its usage limit ({})", clip(&flat, 120))
+            };
+            (None, reason)
+        });
+        Box::pin(self.move_account(live, &why, until)).await;
+        true
     }
 
     fn finish_turn<'a>(&'a self, l: &'a mut Live, outcome: &'a str, last: &'a str) -> Boxed<'a> {
@@ -1870,102 +2138,241 @@ impl Sessions {
         }
     }
 
-    /// The account ran out mid-turn: it's marked out, and the session moves to the account with
-    /// the most room and carries on with the same turn. None left: the turn fails, and the
-    /// session carries on when the first account is free again.
-    async fn move_account(&self, l: &mut Live, why: &str, until: Option<String>) {
-        let Some(s) = self.session(&l.id).await else {
+    /// The instance ran out mid-turn: it's marked out, and the session moves to the next eligible
+    /// member in the same continuation family and carries on with the same turn. None left: the
+    /// turn fails, and the session carries on when the first member is free again.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "handles limit recording, pool failover/exhaustion, continuation strategy, and ev::ACCOUNT"
+    )]
+    async fn move_account(&self, live: &mut Live, why: &str, until: Option<String>) {
+        let Some(session) = self.session(&live.id).await else {
             return;
         };
-        let from = s.account.clone();
-        if let Some(f) = &from {
-            self.accounts.mark_limited(f, until, why).await;
+        let meta = meta_of(&session);
+        let pool_id = Self::pool_id_of(&meta);
+        let from = session.account.clone();
+        let from_rec = self.session_record(&session);
+        let family = self.family_of(&session, from_rec.as_ref());
+        let driver = from_rec
+            .as_ref()
+            .map_or_else(|| self.session_driver(&session), |rec| rec.driver.clone());
+        let mark_id = from
+            .as_deref()
+            .or_else(|| from_rec.as_ref().map(|rec| rec.id.as_str()));
+        if let Some(mark) = mark_id {
+            self.accounts.mark_limited(mark, until, why).await;
         }
-        let work = self.work(&s);
-        let next = self.accounts.pick(&Work {
-            exclude: from.iter().cloned().collect(),
-            ..work.clone()
-        });
+        let exclude: Vec<&str> = mark_id.into_iter().collect();
+        let next = self.pool_pick_for(&session, &exclude);
         let from_name = self.name_of(from.as_deref());
-        let t = self.turn_row(l.turn.as_deref()).await;
-        let Some(next) = next else {
-            let free = self.accounts.next_free(&work);
+        let turn_row = self.turn_row(live.turn.as_deref()).await;
+        let Some(next_rec) = next else {
+            let work = self.work(&session);
+            let free = self.accounts.next_free_in_family(
+                &family,
+                &PoolWork {
+                    current: None,
+                    exclude: &[],
+                    project: session.project.as_deref(),
+                    cwd: work.cwd.as_deref(),
+                    model: work.model.as_deref(),
+                    opt_in: work.opt_in,
+                    only: work.only.as_deref(),
+                },
+            );
             let at = free
                 .clone()
                 .unwrap_or_else(|| accounts::from_now(Duration::from_hours(1)));
             self.change(
-                &l.id,
+                &live.id,
                 SessionChange {
                     resume_at: Some(Some(at)),
                     ..SessionChange::default()
                 },
             )
             .await;
-            let when = free
-                .as_ref()
-                .map_or_else(|| "in an hour".to_owned(), |f| format!("at {f}"));
-            let turn = l.turn.clone();
-            self.note(l, turn.as_deref(), "system", json!({ "text": format!("{from_name} {why}; every other account is out too. Carrying on {when}.") })).await;
-            self.tell(l, ev::ACCOUNT, json!({ "turn": Self::turn_shape(t.as_ref()), "from": from, "to": null, "why": why, "resumeAt": free, "fromName": from_name })).await;
+            let when = free.as_ref().map_or_else(
+                || "in an hour".to_owned(),
+                |free_at| format!("at {free_at}"),
+            );
+            let turn = live.turn.clone();
+            self.note(live, turn.as_deref(), "system", json!({ "text": format!("{from_name} {why}; every other account is out too. Carrying on {when}.") })).await;
+            let detail = format!("all members in {family} exhausted; retrying {when}");
+            let payload = Self::account_event_payload(
+                turn_row.as_ref(),
+                from.as_deref(),
+                None,
+                why,
+                &from_name,
+                None,
+                ResumeAtField::Emit(free.as_deref()),
+                &pool_id,
+                &family,
+                &driver,
+                ContinuationOutcome::Exhausted,
+                Some(&detail),
+            );
+            self.tell(live, ev::ACCOUNT, payload).await;
             let last = format!(
                 "Stopped: {from_name} {why} and every other account is out too. It carries on by itself {when}."
             );
-            return self.finish_turn(l, "failed", &last).await;
+            return self.finish_turn(live, "failed", &last).await;
         };
-        self.close(l, &format!("moving to {}", next.id)).await;
+        let next_id = next_rec.id.as_str().to_owned();
+        let next_name = next_rec.label.clone();
+        self.close(live, &format!("moving to {next_id}")).await;
         self.change(
-            &l.id,
+            &live.id,
             SessionChange {
-                account: Some(Some(next.id.clone())),
+                account: Some(Some(next_id.clone())),
                 ..SessionChange::default()
             },
         )
         .await;
-        if let Some(mut t) = t.clone() {
-            let mut list: Vec<Value> = t
+        if let Some(mut turn_mut) = turn_row.clone() {
+            let mut list: Vec<Value> = turn_mut
                 .accounts
                 .as_deref()
-                .and_then(|a| serde_json::from_str(a).ok())
+                .and_then(|raw| serde_json::from_str(raw).ok())
                 .unwrap_or_default();
-            list.push(json!(next.id));
-            t.accounts = Some(Value::Array(list).to_string());
-            self.save_turn(t).await;
+            list.push(json!(next_id));
+            turn_mut.accounts = Some(Value::Array(list).to_string());
+            self.save_turn(turn_mut).await;
         }
-        let turn = l.turn.clone();
-        self.note(l, turn.as_deref(), "system", json!({ "text": format!("Moved from {from_name} to {}: {from_name} {why}", next.name) })).await;
-        let t = self.turn_row(l.turn.as_deref()).await;
-        self.tell(l, ev::ACCOUNT, json!({ "turn": Self::turn_shape(t.as_ref()), "from": from, "to": next.id, "why": why, "fromName": from_name, "toName": next.name })).await;
-        tracing::info!(session = %l.id, "{} {why}; moved to {}", from.as_deref().unwrap_or("?"), next.id);
-        l.limit = None;
-        self.restart_turn(l, prompts::MOVED).await;
+        let turn = live.turn.clone();
+        self.note(
+            live,
+            turn.as_deref(),
+            "system",
+            json!({ "text": format!("Moved from {from_name} to {next_name}: {from_name} {why}") }),
+        )
+        .await;
+        let turn_after = self.turn_row(live.turn.as_deref()).await;
+        live.limit = None;
+        match self.open_agent(live).await {
+            Ok(resumed) => {
+                let (outcome, detail) =
+                    Self::continuation_outcome_for(from_rec.as_ref(), &next_rec, resumed, false);
+                let payload = Self::account_event_payload(
+                    turn_after.as_ref(),
+                    from.as_deref(),
+                    Some(&next_id),
+                    why,
+                    &from_name,
+                    Some(&next_name),
+                    ResumeAtField::Omit,
+                    &pool_id,
+                    &family,
+                    &next_rec.driver,
+                    outcome,
+                    Some(&detail),
+                );
+                self.tell(live, ev::ACCOUNT, payload).await;
+                tracing::info!(
+                    session = %live.id,
+                    "{} {why}; moved to {next_id} ({})",
+                    from.as_deref().unwrap_or("?"),
+                    outcome.as_str()
+                );
+                self.prompt_after_open(live, resumed, prompts::MOVED).await;
+            }
+            Err(err) => {
+                let payload = Self::account_event_payload(
+                    turn_after.as_ref(),
+                    from.as_deref(),
+                    Some(&next_id),
+                    why,
+                    &from_name,
+                    Some(&next_name),
+                    ResumeAtField::Omit,
+                    &pool_id,
+                    &family,
+                    &next_rec.driver,
+                    ContinuationOutcome::StartedAfresh,
+                    Some(&err),
+                );
+                self.tell(live, ev::ACCOUNT, payload).await;
+                self.finish_turn(live, "failed", &err).await;
+            }
+        }
     }
 
-    /// The same turn, carried on in a new agent process (after a move, a restart or a crash).
+    async fn prompt_after_open(&self, l: &mut Live, resumed: bool, why: &str) {
+        // No transcript yet (it stopped before its first message was written): the
+        // turn's own message again.
+        let words = if resumed {
+            why.to_owned()
+        } else {
+            self.turn_row(l.turn.as_deref())
+                .await
+                .and_then(|t| t.prompt)
+                .filter(|p| !p.is_empty())
+                .unwrap_or_else(|| why.to_owned())
+        };
+        if let Err(e) = self.say(l, &words).await {
+            self.finish_turn(l, "failed", &e).await;
+        }
+    }
+
+    /// The same turn, carried on in a new agent process (after a restart or a crash).
     async fn restart_turn(&self, l: &mut Live, why: &str) {
         match self.open_agent(l).await {
-            Ok(resumed) => {
-                // No transcript yet (it stopped before its first message was written): the
-                // turn's own message again.
-                let words = if resumed {
-                    why.to_owned()
-                } else {
-                    self.turn_row(l.turn.as_deref())
-                        .await
-                        .and_then(|t| t.prompt)
-                        .filter(|p| !p.is_empty())
-                        .unwrap_or_else(|| why.to_owned())
-                };
-                if let Err(e) = self.say(l, &words).await {
-                    self.finish_turn(l, "failed", &e).await;
-                }
-            }
+            Ok(resumed) => self.prompt_after_open(l, resumed, why).await,
             Err(e) => self.finish_turn(l, "failed", &e).await,
         }
     }
 
+    fn rehome_details(
+        &self,
+        s: &session::Model,
+        meta: &Map<String, Value>,
+        from_rec: Option<&ProviderRecord>,
+        to: &ProviderRecord,
+    ) -> (String, bool) {
+        let to_id = to.id.as_str();
+        let why = if to.driver.is_account() {
+            if Some(to_id) == self.accounts.default_account().as_deref() {
+                format!("{} is the default account", to.label)
+            } else {
+                s.account
+                    .as_deref()
+                    .map_or_else(|| "no account".to_owned(), |a| self.accounts.low_why(a))
+            }
+        } else if let Some(old_id) = s.account.as_deref() {
+            let old_name = self.name_of(Some(old_id));
+            if self.accounts.is_limited(old_id) {
+                format!("{old_name} is on cooldown")
+            } else if from_rec.is_some_and(|r| !r.enabled) {
+                format!("{old_name} is turned off")
+            } else {
+                format!("{} took priority", to.label)
+            }
+        } else {
+            format!("moving to {}", to.label)
+        };
+        let resumed = match to.driver {
+            DriverKind::Claude | DriverKind::Http => s.claude.as_deref().is_some_and(|c| {
+                self.accounts
+                    .logins
+                    .link_session(c, &Account::from(to), &self.accounts.list())
+            }),
+            DriverKind::Codex => meta
+                .get(CODEX_THREAD)
+                .and_then(Value::as_str)
+                .is_some_and(|k| !k.is_empty()),
+            DriverKind::OpenCode => meta
+                .get(OPENCODE_SESSION)
+                .and_then(Value::as_str)
+                .is_some_and(|k| !k.is_empty()),
+            _ => false,
+        };
+        (why, resumed)
+    }
+
     /// Between turns an open session goes where it should be now: onto the default account when
-    /// one is set, off one nearly full. Not while its background jobs or sub-agents run (they
-    /// live in that process).
+    /// one is set, off one nearly full, or off an instance that became disabled/limited/ineligible.
+    /// Not while its background jobs or sub-agents run (they live in that process).
     async fn rehome(&self, l: &mut Live) {
         if l.agent.is_none() || l.background > 0 || l.agents.values().any(|a| a.running) {
             return;
@@ -1973,32 +2380,54 @@ impl Sessions {
         let Some(s) = self.session(&l.id).await else {
             return;
         };
-        if self.is_non_claude(&s) {
-            return;
-        }
-        let Some(to) = self.account_for(&s) else {
+        let Some(to) = self.pool_pick_for(&s, &[]) else {
             return;
         };
-        if Some(&to.id) == s.account.as_ref() {
+        let to_id = to.id.as_str().to_owned();
+        if Some(&to_id) == s.account.as_ref()
+            || (s.account.is_none() && to.driver == DriverKind::Acp)
+        {
             return;
         }
-        let why = if Some(&to.id) == self.accounts.default_account().as_ref() {
-            format!("{} is the default account", to.name)
-        } else {
-            s.account
-                .as_deref()
-                .map_or_else(|| "no account".to_owned(), |a| self.accounts.low_why(a))
-        };
-        self.close(l, &format!("moving to {}", to.id)).await;
+        let from_rec = self.session_record(&s);
+        let family = self.family_of(&s, Some(&to));
+        let meta = meta_of(&s);
+        let pool_id = Self::pool_id_of(&meta);
+        let (why, resumed) = self.rehome_details(&s, &meta, from_rec.as_ref(), &to);
+        let (outcome, detail) =
+            Self::continuation_outcome_for(from_rec.as_ref(), &to, resumed, false);
+        self.close(l, &format!("moving to {to_id}")).await;
+        self.change(
+            &l.id,
+            SessionChange {
+                account: Some(Some(to_id.clone())),
+                ..SessionChange::default()
+            },
+        )
+        .await;
         let from_name = self.name_of(s.account.as_deref());
         self.note(
             l,
             None,
             "system",
-            json!({ "text": format!("Moved from {from_name} to {}: {why}", to.name) }),
+            json!({ "text": format!("Moved from {from_name} to {}: {why}", to.label) }),
         )
         .await;
-        self.tell(l, ev::ACCOUNT, json!({ "from": s.account, "to": to.id, "why": why, "fromName": from_name, "toName": to.name })).await;
+        let payload = Self::account_event_payload(
+            None,
+            s.account.as_deref(),
+            Some(&to_id),
+            &why,
+            &from_name,
+            Some(&to.label),
+            ResumeAtField::Omit,
+            &pool_id,
+            &family,
+            &to.driver,
+            outcome,
+            Some(&detail),
+        );
+        self.tell(l, ev::ACCOUNT, payload).await;
     }
 
     fn schedule_idle_tasks(&self, s: Option<&session::Model>, l: &Live) {
@@ -2484,11 +2913,12 @@ impl Sessions {
         let first = Some(text(b.get("prompt")))
             .filter(|p| !p.is_empty())
             .unwrap_or_else(|| text(b.get("text")));
-        if let Some(why) = self.accounts.refusal(project.as_deref(), Some(&cwd)) {
-            return Err(Refused::conflict(why));
-        }
         let asked = text(b.get("account"));
         let wanted = model.clone().or_else(|| self.config.model.clone());
+        let providers = self.accounts.providers().list();
+        let asked_rec = (!asked.is_empty())
+            .then(|| providers.iter().find(|r| r.id.as_str() == asked).cloned())
+            .flatten();
         let explicit_rec = (!asked.is_empty())
             .then(|| self.engines.record_for(Some(&asked), wanted.as_deref()))
             .flatten();
@@ -2498,11 +2928,31 @@ impl Sessions {
         ) {
             return Err(refused);
         }
-        let explicit_non_claude = explicit_rec.filter(|r| !r.driver.is_account());
+        let explicit_non_claude = explicit_rec
+            .or_else(|| asked_rec.filter(|r| !r.driver.is_account()))
+            .filter(|r| !r.driver.is_account());
         let model_non_claude = wanted
             .as_deref()
             .is_some_and(|m| self.engines.route(m) != Route::Claude);
         let non_claude = explicit_non_claude.is_some() || model_non_claude;
+        let target_driver = if let Some(ref rec) = explicit_non_claude {
+            Some(rec.driver.clone())
+        } else if model_non_claude {
+            wanted.as_deref().map(|m| match self.engines.route(m) {
+                Route::Codex => DriverKind::Codex,
+                Route::OpenCode => DriverKind::OpenCode,
+                Route::Acp | Route::AcpOff(_) | Route::Disabled(_) => DriverKind::Acp,
+                Route::Claude => DriverKind::Claude,
+            })
+        } else {
+            None
+        };
+        if let Some(why) =
+            self.accounts
+                .refusal_for_driver(target_driver.as_ref(), project.as_deref(), Some(&cwd))
+        {
+            return Err(Refused::conflict(why));
+        }
         let id = format!("r-{}", hex(4));
         let first_line: String = first
             .trim()
@@ -2559,19 +3009,72 @@ impl Sessions {
             wt = Some(w);
         }
         let (account_id, mut keep, driver_for_resume) = if let Some(rec) = explicit_non_claude {
-            let driver = rec.driver.clone();
-            (Some(rec.id.as_str().to_owned()), meta, driver)
+            let in_groups = self.accounts.groups_of(project.as_deref(), Some(&cwd));
+            if !self.accounts.record_takes(&rec, &in_groups) {
+                let scope = if in_groups.is_empty() {
+                    "general".to_owned()
+                } else {
+                    in_groups.join(" or ")
+                };
+                return Err(Refused::conflict(format!(
+                    "{} doesn't take {scope} work",
+                    rec.label
+                )));
+            }
+            if rec.opt_in {
+                if self.accounts.is_limited(rec.id.as_str()) {
+                    return Err(Refused::conflict(format!(
+                        "{} can't take work now: not started on another instance",
+                        rec.label
+                    )));
+                }
+                meta.insert("optIn".to_owned(), Value::Bool(true));
+                meta.insert("pin".to_owned(), json!(rec.id.as_str()));
+                (Some(rec.id.as_str().to_owned()), meta, rec.driver)
+            } else if self.accounts.is_limited(rec.id.as_str()) {
+                let family = continuation_family(&rec);
+                let req = PoolWork {
+                    current: None,
+                    exclude: &[rec.id.as_str()],
+                    project: project.as_deref(),
+                    cwd: Some(&cwd),
+                    model: wanted.as_deref(),
+                    opt_in: false,
+                    only: None,
+                };
+                if let Some(fallback) = self.accounts.pick_in_family(&family, &req) {
+                    (Some(fallback.id.as_str().to_owned()), meta, fallback.driver)
+                } else {
+                    let free = self
+                        .accounts
+                        .next_free_in_family(&family, &req)
+                        .map_or_else(String::new, |f| format!(" (the first is free at {f})"));
+                    return Err(Refused::conflict(format!(
+                        "no {} instance is available now{free}",
+                        rec.driver.as_str()
+                    )));
+                }
+            } else {
+                (Some(rec.id.as_str().to_owned()), meta, rec.driver)
+            }
         } else if model_non_claude {
-            let rec = wanted
-                .as_deref()
-                .and_then(|m| self.engines.record_for(None, Some(m)));
-            let driver = rec.as_ref().map_or(DriverKind::Acp, |r| r.driver.clone());
+            let driver = match wanted.as_deref().map(|m| self.engines.route(m)) {
+                Some(Route::Codex) => DriverKind::Codex,
+                Some(Route::OpenCode) => DriverKind::OpenCode,
+                _ => DriverKind::Acp,
+            };
+            let picked = self
+                .accounts
+                .pick_initial_non_claude(&driver, wanted.as_deref(), project.as_deref(), Some(&cwd))
+                .map_err(Refused::conflict)?;
             // Implicit ACP model routing keeps account null; Codex/OpenCode records its instance.
             let acc_id = match driver {
-                DriverKind::Codex | DriverKind::OpenCode => rec.map(|r| r.id.as_str().to_owned()),
+                DriverKind::Codex | DriverKind::OpenCode => {
+                    picked.as_ref().map(|r| r.id.as_str().to_owned())
+                }
                 _ => None,
             };
-            (acc_id, meta, driver)
+            (acc_id, meta, picked.map_or(driver, |r| r.driver))
         } else {
             let (a, keep) =
                 self.account_to_open(b, model.as_deref(), project.as_deref(), &cwd, meta)?;
@@ -3034,6 +3537,32 @@ impl Sessions {
                 )?,
             )
         };
+        if let Some(ref rec) = asked_non_claude {
+            let in_groups = self.accounts.groups_of(
+                s.project.as_deref(),
+                Some(s.origin.as_deref().unwrap_or(&s.cwd)),
+            );
+            if !self.accounts.record_takes(rec, &in_groups) {
+                let scope = if in_groups.is_empty() {
+                    "general".to_owned()
+                } else {
+                    in_groups.join(" or ")
+                };
+                return Err(Refused::conflict(format!(
+                    "{} doesn't take {scope} work",
+                    rec.label
+                )));
+            }
+            if self.accounts.is_limited(rec.id.as_str()) {
+                return Err(Refused::conflict(format!(
+                    "{} is on cooldown right now",
+                    rec.label
+                )));
+            }
+        }
+        let force_afresh = b.get("startAfresh") == Some(&Value::Bool(true));
+        let from_rec = self.session_record(&s);
+        let from_name = self.name_of(s.account.as_deref());
         let title = text(b.get("title"));
         self.change(
             id,
@@ -3046,40 +3575,157 @@ impl Sessions {
         )
         .await;
         if let Some(rec) = asked_non_claude {
+            let rec_id = rec.id.as_str().to_owned();
+            let mut meta = meta_of(&s);
+            let pool_id = Self::pool_id_of(&meta);
+            let family = continuation_family(&rec);
+            meta.remove("optIn");
+            meta.remove("pin");
+            if rec.opt_in {
+                meta.insert("optIn".to_owned(), Value::Bool(true));
+                meta.insert("pin".to_owned(), json!(rec_id));
+            }
+            let cross_family = from_rec
+                .as_ref()
+                .is_some_and(|fr| continuation_family(fr) != family);
+            if force_afresh || cross_family {
+                meta.remove(CODEX_THREAD);
+                meta.remove(OPENCODE_SESSION);
+                meta.remove(ACP_SESSION);
+            }
+            let meta_key = match rec.driver {
+                DriverKind::Codex => CODEX_THREAD,
+                DriverKind::OpenCode => OPENCODE_SESSION,
+                _ => ACP_SESSION,
+            };
+            let resumed = !force_afresh
+                && !cross_family
+                && meta
+                    .get(meta_key)
+                    .and_then(Value::as_str)
+                    .is_some_and(|k| !k.is_empty());
+            let (outcome, detail) =
+                Self::continuation_outcome_for(from_rec.as_ref(), &rec, resumed, force_afresh);
             self.change(
                 id,
                 SessionChange {
-                    account: Some(Some(rec.id.as_str().to_owned())),
+                    account: Some(Some(rec_id.clone())),
+                    meta: Some(Some(Value::Object(meta).to_string())),
                     ..SessionChange::default()
                 },
             )
             .await;
+            if s.account.as_deref() != Some(rec_id.as_str()) || force_afresh {
+                let why = if force_afresh {
+                    "manual start afresh"
+                } else {
+                    "asked for"
+                };
+                self.note(
+                    &mut l,
+                    None,
+                    "system",
+                    json!({ "text": format!("Moved from {from_name} to {}: {why}", rec.label) }),
+                )
+                .await;
+                let payload = Self::account_event_payload(
+                    None,
+                    s.account.as_deref(),
+                    Some(&rec_id),
+                    why,
+                    &from_name,
+                    Some(&rec.label),
+                    ResumeAtField::Omit,
+                    &pool_id,
+                    &family,
+                    &rec.driver,
+                    outcome,
+                    Some(&detail),
+                );
+                self.tell(&l, ev::ACCOUNT, payload).await;
+            }
         } else if let Some(to) = to {
             let mut meta = meta_of(&s);
+            let pool_id = Self::pool_id_of(&meta);
             meta.remove("optIn");
             meta.remove("pin");
             if to.is_opt_in() {
                 meta.insert("optIn".to_owned(), Value::Bool(true));
                 meta.insert("pin".to_owned(), json!(to.id));
             }
+            let to_rec = self
+                .accounts
+                .providers()
+                .list()
+                .into_iter()
+                .find(|r| r.id.as_str() == to.id);
+            let family = to_rec
+                .as_ref()
+                .map_or_else(|| "claude".to_owned(), continuation_family);
+            let driver = to_rec
+                .as_ref()
+                .map_or(DriverKind::Claude, |r| r.driver.clone());
+            let resumed = !force_afresh
+                && s.claude.as_deref().is_some_and(|c| {
+                    self.accounts
+                        .logins
+                        .link_session(c, &to, &self.accounts.list())
+                });
+            let (outcome, detail) = if let Some(ref tr) = to_rec {
+                Self::continuation_outcome_for(from_rec.as_ref(), tr, resumed, force_afresh)
+            } else if force_afresh {
+                (
+                    ContinuationOutcome::ManualReset,
+                    "manual start afresh".to_owned(),
+                )
+            } else if resumed {
+                (
+                    ContinuationOutcome::Relinked,
+                    format!("relinked transcript to {}", to.id),
+                )
+            } else {
+                (
+                    ContinuationOutcome::StartedAfresh,
+                    format!("started fresh session on {}", to.id),
+                )
+            };
             self.change(
                 id,
                 SessionChange {
                     account: Some(Some(to.id.clone())),
+                    claude: force_afresh.then(|| Some(uuid())),
                     meta: Some(Some(Value::Object(meta).to_string())),
                     ..SessionChange::default()
                 },
             )
             .await;
-            let from_name = self.name_of(s.account.as_deref());
+            let why = if force_afresh {
+                "manual start afresh"
+            } else {
+                "asked for"
+            };
             self.note(
                 &mut l,
                 None,
                 "system",
-                json!({ "text": format!("Moved from {from_name} to {}: asked for", to.name) }),
+                json!({ "text": format!("Moved from {from_name} to {}: {why}", to.name) }),
             )
             .await;
-            self.tell(&l, ev::ACCOUNT, json!({ "from": s.account, "to": to.id, "why": "asked for", "fromName": from_name, "toName": to.name })).await;
+            let payload = Self::account_event_payload(
+                None,
+                s.account.as_deref(),
+                Some(&to.id),
+                why,
+                &from_name,
+                Some(&to.name),
+                ResumeAtField::Omit,
+                &pool_id,
+                &family,
+                &driver,
+                outcome,
+                Some(&detail),
+            );
+            self.tell(&l, ev::ACCOUNT, payload).await;
         }
         if l.turn.is_some() {
             l.reopen = true;
@@ -3198,10 +3844,15 @@ impl Sessions {
         });
     }
 
-    /// Sessions waiting for a free account carry on when one is.
+    /// Sessions waiting for a free instance carry on when one is.
     async fn resume_due(&self) {
         for s in self.store.sessions_due(&now()).await.unwrap_or_default() {
-            if !self.is_non_claude(&s) && self.accounts.pick(&self.work(&s)).is_none() {
+            let has_candidate = if self.session_record(&s).is_some() || !self.is_non_claude(&s) {
+                self.pool_pick_for(&s, &[]).is_some()
+            } else {
+                true
+            };
+            if !has_candidate {
                 continue;
             }
             self.change(
@@ -3586,7 +4237,7 @@ mod tests {
 
     async fn make_test_sessions(
         dir: &Path,
-        records: Vec<emberhut_core::providers::ProviderRecord>,
+        records: Vec<ProviderRecord>,
         claude_engine: Arc<dyn Engine>,
         codex_engine: Arc<dyn Engine>,
         oc_engine: Arc<dyn Engine>,
@@ -3891,5 +4542,430 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(*said.lock().unwrap(), vec!["Direct prompt".to_owned()]);
+    }
+
+    async fn drain_account_events(store: &Store) -> Vec<Value> {
+        let mut out = Vec::new();
+        while let Ok(Some(row)) = store.first_outbox().await {
+            if let Some(body) = row.body.as_deref()
+                && let Ok(v) = serde_json::from_str::<Value>(body)
+                && v.get("kind").and_then(Value::as_str) == Some(ev::ACCOUNT)
+            {
+                out.push(v);
+            }
+            drop(store.drop_outbox(row.id).await);
+        }
+        out
+    }
+
+    #[derive(Debug)]
+    struct ScriptedPoolAgent {
+        engine_word: String,
+        init_session_id: String,
+        error_on_say: Option<String>,
+        tx: mpsc::UnboundedSender<AgentOutput>,
+    }
+
+    impl Control for ScriptedPoolAgent {
+        fn say<'a>(
+            &'a self,
+            _text: &'a str,
+        ) -> futures_util::future::BoxFuture<'a, Result<(), crate::engine::EngineError>> {
+            Box::pin(async move {
+                drop(self.tx.send(AgentOutput::Message(json!({
+                    "type": "system",
+                    "subtype": "init",
+                    "engine": self.engine_word,
+                    "session_id": self.init_session_id,
+                    "resumed": false,
+                }))));
+                if let Some(err) = &self.error_on_say {
+                    drop(self.tx.send(AgentOutput::Message(json!({
+                        "type": "result",
+                        "subtype": "error_during_execution",
+                        "is_error": true,
+                        "result": err,
+                        "errors": [err],
+                    }))));
+                } else {
+                    drop(self.tx.send(AgentOutput::Message(json!({
+                        "type": "assistant",
+                        "message": { "role": "assistant", "content": [{ "type": "text", "text": "Done on backup" }] }
+                    }))));
+                    drop(self.tx.send(AgentOutput::Message(json!({
+                        "type": "result",
+                        "subtype": "success",
+                        "is_error": false,
+                        "result": "Done on backup",
+                    }))));
+                }
+                Ok(())
+            })
+        }
+
+        fn request(
+            &self,
+            _control: Value,
+            _within: Duration,
+        ) -> futures_util::future::BoxFuture<'_, Result<Value, crate::engine::EngineError>>
+        {
+            Box::pin(async move { Ok(json!({})) })
+        }
+
+        fn interrupt(
+            &self,
+        ) -> futures_util::future::BoxFuture<'_, Result<(), crate::engine::EngineError>> {
+            Box::pin(async move { Ok(()) })
+        }
+
+        fn answer<'a>(
+            &'a self,
+            _request_id: &'a str,
+            _allow: Result<Value, String>,
+        ) -> futures_util::future::BoxFuture<'a, Result<(), crate::engine::EngineError>> {
+            Box::pin(async move { Ok(()) })
+        }
+
+        fn close(&self) -> futures_util::future::BoxFuture<'_, ()> {
+            Box::pin(async move {})
+        }
+    }
+
+    #[derive(Debug)]
+    struct ScriptedPoolEngine {
+        engine_word: String,
+        init_session_id: String,
+        launches: Arc<StdMutex<Vec<Launch>>>,
+        errors_by_instance: StdMutex<HashMap<String, String>>,
+    }
+
+    impl Engine for ScriptedPoolEngine {
+        fn start(
+            &self,
+            launch: &Launch,
+        ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), crate::engine::EngineError>
+        {
+            self.launches
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(launch.clone());
+            let inst = launch.instance.clone().unwrap_or_default();
+            let err = self
+                .errors_by_instance
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&inst)
+                .cloned();
+            let (tx, rx) = mpsc::unbounded_channel();
+            Ok((
+                Agent::new(Arc::new(ScriptedPoolAgent {
+                    engine_word: self.engine_word.clone(),
+                    init_session_id: self.init_session_id.clone(),
+                    error_on_say: err,
+                    tx,
+                })),
+                rx,
+            ))
+        }
+    }
+
+    async fn wait_session_done(sessions: &Sessions, id: &str) -> session::Model {
+        for _ in 0..200 {
+            if let Some(s) = sessions.session(id).await
+                && matches!(s.status.as_str(), "completed" | "failed" | "idle")
+            {
+                return s;
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        sessions.session(id).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn codex_shadow_home_pool_failover_resumes_shared_thread_and_emits_structured_event() {
+        use emberhut_core::providers::{DriverKind, InstanceId, ProviderRecord};
+
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let shared = dir.path().join("shared-codex");
+        let sh1 = dir.path().join("shadow-1");
+        let sh2 = dir.path().join("shadow-2");
+
+        let mut cdx1 = ProviderRecord::new(
+            InstanceId::new("cdx-1").unwrap(),
+            DriverKind::Codex,
+            "Codex Primary",
+        );
+        cdx1.codex_home = Some(shared.display().to_string());
+        cdx1.shadow_home = Some(sh1.display().to_string());
+        cdx1.order = Some(1);
+
+        let mut cdx2 = ProviderRecord::new(
+            InstanceId::new("cdx-2").unwrap(),
+            DriverKind::Codex,
+            "Codex Backup",
+        );
+        cdx2.codex_home = Some(shared.display().to_string());
+        cdx2.shadow_home = Some(sh2.display().to_string());
+        cdx2.order = Some(2);
+
+        let family = continuation_family(&cdx1);
+        let launches = Arc::new(StdMutex::default());
+        let mut errs = HashMap::new();
+        errs.insert("cdx-1".to_owned(), "usage limit reached".to_owned());
+        let cdx_engine: Arc<dyn Engine> = Arc::new(ScriptedPoolEngine {
+            engine_word: "codex".to_owned(),
+            init_session_id: "thr-shared-1".to_owned(),
+            launches: Arc::clone(&launches),
+            errors_by_instance: StdMutex::new(errs),
+        });
+        let noop: Arc<dyn Engine> = Arc::new(CaptureEngine {
+            said: Arc::default(),
+        });
+        let sessions = make_test_sessions(
+            dir.path(),
+            vec![cdx1, cdx2],
+            Arc::clone(&noop),
+            cdx_engine,
+            noop,
+        )
+        .await;
+
+        let opened = sessions
+            .open(&obj(json!({
+                "cwd": work.display().to_string(),
+                "model": "gpt-5.4",
+                "prompt": "Run checks",
+                "meta": { "poolId": "pool-codex" }
+            })))
+            .await
+            .unwrap();
+        let sid = opened["id"].as_str().unwrap().to_owned();
+        let done = wait_session_done(&sessions, &sid).await;
+        assert_eq!(done.status, "completed");
+        assert_eq!(done.account.as_deref(), Some("cdx-2"));
+        assert!(sessions.accounts.is_limited("cdx-1"));
+        assert!(shared.join("sessions").is_dir());
+
+        let recorded_launches = launches.lock().unwrap().clone();
+        assert_eq!(recorded_launches.len(), 2);
+        assert_eq!(recorded_launches[0].instance.as_deref(), Some("cdx-1"));
+        assert_eq!(recorded_launches[1].instance.as_deref(), Some("cdx-2"));
+        assert_eq!(
+            recorded_launches[1].session,
+            SessionStart::Resume("thr-shared-1".to_owned())
+        );
+
+        let codex_home_of = |l: &Launch| {
+            l.set_env
+                .iter()
+                .find(|(k, _)| k == "CODEX_HOME")
+                .map(|(_, v)| v.clone())
+        };
+        assert_eq!(
+            codex_home_of(&recorded_launches[0]),
+            Some(sh1.display().to_string())
+        );
+        assert_eq!(
+            codex_home_of(&recorded_launches[1]),
+            Some(sh2.display().to_string())
+        );
+
+        let account_events = drain_account_events(&sessions.store).await;
+        assert_eq!(account_events.len(), 1);
+        let ev = &account_events[0];
+        assert_eq!(ev["from"], "cdx-1");
+        assert_eq!(ev["to"], "cdx-2");
+        assert_eq!(ev["continuationFamily"], family);
+        assert_eq!(ev["driver"], "codex");
+        assert_eq!(ev["outcome"], ContinuationOutcome::ResumedShared.as_str());
+        assert_eq!(ev["poolId"], "pool-codex");
+        assert!(ev["detail"].as_str().unwrap().contains("cdx-2"));
+    }
+
+    #[tokio::test]
+    async fn different_codex_home_instances_do_not_fail_over_and_emit_exhausted() {
+        use emberhut_core::providers::{DriverKind, InstanceId, ProviderRecord};
+
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+
+        let mut cdx_a = ProviderRecord::new(
+            InstanceId::new("cdx-a").unwrap(),
+            DriverKind::Codex,
+            "Codex Home A",
+        );
+        cdx_a.codex_home = Some(dir.path().join("codex-a").display().to_string());
+        cdx_a.order = Some(1);
+
+        let mut cdx_b = ProviderRecord::new(
+            InstanceId::new("cdx-b").unwrap(),
+            DriverKind::Codex,
+            "Codex Home B",
+        );
+        cdx_b.codex_home = Some(dir.path().join("codex-b").display().to_string());
+        cdx_b.order = Some(2);
+
+        let family_a = continuation_family(&cdx_a);
+        assert_ne!(family_a, continuation_family(&cdx_b));
+
+        let launches = Arc::new(StdMutex::default());
+        let mut errs = HashMap::new();
+        errs.insert("cdx-a".to_owned(), "rate_limit_exceeded".to_owned());
+        let cdx_engine: Arc<dyn Engine> = Arc::new(ScriptedPoolEngine {
+            engine_word: "codex".to_owned(),
+            init_session_id: "thr-a-1".to_owned(),
+            launches: Arc::clone(&launches),
+            errors_by_instance: StdMutex::new(errs),
+        });
+        let noop: Arc<dyn Engine> = Arc::new(CaptureEngine {
+            said: Arc::default(),
+        });
+        let sessions = make_test_sessions(
+            dir.path(),
+            vec![cdx_a, cdx_b],
+            Arc::clone(&noop),
+            cdx_engine,
+            noop,
+        )
+        .await;
+
+        let opened = sessions
+            .open(&obj(json!({
+                "cwd": work.display().to_string(),
+                "account": "cdx-a",
+                "model": "gpt-5.4",
+                "prompt": "Run checks"
+            })))
+            .await
+            .unwrap();
+        let sid = opened["id"].as_str().unwrap().to_owned();
+        let done = wait_session_done(&sessions, &sid).await;
+        assert_eq!(done.status, "failed");
+        assert!(done.resume_at.is_some());
+        assert_eq!(done.account.as_deref(), Some("cdx-a"));
+        assert_eq!(launches.lock().unwrap().len(), 1);
+
+        let account_events = drain_account_events(&sessions.store).await;
+        assert_eq!(account_events.len(), 1);
+        let ev = &account_events[0];
+        assert_eq!(ev["from"], "cdx-a");
+        assert_eq!(ev["to"], Value::Null);
+        assert_eq!(ev["continuationFamily"], family_a);
+        assert_eq!(ev["driver"], "codex");
+        assert_eq!(ev["outcome"], ContinuationOutcome::Exhausted.as_str());
+        assert_eq!(ev["poolId"], "direct");
+        assert!(ev["resumeAt"].is_string());
+    }
+
+    #[tokio::test]
+    async fn opencode_rehome_and_settings_emit_structured_account_events() {
+        use emberhut_core::providers::{DriverKind, InstanceId, ProviderRecord};
+
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+
+        let mut oc1 = ProviderRecord::new(
+            InstanceId::new("oc-1").unwrap(),
+            DriverKind::OpenCode,
+            "OpenCode 1",
+        );
+        oc1.server_url = Some("http://127.0.0.1:4096".to_owned());
+        oc1.order = Some(1);
+
+        let mut oc2 = ProviderRecord::new(
+            InstanceId::new("oc-2").unwrap(),
+            DriverKind::OpenCode,
+            "OpenCode 2",
+        );
+        oc2.server_url = Some("http://127.0.0.1:4096".to_owned());
+        oc2.order = Some(2);
+
+        let family = continuation_family(&oc1);
+        let launches = Arc::new(StdMutex::default());
+        let oc_engine: Arc<dyn Engine> = Arc::new(ScriptedPoolEngine {
+            engine_word: "opencode".to_owned(),
+            init_session_id: "oc-sess-1".to_owned(),
+            launches: Arc::clone(&launches),
+            errors_by_instance: StdMutex::default(),
+        });
+        let noop: Arc<dyn Engine> = Arc::new(CaptureEngine {
+            said: Arc::default(),
+        });
+        let sessions = make_test_sessions(
+            dir.path(),
+            vec![oc1, oc2],
+            Arc::clone(&noop),
+            noop,
+            oc_engine,
+        )
+        .await;
+
+        let opened = sessions
+            .open(&obj(json!({
+                "cwd": work.display().to_string(),
+                "account": "oc-1",
+                "prompt": "Turn 1"
+            })))
+            .await
+            .unwrap();
+        let sid = opened["id"].as_str().unwrap().to_owned();
+        let done1 = wait_session_done(&sessions, &sid).await;
+        assert_eq!(done1.status, "completed");
+
+        // Cooldown on oc-1 triggers between-turn rehome to oc-2 on next send.
+        sessions
+            .accounts
+            .mark_limited("oc-1", None, "rate limit")
+            .await;
+        sessions.send(&sid, "Turn 2", "owner", None).await.unwrap();
+        let done2 = {
+            let mut latest = sessions.session(&sid).await.unwrap();
+            for _ in 0..200 {
+                if latest.account.as_deref() == Some("oc-2")
+                    && matches!(latest.status.as_str(), "completed" | "failed" | "idle")
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(15)).await;
+                latest = sessions.session(&sid).await.unwrap();
+            }
+            latest
+        };
+        assert_eq!(done2.status, "completed");
+        assert_eq!(done2.account.as_deref(), Some("oc-2"));
+
+        let events_after_rehome = drain_account_events(&sessions.store).await;
+        assert_eq!(events_after_rehome.len(), 1);
+        assert_eq!(events_after_rehome[0]["from"], "oc-1");
+        assert_eq!(events_after_rehome[0]["to"], "oc-2");
+        assert_eq!(events_after_rehome[0]["driver"], "opencode");
+        assert_eq!(events_after_rehome[0]["continuationFamily"], family);
+        assert_eq!(
+            events_after_rehome[0]["outcome"],
+            ContinuationOutcome::ResumedShared.as_str()
+        );
+        assert_eq!(events_after_rehome[0]["poolId"], "direct");
+
+        // Settings switch back to oc-1 (after cooldown cleared) with startAfresh -> ManualReset.
+        sessions.accounts.clear_limit("oc-1").await;
+        sessions
+            .settings(
+                &sid,
+                &obj(json!({ "account": "oc-1", "startAfresh": true })),
+            )
+            .await
+            .unwrap();
+        let events_after_settings = drain_account_events(&sessions.store).await;
+        assert_eq!(events_after_settings.len(), 1);
+        assert_eq!(events_after_settings[0]["from"], "oc-2");
+        assert_eq!(events_after_settings[0]["to"], "oc-1");
+        assert_eq!(
+            events_after_settings[0]["outcome"],
+            ContinuationOutcome::ManualReset.as_str()
+        );
     }
 }

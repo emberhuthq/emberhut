@@ -90,15 +90,9 @@ pub struct State {
     /// What the person calls their ember; none from an older server: "Your ember".
     #[serde(default)]
     pub ember_name: Option<EmberName>,
-    /// The room's model, for its header; none from an older server.
-    #[serde(default)]
-    pub ember_model: Option<crate::ember_model::ModelBadge>,
     /// Where the room's turns run, for its header beside the model; none from an older server.
     #[serde(default)]
     pub room_target: Option<crate::room_target::TargetBadge>,
-    /// The open room's account and usage or provider status, for its header; none from an older server.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub room_account: Option<crate::room_account::RoomAccountBadge>,
     /// Custom notification preferences for the open room, when customised; absent when defaults apply or on older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room_notifications: Option<crate::room_notifications::RoomNotificationPrefs>,

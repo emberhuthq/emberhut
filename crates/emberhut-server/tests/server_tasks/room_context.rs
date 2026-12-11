@@ -18,7 +18,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::body::Body;
-use emberhut_api::ember_model::Provider;
 use emberhut_api::error::ErrorBody;
 use emberhut_api::paths;
 use emberhut_api::room_context::{ROOM_CONTEXT_EVENT, RoomContextEvent};
@@ -32,7 +31,7 @@ use emberhut_server::config::AuthMode;
 use emberhut_server::services::acp::engine::EngineSwitch;
 use emberhut_server::services::acp::{AcpAssistant, AcpConfig};
 use emberhut_server::services::claude::ClaudeAssistant;
-use emberhut_server::services::ember_model::{Catalog, EmberModels};
+use emberhut_server::services::ember_model::{Catalog, EmberModels, ModelChoice, Provider};
 use emberhut_server::services::room_context::ContextInput;
 use emberhut_server::services::talk::Assistant;
 use http_body_util::BodyExt as _;
@@ -156,7 +155,8 @@ async fn switch_app(cli: Arc<FakeCli>) -> TestApp {
                 clock as _,
                 catalog,
                 Some(Arc::clone(&claude)),
-            );
+            )
+            .with_prefs(db.prefs());
             *made.lock().unwrap() = Some(models.clone());
             Arc::new(EngineSwitch::new(claude, Some(acp), models)) as Arc<dyn Assistant>
         },
@@ -563,13 +563,18 @@ pub(crate) async fn acp_usage_update_and_prompt_usage_fallback_track_real_contex
 
     let app = switch_app(cli).await;
     let session = app.sign_in().await;
-    let switched = app
-        .call(Call::post(paths::EMBER_MODEL).token(&session).json(&json!({
-            "room": i64::from(RoomId::MAIN),
-            "choice": { "provider": "gemini", "model": "gemini-pro-orchestrator-neon" }
-        })))
-        .await;
-    assert_eq!(switched.status, 200, "{}", switched.text);
+    app.state
+        .ember_models()
+        .set_room_choice(
+            RoomId::MAIN,
+            Some(&ModelChoice {
+                provider: Provider::Gemini,
+                model: "gemini-pro-orchestrator-neon".to_owned(),
+                account: None,
+            }),
+        )
+        .await
+        .unwrap();
 
     say(&app, &session, "ACP turn 1").await;
     let ctx1 = fetch_state(&app, &session)

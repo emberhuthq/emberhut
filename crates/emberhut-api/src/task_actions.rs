@@ -261,7 +261,8 @@ pub struct TaskChange {
     /// Whether its next run is an ultra run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ultra: Option<bool>,
-    /// The model its sessions run on; empty: the tasks' default ([`crate::tasks_model`]).
+    /// The model its sessions run on; empty: the tasks' default
+    /// ([`crate::providers::picker::ProviderPreferences`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// An ask's day to decide it by.

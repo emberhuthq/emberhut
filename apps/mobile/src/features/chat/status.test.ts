@@ -19,49 +19,25 @@ function baseState(overrides: Partial<EmberhutState> = {}): EmberhutState {
 }
 
 describe("emberhutStatus", () => {
-  it("reads 0-100 percentages from roomAccount for Claude", () => {
-    const out = emberhutStatus(
-      baseState({
-        roomAccount: {
-          provider: "claude",
-          mode: "pinned",
-          own: true,
-          label: "Max 2",
-          used5h: 82,
-          used7d: 41,
-          available: true,
-        },
-      }),
-      false,
-      false,
-      { provider: "claude", model: "claude-opus-5-5", label: "Claude Opus 5.5", own: false, available: true },
-    );
+  it("reads 0-100 percentages from the active Claude runtime", () => {
+    const out = emberhutStatus(baseState(), false, false, {
+      driver: "claude",
+      used5h: 82,
+      used7d: 41,
+    });
     expect(out).toEqual({ text: "Ready · 82% of 5-hour used", tone: "warning" });
   });
 
-  it("suppresses quota warnings on non-usage providers such as Gemini", () => {
-    const out = emberhutStatus(
-      baseState({
-        roomAccount: {
-          provider: "gemini",
-          mode: "providerManaged",
-          own: false,
-          label: "Google AI Ultra",
-          used5h: 96,
-          available: true,
-          providerInfo: {
-            kind: "gemini",
-            label: "Google AI Ultra",
-            status: "connected",
-            supportsUsage: false,
-          },
-        },
-      }),
-      false,
-      false,
-      { provider: "gemini", model: "gemini-pro-orchestrator-neon", label: "Gemini Neon", own: true, available: true },
-    );
+  it("suppresses quota warnings on non-Claude drivers such as ACP", () => {
+    const out = emberhutStatus(baseState({ account: { used5h: 0.96 } }), false, false, { driver: "acp", used5h: 96, used7d: 88 });
     expect(out).toEqual({ text: "Ready", tone: "secondary" });
+  });
+
+  it("surfaces Claude cooldowns from limitedUntil", () => {
+    const now = Date.parse("2026-11-30T12:00:00Z");
+    const out = emberhutStatus(baseState(), false, false, { driver: "claude", limitedUntil: "2026-11-30T14:00:00Z" }, now);
+    expect(out.text).toMatch(/^Out of quota until/);
+    expect(out.tone).toBe("danger");
   });
 
   it("shows Ember Lite when running stateless fallback even while Home is asleep or unlinked", () => {

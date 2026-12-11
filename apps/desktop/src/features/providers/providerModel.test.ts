@@ -7,6 +7,7 @@ import { authState, failoverRanks } from "./SettingsProvidersPane.tsx";
 function inst(over: Partial<ProviderInstance> & Pick<ProviderInstance, "id">): ProviderInstance {
   return {
     driver: "claude",
+    continuationFamily: "claude",
     device: "pc",
     label: over.id,
     initials: "XX",

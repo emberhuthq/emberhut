@@ -1,7 +1,7 @@
 import * as Haptics from "expo-haptics";
 import { useEffect } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { ModelBadge, PickerPage, RoomAccountBadge, RoomContextUsage, TargetBadge } from "@/api";
+import type { PickerPage, PoolsPage, ProvidersPage, RoomContextUsage, TargetBadge } from "@/api";
 import { ContextPill } from "@/features/chat/ContextRing";
 import { hasDisplayableContext } from "@/features/chat/contextFormat";
 import { ProviderBadge } from "@/features/providers/ProviderBadge";
@@ -24,21 +24,21 @@ function paletteMeterColor(level: "success" | "warning" | "danger", colors: Retu
  * context pill opens ContextDetailSheet.
  */
 export function RuntimeBar({
-  model,
   picker,
+  providers,
+  pools,
   target,
-  account,
   contextUsage,
   showContextIndicator = true,
   onPress,
   onPressContext,
   onHeightChange,
 }: {
-  model?: ModelBadge | null;
   /** The room's picker, once read: the chip then names the selection and its reasoning level. */
   picker?: PickerPage;
+  providers?: ProvidersPage;
+  pools?: PoolsPage;
   target?: TargetBadge | null;
-  account?: RoomAccountBadge | null;
   contextUsage?: RoomContextUsage | null;
   showContextIndicator?: boolean;
   onPress: () => void;
@@ -46,7 +46,7 @@ export function RuntimeBar({
   onHeightChange?: (height: number) => void;
 }) {
   const { colors, radius, spacing } = useTheme();
-  const summary = summarizeRuntime(model, target, account);
+  const summary = summarizeRuntime(picker, providers, pools, target);
   const picked = chipText(picker);
   const pickedInstance = picker ? selected(picker)?.instance : undefined;
   const showContext = showContextIndicator !== false && hasDisplayableContext(contextUsage) && onPressContext !== undefined;

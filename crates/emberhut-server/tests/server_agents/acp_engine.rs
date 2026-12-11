@@ -1,13 +1,12 @@
-//! The ember's model (`/api/ember/model`), with scripted agents in place of the real ones: a
-//! room's model picks the agent (Claude's CLI, or the ACP agent for Gemini), a switch is noted
-//! in the room, the ACP session gets the agent CLI's system prompt and the server's MCP endpoint
-//! with the room's token over the protocol, the reply is the last text it wrote, and a turn it
-//! can't take goes to another model, the room told why.
+//! The ember's model resolution, with scripted agents in place of the real ones: a room's
+//! model picks the agent (Claude's CLI, or the ACP agent for Gemini), a switch is noted in the
+//! room, the ACP session gets the agent CLI's system prompt and the server's MCP endpoint with the
+//! room's token over the protocol, the reply is the last text it wrote, and a turn it can't take
+//! goes to another model, the room told why.
 #![expect(clippy::unwrap_used, reason = "a test: a failure here fails it")]
 
 use std::sync::Arc;
 
-use emberhut_api::ember_model::Provider;
 use emberhut_api::mcp::SERVER_NAME;
 use emberhut_api::paths;
 use emberhut_core::RoomId;
@@ -15,7 +14,7 @@ use emberhut_db::Database;
 use emberhut_server::services::acp::engine::EngineSwitch;
 use emberhut_server::services::acp::{AcpAssistant, AcpConfig};
 use emberhut_server::services::claude::ClaudeAssistant;
-use emberhut_server::services::ember_model::{Catalog, EmberModels};
+use emberhut_server::services::ember_model::{Catalog, EmberModels, ModelChoice, Provider};
 use emberhut_server::services::talk::Assistant;
 use serde_json::{Value, json};
 
@@ -140,7 +139,8 @@ fn switch(
             clock as _,
             catalog,
             Some(Arc::clone(&claude)),
-        );
+        )
+        .with_prefs(db.prefs());
         *made.lock().unwrap() = Some(models.clone());
         Arc::new(EngineSwitch::new(claude, Some(acp), models))
     }
@@ -173,12 +173,12 @@ async fn say(app: &TestApp, session: &Session, text: &str) {
     app.settle().await;
 }
 
-async fn choose(app: &TestApp, session: &Session, body: Value) -> Value {
-    let reply = app
-        .call(Call::post(paths::EMBER_MODEL).token(session).json(&body))
-        .await;
-    assert_eq!(reply.status, 200, "{:?}", reply.json());
-    reply.json()
+async fn choose(app: &TestApp, room: RoomId, choice: Option<ModelChoice>) {
+    app.state
+        .ember_models()
+        .set_room_choice(room, choice.as_ref())
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -192,41 +192,45 @@ pub(crate) async fn a_room_on_gemini_is_answered_by_the_acp_agent_and_the_switch
     say(&app, &session, "One").await;
     assert_eq!(last_reply(&app, RoomId::MAIN).await, "CLI: One");
     assert_eq!(agent.launches(), []);
-    let shown = app
-        .call(Call::get(paths::EMBER_MODEL).token(&session))
-        .await
-        .json();
-    assert_eq!(shown["label"], "Claude A");
-    assert_eq!(shown["options"].as_array().unwrap().len(), 3);
-    assert_eq!(shown["options"][2]["accounts"], json!(["A plan"]));
+    let default = app.state.ember_models().default().await.unwrap().unwrap();
+    assert_eq!(app.state.ember_models().label(&default), "Claude A");
+    let options = app.state.ember_models().options();
+    assert_eq!(options.len(), 3);
+    assert_eq!(options[2].accounts, ["A plan"]);
 
-    // Main on Gemini Neon: noted in the room, in the header, answered by the ACP agent.
-    let main = i64::from(RoomId::MAIN);
-    let now = choose(
+    // Main on Gemini Neon: noted in the room, in the model status, answered by the ACP agent.
+    choose(
         &app,
-        &session,
-        json!({ "room": main,
-        "choice": { "provider": "gemini", "model": "a-neon" } }),
+        RoomId::MAIN,
+        Some(ModelChoice {
+            provider: Provider::Gemini,
+            model: "a-neon".to_owned(),
+            account: None,
+        }),
     )
     .await;
-    let room = now["rooms"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["room"] == main)
-        .unwrap()
-        .clone();
-    assert_eq!(room["label"], "Gemini Neon");
-    assert_eq!(room["own"]["model"], "a-neon");
+    let statuses = app.state.ember_models().room_statuses().await.unwrap();
+    let room = statuses.iter().find(|r| r.room == RoomId::MAIN).unwrap();
+    assert_eq!(room.label, "Gemini Neon");
+    assert_eq!(room.own.as_ref().unwrap().model, "a-neon");
     let lines = chat(&app, RoomId::MAIN).await;
     assert_eq!(
         lines.last().unwrap(),
         &(true, "Now answering with Gemini Neon.".to_owned())
     );
-    let state = app.state.state().state(RoomId::MAIN).await.unwrap();
-    let badge = state.ember_model.unwrap();
+    let (choice, own) = app
+        .state
+        .ember_models()
+        .of(RoomId::MAIN)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
-        (badge.label.as_str(), badge.own, badge.available),
+        (
+            app.state.ember_models().label(&choice).as_str(),
+            own,
+            app.state.ember_models().why_down(choice.provider).is_none(),
+        ),
         ("Gemini Neon", true, true)
     );
 
@@ -287,7 +291,7 @@ pub(crate) async fn a_room_on_gemini_is_answered_by_the_acp_agent_and_the_switch
     );
 
     // Back on the default: Claude again, the history kept, the switch noted.
-    choose(&app, &session, json!({ "room": main, "choice": null })).await;
+    choose(&app, RoomId::MAIN, None).await;
     assert_eq!(
         chat(&app, RoomId::MAIN).await.last().unwrap(),
         &(true, "Now answering with Claude A.".to_owned())
@@ -304,9 +308,12 @@ async fn a_room_s_claude_model_starts_its_session_on_it() {
     say(&app, &session, "One").await;
     choose(
         &app,
-        &session,
-        json!({ "room": i64::from(RoomId::MAIN),
-        "choice": { "provider": "claude", "model": "b-model" } }),
+        RoomId::MAIN,
+        Some(ModelChoice {
+            provider: Provider::Claude,
+            model: "b-model".to_owned(),
+            account: None,
+        }),
     )
     .await;
     say(&app, &session, "Two").await;
@@ -324,58 +331,29 @@ async fn a_room_s_claude_model_starts_its_session_on_it() {
 pub(crate) async fn a_model_that_can_t_be_chosen_is_refused() {
     let (cli, agent) = (cli(), acp(None));
     let app = app_on(&cli, &agent).await;
-    let session = app.sign_in().await;
-    for body in [
-        json!({ "choice": { "provider": "gemini", "model": "no-such" } }),
-        json!({ "choice": { "provider": "gemini", "model": "a-neon", "account": "no-such" } }),
-        json!({ "room": 999, "choice": null }),
-        json!({ "choice": null }),
-        json!({ "choice": "Gemini" }),
+    for choice in [
+        ModelChoice {
+            provider: Provider::Gemini,
+            model: "no-such".to_owned(),
+            account: None,
+        },
+        ModelChoice {
+            provider: Provider::Gemini,
+            model: "a-neon".to_owned(),
+            account: Some("no-such".to_owned()),
+        },
     ] {
-        let refused = app
-            .call(Call::post(paths::EMBER_MODEL).token(&session).json(&body))
-            .await;
-        assert_eq!(refused.status, 400, "{body}");
-        assert_eq!(refused.json()["ok"], false);
+        assert!(
+            app.state
+                .ember_models()
+                .set_room_choice(RoomId::MAIN, Some(&choice))
+                .await
+                .is_err(),
+            "{choice:?}"
+        );
     }
-    let shown = app
-        .call(Call::get(paths::EMBER_MODEL).token(&session))
-        .await
-        .json();
-    assert_eq!(shown["label"], "Claude A", "nothing changed");
-    let huge = json!({ "choice": { "provider": "gemini", "model": "x".repeat(3 * 1024 * 1024) } })
-        .to_string();
-    let too_large = app
-        .call(Call::post(paths::EMBER_MODEL).token(&session).raw(&huge))
-        .await;
-    assert_eq!(too_large.status, 413);
-}
-
-#[tokio::test]
-pub(crate) async fn the_model_needs_a_session() {
-    let app = TestApp::new().await;
-    assert_eq!(app.call(Call::get(paths::EMBER_MODEL)).await.status, 401);
-    let answer = app
-        .call(Call::post(paths::EMBER_MODEL).json(&json!({ "choice": null })))
-        .await;
-    assert_eq!(answer.status, 401);
-}
-
-#[tokio::test]
-pub(crate) async fn without_a_model_configured_the_route_says_so() {
-    let app = TestApp::new().await;
-    let session = app.sign_in().await;
-    assert_eq!(
-        app.call(Call::get(paths::EMBER_MODEL).token(&session))
-            .await
-            .status,
-        503
-    );
-    let answer = app
-        .call(Call::post(paths::EMBER_MODEL).token(&session).json(&json!({
-            "choice": { "provider": "claude", "model": "a-model" } })))
-        .await;
-    assert_eq!(answer.status, 400, "not one of the options");
+    let default = app.state.ember_models().default().await.unwrap().unwrap();
+    assert_eq!(app.state.ember_models().label(&default), "Claude A");
 }
 
 #[tokio::test]
@@ -385,8 +363,12 @@ async fn a_turn_gemini_cannot_take_goes_to_claude_and_the_room_is_told() {
     let session = app.sign_in().await;
     choose(
         &app,
-        &session,
-        json!({ "choice": { "provider": "gemini", "model": "a-neon" } }),
+        RoomId::MAIN,
+        Some(ModelChoice {
+            provider: Provider::Gemini,
+            model: "a-neon".to_owned(),
+            account: None,
+        }),
     )
     .await;
     say(&app, &session, "Hello").await;
@@ -408,15 +390,12 @@ async fn a_turn_gemini_cannot_take_goes_to_claude_and_the_room_is_told() {
         "{}",
         told[0]
     );
-    let badge = app
-        .state
-        .state()
-        .state(RoomId::MAIN)
-        .await
-        .unwrap()
-        .ember_model
-        .unwrap();
-    assert!(!badge.available);
+    assert!(
+        app.state
+            .ember_models()
+            .why_down(Provider::Gemini)
+            .is_some()
+    );
     // Told once an outage.
     say(&app, &session, "Again").await;
     let told = chat(&app, RoomId::MAIN)
@@ -434,8 +413,12 @@ async fn a_kept_acp_session_is_resumed() {
     let session = app.sign_in().await;
     choose(
         &app,
-        &session,
-        json!({ "choice": { "provider": "gemini", "model": "a-neon" } }),
+        RoomId::MAIN,
+        Some(ModelChoice {
+            provider: Provider::Gemini,
+            model: "a-neon".to_owned(),
+            account: None,
+        }),
     )
     .await;
     let db = Database::connect(&app.url).await.unwrap();

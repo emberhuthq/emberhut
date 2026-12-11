@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import type { ClaudeAccount, EmberModel, ModelChoice, TasksModel, UsageRow } from "@/api/types.ts";
 import type {
   Appearance,
   ChatStyle,
@@ -16,12 +15,9 @@ import {
   Button,
   Card,
   CardBody,
-  Dialog,
   Input,
   LivingEmberMark,
-  ProgressBar,
   SegmentedControl,
-  Select,
   Switch,
   cn,
   contrastRatio,
@@ -34,34 +30,10 @@ import {
   QUIET_THEME_OPTIONS,
   type QuietThemeOption,
 } from "@/design-system/index.ts";
-import { PREVIEW_ACCOUNTS, PREVIEW_USAGE } from "@/features/phase4PreviewData.ts";
-import { PREVIEW_MODELS } from "@/state/previewFixtures.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
-function encodeModelKey(choice: ModelChoice | null | undefined): string {
-  if (!choice) return "__default__";
-  return `${choice.provider}::${choice.model}${choice.account ? `::${choice.account}` : ""}`;
-}
-
-function decodeModelKey(key: string): ModelChoice | null {
-  if (!key || key === "__default__") return null;
-  const [provider, model, account] = key.split("::");
-  if (!provider || !model) return null;
-  return { provider, model, ...(account ? { account } : {}) };
-}
-
-function formatResetRelative(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const ms = Date.parse(iso) - Date.now();
-  if (!Number.isFinite(ms) || ms <= 0) return "resetting soon";
-  const mins = Math.round(ms / 60_000);
-  if (mins < 60) return `resets in ${mins}m`;
-  const hrs = Math.floor(mins / 60);
-  return hrs < 24 ? `resets in ${hrs}h ${mins % 60}m` : `resets in ${Math.floor(hrs / 24)}d`;
-}
-
-/** Settings pane: Ember identity, BusySendMode Queue/Interrupt, models, and sidebar visibility. */
+/** Settings pane: Ember identity, BusySendMode Queue/Interrupt, and sidebar visibility. */
 export function SettingsEmberPane() {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
@@ -73,10 +45,6 @@ export function SettingsEmberPane() {
 
   const [emberName, setEmberName] = useState(state?.emberName?.name ?? "Ember");
   const [savingName, setSavingName] = useState(false);
-  const [emberModels, setEmberModels] = useState<EmberModel | null>(connectionMode === "preview" ? PREVIEW_MODELS : null);
-  const [tasksModel, setTasksModel] = useState<TasksModel | null>(
-    connectionMode === "preview" ? { default: PREVIEW_MODELS.default, label: PREVIEW_MODELS.label, options: PREVIEW_MODELS.options } : null,
-  );
   const [busyToggle, setBusyToggle] = useState(false);
 
   useEffect(() => {
@@ -87,11 +55,10 @@ export function SettingsEmberPane() {
     const client = store.getState().getClient();
     if (!client || connectionMode === "preview") return undefined;
     const ctrl = new AbortController();
-    Promise.all([client.getEmberName(ctrl.signal), client.getEmberModel(ctrl.signal), client.getTasksModel(ctrl.signal)])
-      .then(([nameRes, emRes, tmRes]) => {
+    client
+      .getEmberName(ctrl.signal)
+      .then((nameRes) => {
         setEmberName(nameRes.name);
-        setEmberModels(emRes);
-        setTasksModel(tmRes);
       })
       .catch(() => undefined);
     return () => ctrl.abort();
@@ -134,58 +101,6 @@ export function SettingsEmberPane() {
     }
   };
 
-  const handleChangeDefaultModel = async (encoded: string) => {
-    const choice = decodeModelKey(encoded);
-    const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      setEmberModels((prev) =>
-        prev
-          ? {
-              ...prev,
-              default: choice ?? prev.default,
-              label: prev.options.find((o) => encodeModelKey(o) === encoded)?.label ?? prev.label,
-            }
-          : prev,
-      );
-      pushToast({ title: "Updated default Ember model (preview)", tone: "success" });
-      return;
-    }
-    const next = await client.chooseEmberModel({ choice });
-    setEmberModels(next);
-    pushToast({ title: `Default model set to ${next.label}`, tone: "success" });
-  };
-
-  const handleChangeRoomModel = async (room: number, encoded: string) => {
-    const choice = decodeModelKey(encoded);
-    const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      setEmberModels((prev) =>
-        prev
-          ? {
-              ...prev,
-              rooms: prev.rooms.map((r) => (r.room === room ? { ...r, own: choice, current: choice ?? prev.default } : r)),
-            }
-          : prev,
-      );
-      return;
-    }
-    const next = await client.chooseEmberModel({ room, choice });
-    setEmberModels(next);
-  };
-
-  const handleChangeTasksModel = async (encoded: string) => {
-    const choice = decodeModelKey(encoded);
-    const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      setTasksModel((prev) =>
-        prev ? { ...prev, default: choice, label: prev.options.find((o) => encodeModelKey(o) === encoded)?.label ?? "Follow Ember" } : prev,
-      );
-      return;
-    }
-    const next = await client.chooseTasksModel({ choice });
-    setTasksModel(next);
-  };
-
   const hideGoals = Boolean(state?.ui?.hideGoals);
   const hideProjects = Boolean(state?.ui?.hideProjects);
 
@@ -203,9 +118,7 @@ export function SettingsEmberPane() {
     <div className="flex flex-col gap-5" data-testid="settings-pane-ember">
       <div>
         <h2 className="text-chat font-semibold text-[var(--eh-text)]">Ember &amp; Chat Behavior</h2>
-        <p className="text-caption text-[var(--eh-text-muted)]">
-          Assistant identity, busy turn handling, model defaults, and sidebar structure.
-        </p>
+        <p className="text-caption text-[var(--eh-text-muted)]">Assistant identity, busy turn handling, and sidebar structure.</p>
       </div>
 
       {/* Assistant Identity */}
@@ -290,73 +203,6 @@ export function SettingsEmberPane() {
               description="Show a compact context window ring in the room composer. Syncs across devices."
             />
           </div>
-        </CardBody>
-      </Card>
-
-      {/* Models */}
-      <Card>
-        <CardBody className="flex flex-col gap-3.5 py-3.5">
-          <div className="flex items-center gap-2 text-list font-semibold text-[var(--eh-text)]">
-            <Icon name="sparkles" weight="duotone" className="h-4 w-4 text-[var(--eh-accent)]" />
-            <span>Models &amp; Room Overrides</span>
-          </div>
-
-          {emberModels && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Select
-                label="Default Ember model"
-                value={encodeModelKey(emberModels.default)}
-                onChange={(v) => {
-                  handleChangeDefaultModel(v).catch(() => undefined);
-                }}
-                options={emberModels.options.map((o) => ({
-                  value: encodeModelKey(o),
-                  label: o.label,
-                  description: o.available ? undefined : (o.why ?? "Unavailable"),
-                }))}
-              />
-
-              {tasksModel && (
-                <Select
-                  label="Background & task workers"
-                  value={encodeModelKey(tasksModel.default)}
-                  onChange={(v) => {
-                    handleChangeTasksModel(v).catch(() => undefined);
-                  }}
-                  options={[
-                    { value: "__default__", label: "Follow Ember default" },
-                    ...tasksModel.options.map((o) => ({
-                      value: encodeModelKey(o),
-                      label: o.label,
-                    })),
-                  ]}
-                />
-              )}
-            </div>
-          )}
-
-          {emberModels && emberModels.rooms.length > 0 && (
-            <div className="flex flex-col gap-2 border-t border-[var(--eh-border-subtle)] pt-3">
-              <div className="text-caption font-medium text-[var(--eh-text-muted)]">Per-room overrides</div>
-              {emberModels.rooms.map((rm) => (
-                <div key={rm.room} className="flex items-center justify-between gap-3">
-                  <span className="truncate text-caption text-[var(--eh-text)]">{rm.name}</span>
-                  <div className="w-[210px] shrink-0">
-                    <Select
-                      value={encodeModelKey(rm.own)}
-                      onChange={(v) => {
-                        handleChangeRoomModel(rm.room, v).catch(() => undefined);
-                      }}
-                      options={[
-                        { value: "__default__", label: `Use default (${emberModels.label})` },
-                        ...emberModels.options.map((o) => ({ value: encodeModelKey(o), label: o.label })),
-                      ]}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </CardBody>
       </Card>
 
@@ -997,320 +843,14 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
   );
 }
 
-/** One account card: every device's row of an account merged with its Usage row. */
-interface AccountCard {
-  id: string;
-  name: string;
-  email?: string | null;
-  places: string[];
-  scope?: string | null;
-  enabled: boolean;
-  used5h?: number | null;
-  used7d?: number | null;
-  resets5h?: string | null;
-  resets7d?: string | null;
-  limitedUntil?: string | null;
-}
-
-/** Every account once (disabled and scoped ones too), in the devices' order, with its use when known. */
-export function mergeAccountCards(accounts: readonly ClaudeAccount[], usage: readonly UsageRow[]): AccountCard[] {
-  const cards = new Map<string, AccountCard>();
-  for (const a of accounts) {
-    const card = cards.get(a.id) ?? { ...a, places: [], enabled: false };
-    const place = a.place ?? a.machine;
-    if (place && !card.places.includes(place)) card.places.push(place);
-    card.email ??= a.email;
-    card.enabled ||= a.enabled !== false;
-    cards.set(a.id, card);
-  }
-  for (const u of usage) {
-    const card = cards.get(u.id);
-    const places = u.places?.length ? u.places : (card?.places ?? []);
-    cards.set(u.id, { ...card, ...u, email: card?.email, places, enabled: card?.enabled ?? true });
-  }
-  return [...cards.values()];
-}
-
-/** Settings pane: Accounts, active credential routing, and 5h/7d Claude quota bars. */
+/** Settings pane: Ember account sign-in and linked homes. */
 export function SettingsAccountPane() {
   const store = useWorkspaceStoreApi();
-  const { pushToast } = useToast();
-  const state = useWorkspace((s) => s.state);
-  const connectionMode = useWorkspace((s) => s.connectionMode);
   const activeUrl = useWorkspace((s) => s.activeUrl);
-  const isPreview = connectionMode === "preview";
-
-  const [accounts, setAccounts] = useState<ClaudeAccount[]>(() => [...(state?.accounts ?? (isPreview ? PREVIEW_ACCOUNTS : []))]);
-  const [usage, setUsage] = useState<UsageRow[]>(() => [...(state?.usage ?? (isPreview ? PREVIEW_USAGE : []))]);
-  const [onAccount, setOnAccount] = useState<string | null>(state?.assistantAccount?.on ?? (isPreview ? "work" : null));
-  const [pinAccount, setPinAccount] = useState<string | null>(state?.assistantAccount?.pin ?? null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [removing, setRemoving] = useState<AccountCard | null>(null);
-  const [removeBusy, setRemoveBusy] = useState(false);
-
-  useEffect(() => {
-    const client = store.getState().getClient();
-    if (!client || isPreview) {
-      setAccounts([...(state?.accounts ?? (isPreview ? PREVIEW_ACCOUNTS : []))]);
-      setUsage([...(state?.usage ?? (isPreview ? PREVIEW_USAGE : []))]);
-      return undefined;
-    }
-    setUsage([...(state?.usage ?? [])]);
-    if (state?.assistantAccount) {
-      setOnAccount(state.assistantAccount.on ?? null);
-      setPinAccount(state.assistantAccount.pin ?? null);
-    }
-    const ctrl = new AbortController();
-    client
-      .getAccounts(ctrl.signal)
-      .then((res) => {
-        setAccounts(res.accounts);
-        setOnAccount(res.assistantAccount.on ?? null);
-        setPinAccount(res.assistantAccount.pin ?? null);
-      })
-      .catch(() => undefined);
-    return () => ctrl.abort();
-  }, [isPreview, state?.accounts, state?.assistantAccount, state?.usage, store]);
-
-  const handleRefreshUsage = async () => {
-    const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      pushToast({ title: "Quota counters refreshed (preview)", tone: "info" });
-      return;
-    }
-    setRefreshing(true);
-    try {
-      await client.checkUsage();
-      await store.getState().refreshRoomState();
-      pushToast({ title: "Updated provider quotas", tone: "success" });
-    } catch (err) {
-      pushToast({ title: err instanceof Error ? err.message : "Could not check quotas", tone: "danger" });
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const handleUseAccount = async (id: string) => {
-    const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      setOnAccount(id === "auto" ? "work" : id);
-      setPinAccount(id === "auto" ? null : id);
-      pushToast({ title: id === "auto" ? "Switched to automatic account routing" : `Pinned account ${id}`, tone: "success" });
-      return;
-    }
-    const res = await client.useAccount(id);
-    setOnAccount(res.on ?? null);
-    setPinAccount(res.pin ?? null);
-    if (res.usage) setUsage(res.usage);
-    await store.getState().refreshRoomState();
-  };
-
-  const handleRemove = async (card: AccountCard) => {
-    const client = store.getState().getClient();
-    if (!client || isPreview) {
-      setAccounts((list) => list.filter((a) => a.id !== card.id));
-      setUsage((list) => list.filter((u) => u.id !== card.id));
-      if (pinAccount === card.id) setPinAccount(null);
-      pushToast({ title: `Removed ${card.name} (preview)`, tone: "success" });
-      setRemoving(null);
-      return;
-    }
-    setRemoveBusy(true);
-    try {
-      const res = await client.removeAccount(card.id);
-      setAccounts(res.accounts);
-      setUsage(res.usage);
-      setOnAccount(res.assistantAccount.on ?? null);
-      setPinAccount(res.assistantAccount.pin ?? null);
-      setRemoving(null);
-      await store.getState().refreshRoomState();
-      const offline = res.offlineMachines;
-      pushToast(
-        offline.length > 0
-          ? {
-              title: `Removed ${card.name}, except on ${offline.join(", ")}`,
-              description: "Remove it again once those devices are online.",
-              tone: "warn",
-            }
-          : { title: `Removed ${card.name}`, tone: "success" },
-      );
-    } catch (err) {
-      pushToast({ title: err instanceof Error ? err.message : "Could not remove the account", tone: "danger" });
-    } finally {
-      setRemoveBusy(false);
-    }
-  };
 
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-account">
       <AccountSignInPanel variant="settings" activeServerUrl={activeUrl} getClient={() => store.getState().getClient()} />
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-chat font-semibold text-[var(--eh-text)]">Accounts &amp; Quotas</h2>
-          <p className="text-caption text-[var(--eh-text-muted)]">
-            Automatic failover between signed-in accounts plus live 5-hour and 7-day utilization windows.
-          </p>
-        </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          loading={refreshing}
-          iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
-          onClick={() => {
-            handleRefreshUsage().catch(() => undefined);
-          }}
-        >
-          Refresh usage
-        </Button>
-      </div>
-
-      {/* Routing status */}
-      <Card>
-        <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="flex items-center gap-2.5">
-            <Icon name="user-check" weight="duotone" className="h-4 w-4 text-[var(--eh-accent)]" />
-            <div className="text-list text-[var(--eh-text)]">
-              <span className="font-semibold">Assistant routing:</span>{" "}
-              <span className="text-[var(--eh-text-muted)]">
-                {pinAccount ? `Pinned to ${pinAccount}` : `Auto (${onAccount ?? "best available"})`}
-              </span>
-            </div>
-          </div>
-          {pinAccount && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                handleUseAccount("auto").catch(() => undefined);
-              }}
-            >
-              Return to Auto
-            </Button>
-          )}
-        </CardBody>
-      </Card>
-
-      {/* Usage rows */}
-      <div className="flex flex-col gap-3">
-        {mergeAccountCards(accounts, usage).map((item) => {
-          const isCurrent = onAccount === item.id;
-          const pct5 = typeof item.used5h === "number" ? Math.round(item.used5h) : null;
-          const pct7 = typeof item.used7d === "number" ? Math.round(item.used7d) : null;
-          return (
-            <Card key={item.id} data-testid={`account-card-${item.id}`}>
-              <CardBody className="flex flex-col gap-3 py-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-body font-semibold text-[var(--eh-text)]">{item.name}</span>
-                      {item.scope && item.scope !== "any" && <Badge tone="neutral">{item.scope}</Badge>}
-                      {!item.enabled && <Badge tone="neutral">Disabled</Badge>}
-                      {isCurrent && (
-                        <Badge tone="accent" dot>
-                          Active
-                        </Badge>
-                      )}
-                      {item.limitedUntil && <Badge tone="danger">Limited</Badge>}
-                    </div>
-                    {(item.email || item.places.length > 0) && (
-                      <span className="truncate text-caption text-[var(--eh-text-muted)]">
-                        {[item.email, item.places.join(", ")].filter(Boolean).join(" · ")}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {item.enabled && (
-                      <Button
-                        size="sm"
-                        variant={pinAccount === item.id ? "primary" : "secondary"}
-                        onClick={() => {
-                          handleUseAccount(pinAccount === item.id ? "auto" : item.id).catch(() => undefined);
-                        }}
-                      >
-                        {pinAccount === item.id ? "Pinned" : "Pin account"}
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      data-testid={`remove-account-${item.id}`}
-                      iconLeft={<Icon name="trash" className="h-3.5 w-3.5" />}
-                      onClick={() => setRemoving(item)}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                </div>
-
-                {(pct5 !== null || pct7 !== null) && (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="flex flex-col gap-1">
-                      <div className="flex items-center justify-between text-caption">
-                        <span className="text-[var(--eh-text-muted)]">5-hour window</span>
-                        <span className="tabular-nums font-medium text-[var(--eh-text)]">
-                          {pct5 !== null ? `${pct5}%` : "n/a"}{" "}
-                          {item.resets5h && <span className="text-[var(--eh-text-faint)]">({formatResetRelative(item.resets5h)})</span>}
-                        </span>
-                      </div>
-                      <ProgressBar
-                        value={pct5 ?? 0}
-                        tone={pct5 !== null && pct5 > 85 ? "danger" : pct5 !== null && pct5 > 65 ? "warn" : "accent"}
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-1">
-                      <div className="flex items-center justify-between text-caption">
-                        <span className="text-[var(--eh-text-muted)]">7-day window</span>
-                        <span className="tabular-nums font-medium text-[var(--eh-text)]">
-                          {pct7 !== null ? `${pct7}%` : "n/a"}{" "}
-                          {item.resets7d && <span className="text-[var(--eh-text-faint)]">({formatResetRelative(item.resets7d)})</span>}
-                        </span>
-                      </div>
-                      <ProgressBar
-                        value={pct7 ?? 0}
-                        tone={pct7 !== null && pct7 > 85 ? "danger" : pct7 !== null && pct7 > 65 ? "warn" : "info"}
-                      />
-                    </div>
-                  </div>
-                )}
-              </CardBody>
-            </Card>
-          );
-        })}
-      </div>
-
-      <Dialog
-        open={removing !== null}
-        onOpenChange={(open) => {
-          if (!open && !removeBusy) setRemoving(null);
-        }}
-        size="sm"
-        title={`Remove ${removing?.name ?? "account"}?`}
-        description="Emberhut stops using it on every device and forgets its usage."
-        footer={
-          <div className="flex w-full justify-end gap-2">
-            <Button size="sm" variant="ghost" disabled={removeBusy} onClick={() => setRemoving(null)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              variant="danger"
-              loading={removeBusy}
-              data-testid="remove-account-confirm"
-              onClick={() => {
-                if (removing) handleRemove(removing).catch(() => undefined);
-              }}
-            >
-              Remove account
-            </Button>
-          </div>
-        }
-      >
-        <p className="text-caption text-[var(--eh-text-muted)]">
-          The local CLI login folder stays on disk, so you can add the account back later.
-        </p>
-      </Dialog>
     </div>
   );
 }

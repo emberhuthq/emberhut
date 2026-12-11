@@ -106,6 +106,8 @@ export interface ProviderInstance {
   /** Stable: how sessions and the apps name it (a Claude account's id). */
   id: string;
   driver: ProviderDriver;
+  /** Continuation family key for failover pool compatibility. */
+  continuationFamily: string;
   /** A runner's name, or `server`. */
   device: string;
   label: string;
@@ -117,6 +119,11 @@ export interface ProviderInstance {
   order?: number | null;
   groups?: string[];
   groupsOnly?: boolean;
+  optIn?: boolean;
+  used5h?: number | null;
+  used7d?: number | null;
+  limitedUntil?: Instant | null;
+  limitedWhy?: string | null;
   health: ProviderHealth;
   source: ProviderSource;
   /** Its settings by field key; never a secret. */
@@ -180,10 +187,7 @@ export interface EnvWrite {
 }
 
 /** `PUT /api/providers/{device}/{id}`: a key left out keeps its value, `""` clears it (a secret's text replaces it). */
-export interface ProviderWrite {
-  enabled?: boolean;
-  label?: string;
-  accent?: string;
+export interface ProviderWrite extends ProviderPatch {
   config?: Record<string, ConfigValue>;
   /** Replaces the whole list. */
   env?: EnvWrite[];
@@ -229,6 +233,10 @@ export interface ProviderPatch {
   enabled?: boolean;
   label?: string;
   accent?: string;
+  order?: number;
+  groups?: string[];
+  groupsOnly?: boolean;
+  optIn?: boolean;
 }
 
 /** One engine a runner has, on `GET /api/runners`. */
@@ -298,11 +306,34 @@ export interface ModelSelection extends ModelKey {
   mode?: AccessMode;
 }
 
+/** A failover pool entry exposed in the composer picker. */
+export interface PickerPool {
+  id: string;
+  label: string;
+  driver: ProviderDriver;
+  continuationFamily: string;
+  device?: string | null;
+  memberIds: string[];
+  activeInstanceId?: string | null;
+}
+
+/** Server-synced owner preferences shared across Desktop and Mobile (`GET/PUT /api/providers/preferences`). */
+export interface ProviderPreferences {
+  favorites: ModelKey[];
+  modelOrder?: Record<string, string[]>;
+  hiddenModels?: ModelKey[];
+  defaultChat?: ModelSelection | null;
+  defaultTasks?: ModelSelection | null;
+}
+
 /** `GET /api/rooms/{id}/picker`. */
 export interface PickerPage {
   instances: PickerInstance[];
+  pools?: PickerPool[];
   favorites: ModelKey[];
-  selection?: ModelSelection;
+  modelOrder?: Record<string, string[]>;
+  hiddenModels?: ModelKey[];
+  selection?: ModelSelection | null;
   /** The highest mode the owner allows here. */
   ceiling: AccessMode;
 }
@@ -312,4 +343,106 @@ export interface PickerChange {
   selection?: ModelSelection;
   /** At most 32. */
   favorites?: ModelKey[];
+  modelOrder?: Record<string, string[]>;
+  hiddenModels?: ModelKey[];
+  startAfresh?: boolean;
+}
+
+/** How conversation continuation was handled during a pool failover or manual reset. */
+export type ContinuationOutcome = "relinked" | "resumed_shared" | "started_afresh" | "exhausted" | "manual_reset" | (string & {});
+
+export interface PoolMemberWrite {
+  instanceId: string;
+  device: string;
+  order: number;
+  groups?: string[];
+  groupsOnly?: boolean;
+  optIn?: boolean;
+  enabled?: boolean;
+}
+
+export interface PoolWrite {
+  id?: string;
+  label: string;
+  continuationFamily: string;
+  driver: ProviderDriver;
+  device?: string | null;
+  groups?: string[];
+  groupsOnly?: boolean;
+  enabled: boolean;
+  defaultCooldownSecs?: number;
+  relinkOnFailover?: boolean;
+  members: PoolMemberWrite[];
+}
+
+export interface PoolMemberView {
+  instanceId: string;
+  device: string;
+  label: string;
+  initials: string;
+  accent?: string | null;
+  driver: ProviderDriver;
+  order: number;
+  groups?: string[];
+  groupsOnly?: boolean;
+  optIn?: boolean;
+  enabled: boolean;
+  canWork: boolean;
+  limitedUntil?: Instant | null;
+  limitedWhy?: string | null;
+  used5h?: number | null;
+  used7d?: number | null;
+}
+
+export interface PoolView {
+  id: string;
+  label: string;
+  continuationFamily: string;
+  driver: ProviderDriver;
+  device?: string | null;
+  groups?: string[];
+  groupsOnly?: boolean;
+  enabled: boolean;
+  defaultCooldownSecs: number;
+  relinkOnFailover: boolean;
+  members: PoolMemberView[];
+  updatedAt: Instant;
+}
+
+export interface PoolsPage {
+  pools: PoolView[];
+  unreachable?: string[];
+}
+
+export interface FailoverHistoryQuery {
+  pool?: string;
+  instance?: string;
+  device?: string;
+  room?: number;
+  limit?: number;
+  before?: number;
+}
+
+export interface FailoverEventView {
+  id: number;
+  at: Instant;
+  poolId: string;
+  continuationFamily: string;
+  driver: ProviderDriver;
+  device: string;
+  roomId?: number | null;
+  sessionId?: string | null;
+  fromInstance: string;
+  fromLabel?: string | null;
+  toInstance?: string | null;
+  toLabel?: string | null;
+  reason: string;
+  outcome: ContinuationOutcome;
+  detail?: string | null;
+  resumeAt?: Instant | null;
+}
+
+export interface FailoverHistoryPage {
+  events: FailoverEventView[];
+  hasMore: boolean;
 }

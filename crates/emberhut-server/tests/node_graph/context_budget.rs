@@ -1,6 +1,3 @@
-use std::sync::{Arc, Mutex};
-
-use emberhut_api::ember_model::Provider;
 use emberhut_api::node::LinkKind;
 use emberhut_api::paths;
 use emberhut_api::task_thread::BranchTaskReply;
@@ -11,8 +8,9 @@ use emberhut_core::tree::Budget;
 use emberhut_db::Database;
 use emberhut_server::services::acp::engine::EngineSwitch;
 use emberhut_server::services::claude::ClaudeAssistant;
-use emberhut_server::services::ember_model::{Catalog, EmberModels};
+use emberhut_server::services::ember_model::{Catalog, EmberModels, Provider};
 use serde_json::json;
+use std::sync::{Arc, Mutex};
 
 use crate::common::{Call, TestApp};
 use crate::fake_cli::{FakeCli, agent, config, init, is_user, result};

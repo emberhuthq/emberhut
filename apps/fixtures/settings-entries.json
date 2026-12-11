@@ -26,16 +26,10 @@
       "id": "thinks-with"
     },
     {
-      "id": "ember-model"
-    },
-    {
-      "id": "tasks-model"
-    },
-    {
-      "id": "usage"
-    },
-    {
       "id": "providers"
+    },
+    {
+      "id": "pools"
     },
     {
       "id": "about-you"

@@ -58,6 +58,7 @@ mod paired_runners;
 mod pairing;
 mod pinned_messages;
 mod plugins;
+mod pools;
 mod projects;
 mod pulls;
 mod push;
@@ -127,6 +128,7 @@ pub use plugins::{
     AppliedPluginMigration, PluginMigrationInput, PluginStore, PluginStoreError, SettingNamespace,
     SqlValue, validate_plugin_sql,
 };
+pub use pools::{FailoverEventStore, FailoverQuery, PoolStore, StoredPool};
 pub use projects::{ProjectStore, ProjectStoreError};
 pub use pulls::{PullStore, RemoteFile};
 pub use push::PushStore;
@@ -141,8 +143,7 @@ pub use runs::RunStore;
 pub use secret_links::SecretLinkStore;
 pub use sessions::SessionStore;
 pub use settings::{
-    MACHINE_ID, SettingKey, SettingStore, agent_session_key, hut_unattended_key, room_account_key,
-    room_target_key,
+    MACHINE_ID, SettingKey, SettingStore, agent_session_key, hut_unattended_key, room_target_key,
 };
 pub use snapshot::{HistoryPage, RoomLine, Snapshot, SnapshotStore};
 pub use task_views::{StoredView, TaskViewStore, ViewChange};
@@ -404,7 +405,7 @@ impl Database {
         SecretLinkStore::new(self.conn.clone())
     }
 
-    /// The person's saved views of the Tasks list.
+    /// The store of task views.
     #[must_use]
     pub fn task_views(&self) -> TaskViewStore {
         TaskViewStore::new(self.conn.clone())
@@ -588,6 +589,18 @@ impl Database {
     #[must_use]
     pub fn prefs(&self) -> PrefStore {
         PrefStore::new(self.conn.clone())
+    }
+
+    /// Unified failover pool policies (`provider_pools`).
+    #[must_use]
+    pub fn pools(&self) -> PoolStore {
+        PoolStore::new(self.conn.clone())
+    }
+
+    /// Structured failover history timeline (`failover_events`).
+    #[must_use]
+    pub fn failover_events(&self) -> FailoverEventStore {
+        FailoverEventStore::new(self.conn.clone())
     }
 
     /// The runners paired at run time, and the codes they pair with.

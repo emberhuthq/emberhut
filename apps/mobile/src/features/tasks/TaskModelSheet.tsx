@@ -1,16 +1,16 @@
 import { ActivityIndicator, Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ModelRows } from "@/features/ember/ModelRows";
-import type { ModelRow } from "@/features/ember/model";
-import { taskModelRows } from "@/features/ember/tasksModel";
+import { ProviderBadge } from "@/features/providers/ProviderBadge";
 import { useProviderBadges } from "@/features/providers/useProviderBadges";
-import { useApplySettings, useTasksModel } from "@/state/queries";
-import { useTheme } from "@/theme";
-import { Text } from "@/ui";
+import { usePrefs } from "@/state/hooks";
+import { useApplySettings, usePicker, useProviderPreferences, useProviders } from "@/state/queries";
+import { minTap, useTheme } from "@/theme";
+import { Icon, Text } from "@/ui";
+import { taskModelOptions, type TaskModelOption } from "./taskModelChoices";
 
 /**
- * A task's model, from the bottom of the screen: "Use default (…)" first, then the models, its own checked. Its next
- * session opens on it; the sheet closes once the server has it, or says why not.
+ * A task's model, from the bottom of the screen: "Use default (…)" first, then visible models from the room
+ * picker, its own checked. Its next session opens on it; the sheet closes once the server has it, or says why not.
  */
 export function TaskModelSheet({
   visible,
@@ -25,17 +25,25 @@ export function TaskModelSheet({
 }) {
   const { colors, radius, spacing } = useTheme();
   const insets = useSafeAreaInsets();
-  const model = useTasksModel(visible);
+  const room = usePrefs((s) => s.room);
+  const picker = usePicker(room, visible);
+  const prefs = useProviderPreferences(visible);
+  const providers = useProviders(visible);
   const badges = useProviderBadges(visible);
   const apply = useApplySettings();
+
   const close = () => {
     apply.reset();
     onClose();
   };
-  const pick = (row: ModelRow) => {
-    if (row.checked) return close();
-    apply.mutate({ taskSet: { id: task, model: row.choice?.model ?? "" } }, { onSuccess: close });
+
+  const pick = (option: TaskModelOption) => {
+    if (option.checked) return close();
+    apply.mutate({ taskSet: { id: task, model: option.model } }, { onSuccess: close });
   };
+
+  const rows = picker.data ? taskModelOptions(picker.data, prefs.data, providers.data, own) : [];
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
       <Pressable style={styles.backdrop} onPress={close} accessibilityLabel="Close" accessibilityRole="button" />
@@ -54,19 +62,49 @@ export function TaskModelSheet({
             Model for this task
           </Text>
           <Text variant="footnote" tone="secondary">
-            Its next session opens on it. Gemini runs on the runner&apos;s ACP agent.
+            Its next session opens on it using the configured provider.
           </Text>
         </View>
-        {model.data ? (
-          <ModelRows
-            rows={taskModelRows(model.data, own, badges.descriptors)}
-            onChoose={pick}
-            busy={apply.isPending}
-            badgeFor={(row) => (row.choice ? badges.forModel(row.choice.model, row.choice.provider) : undefined)}
-          />
-        ) : model.isError ? (
+        {picker.data ? (
+          <View>
+            {rows.map((option, i) => {
+              const badge = option.instance ? badges.forInstance(option.instance.id, option.instance.device) : undefined;
+              return (
+                <View key={option.key}>
+                  {i > 0 ? <View style={[styles.hairline, { backgroundColor: colors.border, marginLeft: spacing.lg }]} /> : null}
+                  <Pressable
+                    onPress={() => pick(option)}
+                    disabled={apply.isPending}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: option.checked }}
+                    style={({ pressed }) => [
+                      styles.row,
+                      {
+                        paddingHorizontal: spacing.lg,
+                        paddingVertical: spacing.sm,
+                        gap: spacing.md,
+                        backgroundColor: pressed ? colors.surfaceRaised : "transparent",
+                      },
+                    ]}
+                  >
+                    {badge ? <ProviderBadge instance={badge} size={24} /> : null}
+                    <View style={styles.rowText}>
+                      <Text tone={option.checked ? "accent" : "primary"} weight={option.checked ? "600" : undefined} numberOfLines={1}>
+                        {option.label}
+                      </Text>
+                      <Text variant="footnote" tone="secondary" numberOfLines={1}>
+                        {option.detail}
+                      </Text>
+                    </View>
+                    {option.checked ? <Icon name="checkmark" size={20} color={colors.accent} /> : null}
+                  </Pressable>
+                </View>
+              );
+            })}
+          </View>
+        ) : picker.isError ? (
           <Text tone="danger" style={{ padding: spacing.lg }}>
-            {model.error.message}
+            {picker.error.message}
           </Text>
         ) : (
           <ActivityIndicator color={colors.accent} style={{ padding: spacing.lg }} />
@@ -81,4 +119,9 @@ export function TaskModelSheet({
   );
 }
 
-const styles = StyleSheet.create({ backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)" } });
+const styles = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)" },
+  hairline: { height: StyleSheet.hairlineWidth },
+  row: { minHeight: minTap + 4, flexDirection: "row", alignItems: "center" },
+  rowText: { flex: 1, gap: 2 },
+});

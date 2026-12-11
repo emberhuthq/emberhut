@@ -2,11 +2,17 @@ import type { EmberhutHttp } from "../http";
 import type {
   AcpRegistryPage,
   AcpRegistryQuery,
+  FailoverHistoryPage,
+  FailoverHistoryQuery,
   PickerChange,
   PickerPage,
+  PoolView,
+  PoolWrite,
+  PoolsPage,
   ProviderCreate,
   ProviderInstance,
   ProviderPatch,
+  ProviderPreferences,
   ProvidersPage,
   ProviderWrite,
   RegistryInstallReply,
@@ -16,6 +22,7 @@ import type {
 
 /** `/api/providers/{device}/{id}`, both names escaped. */
 const one = (device: string, id: string) => `/api/providers/${encodeURIComponent(device)}/${encodeURIComponent(id)}`;
+const onePool = (id: string) => `/api/pools/${encodeURIComponent(id)}`;
 
 const registryInstallMs = 120_000;
 
@@ -73,6 +80,49 @@ export function providerEndpoints(http: EmberhutHttp) {
     /** PUT /api/rooms/{id}/picker: a new selection or favourites list; answers the page as it stands after. */
     changePicker(room: number, change: PickerChange): Promise<PickerPage> {
       return http.put<PickerPage>(`/api/rooms/${room}/picker`, change);
+    },
+    /** GET /api/providers/preferences: owner-synced favorites, model order, hidden models, and defaults. */
+    preferences(signal?: AbortSignal): Promise<ProviderPreferences> {
+      return http.get<ProviderPreferences>("/api/providers/preferences", undefined, { signal });
+    },
+    /** PUT /api/providers/preferences: saves owner-synced provider preferences. */
+    savePreferences(prefs: ProviderPreferences): Promise<ProviderPreferences> {
+      return http.put<ProviderPreferences>("/api/providers/preferences", prefs);
+    },
+    /** GET /api/pools: configured unified failover pools with live member states. */
+    pools(signal?: AbortSignal): Promise<PoolsPage> {
+      return http.get<PoolsPage>("/api/pools", undefined, { signal });
+    },
+    /** GET /api/pools/{id}: one failover pool with live member states. */
+    pool(id: string, signal?: AbortSignal): Promise<PoolView> {
+      return http.get<PoolView>(onePool(id), undefined, { signal });
+    },
+    /** POST /api/pools: creates a unified failover pool. */
+    createPool(body: PoolWrite): Promise<PoolView> {
+      return http.post<PoolView>("/api/pools", body);
+    },
+    /** PUT /api/pools/{id}: updates a failover pool. */
+    updatePool(id: string, body: PoolWrite): Promise<PoolView> {
+      return http.put<PoolView>(onePool(id), body);
+    },
+    /** DELETE /api/pools/{id}: removes a failover pool. */
+    async deletePool(id: string): Promise<void> {
+      await http.delete<unknown>(onePool(id));
+    },
+    /** GET /api/pools/failover-history: structured failover history timeline. */
+    failoverHistory(query: FailoverHistoryQuery = {}, signal?: AbortSignal): Promise<FailoverHistoryPage> {
+      return http.get<FailoverHistoryPage>(
+        "/api/pools/failover-history",
+        {
+          pool: query.pool?.trim() || undefined,
+          instance: query.instance?.trim() || undefined,
+          device: query.device?.trim() || undefined,
+          room: query.room,
+          limit: query.limit,
+          before: query.before,
+        },
+        { signal },
+      );
     },
   };
 }

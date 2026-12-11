@@ -550,11 +550,11 @@ async fn the_tick_reaches_a_paired_runner_at_its_address_with_its_token() {
     let look = app.state.runners().looks().remove("laptop").unwrap();
     assert_eq!(look.error, None, "it answered");
     let session = app.sign_in().await;
-    let accounts = app
-        .call(Call::get("/api/accounts").token(&session))
+    let runners = app
+        .call(Call::get("/api/runners").token(&session))
         .await
         .text;
-    assert!(accounts.contains("laptop"), "{accounts}");
+    assert!(runners.contains("laptop"), "{runners}");
 
     // Forgotten, it is no longer looked at.
     app.state.runner_pairing().forget("laptop").await.unwrap();

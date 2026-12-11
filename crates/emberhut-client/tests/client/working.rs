@@ -3,7 +3,6 @@
 use emberhut_api::environments::{EnvActionKind, EnvActionRequest};
 use emberhut_api::ids::{EnvironmentId, MachineJobId};
 use emberhut_api::jobs::{JobAction, JobActionRequest};
-use emberhut_api::usage::UseAccountRequest;
 use emberhut_client::Error;
 use serde_json::json;
 
@@ -44,20 +43,11 @@ fn the_environments_are_read_and_a_rows_action_posted() {
 }
 
 #[test]
-fn usage_is_checked_and_an_account_pinned() {
-    let server = TestServer::start(|request| match request.path.as_str() {
-        "/api/usage/check" => Reply::Json(200, json!({ "ok": true, "asked": true })),
-        _ => Reply::Json(200, fixture("use_account_reply.json")),
-    });
+fn usage_check_posts_to_usage_check() {
+    let server = TestServer::start(|_| Reply::Json(200, json!({ "ok": true, "asked": true })));
     let client = server.client(fresh("r1"));
     assert!(client.check_usage().unwrap());
-    let reply = client.use_account(&UseAccountRequest::auto()).unwrap();
-    assert_eq!(reply.usage.len(), 1);
     assert_eq!(server.requests_to("/api/usage/check")[0].method, "POST");
-    assert_eq!(
-        server.requests_to("/api/accounts/use")[0].json(),
-        json!({ "account": "auto" })
-    );
 }
 
 #[test]

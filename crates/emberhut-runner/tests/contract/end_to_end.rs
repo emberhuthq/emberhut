@@ -76,18 +76,23 @@ async fn a_runner_with_no_address_is_reached_over_its_own_connection() {
             .header("authorization", &bearer)
     };
 
-    // Its regular look: health and accounts, over the connection.
+    // Its regular look: health, providers, and pools, over the connection.
     state.runners().tick().await;
     let look = state.runners().looks().remove("laptop").unwrap();
     assert_eq!(look.error, None, "it answered over its connection");
-    let accounts: Value = call(reqwest::Method::GET, "/api/accounts")
+    let providers: Value = call(reqwest::Method::GET, "/api/providers")
         .send()
         .await
         .unwrap()
         .json()
         .await
         .unwrap();
-    assert!(accounts.to_string().contains("Account a"), "{accounts}");
+    assert!(providers.to_string().contains("Account a"), "{providers}");
+    let pools = call(reqwest::Method::GET, "/api/pools")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pools.status(), 200);
 
     // A new session of the person's own, through the server's route.
     let opened = call(reqwest::Method::POST, "/api/runner/sessions")

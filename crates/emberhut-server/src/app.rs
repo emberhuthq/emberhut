@@ -88,6 +88,7 @@ use crate::services::paired_runners::PairedRunners;
 use crate::services::pairing::PairingService;
 use crate::services::personal::{PersonalDependencies, PersonalServices};
 use crate::services::plan::PlanService;
+use crate::services::pools::{LivePools, PoolParts, PoolService};
 use crate::services::presence::Presence;
 use crate::services::push::{PushSenders, PushService};
 use crate::services::recall::{Embedder, NoEmbedder, RecallParts, RecallService};
@@ -154,9 +155,9 @@ struct Inner {
     ember_name: EmberNameService,
     agent_permissions: AgentPermissionsService,
     ember_models: crate::services::ember_model::EmberModels,
-    tasks_models: crate::services::tasks_model::TasksModels,
     room_targets: crate::services::room_target::RoomTargetService,
-    room_accounts: crate::services::room_account::RoomAccountService,
+    pools: PoolService,
+    agent_account_ids: Vec<String>,
     room_notifications: crate::services::room_notifications::RoomNotificationService,
     room_context: crate::services::room_context::RoomContextService,
     agent_tokens: AgentTokens,
@@ -670,16 +671,18 @@ impl AppState {
             Arc::clone(&clock),
             agent_permission_override.as_deref(),
         );
-        let ember_models = ember_models.unwrap_or_else(|| {
-            crate::services::ember_model::EmberModels::new(
-                db.settings(),
-                db.rooms(),
-                db.messages(),
-                Arc::clone(&clock),
-                crate::services::ember_model::Catalog::default(),
-                None,
-            )
-        });
+        let ember_models = ember_models
+            .unwrap_or_else(|| {
+                crate::services::ember_model::EmberModels::new(
+                    db.settings(),
+                    db.rooms(),
+                    db.messages(),
+                    Arc::clone(&clock),
+                    crate::services::ember_model::Catalog::default(),
+                    None,
+                )
+            })
+            .with_prefs(db.prefs());
         let browser_secrets = secrets_dir.clone();
         let browser_url = chrome_url.unwrap_or_else(|| public_url.clone());
         let secret_links = SecretLinkService::new(SecretLinkParts {
@@ -938,21 +941,6 @@ impl AppState {
         );
         room_targets.use_talk(talk.clone());
         accounts.use_assistant(talk.assistant_weak());
-        let room_accounts = crate::services::room_account::RoomAccountService::new(
-            crate::services::room_account::RoomAccountParts {
-                settings: db.settings(),
-                rooms: db.rooms(),
-                messages: db.messages(),
-                usage: db.usage(),
-                prefs: db.prefs(),
-                runners: runner_service.clone(),
-                models: ember_models.clone(),
-                targets: room_targets.clone(),
-                accounts: accounts.clone(),
-                providers: provider_store.clone(),
-                clock: Arc::clone(&clock),
-            },
-        );
         runner_pairing.use_hut_tokens(hut_tokens.clone());
         let huts = Arc::new(crate::services::hut_turns::HutAssistant::new(
             crate::services::hut_turns::HutParts {
@@ -972,13 +960,12 @@ impl AppState {
         ));
         huts.use_assistant(assistant_weak);
         huts.use_nodes(node_service.clone());
-        huts.use_room_accounts(room_accounts.clone());
+        huts.use_prefs(db.prefs());
         huts.use_room_context(room_context.clone());
         huts.use_uploads(uploads.clone());
         talk.assistant()
             .use_huts(Arc::clone(&huts), room_targets.clone());
         talk.assistant().use_nodes(node_service.clone());
-        talk.assistant().use_room_accounts(room_accounts.clone());
         talk.assistant().use_room_context(room_context.clone());
         talk.use_turn_usage(room_context.clone());
         talk.use_targets(room_targets.clone());
@@ -1022,7 +1009,6 @@ impl AppState {
             live: live.clone(),
             targets: room_targets.clone(),
             models: ember_models.clone(),
-            room_accounts: room_accounts.clone(),
             huts: Arc::clone(&huts),
             talk: talk.clone(),
             private: private.clone(),
@@ -1070,7 +1056,6 @@ impl AppState {
                 ember_name: ember_name.clone(),
                 ember_models: ember_models.clone(),
                 room_targets: room_targets.clone(),
-                room_accounts: room_accounts.clone(),
                 room_context: room_context.clone(),
                 builds: builds.clone(),
                 threads: threads.clone(),
@@ -1121,17 +1106,58 @@ impl AppState {
             },
         );
         tasks.hand_answers_to(Arc::new(WhatsAppAnswers(messaging.whatsapp().clone())));
+        let mut server_accounts = worker_runtime
+            .as_ref()
+            .map_or_else(Vec::new, |runtime| runtime.config.accounts.clone());
+        let agent_account_ids: Vec<String> = if server_accounts.is_empty() {
+            let ids: Vec<String> = talk
+                .assistant()
+                .accounts()
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect();
+            server_accounts = ids
+                .iter()
+                .map(|id| crate::services::claude::AgentAccount {
+                    id: id.clone(),
+                    config_dir: None,
+                })
+                .collect();
+            ids
+        } else {
+            server_accounts.iter().map(|a| a.id.clone()).collect()
+        };
+        let live_pools = LivePools::new();
+        if let Some(policy) = emberhut_core::providers::pools::PoolPolicy::from_agent_accounts(
+            &agent_account_ids,
+            &[],
+        ) {
+            live_pools.upsert_policy(&policy);
+        }
         let providers = crate::services::providers::ProviderService::new(
             crate::services::providers::ProviderParts {
                 runners: runner_service.clone(),
                 prefs: db.prefs(),
                 probe: Arc::clone(&claude_probe),
                 clock: Arc::clone(&clock),
-                accounts: worker_runtime
-                    .as_ref()
-                    .map_or_else(Vec::new, |runtime| runtime.config.accounts.clone()),
+                accounts: server_accounts,
+                usage: db.usage(),
+                pools: db.pools(),
+                live_pools: live_pools.clone(),
             },
         );
+        let pools = PoolService::new(PoolParts {
+            pools: db.pools(),
+            failover_events: db.failover_events(),
+            usage: db.usage(),
+            prefs: db.prefs(),
+            log: db.log(),
+            providers: providers.clone(),
+            live_pools,
+            clock: Arc::clone(&clock),
+        });
+        talk.assistant().use_pools(pools.clone());
+        runner_service.use_pools(pools.clone());
         let picker =
             crate::services::picker::PickerService::new(crate::services::picker::PickerParts {
                 providers: providers.clone(),
@@ -1140,6 +1166,10 @@ impl AppState {
                 prefs: db.prefs(),
                 settings: db.settings(),
                 rooms: db.rooms(),
+                pools: pools.clone(),
+                room_context: room_context.clone(),
+                assistant: talk.assistant_weak(),
+                clock: Arc::clone(&clock),
             });
         let agent_provider = AgentProviderService::new(ProviderParts {
             store: provider_store,
@@ -1220,13 +1250,10 @@ impl AppState {
                 ),
                 ember_name,
                 agent_permissions,
-                tasks_models: crate::services::tasks_model::TasksModels::new(
-                    crate::services::tasks_model::TasksDefault::new(db.settings()),
-                    ember_models.clone(),
-                ),
                 ember_models,
                 room_targets,
-                room_accounts,
+                pools,
+                agent_account_ids,
                 room_notifications,
                 room_context,
                 agent_tokens,
@@ -1380,6 +1407,25 @@ impl AppState {
     #[must_use]
     pub fn providers(&self) -> &crate::services::providers::ProviderService {
         &self.inner.providers
+    }
+
+    /// Unified failover pools and failover history.
+    #[must_use]
+    pub fn pools(&self) -> &PoolService {
+        &self.inner.pools
+    }
+
+    /// Seeds the `"server-claude"` failover pool from configured agent accounts and loads all
+    /// stored pools into live cooldown tracking.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`](emberhut_db::DbError) when reading preferences or stored pools fails.
+    pub async fn seed_pools(&self) -> Result<(), emberhut_db::DbError> {
+        self.inner
+            .pools
+            .seed_from_agent_accounts(&self.inner.agent_account_ids)
+            .await
     }
 
     /// The composer's model picker of every room.
@@ -1558,12 +1604,6 @@ impl AppState {
         &self.inner.ember_models
     }
 
-    /// The tasks' model: what the runners' coding sessions run on when they name none.
-    #[must_use]
-    pub fn tasks_models(&self) -> &crate::services::tasks_model::TasksModels {
-        &self.inner.tasks_models
-    }
-
     /// The rooms' agent tokens, which let a room's agent session call the MCP endpoint.
     #[must_use]
     pub fn agent_tokens(&self) -> &AgentTokens {
@@ -1580,12 +1620,6 @@ impl AppState {
     #[must_use]
     pub fn room_targets(&self) -> &crate::services::room_target::RoomTargetService {
         &self.inner.room_targets
-    }
-
-    /// Per-room account overrides and live usage/provider status.
-    #[must_use]
-    pub fn room_accounts(&self) -> &crate::services::room_account::RoomAccountService {
-        &self.inner.room_accounts
     }
 
     /// Per-room notification preferences and live SSE change events.
@@ -2007,7 +2041,7 @@ fn runner_area(inputs: RunnerInputs<'_>) -> RunnerArea {
         transfer: transfer.clone(),
         clock: Arc::clone(clock),
         tasks: tasks.clone(),
-        models: crate::services::tasks_model::TasksDefault::new(db.settings()),
+        prefs: db.prefs(),
     });
     tasks.name_huts(hut_names(&runner_service));
     let machines = MachineService::new(

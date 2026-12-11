@@ -45,9 +45,19 @@ pub const PROVIDER_REGISTRY_INSTALL: &str = "/api/providers/{device}/registry";
 /// ([`crate::providers::registry::RegistryUpdateRequest`] →
 /// [`crate::providers::registry::RegistryInstallReply`]). A signed-in device only.
 pub const PROVIDER_REGISTRY_UPDATE: &str = "/api/providers/{device}/{id}/update";
-/// `GET`: the agent CLI accounts the sessions run on and whether each can take work
-/// ([`crate::agent_accounts::AgentAccounts`]).
-pub const AGENT_CLI_ACCOUNTS: &str = "/api/agent/accounts";
+/// `GET`: owner-synced provider preferences (favorites, model order, hidden models, default chat/tasks
+/// models) ([`crate::providers::picker::ProviderPreferences`]); `PUT`: save them. A signed-in
+/// device only.
+pub const PROVIDER_PREFERENCES: &str = "/api/providers/preferences";
+/// `GET`: unified failover pools ([`crate::pools::PoolsPage`]); `POST`: create a pool
+/// ([`crate::pools::PoolWrite`] → [`crate::pools::PoolView`]). A signed-in device only.
+pub const POOLS: &str = "/api/pools";
+/// `GET`: one pool ([`crate::pools::PoolView`]); `PUT`: update it ([`crate::pools::PoolWrite`]);
+/// `DELETE`: remove it. A signed-in device only.
+pub const POOL: &str = "/api/pools/{id}";
+/// `GET`: structured failover history timeline ([`crate::pools::FailoverHistoryQuery`] →
+/// [`crate::pools::FailoverHistoryPage`]). A signed-in device only.
+pub const POOL_FAILOVER_HISTORY: &str = "/api/pools/failover-history";
 /// `GET`: the agent tool permission mode (`full`, `web_and_tools`, `strict`) and effective CLI
 /// flags ([`crate::agent_permissions::AgentPermissions`]); `PUT`: update the persisted mode
 /// ([`crate::agent_permissions::AgentPermissionsRequest`]). A signed-in device only.
@@ -87,12 +97,6 @@ pub const MACHINES: &str = "/api/machines";
 pub const THEME: &str = "/api/theme";
 /// `GET`: the ember's name; `POST`: change it ([`crate::ember_name`]).
 pub const EMBER_NAME: &str = "/api/ember/name";
-/// `GET`: the ember's model, each room's and the options; `POST`: change the default or a
-/// room's ([`crate::ember_model`]).
-pub const EMBER_MODEL: &str = "/api/ember/model";
-/// `GET`: the model the runners' coding sessions run on when they name none, and the options;
-/// `POST`: change it ([`crate::tasks_model`]).
-pub const TASKS_MODEL: &str = "/api/tasks-model";
 /// `POST`: the person's changes, one route for all of them
 /// ([`crate::settings::SettingsAction`]).
 pub const SETTINGS: &str = "/api/settings";
@@ -112,10 +116,6 @@ pub const ROOM_TARGET: &str = "/api/rooms/{id}/target";
 /// room's selection or the favourites ([`crate::providers::picker::PickerChange`]). `{id}` is
 /// the room. A signed-in device only.
 pub const ROOM_PICKER: &str = "/api/rooms/{id}/picker";
-
-/// `GET`: a room's account override, usage meters, and provider status; `POST`: set or clear it
-/// ([`crate::room_account`]). `{id}` is the room.
-pub const ROOM_ACCOUNT: &str = "/api/rooms/{id}/account";
 
 /// `GET`: a room's notification preferences; `PATCH`: update them
 /// ([`crate::room_notifications`]). `{id}` is the room.
@@ -199,10 +199,10 @@ pub fn room_picker(id: crate::ids::RoomId) -> String {
     format!("/api/rooms/{id}/picker")
 }
 
-/// The account route of room `id`.
+/// The pool `id` ([`POOL`]).
 #[must_use]
-pub fn room_account(id: crate::ids::RoomId) -> String {
-    format!("/api/rooms/{id}/account")
+pub fn pool(id: &str) -> String {
+    format!("{POOLS}/{id}")
 }
 
 /// The notification preferences route of room `id`.
@@ -479,9 +479,6 @@ pub const ENVIRONMENTS: &str = "/api/environments";
 pub const ENVIRONMENTS_CHECK: &str = "/api/environments/check";
 /// `POST`: check every Claude account's use now ([`crate::usage::UsageCheckReply`]).
 pub const USAGE_CHECK: &str = "/api/usage/check";
-/// `POST`: pin the assistant to an account, or set it to Auto
-/// ([`crate::usage::UseAccountRequest`]).
-pub const ACCOUNTS_USE: &str = "/api/accounts/use";
 /// `GET ?fresh=1`: the background jobs on the machines ([`crate::jobs::JobsPage`]).
 pub const JOBS: &str = "/api/jobs";
 

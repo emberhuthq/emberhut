@@ -201,6 +201,17 @@ vi.mock("@/state/queries", () => ({
   useCreateProvider: () => ({ isPending: false, isError: false, error: null, mutate: vi.fn() }),
   usePatchProvider: () => ({ isPending: false, isError: false, error: null, mutate: vi.fn() }),
   useRemoveProvider: () => ({ isPending: false, isError: false, error: null, mutate: vi.fn() }),
+  usePools: () => ({ isPending: false, isError: false, data: { pools: [] }, refetch: vi.fn(async () => undefined) }),
+  usePool: () => ({ isPending: false, isError: false, data: undefined, refetch: vi.fn(async () => undefined) }),
+  useFailoverHistory: () => ({
+    isPending: false,
+    isError: false,
+    data: { events: [], hasMore: false },
+    refetch: vi.fn(async () => undefined),
+  }),
+  useCreatePool: () => ({ isPending: false, isError: false, error: null, mutate: vi.fn() }),
+  useUpdatePool: () => ({ isPending: false, isError: false, error: null, mutate: vi.fn() }),
+  useDeletePool: () => ({ isPending: false, isError: false, error: null, mutate: vi.fn() }),
 }));
 
 const withAcpPage: ProvidersPage = {

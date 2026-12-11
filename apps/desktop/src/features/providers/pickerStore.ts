@@ -1,19 +1,31 @@
 import { useSyncExternalStore } from "react";
-import type { PickerChange, PickerPage } from "@/api/types.ts";
-import { ownerOf, type ProvidersSource } from "./providersStore.ts";
+import type { PickerChange, PickerPage, ProviderPreferences } from "@/api/types.ts";
+import { loadPreviewProviders, ownerOf, type ProvidersSource } from "./providersStore.ts";
 
-/** Each room's picker page: `null` when it couldn't be loaded, missing while it loads. */
-let snapshot: { owner: unknown; pages: Record<number, PickerPage | null> } = { owner: null, pages: {} };
+let snapshot: { owner: unknown; pages: Record<number, PickerPage | null>; prefs: ProviderPreferences | null } = {
+  owner: null,
+  pages: {},
+  prefs: null,
+};
 let fetched: Record<number, number> = {};
+let prefsOwner: unknown = null;
 const listeners = new Set<() => void>();
-
-function set(owner: unknown, room: number, page: PickerPage | null): void {
-  if (snapshot.owner !== owner) return;
-  snapshot = { owner, pages: { ...snapshot.pages, [room]: page } };
+const emit = () => {
   for (const l of listeners) l();
+};
+
+const sharedOf = (p: Partial<PickerPage>) => ({
+  ...(p.favorites !== undefined ? { favorites: p.favorites } : {}),
+  ...(p.modelOrder !== undefined ? { modelOrder: p.modelOrder } : {}),
+  ...(p.hiddenModels !== undefined ? { hiddenModels: p.hiddenModels } : {}),
+});
+
+function syncPages(pages: Record<number, PickerPage | null>, shared: Partial<PickerPage>): Record<number, PickerPage | null> {
+  const next: Record<number, PickerPage | null> = {};
+  for (const [k, page] of Object.entries(pages)) next[Number(k)] = page ? { ...page, ...shared } : page;
+  return next;
 }
 
-/** The composer's model picker for `room`, shared by the chip, the picker and the run dialogs. */
 export function usePicker(src: ProvidersSource, room: number): PickerPage | null | undefined {
   const snap = useSyncExternalStore(
     (l) => {
@@ -25,41 +37,90 @@ export function usePicker(src: ProvidersSource, room: number): PickerPage | null
   return snap.owner === ownerOf(src) ? snap.pages[room] : undefined;
 }
 
-/** Loads `room`'s page unless it was asked for less than `maxAgeMs` ago. */
 export function loadPicker(src: ProvidersSource, room: number, maxAgeMs = 60_000): void {
   const owner = ownerOf(src);
   const client = src.client;
   if (!owner || (snapshot.owner === owner && Date.now() - (fetched[room] ?? 0) < maxAgeMs)) return;
   if (snapshot.owner !== owner) {
-    snapshot = { owner, pages: {} };
+    snapshot = { owner, pages: {}, prefs: null };
     fetched = {};
+    prefsOwner = null;
   }
   fetched[room] = Date.now();
   (src.preview || !client
-    ? import("@/state/previewProviders.ts").then((m) => m.previewPickerPage())
+    ? loadPreviewProviders().then((m) => m.previewPickerPage())
     : Promise.resolve().then(() => client.getPicker(room))
   ).then(
-    (page) => set(owner, room, page?.instances ? page : null),
-    () => set(owner, room, null),
+    (page) => {
+      if (snapshot.owner !== owner) return;
+      snapshot = { ...snapshot, pages: { ...snapshot.pages, [room]: page?.instances ? page : null } };
+      emit();
+    },
+    () => {
+      if (snapshot.owner !== owner) return;
+      snapshot = { ...snapshot, pages: { ...snapshot.pages, [room]: null } };
+      emit();
+    },
   );
+  if (!src.preview && client && typeof client.getProviderPreferences === "function" && prefsOwner !== owner) {
+    prefsOwner = owner;
+    Promise.resolve()
+      .then(() => client.getProviderPreferences())
+      .then(
+        (prefs) => {
+          if (snapshot.owner === owner && prefs) snapshot = { ...snapshot, prefs };
+        },
+        () => undefined,
+      );
+  }
 }
 
-/** Applies `change` at once, then keeps the page as the server checked it, or puts it back and rethrows. */
 export async function changePicker(src: ProvidersSource, room: number, change: PickerChange): Promise<void> {
   const owner = ownerOf(src);
   const before = snapshot.owner === owner ? snapshot.pages[room] : null;
   if (!before) return;
-  set(owner, room, { ...before, ...change });
+  const patch = sharedOf(change);
+  const hasPrefs = Object.keys(patch).length > 0;
+  const beforePages = snapshot.pages;
+  const beforePrefs = snapshot.prefs;
+  const optimisticRoom: PickerPage = { ...before, ...(change.selection ? { selection: change.selection } : {}), ...patch };
+  snapshot = {
+    owner,
+    pages: hasPrefs ? syncPages({ ...beforePages, [room]: optimisticRoom }, patch) : { ...beforePages, [room]: optimisticRoom },
+    prefs: hasPrefs ? { ...(beforePrefs ?? {}), favorites: optimisticRoom.favorites, ...sharedOf(optimisticRoom) } : beforePrefs,
+  };
+  emit();
+
   try {
-    if (src.client && !src.preview) set(owner, room, await src.client.putPicker(room, change));
+    if (src.client && !src.preview) {
+      const saved = await src.client.putPicker(room, change);
+      if (snapshot.owner !== owner) return;
+      const merged = { favorites: saved.favorites ?? optimisticRoom.favorites, ...sharedOf(optimisticRoom), ...sharedOf(saved) };
+      const prefs =
+        hasPrefs && typeof src.client.saveProviderPreferences === "function"
+          ? await src.client.saveProviderPreferences({ ...(beforePrefs ?? {}), ...merged })
+          : snapshot.prefs;
+      if (snapshot.owner !== owner) return;
+      const finalShared = { ...merged, ...(prefs ? sharedOf(prefs) : {}) };
+      const roomPage = { ...saved, ...finalShared };
+      snapshot = {
+        owner,
+        pages: hasPrefs ? syncPages({ ...snapshot.pages, [room]: roomPage }, finalShared) : { ...snapshot.pages, [room]: saved },
+        prefs,
+      };
+      emit();
+    }
   } catch (err) {
-    set(owner, room, before);
+    if (snapshot.owner === owner) {
+      snapshot = { owner, pages: beforePages, prefs: beforePrefs };
+      emit();
+    }
     throw err;
   }
 }
 
-/** Tests: forget every page. */
 export function resetPickerStore(): void {
-  snapshot = { owner: null, pages: {} };
+  snapshot = { owner: null, pages: {}, prefs: null };
   fetched = {};
+  prefsOwner = null;
 }

@@ -89,7 +89,6 @@ mod openapi_common;
 mod worker_common;
 
 mod acp_engine;
-mod agent_accounts;
 mod agent_inbound;
 mod agent_permissions;
 mod agent_provider;
@@ -101,4 +100,5 @@ mod gmail;
 mod openai_bridge;
 mod openapi;
 mod ultra;
+mod waitlist;
 mod whatsapp;

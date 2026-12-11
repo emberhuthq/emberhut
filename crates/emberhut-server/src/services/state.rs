@@ -88,12 +88,10 @@ pub struct Sections {
     pub theme: ThemeService,
     /// `emberName`: what the owner calls their ember.
     pub ember_name: EmberNameService,
-    /// The ember's model, for the room's header.
+    /// The ember's model, for internal resolution.
     pub ember_models: crate::services::ember_model::EmberModels,
     /// Each room's execution target, for its header and offline banners.
     pub room_targets: crate::services::room_target::RoomTargetService,
-    /// The open room's account and usage or provider status (`State.roomAccount`).
-    pub room_accounts: crate::services::room_account::RoomAccountService,
     /// `roomContext` and `showContextIndicator`: per-room context usage and toggle.
     pub room_context: crate::services::room_context::RoomContextService,
     /// `builds`: the newest build of the app per platform.
@@ -359,11 +357,9 @@ impl StateService {
             goals: plan.goals,
             theme: Some(self.sections.theme.choice().await?),
             ember_name: Some(self.sections.ember_name.name().await?),
-            ember_model: self.sections.ember_models.badge(room).await?,
             room_target: Some(self.sections.room_targets.badge(room).await?),
             ui: Some(self.sections.display.ui().await?),
             account: Some(self.sections.accounts.state_account().await?),
-            room_account: self.sections.room_accounts.badge(room).await?,
             room_notifications: snapshot
                 .notifications
                 .get(&room)

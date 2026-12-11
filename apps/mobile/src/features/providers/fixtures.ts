@@ -3,13 +3,24 @@
  * Claude logins (one off) and the ACP agent, and a MacBook that didn't answer. The tests read it.
  */
 
-import type { AcpRegistryAgent, AcpRegistryPage, ProviderInstance, ProvidersPage } from "@/api";
+import type {
+  AcpRegistryAgent,
+  AcpRegistryPage,
+  FailoverHistoryPage,
+  PoolsPage,
+  ProviderInstance,
+  ProviderPreferences,
+  ProvidersPage,
+} from "@/api";
 
 const checked = "2026-12-10T10:00:00Z";
 
 function instance(over: Partial<ProviderInstance> & Pick<ProviderInstance, "id" | "device" | "label" | "initials">): ProviderInstance {
+  const driver = over.driver ?? "claude";
+  const continuationFamily = over.continuationFamily ?? (driver === "claude" || driver === "http" ? "claude" : `${driver}:${over.id}`);
   return {
-    driver: "claude",
+    driver,
+    continuationFamily,
     enabled: true,
     health: { installed: true, version: "2.1.341", auth: "authenticated", authDetail: "max", checkedAt: checked },
     source: "runner",
@@ -120,3 +131,97 @@ export const demoRegistryInstance: ProviderInstance = instance({
     sandbox: "auto",
   },
 });
+
+export const demoPools: PoolsPage = {
+  pools: [
+    {
+      id: "home-claude",
+      label: "Home Claude",
+      continuationFamily: "claude",
+      driver: "claude",
+      device: "Home (PC)",
+      groups: [],
+      groupsOnly: false,
+      enabled: true,
+      defaultCooldownSecs: 3600,
+      relinkOnFailover: true,
+      updatedAt: "2026-12-10T10:00:00Z",
+      members: [
+        {
+          instanceId: "personal",
+          device: "Home (PC)",
+          label: "Personal Claude",
+          initials: "PC",
+          accent: "#C2410C",
+          driver: "claude",
+          order: 0,
+          enabled: true,
+          canWork: true,
+          used5h: 22,
+          used7d: 45,
+        },
+        {
+          instanceId: "team",
+          device: "Home (PC)",
+          label: "Team Max",
+          initials: "TM",
+          accent: "#F59E0B",
+          driver: "claude",
+          order: 1,
+          groups: ["client"],
+          groupsOnly: true,
+          enabled: true,
+          canWork: true,
+          used5h: 10,
+          used7d: 18,
+        },
+      ],
+    },
+  ],
+};
+
+export const demoFailoverHistory: FailoverHistoryPage = {
+  events: [
+    {
+      id: 10,
+      at: "2026-12-10T10:02:00Z",
+      poolId: "home-claude",
+      continuationFamily: "claude",
+      driver: "claude",
+      device: "Home (PC)",
+      roomId: 1,
+      fromInstance: "personal",
+      fromLabel: "Personal Claude",
+      toInstance: "team",
+      toLabel: "Team Max",
+      reason: "hit its five-hour limit",
+      outcome: "relinked",
+      detail: "Relinked transcript to Team Max",
+    },
+    {
+      id: 9,
+      at: "2026-12-09T18:30:00Z",
+      poolId: "home-claude",
+      continuationFamily: "claude",
+      driver: "claude",
+      device: "Home (PC)",
+      sessionId: "sess-demo-9",
+      fromInstance: "team",
+      fromLabel: "Team Max",
+      toInstance: null,
+      toLabel: null,
+      reason: "all pool members limited",
+      outcome: "exhausted",
+      resumeAt: "2026-12-09T19:30:00Z",
+    },
+  ],
+  hasMore: false,
+};
+
+export const demoPreferences: ProviderPreferences = {
+  favorites: [{ instanceId: "personal", model: "claude-opus-5-5" }],
+  modelOrder: { personal: ["claude-opus-5-5", "claude-sonnet-5-5"] },
+  hiddenModels: [],
+  defaultChat: { instanceId: "personal", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }], mode: "auto" },
+  defaultTasks: { instanceId: "personal", model: "claude-sonnet-5-5", options: [] },
+};

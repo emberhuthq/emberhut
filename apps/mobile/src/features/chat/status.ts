@@ -1,26 +1,29 @@
-import type { EmberhutState, ModelBadge, RoomAccountBadge } from "@/api";
+import type { EmberhutState, ProviderDriver } from "@/api";
 
 export interface EmberhutStatus {
   text: string;
   tone: "secondary" | "warning" | "danger";
 }
 
-const percent = (x: number) => `${Math.round(x * 100)}%`;
-
-function supportsUsage(badge: RoomAccountBadge): boolean {
-  return badge.provider === "claude" && (badge.providerInfo?.supportsUsage ?? true);
+export interface ActiveRuntimeStatus {
+  driver?: ProviderDriver;
+  used5h?: number | null;
+  used7d?: number | null;
+  limitedUntil?: string | null;
 }
 
+const percent = (x: number) => `${Math.round(x * 100)}%`;
+
 /**
- * "Ready", "Working…", "Paused", "Ember Lite", with running jobs and a quota warning once 80% of a window is used.
- * Reads `state.roomAccount` when available (0..100 percentages) and suppresses quota text for non-Claude or
- * non-usage providers such as Gemini ACP.
+ * "Ready", "Working…", "Paused", "Ember Lite", with running jobs and a quota warning once 80% of a Claude window
+ * is used. Reads the active Claude provider instance (`used5h`/`used7d` 0..100, `limitedUntil`) and suppresses quota
+ * warnings for non-Claude drivers such as Gemini ACP.
  */
 export function emberhutStatus(
   state: EmberhutState | undefined,
   working: boolean,
   offline: boolean,
-  model?: ModelBadge | null,
+  runtime?: ActiveRuntimeStatus | null,
   now = Date.now(),
   lite?: { active: boolean },
 ): EmberhutStatus {
@@ -30,20 +33,20 @@ export function emberhutStatus(
   const jobs = (state.tasks ?? []).filter((t) => t.status === "running").length;
   const base = (!state.on ? "Paused" : working ? "Working…" : "Ready") + (jobs > 0 ? ` · ${jobs} job${jobs === 1 ? "" : "s"}` : "");
 
-  const roomAccount = state.roomAccount;
-  if (roomAccount) {
-    if (!supportsUsage(roomAccount) || (model && model.provider !== "claude")) {
-      return { text: base, tone: "secondary" };
-    }
-    const until = roomAccount.limitedUntil ? Date.parse(roomAccount.limitedUntil) : NaN;
+  if (runtime?.driver && runtime.driver !== "claude") {
+    return { text: base, tone: "secondary" };
+  }
+
+  if (runtime) {
+    const until = runtime.limitedUntil ? Date.parse(runtime.limitedUntil) : NaN;
     if (!Number.isNaN(until) && until > now) {
       const time = new Date(until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
       return { text: `Out of quota until ${time}`, tone: "danger" };
     }
     const windows = (
       [
-        ["5-hour", roomAccount.used5h != null ? roomAccount.used5h / 100 : 0],
-        ["weekly", roomAccount.used7d != null ? roomAccount.used7d / 100 : 0],
+        ["5-hour", runtime.used5h != null ? runtime.used5h / 100 : 0],
+        ["weekly", runtime.used7d != null ? runtime.used7d / 100 : 0],
       ] as const
     ).filter(([, used]) => used >= 0.8);
     const worst = windows.reduce<(typeof windows)[number] | null>((a, w) => (a === null || w[1] > a[1] ? w : a), null);
@@ -51,7 +54,6 @@ export function emberhutStatus(
     return { text: base, tone: "secondary" };
   }
 
-  if (model && model.provider !== "claude") return { text: base, tone: "secondary" };
   const account = state.account;
   const until = account?.limitedUntil ? Date.parse(account.limitedUntil) : NaN;
   if (!Number.isNaN(until) && until > now) {

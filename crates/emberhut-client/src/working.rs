@@ -1,14 +1,13 @@
 //! Where the assistant works and what it uses: the environments page and its rows' actions,
-//! the Claude accounts' use and the account the assistant runs on, and the background jobs.
+//! usage refreshes, and the background jobs.
 
 use std::time::Duration;
 
-use emberhut_api::agent_accounts::AgentAccounts;
 use emberhut_api::environments::{EnvActionRequest, EnvPage};
 use emberhut_api::error::OkReply;
 use emberhut_api::jobs::{self, JobAction, JobActionRequest, JobsPage};
 use emberhut_api::paths;
-use emberhut_api::usage::{UsageCheckReply, UseAccountReply, UseAccountRequest};
+use emberhut_api::usage::UsageCheckReply;
 
 use crate::exchange;
 use crate::{Client, Error};
@@ -54,28 +53,6 @@ impl Client {
         let reply: UsageCheckReply =
             exchange::json(self.post(paths::USAGE_CHECK, &serde_json::json!({}))?)?;
         Ok(reply.asked)
-    }
-
-    /// Pins the assistant to an account, or sets it to Auto (`POST /api/accounts/use`); the
-    /// account as it is after, and every account's use.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Status`] 400 with the server's reason (no such account); as
-    /// [`Client::check_usage`].
-    pub fn use_account(&self, request: &UseAccountRequest) -> Result<UseAccountReply, Error> {
-        exchange::json(self.post(paths::ACCOUNTS_USE, request)?)
-    }
-
-    /// The agent CLI accounts the server runs on and whether each can take work
-    /// (`GET /api/agent/accounts`).
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Status`] 404 from a server without the list; [`Error::SignInRequired`] and
-    /// the transport's and decoding errors.
-    pub fn agent_accounts(&self) -> Result<AgentAccounts, Error> {
-        exchange::json(self.get(paths::AGENT_CLI_ACCOUNTS, "")?)
     }
 
     /// Asks to hear when `list` is ready (`PUT /api/waitlist/{list}`, `cloud-home`): kept on

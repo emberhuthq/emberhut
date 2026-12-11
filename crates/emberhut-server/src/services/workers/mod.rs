@@ -175,7 +175,6 @@ pub(crate) struct ThreadRuntime {
     pub(crate) live: LiveHub,
     pub(crate) targets: RoomTargetService,
     pub(crate) models: EmberModels,
-    pub(crate) room_accounts: crate::services::room_account::RoomAccountService,
     pub(crate) huts: Arc<HutAssistant>,
     pub(crate) talk: TalkService,
     pub(crate) private: PrivatePaths,
@@ -899,7 +898,7 @@ How you work:
             None => match rt.models.of(thread_room).await? {
                 Some((choice, _)) => (
                     Some(choice.model).filter(|m| !m.trim().is_empty()),
-                    choice.provider == emberhut_api::ember_model::Provider::Gemini,
+                    choice.provider == crate::services::ember_model::Provider::Gemini,
                 ),
                 None => (None, false),
             },
@@ -907,9 +906,22 @@ How you work:
         let account = if on_acp {
             None
         } else {
-            rt.room_accounts
-                .resolved_claude_account(thread_room, Some(machine))
+            let pick_acc = rt
+                .models
+                .of(thread_room)
                 .await?
+                .and_then(|(c, _)| c.account);
+            match pick_acc {
+                Some(acc) => Some(acc),
+                None => {
+                    self.inner
+                        .parts
+                        .db
+                        .prefs()
+                        .get(emberhut_db::PrefKey::Pin)
+                        .await?
+                }
+            }
         };
         Ok((model, account))
     }
@@ -1039,7 +1051,18 @@ How you work:
                     && let Some(room) = thread_room
                     && let Some(rt) = self.inner.threads.get()
                 {
-                    resolved_account = rt.room_accounts.resolved_claude_account(room, None).await?;
+                    resolved_account = match rt.models.of(room).await?.and_then(|(c, _)| c.account)
+                    {
+                        Some(acc) => Some(acc),
+                        None => {
+                            self.inner
+                                .parts
+                                .db
+                                .prefs()
+                                .get(emberhut_db::PrefKey::Pin)
+                                .await?
+                        }
+                    };
                 }
                 let account = resolved_account
                     .filter(|wanted| runtime.config.accounts.iter().any(|a| &a.id == wanted))

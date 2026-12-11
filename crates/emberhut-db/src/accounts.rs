@@ -168,6 +168,14 @@ pub enum PrefKey {
     /// The owner's favourite models in the composer's picker (a JSON list of instance and
     /// model ids), in the order they were starred.
     Favorites,
+    /// Per-instance custom model ordering (JSON map of instance id -> ordered model ids).
+    ModelOrder,
+    /// Models hidden from the composer's picker (JSON list of `{ instanceId, model }`).
+    HiddenModels,
+    /// Default chat model selection (JSON `ModelSelection`).
+    DefaultChatModel,
+    /// Default coding/task worker model selection (JSON `ModelSelection`).
+    DefaultTasksModel,
     /// The owner's ceilings on access modes (JSON, rooms' and agents').
     ModePolicy,
 }
@@ -185,6 +193,10 @@ impl PrefKey {
             Self::SkillsSeen => "skillsSeen",
             Self::Removed => "assistant-removed",
             Self::Favorites => "picker-favorites",
+            Self::ModelOrder => "picker-model-order",
+            Self::HiddenModels => "picker-hidden-models",
+            Self::DefaultChatModel => "picker-default-chat",
+            Self::DefaultTasksModel => "picker-default-tasks",
             Self::ModePolicy => "mode-policy",
         }
     }

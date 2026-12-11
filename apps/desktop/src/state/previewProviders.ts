@@ -2,14 +2,21 @@ import { ROOM_ICON_PALETTE } from "@/design-system/theme/brandColors.ts";
 import type {
   AcpRegistryAgent,
   AcpRegistryPage,
+  FailoverEventView,
+  FailoverHistoryPage,
+  FailoverHistoryQuery,
   ModeChoice,
   PickerInstance,
   PickerModel,
   PickerPage,
+  PoolView,
+  PoolWrite,
+  PoolsPage,
   ProviderCreate,
   ProviderDescriptor,
   ProviderField,
   ProviderInstance,
+  ProviderPreferences,
   ProvidersPage,
   ProviderWrite,
   RegistryInstallRequest,
@@ -47,7 +54,7 @@ const MODELS = fld("models", "Models", "list", { scope: "shared" });
 const BASE = [CMD, ARGS, MODELS];
 
 const DESCRIPTORS: ProviderDescriptor[] = [
-  drv("claude", "Claude Code", "Claude Code login.", [
+  drv("claude", "Claude Code", "Claude Code.", [
     CMD,
     fld("configDir", "CLAUDE_CONFIG_DIR path", "path"),
     fld("email", "Login email", "text"),
@@ -58,11 +65,11 @@ const DESCRIPTORS: ProviderDescriptor[] = [
   drv(
     "acp",
     "ACP agent",
-    "Local ACP command.",
+    "ACP command.",
     [fld("command", "Executable", "path", { required: true }), fld("args", "Arguments", "args"), MODELS],
     { modelPrefixes: ["gemini-"] },
   ),
-  drv("http", "API key", "API key or AWS Bedrock.", [
+  drv("http", "API key", "API key or Bedrock.", [
     fld("endpoint", "Endpoint", "select", {
       required: true,
       options: [
@@ -85,26 +92,41 @@ export function previewProvidersPage(now = Date.now()): ProvidersPage {
     authDetail: "max",
     checkedAt: new Date(now - 120_000).toISOString(),
   };
-  const at = (device: string, id: string, label: string, initials: string, more: Partial<ProviderInstance> = {}): ProviderInstance => ({
-    id,
-    driver: "claude",
-    device,
-    label,
-    initials,
-    enabled: true,
-    order: 1,
-    health,
-    source: "runner",
-    config: { configDir: `~/.claude-${id}` },
-    ...more,
-  });
+  const familyFor = (driver: string, id: string) =>
+    driver === "acp" ? `acp:${id}` : driver === "codex" ? "codex:~/.codex" : driver === "opencode" ? "opencode:local" : "claude";
+  const at = (device: string, id: string, label: string, initials: string, more: Partial<ProviderInstance> = {}): ProviderInstance => {
+    const driver = more.driver ?? "claude";
+    return {
+      id,
+      driver,
+      continuationFamily: more.continuationFamily ?? familyFor(driver, id),
+      device,
+      label,
+      initials,
+      enabled: true,
+      order: 1,
+      health,
+      source: "runner",
+      config: { configDir: `~/.claude-${id}` },
+      ...more,
+    };
+  };
   return {
     descriptors: DESCRIPTORS,
     instances: [
-      at("server", "backup", "Server Claude", "SC", { source: "server", config: {} }),
-      at("Home (PC)", "primary", "Personal Claude", "PC", { accent: hue(5) }),
-      at("Home (PC)", "team-max", "Team Max", "TM", { accent: hue(1), order: 2, groups: ["client"], groupsOnly: true }),
-      at("Home (PC)", "team-max-4", "Team Max 4", "TM", { accent: hue(7), order: 3, groups: ["client"], enabled: false }),
+      at("server", "backup", "Server Claude", "SC", { source: "server", config: {}, used5h: 12, used7d: 28 }),
+      at("Home (PC)", "primary", "Personal Claude", "PC", { accent: hue(5), used5h: 34, used7d: 48 }),
+      at("Home (PC)", "team-max", "Team Max", "TM", {
+        accent: hue(1),
+        order: 2,
+        groups: ["client"],
+        groupsOnly: true,
+        used5h: 96,
+        used7d: 71,
+        limitedUntil: new Date(now + 1_800_000).toISOString(),
+        limitedWhy: "5h limit reached",
+      }),
+      at("Home (PC)", "team-max-4", "Team Max 4", "TM", { accent: hue(7), order: 3, groups: ["client"], optIn: true, enabled: false }),
       at("Home (PC)", "acp", "Gemini (agy)", "GA", {
         driver: "acp",
         accent: hue(4),
@@ -127,6 +149,36 @@ export function previewProvidersPage(now = Date.now()): ProvidersPage {
         secrets: { apiKey: { set: true, hint: "sk-a••••" } },
       }),
       regInstance("Home (PC)", "autohand", "0.9.13", true, { accent: hue(6) }),
+      at("Home (PC)", "codex-main", "Codex Primary", "CX", {
+        driver: "codex",
+        accent: hue(0),
+        used5h: 22,
+        used7d: 41,
+        health: {
+          installed: true,
+          version: "0.14.0",
+          auth: "authenticated",
+          authDetail: "plus",
+          checkedAt: new Date(now - 90_000).toISOString(),
+        },
+        config: { codexHome: "~/.codex", shadowHome: "~/.codex-primary" },
+      }),
+      at("Home (PC)", "codex-reserve", "Codex Reserve", "CR", {
+        driver: "codex",
+        accent: hue(3),
+        order: 2,
+        optIn: true,
+        used5h: 5,
+        used7d: 14,
+        health: {
+          installed: true,
+          version: "0.14.0",
+          auth: "authenticated",
+          authDetail: "plus",
+          checkedAt: new Date(now - 90_000).toISOString(),
+        },
+        config: { codexHome: "~/.codex", shadowHome: "~/.codex-reserve" },
+      }),
     ],
     unreachable: ["Build box"],
   };
@@ -176,6 +228,7 @@ function regInstance(
   return {
     id: agentId,
     driver: "acp",
+    continuationFamily: `acp:${agentId}`,
     device,
     enabled: true,
     health: { installed: true, version, auth: "authenticated" },
@@ -289,12 +342,283 @@ export function previewPickerPage(): PickerPage {
         why: "Not signed in on MacBook",
       }),
     ],
+    pools: [
+      {
+        id: "claude-home",
+        label: "Claude Home Pool",
+        driver: "claude",
+        continuationFamily: "claude",
+        device: "Home (PC)",
+        memberIds: ["primary", "team-max"],
+        activeInstanceId: "primary",
+      },
+    ],
     favorites: [
       { instanceId: "primary", model: "claude-opus-5-5" },
       { instanceId: "acp", model: "gemini-4-neon" },
     ],
+    modelOrder: {},
+    hiddenModels: [],
     selection: { instanceId: "primary", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }], mode: "auto" },
     ceiling: "auto",
+  };
+}
+
+/** Preview Mode: unified failover pools covering Claude transcript relinking and Codex shadow homes. */
+export function previewPoolsPage(now = Date.now()): PoolsPage {
+  const all = previewProvidersPage(now).instances;
+  const mem = (d: string, id: string, order: number, more?: { groups?: string[]; groupsOnly?: boolean; optIn?: boolean }) => {
+    const p = all.find((x) => x.device === d && x.id === id)!;
+    return {
+      instanceId: p.id,
+      device: p.device,
+      label: p.label,
+      initials: p.initials,
+      accent: p.accent,
+      driver: p.driver,
+      order,
+      ...more,
+      enabled: p.enabled,
+      canWork: p.enabled && !p.limitedUntil && p.health.auth === "authenticated",
+      limitedUntil: p.limitedUntil,
+      limitedWhy: p.limitedWhy,
+      used5h: p.used5h,
+      used7d: p.used7d,
+    };
+  };
+  const pool = (
+    id: string,
+    label: string,
+    driver: PoolView["driver"],
+    fam: string,
+    dev: string,
+    members: PoolView["members"],
+    groups: string[] = [],
+    cd = 3600,
+  ): PoolView => ({
+    id,
+    label,
+    continuationFamily: fam,
+    driver,
+    device: dev,
+    groups,
+    groupsOnly: false,
+    enabled: true,
+    defaultCooldownSecs: cd,
+    relinkOnFailover: true,
+    updatedAt: new Date(now - 300_000).toISOString(),
+    members,
+  });
+  return {
+    pools: [
+      pool("claude-home", "Claude Home Pool", "claude", "claude", "Home (PC)", [
+        mem("Home (PC)", "primary", 0),
+        mem("Home (PC)", "team-max", 1, { groups: ["client"], groupsOnly: true }),
+        mem("Home (PC)", "team-max-4", 2, { groups: ["client"], optIn: true }),
+      ]),
+      pool(
+        "codex-shadow",
+        "Codex Shadow Pool",
+        "codex",
+        "codex:~/.codex",
+        "Home (PC)",
+        [mem("Home (PC)", "codex-main", 0), mem("Home (PC)", "codex-reserve", 1, { optIn: true })],
+        ["code"],
+        1800,
+      ),
+      pool("server-claude", "Server Claude", "claude", "claude", "server", [mem("server", "backup", 0)]),
+    ],
+    unreachable: ["Build box"],
+  };
+}
+
+export function previewSavePool(
+  w: PoolWrite,
+  existing: readonly PoolView[],
+  instances: readonly ProviderInstance[],
+  existingId?: string,
+): PoolView {
+  const slug =
+    w.label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "pool";
+  let id = existingId ?? w.id ?? slug;
+  if (!existingId && !w.id) for (let n = 2; existing.some((p) => p.id === id); n++) id = `${slug}-${n}`;
+  const prev = existing.find((p) => p.id === existingId);
+  return {
+    id,
+    label: w.label,
+    continuationFamily: w.continuationFamily,
+    driver: w.driver,
+    device: w.device ?? null,
+    groups: w.groups ?? [],
+    groupsOnly: w.groupsOnly ?? false,
+    enabled: w.enabled,
+    defaultCooldownSecs: w.defaultCooldownSecs ?? 3600,
+    relinkOnFailover: w.relinkOnFailover ?? true,
+    updatedAt: new Date().toISOString(),
+    members: w.members.map((m) => {
+      const s =
+        instances.find((x) => x.id === m.instanceId && x.device === m.device) ??
+        prev?.members.find((x) => x.instanceId === m.instanceId && x.device === m.device);
+      const en = m.enabled ?? true;
+      return {
+        ...m,
+        label: s?.label ?? m.instanceId,
+        initials: s?.initials ?? initialsOf(m.instanceId),
+        accent: s?.accent ?? null,
+        driver: s?.driver ?? w.driver,
+        enabled: en,
+        canWork: en && !s?.limitedUntil,
+        limitedUntil: s?.limitedUntil ?? null,
+        limitedWhy: s?.limitedWhy ?? null,
+        used5h: s?.used5h ?? null,
+        used7d: s?.used7d ?? null,
+      };
+    }),
+  };
+}
+
+/** Preview Mode: structured failover history across Claude relinks, Codex shared resumes, and resets. */
+export function previewFailoverHistory(query: FailoverHistoryQuery = {}, now = Date.now()): FailoverHistoryPage {
+  const rows: Array<
+    [
+      number,
+      number,
+      string,
+      FailoverEventView["driver"],
+      string,
+      string,
+      number,
+      [string, string],
+      [string, string] | null,
+      FailoverEventView["outcome"],
+      string,
+      string,
+      string?,
+      number?,
+    ]
+  > = [
+    [
+      105,
+      180_000,
+      "claude-home",
+      "claude",
+      "claude",
+      "Home (PC)",
+      1,
+      ["team-max", "Team Max"],
+      ["primary", "Personal Claude"],
+      "relinked",
+      "5h limit",
+      "Linked folders.",
+      "sess-105",
+    ],
+    [
+      104,
+      900_000,
+      "codex-shadow",
+      "codex",
+      "codex:~/.codex",
+      "Home (PC)",
+      2,
+      ["codex-main", "Codex Primary"],
+      ["codex-reserve", "Codex Reserve"],
+      "resumed_shared",
+      "Cooldown",
+      "Shared CODEX_HOME.",
+      "sess-104",
+    ],
+    [
+      103,
+      2_400_000,
+      "claude-home",
+      "claude",
+      "claude",
+      "Home (PC)",
+      1,
+      ["primary", "Personal Claude"],
+      ["primary", "Personal Claude"],
+      "manual_reset",
+      "Start afresh",
+      "Cleared continuity.",
+      "sess-103",
+    ],
+    [
+      102,
+      5_400_000,
+      "server-claude",
+      "claude",
+      "claude",
+      "server",
+      1,
+      ["backup", "Server Claude"],
+      null,
+      "exhausted",
+      "Pool limited",
+      "Waiting for reset.",
+      undefined,
+      1_800_000,
+    ],
+    [
+      101,
+      10_800_000,
+      "claude-home",
+      "claude",
+      "claude",
+      "Home (PC)",
+      2,
+      ["team-max-4", "Team Max 4"],
+      ["primary", "Personal Claude"],
+      "started_afresh",
+      "No transcript",
+      "Fresh handover.",
+      "sess-101",
+    ],
+  ];
+  const all: FailoverEventView[] = rows.map(
+    ([id, ago, poolId, driver, continuationFamily, device, roomId, from, to, outcome, reason, detail, sessionId, res]) => ({
+      id,
+      at: new Date(now - ago).toISOString(),
+      poolId,
+      continuationFamily,
+      driver,
+      device,
+      roomId,
+      fromInstance: from[0],
+      fromLabel: from[1],
+      toInstance: to ? to[0] : null,
+      toLabel: to ? to[1] : null,
+      reason,
+      outcome,
+      detail,
+      ...(sessionId ? { sessionId } : {}),
+      ...(res ? { resumeAt: new Date(now + res).toISOString() } : {}),
+    }),
+  );
+  const filtered = all.filter(
+    (e) =>
+      (!query.pool || e.poolId === query.pool) &&
+      (!query.device || e.device === query.device) &&
+      (!query.instance || e.fromInstance === query.instance || e.toInstance === query.instance) &&
+      (query.room == null || e.roomId === query.room) &&
+      (query.before == null || e.id < query.before),
+  );
+  const limit = query.limit ?? 50;
+  return { events: filtered.slice(0, limit), hasMore: filtered.length > limit };
+}
+
+/** Preview Mode: synced provider preferences. */
+export function previewPreferences(): ProviderPreferences {
+  const { favorites, selection } = previewPickerPage();
+  return {
+    favorites,
+    modelOrder: { primary: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] },
+    hiddenModels: [],
+    defaultChat: selection,
+    defaultTasks: { instanceId: "codex-main", model: "gpt-5-codex", options: [], mode: "auto" },
   };
 }
 
@@ -316,9 +640,19 @@ export function previewWrite(base: ProviderInstance | ProviderCreate, write: Pro
     else config[k] = v;
   }
   const label = write.label ?? base.label;
+  const continuationFamily =
+    old?.continuationFamily ??
+    (base.driver === "acp"
+      ? `acp:${base.id ?? "acp"}`
+      : base.driver === "codex"
+        ? "codex:~/.codex"
+        : base.driver === "opencode"
+          ? "opencode:local"
+          : "claude");
   return {
     id: base.id ?? "",
     driver: base.driver,
+    continuationFamily,
     device: base.device,
     initials: initialsOf(label),
     enabled: true,

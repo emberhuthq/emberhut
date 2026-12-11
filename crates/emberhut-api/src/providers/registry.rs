@@ -255,7 +255,7 @@ pub struct RegistryUpdateRequest {
 }
 
 /// Response for `POST /api/providers/{device}/registry` and `POST /api/providers/{device}/{id}/update`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RegistryInstallReply {

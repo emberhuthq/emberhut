@@ -28,7 +28,6 @@ use emberhut_api::node::{
 use emberhut_api::paths;
 use emberhut_api::projects::ProjectSetRequest;
 use emberhut_api::proposals::ProposalReply;
-use emberhut_api::room_account::{RoomAccountChange, RoomAccountPage};
 use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
 use emberhut_api::seen::SeenRequest;
 use emberhut_api::state::State;
@@ -966,55 +965,6 @@ impl Client {
         Ok(reply.ember)
     }
 
-    /// The ember's model (`GET /api/ember/model`): the default, the models that can be chosen
-    /// and every room's.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Status`] 503 when the server has no model configured; [`Error::SignInRequired`],
-    /// the transport's and decoding errors.
-    pub fn ember_model(&self) -> Result<emberhut_api::ember_model::EmberModel, Error> {
-        exchange::json(self.get(paths::EMBER_MODEL, "")?)
-    }
-
-    /// Changes the ember's default model, or a room's (`POST /api/ember/model`; a room with
-    /// `choice: None` goes back to the default); the model as it is now.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Status`] 400 with the server's reason for a model it doesn't take;
-    /// [`Error::SignInRequired`], the transport's and decoding errors.
-    pub fn set_ember_model(
-        &self,
-        change: &emberhut_api::ember_model::EmberModelChange,
-    ) -> Result<emberhut_api::ember_model::EmberModel, Error> {
-        exchange::json(self.post(paths::EMBER_MODEL, change)?)
-    }
-
-    /// The tasks' model (`GET /api/tasks-model`): what the runners' coding sessions run on when
-    /// neither the session nor its task names a model, and the models that can be chosen.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::SignInRequired`], the transport's and decoding errors.
-    pub fn tasks_model(&self) -> Result<emberhut_api::tasks_model::TasksModel, Error> {
-        exchange::json(self.get(paths::TASKS_MODEL, "")?)
-    }
-
-    /// Changes the tasks' model (`POST /api/tasks-model`; `choice: None` goes back to each
-    /// runner's own default); the model as it is now.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Status`] 400 with the server's reason for a model it doesn't take;
-    /// [`Error::SignInRequired`], the transport's and decoding errors.
-    pub fn set_tasks_model(
-        &self,
-        change: &emberhut_api::tasks_model::TasksModelChange,
-    ) -> Result<emberhut_api::tasks_model::TasksModel, Error> {
-        exchange::json(self.post(paths::TASKS_MODEL, change)?)
-    }
-
     /// The execution target of `room` (`GET /api/rooms/{id}/target`): what it chose, what it
     /// resolves to now, the huts available to pin, and models incompatible with the target.
     ///
@@ -1124,32 +1074,6 @@ impl Client {
             },
         )?)?;
         Ok(reply.signed_in)
-    }
-
-    /// A room's account override, workspace default, and live usage or provider status
-    /// (`GET /api/rooms/{id}/account`).
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Status`] 404 when the room does not exist; [`Error::SignInRequired`], the
-    /// transport's and decoding errors.
-    pub fn room_account(&self, room: RoomId) -> Result<RoomAccountPage, Error> {
-        exchange::json(self.get(&paths::room_account(room), "")?)
-    }
-
-    /// Sets or clears `room`'s own account override (`POST /api/rooms/{id}/account`).
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Status`] 400 when the provider is unselectable or the account cannot run on the
-    /// room's target, 404 when the room does not exist; [`Error::SignInRequired`], the
-    /// transport's and decoding errors.
-    pub fn set_room_account(
-        &self,
-        room: RoomId,
-        change: &RoomAccountChange,
-    ) -> Result<RoomAccountPage, Error> {
-        exchange::json(self.post(&paths::room_account(room), change)?)
     }
 
     /// The persisted execution trace of assistant answer `id` (`GET /api/messages/{id}/trace`).

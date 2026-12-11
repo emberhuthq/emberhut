@@ -351,7 +351,7 @@ pub(crate) struct Hut {
 }
 
 pub(crate) async fn hut(limit_first: bool) -> Hut {
-    hut_with(limit_first, None).await
+    Box::pin(hut_with_inner(limit_first, None)).await
 }
 
 /// A real server's address and a pairing code it made.
@@ -364,6 +364,10 @@ pub(crate) struct Pairing {
 /// `pairing`, one that pairs with a real server first (as `laptop`, with no address of its own)
 /// and reports there.
 pub(crate) async fn hut_with(limit_first: bool, pairing: Option<Pairing>) -> Hut {
+    Box::pin(hut_with_inner(limit_first, pairing)).await
+}
+
+async fn hut_with_inner(limit_first: bool, pairing: Option<Pairing>) -> Hut {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let work = dir.path().join("work");
@@ -719,6 +723,16 @@ async fn at_a_limit_the_session_moves_to_the_next_account_and_carries_on() {
         (moved["from"].as_str(), moved["to"].as_str()),
         (Some("a"), Some("b"))
     );
+    assert_eq!(moved["continuationFamily"], "claude");
+    assert_eq!(moved["driver"], "claude");
+    assert_eq!(moved["poolId"], "direct");
+    assert!(
+        matches!(
+            moved["outcome"].as_str(),
+            Some("relinked" | "started_afresh")
+        ),
+        "{moved}"
+    );
     let finished = &events(&h.heard, "turn_finished")[0];
     assert_eq!(finished["turn"]["outcome"], "completed");
     assert_eq!(finished["turn"]["accounts"], json!(["a", "b"]));
@@ -839,28 +853,27 @@ async fn removing_an_account_takes_it_off_the_list_and_keeps_its_folder() {
     let h = hut(false).await;
     let r = h
         .http
-        .delete(format!("{}/accounts/a", h.base))
+        .delete(format!("{}/providers/a", h.base))
         .send()
         .await
         .unwrap();
     assert_eq!(r.status().as_u16(), 401, "the token is needed");
-    let (status, refused) = h.call("DELETE", "/accounts/a%2F..", None).await;
-    assert_eq!(status, 400, "{refused}");
-    let (status, removed) = h.call("DELETE", "/accounts/a", None).await;
+    let (legacy_status, _) = h.call("DELETE", "/accounts/a", None).await;
+    assert_eq!(legacy_status, 404, "legacy DELETE /accounts/{{id}} removed");
+    let (status, removed) = h.call("DELETE", "/providers/a", None).await;
     assert_eq!(status, 200, "{removed}");
     assert_eq!(
-        (removed["ok"].as_bool(), removed["removed"].as_bool()),
-        (Some(true), Some(true))
+        (removed["ok"].as_bool(), removed["removed"].as_str()),
+        (Some(true), Some("a"))
     );
-    let ids: Vec<&str> = removed["accounts"]
+    let (_, listed) = h.call("GET", "/accounts", None).await;
+    let ids: Vec<&str> = listed["accounts"]
         .as_array()
         .unwrap()
         .iter()
         .filter_map(|a| a["id"].as_str())
         .collect();
     assert_eq!(ids, ["b"]);
-    let (_, listed) = h.call("GET", "/accounts", None).await;
-    assert_eq!(listed["accounts"].as_array().unwrap().len(), 1);
     assert!(
         h.work
             .parent()
@@ -869,12 +882,8 @@ async fn removing_an_account_takes_it_off_the_list_and_keeps_its_folder() {
             .exists(),
         "its folder and login stay"
     );
-    let (status, again) = h.call("DELETE", "/accounts/a", None).await;
-    assert_eq!(
-        (status, again["ok"].as_bool(), again["removed"].as_bool()),
-        (200, Some(true), Some(false)),
-        "{again}"
-    );
+    let (status, again) = h.call("DELETE", "/providers/a", None).await;
+    assert_eq!(status, 404, "{again}");
     h.close().await;
 }
 
@@ -996,18 +1005,30 @@ async fn a_provider_is_added_configured_and_removed_with_its_secrets() {
     );
     assert!(!api.to_string().contains("0123456789"), "{api}");
 
-    // A sensitive variable sent without a value keeps the one stored; a P1 change is a write.
+    // A sensitive variable sent without a value keeps the one stored; a P1/P4 policy change writes too.
     let (status, kept) = h
         .call(
             "PUT",
             "/providers/dsh",
-            Some(json!({ "env": [{ "name": "DSH_KEY", "sensitive": true }], "label": "Shell" })),
+            Some(json!({
+                "env": [{ "name": "DSH_KEY", "sensitive": true }],
+                "label": "Shell",
+                "order": 3,
+                "groups": ["ops"],
+                "groupsOnly": true,
+                "optIn": true
+            })),
         )
         .await;
     assert_eq!(status, 200, "{kept}");
     assert_eq!(kept["env"].as_array().unwrap().len(), 1);
     assert_eq!(kept["env"][0]["secret"]["set"], true);
     assert_eq!(kept["label"], "Shell");
+    assert_eq!(kept["order"], 3);
+    assert_eq!(kept["groups"], json!(["ops"]));
+    assert_eq!(kept["groupsOnly"], true);
+    assert_eq!(kept["optIn"], true);
+    assert_eq!(kept["continuationFamily"], "acp:dsh");
     let (status, off) = h
         .call("PUT", "/providers/dsh", Some(json!({ "enabled": false })))
         .await;

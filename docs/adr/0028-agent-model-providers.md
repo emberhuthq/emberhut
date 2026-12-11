@@ -46,8 +46,9 @@ endpoint, set with `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, its models w
   nothing saved, the environment is left as it was, so a server configured through it keeps
   working. A session started on another provider restarts on the new one at its next turn, on
   the same conversation.
-- **Accounts first.** While accounts are configured, each is its own login with failover between
-  them, and a key in the environment would win over that login: the saved provider isn't used,
+- **Accounts first.** While accounts are configured (`EMBERHUT_AGENT_ACCOUNTS`), they are
+  seeded into the `"server-claude"` failover pool (`/api/pools`) with automatic failover and
+  transcript relinking between them; the saved single provider (`/api/agent/provider`) isn't used,
   and the apps are told so (`inUse: false`, and the setup checklist).
 - **Only what works is run.** `openai` and `openai-compatible` run through the server's OpenAI
   bridge ([ADR 0029](0029-openai-bridge.md)), which speaks Anthropic's API to the CLI on

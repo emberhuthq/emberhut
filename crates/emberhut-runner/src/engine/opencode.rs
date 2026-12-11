@@ -172,6 +172,7 @@ impl Engine for OpenCodeEngine {
             append_system_prompt: launch.append_system_prompt.clone(),
             session: launch.session.clone(),
             session_id: String::new(),
+            preface: None,
             out: out_tx.clone(),
             child: Arc::clone(&child),
             stderr_tail: backend.stderr_tail,
@@ -324,6 +325,7 @@ struct OpenCodeDriver {
     append_system_prompt: Option<String>,
     session: SessionStart,
     session_id: String,
+    preface: Option<String>,
     out: mpsc::UnboundedSender<AgentOutput>,
     child: Arc<StdMutex<Option<Child>>>,
     stderr_tail: Option<Arc<Mutex<String>>>,
@@ -388,7 +390,8 @@ impl OpenCodeDriver {
         }
     }
 
-    async fn open_session(&mut self) -> Result<bool, String> {
+    async fn open_session(&mut self) -> Result<(bool, bool), String> {
+        let mut lost_kept = false;
         if let SessionStart::Resume(kept) = &self.session {
             let url = format!("{}/session/{kept}", self.base_url);
             if let Ok(r) = self
@@ -399,8 +402,9 @@ impl OpenCodeDriver {
                 && r.status().is_success()
             {
                 self.session_id.clone_from(kept);
-                return Ok(true);
+                return Ok((true, false));
             }
+            lost_kept = true;
         }
         let url = format!("{}/session", self.base_url);
         let resp = self
@@ -426,12 +430,16 @@ impl OpenCodeDriver {
             .filter(|s| !s.is_empty())
             .ok_or_else(|| "OpenCode POST /session returned no id".to_owned())?;
         self.session_id = id;
-        Ok(false)
+        Ok((false, lost_kept))
     }
 
     async fn run(mut self, mut cmds: mpsc::UnboundedReceiver<Cmd>) -> Result<(), String> {
         self.wait_for_health().await?;
-        let resumed = self.open_session().await?;
+        let (resumed, lost_kept) = self.open_session().await?;
+        if lost_kept {
+            self.preface =
+                Some(emberhut_core::providers::continuation::STARTED_AFRESH_PREFACE.to_owned());
+        }
         self.emit(json!({
             "type": "system",
             "subtype": "init",
@@ -455,14 +463,18 @@ impl OpenCodeDriver {
     }
 
     async fn run_message(
-        &self,
+        &mut self,
         text: &str,
         cmds: &mut mpsc::UnboundedReceiver<Cmd>,
     ) -> Result<(), String> {
+        let prompt = match self.preface.take() {
+            Some(p) => format!("{p}\n\n{text}"),
+            None => text.to_owned(),
+        };
         let mut body = Map::new();
         body.insert(
             "parts".to_owned(),
-            json!([{ "type": "text", "text": text }]),
+            json!([{ "type": "text", "text": prompt }]),
         );
         if let Some(model) = &self.model {
             let model_obj = if let Some((provider_id, model_id)) = model.split_once('/') {
@@ -700,6 +712,14 @@ fn build_result_message(
     );
     result.insert("is_error".to_owned(), json!(is_error));
     result.insert("result".to_owned(), json!(result_text));
+    result.insert(
+        "errors".to_owned(),
+        if is_error {
+            json!([result_text])
+        } else {
+            json!([])
+        },
+    );
     result.insert(
         "stop_reason".to_owned(),
         json!(if aborted { "cancelled" } else { "end_turn" }),
