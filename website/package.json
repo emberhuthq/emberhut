@@ -1,5 +1,5 @@
 {
-  "name": "@emberhut/website",
+  "name": "@opensecond/website",
   "private": true,
   "type": "module",
   "description": "opensecond.ai: the hand-written pages in site/, with the docs and the research built by Astro and Starlight",

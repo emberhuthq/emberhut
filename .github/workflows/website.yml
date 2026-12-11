@@ -1,6 +1,6 @@
 name: Website
 
-# Builds emberhut.com (website/README.md): the pages in site/, the docs from docs/ and the research from research/.
+# Builds opensecond.ai (website/README.md): the pages in site/, the docs from docs/ and the research from research/.
 # A pull request gets a preview at pr-<number>.emberhut.pages.dev, linked in a comment; a push to main publishes.
 # The build runs the pull request's code with no secrets; the deploy job only uploads the built files, and runs only
 # for branches of this repository (pull requests from forks don't get the deploy token, so they're built, not
@@ -70,7 +70,7 @@ jobs:
       - name: Build (fails on a broken link)
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          EMBERHUT_RELEASES_REQUIRED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          OPENSECOND_RELEASES_REQUIRED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: pnpm --dir website build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

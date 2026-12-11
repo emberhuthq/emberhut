@@ -6,9 +6,9 @@ import { unified } from "@astrojs/markdown-remark";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeMermaid from "rehype-mermaid";
-import { remarkEmberhut } from "./src/plugins/remark-emberhut.mjs";
-import { remarkMermaid, rehypeFigures, rehypeReferences } from "./src/plugins/rehype-emberhut.mjs";
-import { emberhutSite } from "./src/plugins/site.mjs";
+import { remarkOpenSecond } from "./src/plugins/remark-opensecond.mjs";
+import { remarkMermaid, rehypeFigures, rehypeReferences } from "./src/plugins/rehype-opensecond.mjs";
+import { openSecondSite } from "./src/plugins/site.mjs";
 import { REPO_URL, SITE_URL, siteVersion } from "./src/lib/paths.mjs";
 import { sidebar } from "./sidebar.mjs";
 
@@ -75,7 +75,7 @@ export default defineConfig({
   build: { format: "directory" },
   markdown: {
     processor: unified({
-      remarkPlugins: [remarkEmberhut, remarkMermaid, remarkMath],
+      remarkPlugins: [remarkOpenSecond, remarkMermaid, remarkMath],
       rehypePlugins: [
         [rehypeKatex, { strict: false, output: "htmlAndMathml" }],
         [rehypeMermaid, { strategy: "img-svg", mermaidConfig: mermaidTheme.light, dark: mermaidTheme.dark }],
@@ -117,7 +117,7 @@ export default defineConfig({
         MobileMenuFooter: "./src/components/MobileMenuFooter.astro",
       },
     }),
-    emberhutSite(),
+    openSecondSite(),
   ],
   vite: { build: { assetsInlineLimit: 0 } },
 });

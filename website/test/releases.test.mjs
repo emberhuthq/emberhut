@@ -16,33 +16,36 @@ import {
 } from "../src/lib/releases.mjs";
 
 const SAMPLE_SIG =
-  "untrusted comment: signature from the Emberhut update key FF00313EAD564744\n" +
+  "untrusted comment: signature from the OpenSecond update key FF00313EAD564744\n" +
   "RURER1atPjEA//JI3GHVnEsb/Inv9XIQ7hxyNDIVkuihs5dou6SW9V5etrnxz+odl/RFmAQ/OpyL3WZocFDb1vhMJG2vOt1huAQ=\n" +
-  "trusted comment: emberhut-desktop macos arm64 0.1.0-alpha.6 build 10006 sha256:00\n" +
+  "trusted comment: opensecond-desktop macos arm64 0.1.0-alpha.6 build 10006 sha256:00\n" +
   "rJSMqKK+ji9yVREjH4MytmgTMCd6jRis7Yaat5Jd1mOiXZYraxfJsRlPYItEjWkZu87IBmLfhsQ3vhEp54OuBw==\n";
 const SAMPLE_SHA = "a".repeat(64);
 
-function rawRelease(tag, { draft = false, prerelease = false, platforms = ["macos", "windows"] } = {}) {
+function rawRelease(
+  tag,
+  { draft = false, prerelease = false, platforms = ["macos", "windows"], product = "opensecond-desktop", prefix = "OpenSecond-" } = {},
+) {
   const version = tag.replace(/^v/, "");
   const assets = platforms.map((p) => ({
-    name: `emberhut-desktop-${p}.json`,
-    browser_download_url: `${DOWNLOAD_PREFIX}${tag}/emberhut-desktop-${p}.json`,
+    name: `${product}-${p}.json`,
+    browser_download_url: `${DOWNLOAD_PREFIX}${tag}/${product}-${p}.json`,
     size: 1234,
   }));
   assets.push(
     {
-      name: `Emberhut-${version}-macos-arm64.dmg`,
-      browser_download_url: `${DOWNLOAD_PREFIX}${tag}/Emberhut-${version}-macos-arm64.dmg`,
+      name: `${prefix}${version}-macos-arm64.dmg`,
+      browser_download_url: `${DOWNLOAD_PREFIX}${tag}/${prefix}${version}-macos-arm64.dmg`,
       size: 88_000_000,
     },
     {
-      name: `Emberhut-${version}-macos-x64.dmg`,
-      browser_download_url: `${DOWNLOAD_PREFIX}${tag}/Emberhut-${version}-macos-x64.dmg`,
+      name: `${prefix}${version}-macos-x64.dmg`,
+      browser_download_url: `${DOWNLOAD_PREFIX}${tag}/${prefix}${version}-macos-x64.dmg`,
       size: 92_000_000,
     },
     {
-      name: `Emberhut-${version}-windows-x64.exe`,
-      browser_download_url: `${DOWNLOAD_PREFIX}${tag}/Emberhut-${version}-windows-x64.exe`,
+      name: `${prefix}${version}-windows-x64.exe`,
+      browser_download_url: `${DOWNLOAD_PREFIX}${tag}/${prefix}${version}-windows-x64.exe`,
       size: 76_000_000,
     },
   );
@@ -57,11 +60,18 @@ function rawRelease(tag, { draft = false, prerelease = false, platforms = ["maco
   };
 }
 
-function assetFeedJson(platform, tag, build, notes = "- Faster.\n", downloadBase = DOWNLOAD_PREFIX) {
+function assetFeedJson(
+  platform,
+  tag,
+  build,
+  notes = "- Faster.\n",
+  downloadBase = DOWNLOAD_PREFIX,
+  { product = "opensecond-desktop", prefix = "OpenSecond-" } = {},
+) {
   const version = tag.replace(/^v/, "");
   return {
     format: 1,
-    product: "emberhut-desktop",
+    product,
     platform,
     published: "2026-12-01T00:00:00.000Z",
     releases: [
@@ -74,7 +84,7 @@ function assetFeedJson(platform, tag, build, notes = "- Faster.\n", downloadBase
         assets: [
           {
             arch: platform === "macos" ? "arm64" : "x86_64",
-            url: `${downloadBase}${tag}/Emberhut-${version}-${platform === "macos" ? "macos-arm64.dmg" : "windows-x64.exe"}`,
+            url: `${downloadBase}${tag}/${prefix}${version}-${platform === "macos" ? "macos-arm64.dmg" : "windows-x64.exe"}`,
             size: 123456,
             sha256: SAMPLE_SHA,
             signature: SAMPLE_SIG,
@@ -133,8 +143,8 @@ test("channel selection filters stages, drafts, duplicates, and missing platform
     const parsed = parseTag(r.tag_name);
     if (!parsed || r.draft) continue;
     for (const a of r.assets) {
-      if (a.name.startsWith("emberhut-desktop-")) {
-        const platform = a.name.replace("emberhut-desktop-", "").replace(".json", "");
+      if (a.name.startsWith("opensecond-desktop-")) {
+        const platform = a.name.replace("opensecond-desktop-", "").replace(".json", "");
         feedsByUrl.set(
           a.browser_download_url,
           assetFeedJson(platform, r.tag_name, parsed.build, `Notes for ${r.tag_name}\n`),
@@ -202,6 +212,33 @@ test("buildFeeds caps channels at 10 and keeps newest stable in index past 20 pr
   assert.equal(channels.macos.stable.releases.length, 1);
   assert.equal(index.releases.length, 21);
   assert.equal(index.releases.at(-1).tag_name, "v0.1.0");
+});
+
+test("buildFeeds reads releases published before the rename and labels every feed opensecond-desktop", async () => {
+  const legacy = { product: "emberhut-desktop", prefix: "Emberhut-" };
+  const raw = [
+    rawRelease("v0.2.0-alpha.1", { prerelease: true }),
+    rawRelease("v0.1.0-alpha.6", { prerelease: true, ...legacy }),
+  ];
+  const requested = [];
+  const { channels } = await buildFeeds(raw, async (url) => {
+    requested.push(url);
+    const tag = url.split("/")[7];
+    const platform = url.endsWith("macos.json") ? "macos" : "windows";
+    const old = url.includes("/emberhut-desktop-");
+    return assetFeedJson(platform, tag, parseTag(tag).build, "- Notes.\n", DOWNLOAD_PREFIX, old ? legacy : {});
+  });
+
+  assert.ok(requested.some((u) => u.endsWith("/v0.1.0-alpha.6/emberhut-desktop-macos.json")));
+  assert.ok(requested.some((u) => u.endsWith("/v0.2.0-alpha.1/opensecond-desktop-macos.json")));
+  for (const platform of ["macos", "windows"]) {
+    assert.equal(channels[platform].alpha.product, "opensecond-desktop");
+    assert.deepEqual(
+      channels[platform].alpha.releases.map((r) => r.version),
+      ["0.2.0-alpha.1", "0.1.0-alpha.6"],
+    );
+  }
+  assert.match(channels.macos.alpha.releases[1].assets[0].url, /\/Emberhut-0\.1\.0-alpha\.6-macos-arm64\.dmg$/);
 });
 
 test("validateReleaseFeed accepts opensecond and legacy signed download URLs and rejects tampered entries", () => {
@@ -273,7 +310,7 @@ test("generateReleaseFeeds handles offline fallback vs required mode and empty f
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "opensecond-releases-test-"));
   try {
     await generateReleaseFeeds(tmp, {
-      env: { EMBERHUT_RELEASES_SKIP: "1" },
+      env: { OPENSECOND_RELEASES_SKIP: "1" },
       logger: { info() {}, warn() {} },
     });
     for (const rel of [
@@ -287,6 +324,7 @@ test("generateReleaseFeeds handles offline fallback vs required mode and empty f
     ]) {
       const data = JSON.parse(fs.readFileSync(path.join(tmp, rel), "utf8"));
       assert.equal(data.format, 1);
+      if (rel !== "releases/v1/index.json") assert.equal(data.product, "opensecond-desktop");
       assert.deepEqual(data.releases, []);
     }
 
@@ -306,7 +344,7 @@ test("generateReleaseFeeds handles offline fallback vs required mode and empty f
 
     await assert.rejects(
       generateReleaseFeeds(tmp, {
-        env: { EMBERHUT_RELEASES_REQUIRED: "1" },
+        env: { OPENSECOND_RELEASES_REQUIRED: "1" },
         fetchImpl: failingFetch,
         sleepImpl: async () => {},
         logger: { info() {}, warn() {} },

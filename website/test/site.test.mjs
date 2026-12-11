@@ -24,8 +24,8 @@ test("plugins catalog schema, canonical IDs, logos, and deep links are valid", (
   const catalog = JSON.parse(raw);
 
   assert.equal(catalog.version, 1);
-  assert.equal(catalog.deepLinkBase, "emberhut://plugin/");
-  assert.equal(catalog.hubDeepLink, "emberhut://plugins");
+  assert.equal(catalog.deepLinkBase, "opensecond://plugin/");
+  assert.equal(catalog.hubDeepLink, "opensecond://plugins");
   assert.deepEqual(
     catalog.categories.map((c) => c.id),
     ["all", "builtin", "mcp"],
@@ -64,8 +64,8 @@ test("plugins catalog schema, canonical IDs, logos, and deep links are valid", (
       assert.equal(typeof item[key], "string", `${item.id}.${key} must be a string`);
       assert.ok(item[key].trim().length > 0, `${item.id}.${key} must be non-empty`);
     }
-    assert.equal(item.deepLink, `emberhut://plugin/${item.id}`);
-    assert.ok(!item.deepLink.includes("emberhut://connect"));
+    assert.equal(item.deepLink, `opensecond://plugin/${item.id}`);
+    assert.ok(!item.deepLink.includes("opensecond://connect"));
     assert.ok(Array.isArray(item.keywords) && item.keywords.length > 0);
     if (item.logo) {
       const logoFile = path.join(SITE_DIR, item.logo.replace(/^\//, ""));
@@ -156,7 +156,7 @@ test("site HTML enforces strict CSP, Direction 4 dark default, OpenSecond brandi
   assert.ok(indexHtml.includes("orb.css?v="));
   assert.ok(indexHtml.includes("data-dl-button"));
   assert.ok(indexHtml.includes("https://github.com/opensecond/opensecond"));
-  assert.ok(indexHtml.includes("emberhut://plugins"));
+  assert.ok(indexHtml.includes("opensecond://plugins"));
   assert.ok(indexHtml.includes("data-presence-pill"));
   assert.ok(indexHtml.includes("data-demo"));
   assert.ok(indexHtml.includes("data-phone-demo"));
@@ -167,10 +167,10 @@ test("site HTML enforces strict CSP, Direction 4 dark default, OpenSecond brandi
   assert.ok(indexHtml.includes("/download/"));
   assert.ok(indexHtml.includes("/docs/"));
   assert.ok(indexHtml.includes("/research/"));
-  assert.ok(!indexHtml.includes("emberhut://connect"));
+  assert.ok(!indexHtml.includes("opensecond://connect"));
 
   const pluginsJs = fs.readFileSync(path.join(SITE_DIR, "shared/plugins.js"), "utf8");
-  assert.ok(!pluginsJs.includes("emberhut://connect"));
+  assert.ok(!pluginsJs.includes("opensecond://connect"));
 });
 
 // Runs site/shared/oauth.js against a page at `search`, with just the DOM it touches.
@@ -198,7 +198,7 @@ function runOauthPage(search) {
 
 test("/oauth/callback hands a desktop sign-in's answer on to the app, unchanged, and drops it from the address bar", () => {
   const page = runOauthPage("?code=example-code&state=example-state&iss=https%3A%2F%2Fclerk.opensecond.ai");
-  const target = "emberhut://oauth/callback?code=example-code&state=example-state&iss=https%3A%2F%2Fclerk.opensecond.ai";
+  const target = "opensecond://oauth/callback?code=example-code&state=example-state&iss=https%3A%2F%2Fclerk.opensecond.ai";
   assert.deepEqual(page.replaced, [target]);
   assert.equal(page.openLink.href, target);
   assert.ok(page.okEls.every((e) => e.hidden === false));
@@ -206,7 +206,7 @@ test("/oauth/callback hands a desktop sign-in's answer on to the app, unchanged,
   assert.deepEqual(page.history, ["/oauth/callback/"]);
 
   assert.deepEqual(runOauthPage("?error=access_denied&state=example-state").replaced, [
-    "emberhut://oauth/callback?error=access_denied&state=example-state",
+    "opensecond://oauth/callback?error=access_denied&state=example-state",
   ]);
 
   for (const search of ["", "?code=example-code", "?state=only"]) {
@@ -219,4 +219,23 @@ test("/oauth/callback hands a desktop sign-in's answer on to the app, unchanged,
   const block = headers.split(/\n(?=\S)/).find((b) => b.startsWith("/oauth/*"));
   assert.ok(block?.includes("Referrer-Policy: no-referrer"));
   assert.ok(block?.includes("Cache-Control: no-store"));
+});
+
+test("site/ carries the OpenSecond name only: no Emberhut leftovers outside legacy release-asset prefixes and the contact address", () => {
+  // Releases published before the rename still name their files Emberhut-* / emberhut-server-*, so download.js keeps
+  // those prefixes; the "ember" colour tokens of the Warm Obsidian + Ember palette aren't the old name. The contact
+  // address stays hello@emberhut.com until mail for opensecond.ai is set up.
+  const legacyPrefixes = /"(Emberhut-|emberhut-server-|emberhut-)"/g;
+  const leftovers = [];
+  for (const ext of [".html", ".js", ".json", ".css", ".md", ".svg", ".txt", ".xml", "_headers"]) {
+    for (const file of walkFiles(SITE_DIR, ext)) {
+      const rel = path.relative(SITE_DIR, file);
+      let text = fs.readFileSync(file, "utf8").replaceAll("hello@emberhut.com", "");
+      if (rel === path.join("shared", "download.js")) text = text.replace(legacyPrefixes, "");
+      for (const [i, line] of text.split("\n").entries()) {
+        if (/emberhut|ember\s+hut/i.test(line)) leftovers.push(`${rel}:${i + 1}`);
+      }
+    }
+  }
+  assert.deepEqual(leftovers, []);
 });

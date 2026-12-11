@@ -28,10 +28,10 @@ pnpm --dir website build                              # dist/, the whole site + 
 ## How it fits together
 
 - `src/content.config.ts` reads the Markdown where it lives. A doc needs no front matter: its first heading is its
-  title (`src/plugins/remark-emberhut.mjs` takes it out of the body), so a file reads the same on GitHub.
-- `src/plugins/remark-emberhut.mjs` turns relative links between files into links to their pages, or to GitHub for
+  title (`src/plugins/remark-opensecond.mjs` takes it out of the body), so a file reads the same on GitHub.
+- `src/plugins/remark-opensecond.mjs` turns relative links between files into links to their pages, or to GitHub for
   anything that isn't a page, and fails the build on a link to a file that doesn't exist.
-- `src/plugins/rehype-emberhut.mjs`: numbered figures, Mermaid diagrams for dark and light modes, and citations from
+- `src/plugins/rehype-opensecond.mjs`: numbered figures, Mermaid diagrams for dark and light modes, and citations from
   a piece's BibTeX file. Math is KaTeX (`remark-math`, `rehype-katex`); diagrams are drawn at build time by
   `rehype-mermaid`, so the pages carry pictures, not a diagram library.
 - `src/components/` replaces a few of Starlight's parts with the site's: the header, the footer, the title and the
@@ -41,8 +41,8 @@ pnpm --dir website build                              # dist/, the whole site + 
 - `src/lib/releases.mjs`: fetches published GitHub Releases (authenticated with `GITHUB_TOKEN` in CI) and their
   signed desktop release feed assets, validates the schemas and download URLs without modifying the signed entries,
   and writes `dist/releases/v1/index.json` (for `site/shared/download.js`) and
-  `dist/releases/v1/<platform>/<channel>.json` (for desktop updates). Set `EMBERHUT_RELEASES_SKIP=1` for empty feeds
-  offline, or `EMBERHUT_RELEASES_REQUIRED=1` to fail the build if fetching fails.
+  `dist/releases/v1/<platform>/<channel>.json` (for desktop updates). Set `OPENSECOND_RELEASES_SKIP=1` for empty feeds
+  offline, or `OPENSECOND_RELEASES_REQUIRED=1` to fail the build if fetching fails.
 - `src/plugins/site.mjs`, after the build: leaves `site/README.md` out, runs the release feed generator, checks that
   every link and asset on every built page lands (a broken one fails the build), and writes the docs' and the research's
   Content-Security-Policy into `_headers`. No `'unsafe-inline'` for scripts.
