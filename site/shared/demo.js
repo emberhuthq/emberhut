@@ -1,33 +1,39 @@
-// Working model of the OpenSecond desktop & synced mobile apps: rooms, live plan checklist ticks,
-// companion Presence Orb states, and synchronized approval card ("Go ahead" / "Stop") across Desktop and Phone.
+// Working model of the OpenSecond desktop & synced mobile apps: rooms, live Second Brain recall,
+// live plan checklist ticks, Presence Orb states, and synced approval card ("Approve" / "Stop").
 // Respects prefers-reduced-motion and stops auto-cycling immediately on any user interaction.
-import { mount, setState, pulse } from "./orb.js?v=8a4c2f91e0";
+import { mount, setState, pulse } from "./orb.js?v=c9b3e174a2";
 
 const still = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 const wait = (ms) => new Promise((r) => setTimeout(r, still.matches ? 0 : ms));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 export const ROOMS = {
-  lisbon: {
-    name: "Lisbon trip",
-    hint: "Flights for the 12th · Chrome",
+  nyc: {
+    name: "NYC trip",
+    hint: "Flights · Chrome",
     dot: "#FF9500",
-    prompt: "Find a morning nonstop to Lisbon on the 12th under $250 and hold it.",
+    prompt: "Book New York for Tuesday.",
+    brain: [
+      { tag: "PREF", label: "Morning nonstop, aisle", score: "0.96", state: "active" },
+      { tag: "CALENDAR", label: "Free before 2 PM EST", score: "0.91", state: "active" },
+      { tag: "OPEN LOOP", label: "Hotel held in SoHo", score: "0.89", state: "active" },
+    ],
+    brainFoot: "3 nodes recalled · 14 ms",
     plan: [
-      "Open flights in your Chrome tab group",
-      "Compare 14 nonstop morning options",
-      "Fill passenger details up to checkout",
+      "Search nonstop flights to JFK in Chrome",
+      "Apply morning & aisle seat prefs",
+      "Fill checkout details",
       "Wait for your OK before paying",
     ],
     script: [
-      ["you", "Find me a morning flight to Lisbon on the 12th, under $250, and hold it."],
-      ["work", "Opening flights in your Chrome, Personal profile"],
-      ["work", "Comparing 14 nonstop morning flights"],
-      ["work", "Filling details up to checkout"],
-      ["agent", "Found the 9:40 nonstop for $212 with an aisle seat. Everything is filled in up to payment."],
+      ["you", "Book New York for Tuesday."],
+      ["work", "Searching nonstop flights to JFK in Chrome"],
+      ["work", "Applying morning & aisle seat preferences"],
+      ["work", "Filling checkout details"],
+      ["agent", "Found the 8:15 AM nonstop to JFK for $248 with an aisle seat. Everything is filled in."],
     ],
     ask: {
-      q: "Book the 9:40 nonstop on 12 Dec for $212?",
+      q: "Book 8:15 AM nonstop to JFK for $248?",
       d: "Pays with your saved card in Chrome. Synced to your phone.",
     },
     yes: [
@@ -36,63 +42,84 @@ export const ROOMS = {
     ],
     no: [["agent", "Left unbooked. The itinerary stays saved in this room."]],
   },
-  whatsapp: {
-    name: "WhatsApp reply",
-    hint: "WhatsApp · Google Calendar",
-    dot: "#25D366",
-    prompt: "Check unread WhatsApp about Thursday's workshop and draft a reply.",
+  alex: {
+    name: "Reply to Alex",
+    hint: "Slack · Local memory",
+    dot: "#38BDF8",
+    prompt: "Prep my reply to Alex.",
+    brain: [
+      { tag: "PERSON", label: "Waiting on Q1 scope (Slack)", score: "0.95", state: "active" },
+      { tag: "REVISED", del: "$12k", label: "$18k", note: "updated 2d ago", score: "0.98", state: "revised" },
+      { tag: "STYLE", label: "Short plain text, no bullets", score: "0.94", state: "active" },
+    ],
+    brainFoot: "1 fact revised · 11 ms",
     plan: [
-      "Read unread WhatsApp thread locally",
-      "Check Thursday afternoon on Google Calendar",
-      "Draft reply and wait for your OK",
+      "Read Alex's Slack DM locally",
+      "Pull revised $18k Q1 scope",
+      "Draft reply in your voice",
+      "Wait for your OK before sending",
     ],
     script: [
-      ["you", "Check the unread WhatsApp thread about Thursday's workshop and draft a reply."],
-      ["work", "Reading unread WhatsApp messages on your computer"],
-      ["work", "Checking Thursday 2:00–5:00 PM in Google Calendar"],
-      ["agent", "They asked if 3:00 PM Thursday works. You're open 2:30–5:00 PM — reply drafted below."],
+      ["you", "Prep my reply to Alex."],
+      ["work", "Reading Alex's Slack DM locally"],
+      ["work", "Pulling revised $18k Q1 scope"],
+      ["work", "Drafting reply in your voice"],
+      ["agent", "Alex asked if the revised Q1 scope is ready. Drafted a short reply using the updated $18k figure."],
     ],
     ask: {
-      q: "Send WhatsApp reply: “Thursday at 3:00 PM works great — see you then!”?",
-      d: "Sends from your own WhatsApp only after your OK.",
+      q: "Send Slack DM to Alex?",
+      d: "“Hey Alex — updated Q1 scope is $18k, sending the doc over now.”",
     },
     yes: [
-      ["work", "Sending approved WhatsApp reply"],
-      ["agent", "Sent on WhatsApp and added a 3:00 PM Thursday hold to your calendar."],
+      ["work", "Sending approved Slack DM to Alex"],
+      ["agent", "Sent to Alex on Slack and marked the Q1 scope loop resolved."],
     ],
-    no: [["agent", "Draft kept in this room — nothing was sent on WhatsApp."]],
+    no: [["agent", "Draft kept in this room — nothing was sent on Slack."]],
   },
   morning: {
     name: "Morning brief",
-    hint: "Routine · 8:30 AM · Gmail & Slack",
+    hint: "Proactive wake · 8:30 AM EST",
     dot: "#34C759",
-    prompt: "Daily 8:30 AM brief across Gmail, Slack, and Google Calendar.",
+    prompt: "Proactive wake · 8:30 AM EST · Scored 42 overnight events.",
+    brain: [
+      { tag: "WAKE", label: "Stripe key expires in 3h", score: "0.94", state: "wake" },
+      { tag: "LOOP", label: "Maya waiting on investor update", note: "draft ready", score: "0.88", state: "active" },
+      { tag: "DECAYED", label: "Promo newsletter thread", score: "0.14", state: "decayed" },
+    ],
+    brainFoot: "2 surfaced · 40 filtered",
     plan: [
-      "Scan 38 unread emails in Gmail (read-only)",
-      "Summarize @mentions across Slack channels",
-      "Compile today's schedule & priorities",
+      "Score 42 overnight events locally",
+      "Draft Maya's investor update",
+      "Filter low-salience noise",
     ],
     script: [
-      ["meta", "Scheduled routine · 8:30 AM · This Mac (Local)"],
-      ["work", "Reading Gmail (read-only) and Slack"],
-      ["work", "Checking today's Google Calendar"],
-      ["agent", "Good morning. Two emails need a reply, Design asked in Slack about the preview link, and your first call is at 10:30."],
+      ["meta", "Proactive wake · 8:30 AM EST · This Mac (Local)"],
+      ["work", "Scoring 42 overnight events locally"],
+      ["work", "Drafting Maya's investor update"],
+      ["work", "Filtering low-salience noise"],
+      ["agent", "Morning. Two things need you: your Stripe webhook key expires in 3 hours, and Maya is waiting on the investor update (draft ready)."],
     ],
   },
   home: {
     name: "Home",
     hint: "Birthdays, bills, reminders",
     dot: "#AF52DE",
-    prompt: "Remember Mum's birthday is 3 March and remind me a week before.",
+    prompt: "Remember Mom's birthday is March 3 and remind me a week before.",
+    brain: [
+      { tag: "PERSON", label: "Mom · Birthday March 3", score: "0.95", state: "active" },
+      { tag: "REMINDER", label: "Trigger February 24", score: "0.90", state: "active" },
+      { tag: "STORAGE", label: "Saved locally on disk", score: "1.00", state: "active" },
+    ],
+    brainFoot: "Saved to memory.sqlite",
     plan: [
       "Save date to local Markdown memory",
-      "Schedule reminder for 24 February",
+      "Schedule reminder for February 24",
       "Keep private on your own machine",
     ],
     script: [
-      ["you", "Remember that Mum's birthday is 3 March, and remind me a week before."],
+      ["you", "Remember that Mom's birthday is March 3, and remind me a week before."],
       ["work", "Saving a fact to local memory"],
-      ["agent", "Saved locally. I'll remind you on 24 February with gift ideas if you want them."],
+      ["agent", "Saved locally. I'll remind you on February 24 with gift ideas if you want them."],
     ],
   },
 };
@@ -109,6 +136,12 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
   const av = root.querySelector("[data-agent-orb]");
   if (av) mount(av);
 
+  // Live Second Brain memory inspector
+  const brainRoot = root.querySelector("[data-brain]");
+  const brainList = brainRoot?.querySelector("[data-brain-list]");
+  const brainStatus = brainRoot?.querySelector("[data-brain-status]");
+  const brainFoot = brainRoot?.querySelector("[data-brain-foot]");
+
   // Synced Mobile view elements (optional)
   const phRoom = phoneRoot?.querySelector("[data-phone-room]");
   const phBadge = phoneRoot?.querySelector("[data-phone-badge]");
@@ -120,13 +153,13 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
 
   const played = {};
   let token = 0;
-  let current = "lisbon";
+  let current = "nyc";
   let answered = {}; // keyed by room id ("yes" | "no")
   let userInteracted = false;
   let planItems = [];
   let phonePlanItems = [];
 
-  const cycleOrder = ["lisbon", "whatsapp"];
+  const cycleOrder = ["nyc", "alex"];
 
   const setNeeds = (n) => {
     counts.forEach((b) => {
@@ -177,6 +210,26 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
     });
     li.append(list);
     return li;
+  };
+
+  const renderBrain = (room, litImmediately) => {
+    if (!brainList) return;
+    brainList.innerHTML = "";
+    for (const n of room.brain || []) {
+      const li = document.createElement("li");
+      li.className = "brain-node";
+      li.setAttribute("data-brain-item", "");
+      li.dataset.nodeState = n.state || "active";
+      li.dataset.lit = litImmediately ? "true" : "false";
+      const noteHtml = n.note ? `<span class="bn-note">${esc(n.note)}</span>` : "";
+      const valHtml = n.del
+        ? `<del>${esc(n.del)}</del> <span class="bn-arr" aria-hidden="true">→</span> <b>${esc(n.label)}</b>`
+        : `${esc(n.label)}`;
+      li.innerHTML =
+        `<div class="bn-top"><span class="bn-tag">${esc(n.tag)}</span><span class="bn-score">${esc(n.score)}</span></div>` +
+        `<p class="bn-val">${valHtml}${noteHtml}</p>`;
+      brainList.append(li);
+    }
   };
 
   const renderPhonePlan = (steps) => {
@@ -323,15 +376,19 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
       phResult.hidden = true;
       phResult.innerHTML = "";
     }
+    const myAnswer = room.ask ? answered[id] : null;
+    const quick = still.matches || (played[id] && !fresh);
     renderPhonePlan(room.plan || []);
+    renderBrain(room, quick);
+    if (brainStatus) brainStatus.textContent = quick ? "Calculated" : "Calculating…";
+    if (brainFoot) brainFoot.textContent = room.brainFoot || "";
     working("");
     setPhoneBadge(room.ask ? "Watching" : "Active", "working");
     onState?.("active");
 
-    const myAnswer = room.ask ? answered[id] : null;
-    const quick = still.matches || (played[id] && !fresh);
     const lines = room.script.concat(myAnswer && room[myAnswer] ? room[myAnswer] : []);
     let planAdded = false;
+    let brainLit = quick;
     let workIdx = 0;
 
     for (const l of lines) {
@@ -343,6 +400,17 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
         if (!planAdded && room.plan?.length) {
           planAdded = true;
           feed.append(buildPlanCard(room.plan));
+        }
+        if (!brainLit && brainList) {
+          brainLit = true;
+          const items = [...brainList.querySelectorAll("[data-brain-item]")];
+          for (const item of items) {
+            if (my !== token) return;
+            item.dataset.lit = "true";
+            await wait(85);
+          }
+          if (my !== token) return;
+          if (brainStatus) brainStatus.textContent = "Calculated";
         }
         feed.scrollTop = feed.scrollHeight;
         continue;
@@ -510,7 +578,7 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
   root.addEventListener("click", onActionClick);
   phoneRoot?.addEventListener("click", onActionClick);
 
-  const startDemo = () => play("lisbon", true, { allowCycle: autoplay });
+  const startDemo = () => play("nyc", true, { allowCycle: autoplay });
   startDemo();
 
   function selectRoom(id) {
