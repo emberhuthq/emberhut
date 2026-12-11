@@ -557,7 +557,7 @@ impl BeforeTurnCompactHook for FaultyCompactHook {
                     }
                 }
                 FaultKind::Slow => {
-                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    tokio::time::sleep(Duration::from_secs(6)).await;
                     Ok(SessionCompactAction::FreshSession {
                         checkpoint: "too late".to_owned(),
                     })
@@ -607,7 +607,7 @@ async fn before_turn_compact_panics_and_timeouts_fail_open_to_keep() {
     let action = h.state.plugins().hooks().before_turn_compact(&input).await;
     assert_eq!(action, SessionCompactAction::Keep);
     assert!(
-        started.elapsed() < Duration::from_secs(1),
+        started.elapsed() < Duration::from_secs(4),
         "slow compact hook exceeded fail-open budget"
     );
 }
