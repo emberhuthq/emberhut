@@ -3,19 +3,23 @@
 // ([data-mobile-card]). Without JavaScript, or if the feed doesn't answer, the plain links in the page stay.
 // Reads /releases/v1/index.json (and desktop SHA-256 feeds on the download page) from this site only (zero third-party
 // API requests, zero cookies) and caches the result in sessionStorage for ten minutes.
-const REPO = "emberhuthq/emberhut";
+const REPO = "opensecond/opensecond";
 const FEED = "/releases/v1/index.json";
 const RELEASES = `https://github.com/${REPO}/releases`;
 const GUIDE = "/docs/install/";
 const FROM_SOURCE = "/docs/contributing/";
 export const ANDROID_BETA_URL = "https://play.google.com/apps/internaltest/4701039477728004495";
 export const IOS_TESTFLIGHT_URL = "";
-const IOS_NOTIFY = "mailto:hello@emberhut.com?subject=Emberhut%20iPhone%20TestFlight&body=Please%20send%20me%20the%20Emberhut%20iPhone%20TestFlight%20link%20when%20it%20opens.";
+const IOS_NOTIFY = "mailto:hello@emberhut.com?subject=OpenSecond%20iPhone%20TestFlight&body=Please%20send%20me%20the%20OpenSecond%20iPhone%20TestFlight%20link%20when%20it%20opens.";
 // The Windows installer has no Authenticode signature yet, so SmartScreen warns. Flip this when it does.
 const WINDOWS_SIGNED = false;
-const CACHE = "emberhut-releases-v2";
+const CACHE = "opensecond-releases-v1";
 const CACHE_MS = 10 * 60 * 1000;
 const TIMEOUT_MS = 5000;
+
+const DESKTOP_PREFIXES = ["OpenSecond-", "Emberhut-"];
+const SERVER_PREFIXES = ["opensecond-server-", "emberhut-server-"];
+const CLI_PREFIXES = ["opensecond-", "emberhut-"];
 
 const DESKTOP = {
   mac: {
@@ -51,7 +55,14 @@ const SERVERS = [
 const safe = (url) => (typeof url === "string" && url.startsWith("https://github.com/") ? url : null);
 const safePlay = (url) => (typeof url === "string" && url.startsWith("https://play.google.com/") ? url : null);
 const safeTestFlight = (url) => (typeof url === "string" && url.startsWith("https://testflight.apple.com/") ? url : null);
-const asset = (r, suffix, prefix = "Emberhut-") => r?.assets?.find((a) => a.name?.startsWith(prefix) && a.name.endsWith(suffix)) || null;
+const asset = (r, suffix, prefixes = DESKTOP_PREFIXES) => {
+  const list = Array.isArray(prefixes) ? prefixes : [prefixes];
+  for (const prefix of list) {
+    const found = r?.assets?.find((a) => a.name?.startsWith(prefix) && a.name.endsWith(suffix));
+    if (found) return found;
+  }
+  return null;
+};
 const byName = (r, name) => r?.assets?.find((a) => a.name === name && safe(a.browser_download_url)) || null;
 const version = (r) => r.tag_name.replace(/^v/, "");
 
@@ -59,7 +70,7 @@ function findDesktopAsset(r, key) {
   const d = DESKTOP[key];
   if (!d) return null;
   for (const s of [d.suffix, ...(d.fallbackSuffixes || [])]) {
-    const a = asset(r, s);
+    const a = asset(r, s, DESKTOP_PREFIXES);
     if (a && safe(a.browser_download_url)) return a;
   }
   return null;
@@ -70,12 +81,12 @@ function findLinuxAsset(r, arch = "x64") {
     ? ["-linux-arm64.AppImage", "-linux-aarch64.AppImage"]
     : ["-linux-x64.AppImage", "-linux-x86_64.AppImage"];
   for (const s of appSuffixes) {
-    const a = asset(r, s);
+    const a = asset(r, s, DESKTOP_PREFIXES);
     if (a && safe(a.browser_download_url)) return { asset: a, isAppImage: true, arch };
   }
   const targetArch = arch === "arm64" ? "arm64" : "x64";
-  const srv = asset(r, `-linux-${targetArch}.tar.gz`, "emberhut-server-")
-    || asset(r, "-linux-x64.tar.gz", "emberhut-server-");
+  const srv = asset(r, `-linux-${targetArch}.tar.gz`, SERVER_PREFIXES)
+    || asset(r, "-linux-x64.tar.gz", SERVER_PREFIXES);
   if (srv && safe(srv.browser_download_url)) {
     const resolvedArch = srv.name.includes("-linux-arm64.") ? "arm64" : "x64";
     return { asset: srv, isAppImage: false, arch: resolvedArch };
@@ -379,14 +390,14 @@ function primaryLinux(r, arch, checksums) {
 function clis(r) {
   const v = version(r);
   const items = [["Linux x64", "x64"], ["Linux arm64", "arm64"]]
-    .map(([name, arch]) => [name, r.assets?.find((a) => a.name === `emberhut-${v}-linux-${arch}.tar.gz`)])
+    .map(([name, arch]) => [name, CLI_PREFIXES.map((p) => r.assets?.find((a) => a.name === `${p}${v}-linux-${arch}.tar.gz`)).find(Boolean)])
     .filter(([, a]) => a && safe(a.browser_download_url));
   if (!items.length) return null;
   return h("li", {}, "Command-line tool: ", ...items.flatMap(([name, a], i) => [i ? ", " : "", h("a", { href: a.browser_download_url }, name)]), ".");
 }
 
 function servers(r) {
-  const items = SERVERS.map(([name, suffix]) => [name, asset(r, suffix, "emberhut-server-")])
+  const items = SERVERS.map(([name, suffix]) => [name, asset(r, suffix, SERVER_PREFIXES)])
     .filter(([, a]) => a && safe(a.browser_download_url));
   if (!items.length) return null;
   return h("li", {}, "Standalone server (always-on computer): ", ...items.flatMap(([name, a], i) => [i ? ", " : "", h("a", { href: a.browser_download_url }, name)]), ".");
@@ -416,7 +427,7 @@ function allPlatforms(newest, stable, checksums, openByDefault = false) {
     servers(newest),
     clis(newest),
     h("li", {}, "Build from source: ", h("a", { href: FROM_SOURCE }, "contributing guide"), "."),
-    stable ? h("li", {}, "Prefer stable ", version(stable), "? ", h("a", { href: safe(stable.html_url) || RELEASES }, `Emberhut ${version(stable)}`)) : null);
+    stable ? h("li", {}, "Prefer stable ", version(stable), "? ", h("a", { href: safe(stable.html_url) || RELEASES }, `OpenSecond ${version(stable)}`)) : null);
 
   return h("details", { class: "dl-all", ...(openByDefault ? { open: true } : {}) },
     h("summary", {}, "All platforms & SHA256SUMS"),
@@ -446,7 +457,7 @@ export function render(list, os, arch = null, opts = {}) {
   const androidUrl = safePlay(mobile.androidBetaUrl) || ANDROID_BETA_URL;
   const iosUrl = safeTestFlight(mobile.iosTestFlightUrl) || safeTestFlight(IOS_TESTFLIGHT_URL);
   const phone = os === "ios" || os === "android";
-  const phoneLine = h("p", { class: "dl-lede" }, "Emberhut runs on your Mac, Windows PC, or Linux computer; the phone app pairs with it.");
+  const phoneLine = h("p", { class: "dl-lede" }, "OpenSecond runs on your Mac, Windows PC, or Linux computer; the phone app pairs with it.");
 
   if (!newest) {
     return h("div", { class: "dl-body", "data-dl-state": "none" },
@@ -459,13 +470,13 @@ export function render(list, os, arch = null, opts = {}) {
     const action = os === "android"
       ? h("div", { class: "dl-main" },
           h("div", { class: "ctas" }, h("a", { class: "cta-main", href: androidUrl, target: "_blank", rel: "noopener noreferrer", "data-dl-primary": "android" }, "Join Android Testing Track ", arrow())),
-          h("p", { class: "dl-note" }, "Google Play testing track · pairs with Emberhut on your computer"))
+          h("p", { class: "dl-note" }, "Google Play testing track · pairs with OpenSecond on your computer"))
       : iosUrl
         ? h("div", { class: "dl-main" },
             h("div", { class: "ctas" }, h("a", { class: "cta-main", href: iosUrl, target: "_blank", rel: "noopener noreferrer", "data-dl-primary": "ios" }, "Join iPhone TestFlight ", arrow())),
-            h("p", { class: "dl-note" }, "Apple TestFlight · pairs with Emberhut on your computer"))
+            h("p", { class: "dl-note" }, "Apple TestFlight · pairs with OpenSecond on your computer"))
         : h("div", { class: "dl-main" },
-            h("p", { class: "dl-note" }, h("strong", {}, "iPhone TestFlight: "), "TestFlight public invite — coming ahead of Dec 12. ", h("a", { href: IOS_NOTIFY }, "Get notified when it opens")));
+            h("p", { class: "dl-note" }, h("strong", {}, "iPhone TestFlight: "), "TestFlight public invite — coming soon. ", h("a", { href: IOS_NOTIFY }, "Get notified when it opens")));
     return h("div", { class: "dl-body", "data-dl-state": "phone" }, label(newest), action, phoneLine,
       allPlatforms(newest, stable, checksums), foot(newest));
   }
@@ -498,8 +509,8 @@ export function pick(list, os, arch = null) {
   if (os === "ios" || os === "android") {
     return {
       kind: "phone",
-      text: os === "android" ? "Get Android beta & Desktop" : "Get Emberhut",
-      short: "Get Emberhut",
+      text: os === "android" ? "Get Android beta & Desktop" : "Get OpenSecond",
+      short: "Get OpenSecond",
       shortLabel: null,
       href: "#mobile",
       local: true,
@@ -621,7 +632,7 @@ export async function mountAll(doc = document) {
 
   const { list, checksums, mobile } = data;
   const { newest } = choose(list);
-  const p = pick(list, os, arch) || (newest ? fallback(os, newest, arch) : { kind: "none", text: "Download Emberhut", short: "Download", href: "#download", local: true });
+  const p = pick(list, os, arch) || (newest ? fallback(os, newest, arch) : { kind: "none", text: "Download OpenSecond", short: "Download", href: "#download", local: true });
   for (const b of buttons) setButton(b, p);
   metas.forEach((m, i) => setMeta(m, newest, os, i === 0));
   for (const c of cards) mountCard(c, list, os, arch, { checksums, mobile });

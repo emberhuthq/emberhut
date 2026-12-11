@@ -1,6 +1,6 @@
 import path from "node:path";
 import { getCollection, type CollectionEntry } from "astro:content";
-import { RESEARCH_DIR, githubFor } from "./paths.mjs";
+import { REPO_URL, RESEARCH_DIR, githubFor } from "./paths.mjs";
 
 export type Post = CollectionEntry<"research">;
 
@@ -28,7 +28,7 @@ export function repoLink(p: Post, href: string): string {
 
 /** A BibTeX entry for citing a piece. */
 export function bibtex(p: Post, site: string): string {
-  const key = `emberhut${p.data.date.getUTCFullYear()}${p.id.replace(/^\d{4}-\d{2}(-\d{2})?-/, "").replace(/[^a-z0-9]/gi, "")}`;
+  const key = `opensecond${p.data.date.getUTCFullYear()}${p.id.replace(/^\d{4}-\d{2}(-\d{2})?-/, "").replace(/[^a-z0-9]/gi, "")}`;
   return [
     `@misc{${key},`,
     `  title  = {${p.data.title}},`,
@@ -67,5 +67,5 @@ export function proposeUrl(now = new Date()): string {
     "",
   ].join("\n");
   const q = new URLSearchParams({ filename: `${month}-your-topic/index.md`, value });
-  return `https://github.com/emberhuthq/emberhut/new/main/research?${q}`;
+  return `${REPO_URL}/new/main/research?${q}`;
 }

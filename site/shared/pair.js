@@ -1,4 +1,4 @@
-// /pair: a pairing link (https://emberhut.com/pair#id=…&code=…&route=…) opened in a browser instead of the app.
+// /pair: a pairing link (https://opensecond.ai/pair#id=…&code=…&route=…) opened in a browser instead of the app.
 // Everything is in the fragment, which the browser never sends to a server; this page reads it here, shows the
 // code to type into the app, and makes no requests.
 const f = new URLSearchParams(location.hash.slice(1));

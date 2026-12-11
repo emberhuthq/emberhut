@@ -1,48 +1,69 @@
-import "./shared/reveal.js?v=23b5ef4dcf";
-import "./shared/copy.js?v=23b5ef4dcf";
-import "./shared/download.js?v=23b5ef4dcf";
-import { mountAll, hop, rest } from "./shared/ember.js?v=23b5ef4dcf";
-import { demo } from "./shared/demo.js?v=23b5ef4dcf";
-import { mountPlugins } from "./shared/plugins.js?v=23b5ef4dcf";
+import "./shared/reveal.js?v=d405ec0a01";
+import "./shared/copy.js?v=d405ec0a01";
+import "./shared/download.js?v=d405ec0a01";
+import { mountAll, pulse, setState } from "./shared/orb.js?v=d405ec0a01";
+import { demo } from "./shared/demo.js?v=d405ec0a01";
+import { mountPlugins } from "./shared/plugins.js?v=d405ec0a01";
 
 mountAll();
-
-const perch = document.querySelector(".perch-ember");
-perch?.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" || e.key === " ") {
-    e.preventDefault();
-    hop(perch);
-  }
-});
 
 const app = document.querySelector("[data-demo]");
 const phone = document.querySelector("[data-phone-demo]");
 const me = app?.querySelector("[data-me-status]");
 const replayBtn = document.querySelector("[data-demo-replay]");
+const pill = document.querySelector("[data-presence-pill]");
+const pillOrb = pill?.querySelector("[data-orb]");
+const pillLabel = pill?.querySelector("[data-presence-label]");
+
+const PRESENCE_TEXT = {
+  active: "Active",
+  working: "Working…",
+  needs: "Needs you",
+  done: "Done",
+};
+
+function syncPresence(state) {
+  const key = PRESENCE_TEXT[state] ? state : "active";
+  if (pill) pill.dataset.state = key;
+  if (pillLabel) pillLabel.textContent = PRESENCE_TEXT[key];
+  if (pillOrb) setState(pillOrb, key);
+}
+
+pill?.addEventListener("click", () => {
+  if (pillOrb) pulse(pillOrb);
+});
 
 const heroDemo = demo(app, {
   phoneRoot: phone,
   fast: true,
   autoplay: true,
   onWork: (on) => {
-    if (me) me.textContent = on ? "Working…" : "Watching";
+    if (me) me.textContent = on ? "Working…" : "Active";
     app?.toggleAttribute("data-working", on);
   },
-  onAsk: () => {
-    if (perch) rest(perch, "ooh");
+  onState: (state) => {
+    syncPresence(state);
+    if (me && state === "needs") me.textContent = "Needs you";
   },
-  onDone: (a) => {
-    if (!perch) return;
-    rest(perch, "calm");
-    if (a === "yes") hop(perch);
+  onDone: (choice) => {
+    if (me) me.textContent = choice === "yes" ? "Active" : "Paused";
+    if (choice === "yes" && pillOrb) pulse(pillOrb);
   },
   onUndo: () => {
-    if (perch) rest(perch, "ooh");
+    syncPresence("needs");
+    if (me) me.textContent = "Needs you";
   },
 });
 
 replayBtn?.addEventListener("click", () => {
   heroDemo?.replay();
+});
+
+const mobileNav = document.querySelector(".nav-mobile");
+mobileNav?.addEventListener("click", (e) => {
+  if (e.target instanceof Element && e.target.closest("a")) {
+    mobileNav.open = false;
+  }
 });
 
 mountPlugins();

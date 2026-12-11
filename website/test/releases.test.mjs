@@ -48,16 +48,16 @@ function rawRelease(tag, { draft = false, prerelease = false, platforms = ["maco
   );
   return {
     tag_name: tag,
-    name: `Emberhut ${version}`,
+    name: `OpenSecond ${version}`,
     draft,
     prerelease,
-    html_url: `https://github.com/emberhuthq/emberhut/releases/tag/${tag}`,
+    html_url: `https://github.com/opensecond/opensecond/releases/tag/${tag}`,
     published_at: "2026-12-01T00:00:00Z",
     assets,
   };
 }
 
-function assetFeedJson(platform, tag, build, notes = "- Faster.\n") {
+function assetFeedJson(platform, tag, build, notes = "- Faster.\n", downloadBase = DOWNLOAD_PREFIX) {
   const version = tag.replace(/^v/, "");
   return {
     format: 1,
@@ -74,7 +74,7 @@ function assetFeedJson(platform, tag, build, notes = "- Faster.\n") {
         assets: [
           {
             arch: platform === "macos" ? "arm64" : "x86_64",
-            url: `${DOWNLOAD_PREFIX}${tag}/Emberhut-${version}-${platform === "macos" ? "macos-arm64.dmg" : "windows-x64.exe"}`,
+            url: `${downloadBase}${tag}/Emberhut-${version}-${platform === "macos" ? "macos-arm64.dmg" : "windows-x64.exe"}`,
             size: 123456,
             sha256: SAMPLE_SHA,
             signature: SAMPLE_SIG,
@@ -204,13 +204,22 @@ test("buildFeeds caps channels at 10 and keeps newest stable in index past 20 pr
   assert.equal(index.releases.at(-1).tag_name, "v0.1.0");
 });
 
-test("validateReleaseFeed rejects tampered URLs, missing signatures, or mismatched builds", () => {
+test("validateReleaseFeed accepts opensecond and legacy signed download URLs and rejects tampered entries", () => {
   const parsed = parseTag("v0.1.0");
   const valid = assetFeedJson("macos", "v0.1.0", 10099);
   assert.equal(validateReleaseFeed(valid, "macos", parsed).build, 10099);
 
+  const legacySigned = assetFeedJson(
+    "macos",
+    "v0.1.0",
+    10099,
+    "- Legacy.\n",
+    "https://github.com/emberhuthq/emberhut/releases/download/",
+  );
+  assert.equal(validateReleaseFeed(legacySigned, "macos", parsed).build, 10099);
+
   const badUrl = structuredClone(valid);
-  badUrl.releases[0].assets[0].url = "https://evil.example/Emberhut.dmg";
+  badUrl.releases[0].assets[0].url = "https://evil.example/OpenSecond.dmg";
   assert.throws(() => validateReleaseFeed(badUrl, "macos", parsed), /invalid asset/);
 
   const badSig = structuredClone(valid);
@@ -236,7 +245,7 @@ test("fetchReleases paginates Link headers and omits Authorization when no token
         ok: true,
         status: 200,
         headers: new Headers({
-          link: '<https://api.github.com/repos/emberhuthq/emberhut/releases?per_page=100&page=2>; rel="next"',
+          link: '<https://api.github.com/repos/opensecond/opensecond/releases?per_page=100&page=2>; rel="next"',
         }),
         json: async () => page1,
       };
@@ -261,7 +270,7 @@ test("fetchReleases paginates Link headers and omits Authorization when no token
 });
 
 test("generateReleaseFeeds handles offline fallback vs required mode and empty feeds", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "emberhut-releases-test-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "opensecond-releases-test-"));
   try {
     await generateReleaseFeeds(tmp, {
       env: { EMBERHUT_RELEASES_SKIP: "1" },

@@ -2,7 +2,7 @@
   "name": "@emberhut/website",
   "private": true,
   "type": "module",
-  "description": "emberhut.com: the hand-written pages in site/, with the docs and the research built by Astro and Starlight",
+  "description": "opensecond.ai: the hand-written pages in site/, with the docs and the research built by Astro and Starlight",
   "license": "MIT OR Apache-2.0",
   "packageManager": "pnpm@12.23.0",
   "engines": {

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="62 76 360 360">
+  <defs>
+    <linearGradient id="copperLight" x1="220" y1="140" x2="390" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DE773F"/>
+      <stop offset="100%" stop-color="#B85322"/>
+    </linearGradient>
+  </defs>
+  <path d="M 378.26 328.27 A 108 108 0 1 1 378.26 183.73" fill="none" stroke="url(#copperLight)" stroke-width="40" stroke-linecap="butt"/>
+  <path d="M 302.26 328.27 A 108 108 0 1 1 302.26 183.73" fill="none" stroke="#141210" stroke-width="40" stroke-linecap="butt"/>
+</svg>

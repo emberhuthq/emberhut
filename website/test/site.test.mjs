@@ -99,7 +99,7 @@ test("filterPlugins handles search queries and category tabs", () => {
   assert.deepEqual(filterPlugins(items, { query: "does-not-exist-anywhere" }), []);
 });
 
-test("site HTML enforces strict CSP, valid structure, and consistent ?v= hashes", () => {
+test("site HTML enforces strict CSP, Direction 4 dark default, OpenSecond branding, and consistent ?v= hashes", () => {
   const headers = fs.readFileSync(path.join(SITE_DIR, "_headers"), "utf8");
   const cspLine = headers.match(/^\s*Content-Security-Policy:\s*(.+)$/m)?.[1];
   assert.ok(cspLine, "_headers must define Content-Security-Policy");
@@ -117,6 +117,10 @@ test("site HTML enforces strict CSP, valid structure, and consistent ?v= hashes"
     const inlineScripts = [...html.matchAll(/<script(?![^>]*\bsrc=)([^>]*)>([\s\S]*?)<\/script>/gi)];
     assert.equal(inlineScripts.length, 0, `${rel} must not contain inline <script> blocks`);
     assert.equal(/\son[a-z]+\s*=/i.test(html), false, `${rel} must not contain inline event attributes`);
+    assert.ok(html.includes('data-theme="dark"'), `${rel} must default to data-theme="dark"`);
+    assert.ok(html.includes("mark.svg"), `${rel} must reference Direction 4 dark mark`);
+    assert.ok(html.includes("mark-light.svg"), `${rel} must reference Direction 4 light mark`);
+    assert.ok(!/by\s+Symploc/i.test(html), `${rel} must not include parent badge "by Symploc"`);
 
     for (const m of html.matchAll(/\?v=([0-9a-f]+)/gi)) {
       hashes.add(m[1]);
@@ -131,12 +135,29 @@ test("site HTML enforces strict CSP, valid structure, and consistent ?v= hashes"
   }
   assert.equal(hashes.size, 1, `Expected one consistent ?v= asset hash across site/, got: ${[...hashes].join(", ")}`);
 
+  for (const assetPath of [
+    "shared/brand/mark.svg",
+    "shared/brand/mark-light.svg",
+    "shared/brand/favicon.svg",
+    "shared/brand/orb.svg",
+    "shared/brand/orb.png",
+    "shared/brand/apple-touch-icon.png",
+    "favicon.ico",
+    "favicon.svg",
+    "apple-touch-icon.png",
+    "og.png",
+  ]) {
+    assert.ok(fs.existsSync(path.join(SITE_DIR, assetPath)), `Missing brand asset: ${assetPath}`);
+  }
+
   const indexHtml = fs.readFileSync(path.join(SITE_DIR, "index.html"), "utf8");
   assert.equal(/<form[\s>]/i.test(indexHtml), false, "site/index.html must not use <form> under form-action 'none'");
   assert.ok(indexHtml.includes("site.css?v="));
+  assert.ok(indexHtml.includes("orb.css?v="));
   assert.ok(indexHtml.includes("data-dl-button"));
-  assert.ok(indexHtml.includes("https://github.com/emberhuthq/emberhut"));
+  assert.ok(indexHtml.includes("https://github.com/opensecond/opensecond"));
   assert.ok(indexHtml.includes("emberhut://plugins"));
+  assert.ok(indexHtml.includes("data-presence-pill"));
   assert.ok(indexHtml.includes("data-demo"));
   assert.ok(indexHtml.includes("data-phone-demo"));
   assert.ok(indexHtml.includes("data-plugin-search"));
@@ -176,8 +197,8 @@ function runOauthPage(search) {
 }
 
 test("/oauth/callback hands a desktop sign-in's answer on to the app, unchanged, and drops it from the address bar", () => {
-  const page = runOauthPage("?code=example-code&state=example-state&iss=https%3A%2F%2Fclerk.emberhut.com");
-  const target = "emberhut://oauth/callback?code=example-code&state=example-state&iss=https%3A%2F%2Fclerk.emberhut.com";
+  const page = runOauthPage("?code=example-code&state=example-state&iss=https%3A%2F%2Fclerk.opensecond.ai");
+  const target = "emberhut://oauth/callback?code=example-code&state=example-state&iss=https%3A%2F%2Fclerk.opensecond.ai";
   assert.deepEqual(page.replaced, [target]);
   assert.equal(page.openLink.href, target);
   assert.ok(page.okEls.every((e) => e.hidden === false));

@@ -150,7 +150,7 @@ function renderCard(item) {
   const isBuiltin = item.kind === "builtin";
   const kindLabel = isBuiltin ? "Built-in" : "MCP";
   const badgeCls = isBuiltin ? "plugin-kind is-builtin" : "plugin-kind is-mcp";
-  const actionLabel = item.actionLabel || (isBuiltin ? "Connect" : "Open in Emberhut");
+  const actionLabel = item.actionLabel || (isBuiltin ? "Connect" : "Open in OpenSecond");
   const deepLink = safeDeepLink(item);
 
   return h(
@@ -161,39 +161,24 @@ function renderCard(item) {
       "data-plugin-kind": item.kind,
     },
     h(
-      "div",
-      { class: "plugin-top" },
+      "a",
+      {
+        class: "plugin-tile",
+        href: deepLink,
+        "aria-label": `${item.name} (${kindLabel}) — ${actionLabel}: ${item.tagline}`,
+      },
       buildLogo(item),
       h(
         "div",
-        { class: "plugin-title-wrap" },
+        { class: "plugin-tile-body" },
         h(
           "div",
           { class: "plugin-title-row" },
           h("h3", {}, item.name),
           h("span", { class: badgeCls }, kindLabel),
+          h("span", { class: "plugin-arrow", "aria-hidden": "true" }, "↗"),
         ),
         h("p", { class: "plugin-tagline" }, item.tagline),
-      ),
-    ),
-    h("p", { class: "plugin-desc" }, item.description),
-    h(
-      "div",
-      { class: "plugin-foot" },
-      h("span", { class: "plugin-setup" }, item.setup),
-      h(
-        "div",
-        { class: "plugin-actions" },
-        h("a", { class: "plugin-cta", href: deepLink, "aria-label": `${actionLabel}: ${item.name} in Emberhut` }, actionLabel),
-        h(
-          "a",
-          {
-            class: "plugin-fallback",
-            href: "/download/",
-            title: "Need the desktop app first? Download Emberhut",
-          },
-          "Get app",
-        ),
       ),
     ),
   );
@@ -300,7 +285,7 @@ export async function mountPlugins(root = typeof document !== "undefined" ? docu
     render();
   } catch {
     if (status) {
-      status.textContent = "Open Plugins & Connections in Emberhut or download the desktop app to browse all integrations.";
+      status.textContent = "Open Plugins & Connections in OpenSecond or download the desktop app to browse all integrations.";
     }
     if (emptyBox) emptyBox.hidden = false;
   }

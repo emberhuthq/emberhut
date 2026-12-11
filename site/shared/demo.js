@@ -1,7 +1,7 @@
-// Working model of the Emberhut desktop & synced mobile apps: rooms, live plan checklist ticks,
-// agent status, and synchronized approval card ("Go ahead" / "Stop") across Desktop and Phone.
+// Working model of the OpenSecond desktop & synced mobile apps: rooms, live plan checklist ticks,
+// companion Presence Orb states, and synchronized approval card ("Go ahead" / "Stop") across Desktop and Phone.
 // Respects prefers-reduced-motion and stops auto-cycling immediately on any user interaction.
-import { mount, rest, hop } from "./ember.js?v=23b5ef4dcf";
+import { mount, setState, pulse } from "./orb.js?v=d405ec0a01";
 
 const still = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 const wait = (ms) => new Promise((r) => setTimeout(r, still.matches ? 0 : ms));
@@ -73,7 +73,7 @@ export const ROOMS = {
       "Compile today's schedule & priorities",
     ],
     script: [
-      ["meta", "Scheduled routine · 8:30 AM · This Mac (Home)"],
+      ["meta", "Scheduled routine · 8:30 AM · This Mac (Local)"],
       ["work", "Reading Gmail (read-only) and Slack"],
       ["work", "Checking today's Google Calendar"],
       ["agent", "Good morning. Two emails need a reply, Design asked in Slack about the preview link, and your first call is at 10:30."],
@@ -97,7 +97,7 @@ export const ROOMS = {
   },
 };
 
-export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, onWork, onUndo, onRoom, fast } = {}) {
+export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, onWork, onUndo, onRoom, onState, fast } = {}) {
   if (!root) return null;
   const feed = root.querySelector("[data-feed]");
   const status = root.querySelector("[data-status]");
@@ -106,7 +106,7 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
   const hint = root.querySelector("[data-room-hint]");
   const counts = root.querySelectorAll("[data-needs-count]");
   const live = root.querySelector("[data-live]");
-  const av = root.querySelector("[data-agent-ember]");
+  const av = root.querySelector("[data-agent-orb]");
   if (av) mount(av);
 
   // Synced Mobile view elements (optional)
@@ -148,11 +148,11 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
     if (kind === "meta") {
       li.innerHTML = `<span>${esc(text)}</span>`;
     } else if (kind === "agent") {
-      li.innerHTML = `<span class="who" aria-hidden="true"><span class="mini-ember" data-ember data-skin="mini" data-hop="off"></span></span><p><span class="sr">Emberhut: </span>${esc(text)}</p>`;
+      li.innerHTML = `<span class="who" aria-hidden="true"><span class="mini-orb" data-orb="mini" data-tap="off"></span></span><p><span class="sr">OpenSecond: </span>${esc(text)}</p>`;
     } else {
       li.innerHTML = `<p><span class="sr">You: </span>${esc(text)}</p>`;
     }
-    li.querySelectorAll("[data-ember]").forEach(mount);
+    li.querySelectorAll("[data-orb]").forEach(mount);
     return li;
   };
 
@@ -218,9 +218,12 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
       phStatus.hidden = !text;
       phStatus.textContent = text || "";
     }
-    if (av) av.classList.toggle("is-busy", !!text);
+    if (av) setState(av, text ? "working" : "active");
     if (live) live.dataset.state = text ? "browsing" : answered[current] === "yes" ? "done" : "idle";
-    if (text) setPhoneBadge("Working…", "working");
+    if (text) {
+      setPhoneBadge("Working…", "working");
+      onState?.("working");
+    }
     onWork?.(!!text);
   };
 
@@ -255,6 +258,7 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
     }
     setPhoneBadge("Needs you", "needs");
     setNeeds(1);
+    onState?.("needs");
     requestAnimationFrame(() => {
       if (feed) feed.scrollTop = feed.scrollHeight;
     });
@@ -286,6 +290,7 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
       setPhoneBadge(approved ? "Done" : "Paused", approved ? "done" : "idle");
     }
     setNeeds(0);
+    onState?.(approved ? "done" : "active");
   };
 
   async function play(id, fresh, { allowCycle = false } = {}) {
@@ -321,6 +326,7 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
     renderPhonePlan(room.plan || []);
     working("");
     setPhoneBadge(room.ask ? "Watching" : "Active", "working");
+    onState?.("active");
 
     const myAnswer = room.ask ? answered[id] : null;
     const quick = still.matches || (played[id] && !fresh);
@@ -376,7 +382,7 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
     if (room.ask) {
       if (!myAnswer) {
         showAskCards(id);
-        if (av) rest(av, "ooh");
+        if (av) setState(av, "needs");
         onAsk?.();
 
         if (allowCycle && autoplay && !still.matches && !userInteracted) {
@@ -397,6 +403,7 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
     } else {
       setPhoneBadge("Ready", "done");
       setNeeds(0);
+      onState?.("active");
     }
   }
 
@@ -419,13 +426,14 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
     if (choice === "yes") {
       setStepState(lastIdx, "running");
       setPhoneBadge("Finishing…", "working");
+      onState?.("working");
     } else {
       setStepState(lastIdx, "stopped");
     }
 
     if (av) {
-      rest(av, "calm");
-      if (choice === "yes") hop(av);
+      setState(av, "active");
+      if (choice === "yes") pulse(av);
     }
 
     if (slot) {
@@ -500,20 +508,7 @@ export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, 
   phoneRoot?.addEventListener("click", onActionClick);
 
   const startDemo = () => play("lisbon", true, { allowCycle: autoplay });
-  if (typeof IntersectionObserver === "function") {
-    const io = new IntersectionObserver(
-      (es) => {
-        if (es.some((x) => x.isIntersecting)) {
-          io.disconnect();
-          startDemo();
-        }
-      },
-      { threshold: 0.12 },
-    );
-    io.observe(root);
-  } else {
-    startDemo();
-  }
+  startDemo();
 
   return {
     play,
