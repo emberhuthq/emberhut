@@ -52,3 +52,11 @@ condition = "AND"
 paths = ['''\.strings\.txt$''']
 regexTarget = "match"
 regexes = ['''^xiaokang\.qian@arm\.com$''']
+
+[[allowlists]]
+description = "RFC 2606 placeholder address (you@example.com) in opensecond-core providers/schema.rs, concatenated with adjacent .rodata string literals"
+targetRules = ["email-address"]
+condition = "AND"
+paths = ['''\.strings\.txt$''']
+regexTarget = "match"
+regexes = ['''(?:^|picked\.)you@example\.com[A-Za-z]*$''']
