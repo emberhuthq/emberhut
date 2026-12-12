@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  # cargo deny once a day, for advisories published since the last change.
+  # Full nightly run: cross-OS tests, release builds, coverage, and cargo deny advisories.
   schedule:
     - cron: "23 4 * * *"
   workflow_dispatch:
@@ -39,15 +39,13 @@ env:
   RUST_BACKTRACE: short
 
 jobs:
-  # Which operating systems the clippy, test and build jobs run on. macOS runners are the scarce
-  # and Windows runners are the scarce ones, so a pull request runs those jobs on Linux only; its
-  # macOS and Windows legs (and the Windows installer's dry run) run once, when it is gated for main
-  # together with the pull requests merged beside it (a manual run on the
-  # branch it will land as). A manual run compares against main: when every changed file is outside
-  # what the Mac app, the hut's server and the release pipeline build (the phone app, the site's
-  # pages, docs, the JS packages, the relay), it skips macOS too, unless `macos` is set. Every push
-  # to main and every tag runs all three. The list below is of paths known to stay out of the Mac
-  # build; a path missing from it errs towards running macOS.
+  # Which jobs and operating systems run. macOS and Windows runners are scarce, so pull requests
+  # and routine pushes to main run only the jobs changed files need on Linux (skipping release
+  # builds, coverage, macOS and Windows). The nightly schedule and manual runs execute the full
+  # cross-OS matrix, release builds and coverage (a manual run still skips macOS when nothing in
+  # the Mac build changed vs main unless `macos` is set). Tags are released by release.yml on
+  # every platform. The list below is of paths known to stay out of the Mac build; a path missing
+  # from it errs towards running macOS.
   changes:
     name: what changed
     runs-on: ubuntu-24.04
@@ -55,7 +53,11 @@ jobs:
     outputs:
       os: ${{ steps.os.outputs.os }}
       rust: ${{ steps.os.outputs.rust }}
+      build: ${{ steps.os.outputs.build }}
       js: ${{ steps.os.outputs.js }}
+      desktop: ${{ steps.os.outputs.desktop }}
+      mobile: ${{ steps.os.outputs.mobile }}
+      website_only: ${{ steps.os.outputs.website_only }}
       extension: ${{ steps.os.outputs.extension }}
       deny: ${{ steps.os.outputs.deny }}
       machete: ${{ steps.os.outputs.machete }}
@@ -63,25 +65,25 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - id: os
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
           MANUAL_MACOS: ${{ inputs.macos }}
         run: |
           all='["linux","macos","windows"]'
           out() { echo "$1" >> "$GITHUB_OUTPUT"; }
-          jobs='rust js extension deny machete coverage'
-          if [ "$EVENT" = schedule ]; then
-            echo "The daily run: cargo deny alone, for advisories published since the last change."
-            for k in $jobs; do if [ "$k" = deny ]; then out deny=true; else out "$k=false"; fi; done
-            out 'os=["linux"]'; exit 0
-          fi
-          if [ "$EVENT" != pull_request ]; then
-            # Main, tags and the manual runs that gate changes for main: every job.
-            for k in $jobs; do out "$k=true"; done
-            if [ "$EVENT" != workflow_dispatch ] || [ "$MANUAL_MACOS" = true ]; then out "os=$all"; exit 0; fi
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
+            # Nightly schedule and manual runs: every job, release builds, coverage and cross-OS legs.
+            for k in rust build js desktop mobile extension deny machete coverage; do out "$k=true"; done
+            out website_only=false
+            if [ "$EVENT" = schedule ] || [ "$MANUAL_MACOS" = true ]; then
+              out "os=$all"
+              exit 0
+            fi
             git fetch --quiet --depth=1 origin main
             changed=$(git diff --name-only FETCH_HEAD HEAD)
             printf 'changed:\n%s\n' "$changed"
@@ -95,25 +97,47 @@ jobs:
             fi
             exit 0
           fi
-          # A pull request: only the jobs its files need, on Linux. Windows, macOS and coverage run when
-          # it is gated for main, where every job runs again on the change together with its train.
-          git fetch --quiet --depth=1 origin "$BASE"
-          changed=$(git diff --name-only "$BASE" HEAD)
+          # Pull requests and routine pushes to main: only the jobs changed files need, on Linux.
+          # Release builds, coverage, macOS and Windows run on the nightly schedule and manual runs.
+          changed=""
+          if [ "$EVENT" = pull_request ]; then
+            if [ -n "$BASE" ]; then
+              if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+                git fetch --quiet --depth=1 origin "$BASE"
+              fi
+              changed=$(git diff --name-only "$BASE" HEAD)
+            fi
+          else
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+              if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$BEFORE" 2>/dev/null; then
+                changed=$(git diff --name-only "$BEFORE" HEAD)
+              else
+                echo "Previous commit $BEFORE unavailable; running full Linux checks."
+              fi
+            fi
+          fi
           printf 'changed:\n%s\n' "$changed"
           has() { grep -qE "$1" <<<"$changed"; }
           # Paths nothing in the Rust build reads (apps/extension/manifest.json is read by apps/hands).
           rust_free='^(apps/desktop/|apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|\.github/|\.gitleaks[^/]*\.toml$|\.gitignore$|[^/]+\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
-          rust=false js=false extension=false deny=false machete=false
-          if grep -vE "$rust_free" <<<"$changed" | grep -q . || has '^apps/extension/manifest\.json$'; then rust=true; fi
-          has '^(apps/(desktop|mobile|web|extension)/|website/|packages/|patches/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)' && js=true
-          has '^(apps/extension/|package\.json$|pnpm-lock\.yaml$)' && extension=true
-          has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$' && deny=true
-          has '(^|/)Cargo\.toml$' && machete=true
-          # A change to this workflow, or one with no files, runs every job but Windows, macOS and coverage.
-          if [ -z "$changed" ] || has '^\.github/workflows/ci\.yml$'; then rust=true js=true extension=true deny=true machete=true; fi
-          for k in rust js extension deny machete; do out "$k=${!k}"; done
-          out coverage=false; out 'os=["linux"]'
-          echo "jobs: rust=$rust js=$js extension=$extension deny=$deny machete=$machete"
+          js_shared='^(packages/|patches/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
+          js_workspace='^(apps/(desktop|mobile|web|extension)/|packages/|patches/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
+          rust=false js=false desktop=false mobile=false website_only=false extension=false deny=false machete=false
+          if [ -n "$(grep -vE "$rust_free" <<<"$changed" || true)" ] || has '^apps/extension/manifest\.json$'; then rust=true; fi
+          if has "$js_workspace" || has '^website/'; then js=true; fi
+          if has '^apps/desktop/' || has "$js_shared"; then desktop=true; fi
+          if has '^apps/mobile/' || has "$js_shared"; then mobile=true; fi
+          if [ "$js" = true ] && ! has "$js_workspace"; then website_only=true; fi
+          if has '^(apps/extension/|package\.json$|pnpm-lock\.yaml$)'; then extension=true; fi
+          if has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$'; then deny=true; fi
+          if has '(^|/)Cargo\.toml$'; then machete=true; fi
+          # A change to this workflow, or a run with no diff, runs every Linux check except release build and coverage.
+          if [ -z "$changed" ] || has '^\.github/workflows/ci\.yml$'; then
+            rust=true js=true desktop=true mobile=true website_only=false extension=true deny=true machete=true
+          fi
+          for k in rust js desktop mobile website_only extension deny machete; do out "$k=${!k}"; done
+          out build=false; out coverage=false; out 'os=["linux"]'
+          echo "jobs: rust=$rust build=false js=$js desktop=$desktop mobile=$mobile website_only=$website_only extension=$extension deny=$deny machete=$machete"
 
   fmt:
     name: rustfmt
@@ -199,7 +223,7 @@ jobs:
   build:
     name: build (${{ matrix.os }}, release)
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -320,8 +344,10 @@ jobs:
 
   # The pnpm workspace (ADR 0003's js job): every package's check script (types, lint, format, tests) from the
   # workspace's lockfile; today that is apps/desktop, apps/mobile and apps/extension (whose check also builds it and writes its zip),
-  # and the api-client generation step joins it with packages/api-client. The mobile app's native builds (Xcode,
-  # Gradle) are made on a maintainer's machine; see apps/mobile/README.md.
+  # and the api-client generation step joins it with packages/api-client. The desktop size check and mobile
+  # Clerk-free Android bundle export run only when their paths or shared JS workspace inputs change; website-only
+  # changes run @opensecond/website's tests without installing or checking every workspace app. The mobile app's
+  # native builds (Xcode, Gradle) are made on a maintainer's machine; see apps/mobile/README.md.
   js:
     name: js (tsc, lint, format, tests)
     needs: changes
@@ -339,13 +365,23 @@ jobs:
       - run: |
           npm install --global --prefix "$RUNNER_TEMP/pnpm" "pnpm@$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")"
           echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm -r --if-present run check
-      - run: pnpm --filter @opensecond/desktop run check:size
+      - if: needs.changes.outputs.website_only != 'true'
+        run: pnpm install --frozen-lockfile
+      - if: needs.changes.outputs.website_only != 'true'
+        run: pnpm -r --if-present run check
+      # website/ is its own pnpm workspace (@opensecond/website, website/pnpm-workspace.yaml);
+      # website.yml runs the full Astro + Playwright build, and here we run its fast unit tests.
+      - name: website tests (@opensecond/website)
+        if: needs.changes.outputs.website_only == 'true'
+        working-directory: website
+        run: pnpm --filter @opensecond/website run test
+      - if: needs.changes.outputs.desktop == 'true'
+        run: pnpm --filter @opensecond/desktop run check:size
       # A build without the opensecond.ai account carries none of Clerk (apps/mobile/README.md, "The opensecond.ai account"):
       # the app picks Clerk's modules on the literal EXPO_PUBLIC_ settings, which Metro inlines, so the Android bundle
       # made with them unset must hold neither Clerk's provider nor any of its packages.
       - name: mobile bundle without the account has no Clerk
+        if: needs.changes.outputs.mobile == 'true'
         working-directory: apps/mobile
         env:
           EXPO_PUBLIC_OPENSECOND_CLERK_PUBLISHABLE_KEY: ""
@@ -420,10 +456,10 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           WANTS: ${{ toJSON(needs.changes.outputs) }}
         run: |
-          gate='{"fmt":"rust","clippy":"rust","test":"rust","build":"rust","coverage":"coverage","deny":"deny","machete":"machete","js":"js","extension":"extension"}'
+          gate='{"fmt":"rust","clippy":"rust","test":"rust","build":"build","coverage":"coverage","deny":"deny","machete":"machete","js":"js","extension":"extension"}'
           bad=$(jq -nr --argjson needs "$NEEDS" --argjson wants "$WANTS" --argjson gate "$gate" '
             $needs | to_entries[] | select(.value.result != "success")
-            | select(.value.result != "skipped" or ($gate[.key] == null) or ($wants[$gate[.key]] == "true"))
+            | select(.value.result != "skipped" or ($gate[.key] == null) or ($wants[$gate[.key]] != "false"))
             | .key')
           if [ -n "$bad" ]; then
             echo "::error::required jobs did not succeed: $bad"; exit 1
