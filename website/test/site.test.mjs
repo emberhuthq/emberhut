@@ -5,6 +5,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { filterPlugins } from "../../site/shared/plugins.js";
+import { linkPath } from "../../site/shared/features.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SITE_DIR = path.join(ROOT, "site");
@@ -156,21 +157,101 @@ test("site HTML enforces strict CSP, Direction 4 dark default, OpenSecond brandi
   assert.ok(indexHtml.includes("orb.css?v="));
   assert.ok(indexHtml.includes("data-dl-button"));
   assert.ok(indexHtml.includes("https://github.com/opensecond/opensecond"));
-  assert.ok(indexHtml.includes("opensecond://plugins"));
-  assert.ok(indexHtml.includes("data-presence-pill"));
   assert.ok(indexHtml.includes("data-demo"));
-  assert.ok(indexHtml.includes("data-phone-demo"));
-  assert.ok(indexHtml.includes("data-plugin-search"));
-  assert.ok(indexHtml.includes('data-plugin-tab="all"'));
-  assert.ok(indexHtml.includes('data-plugin-tab="builtin"'));
-  assert.ok(indexHtml.includes('data-plugin-tab="mcp"'));
   assert.ok(indexHtml.includes("/download/"));
   assert.ok(indexHtml.includes("/docs/"));
   assert.ok(indexHtml.includes("/research/"));
+  assert.ok(indexHtml.includes('href="/apps/"'));
   assert.ok(!indexHtml.includes("opensecond://connect"));
+
+  // The full list of apps and tools, with its search and filters, lives on /apps/.
+  const appsHtml = fs.readFileSync(path.join(SITE_DIR, "apps/index.html"), "utf8");
+  assert.equal(/<form[\s>]/i.test(appsHtml), false, "site/apps/index.html must not use <form> under form-action 'none'");
+  assert.ok(appsHtml.includes("data-plugins"));
+  assert.ok(appsHtml.includes("data-plugin-search"));
+  assert.ok(appsHtml.includes('data-plugin-tab="all"'));
+  assert.ok(appsHtml.includes('data-plugin-tab="builtin"'));
+  assert.ok(appsHtml.includes('data-plugin-tab="mcp"'));
+  assert.ok(appsHtml.includes("opensecond://plugins"));
+  assert.ok(appsHtml.includes("/shared/plugins.js?v="));
+  assert.ok(!appsHtml.includes("opensecond://connect"));
 
   const pluginsJs = fs.readFileSync(path.join(SITE_DIR, "shared/plugins.js"), "utf8");
   assert.ok(!pluginsJs.includes("opensecond://connect"));
+});
+
+test("home page stays simple: a minimal header, plain words, one download button, nothing technical", () => {
+  const html = fs.readFileSync(path.join(SITE_DIR, "index.html"), "utf8");
+  // The header: the logo, Docs, the theme switch and Download. Every hand-written page has the same one.
+  const header = html.match(/<header class="nav">[\s\S]*?<\/header>/)?.[0] ?? "";
+  assert.deepEqual([...header.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1].trim()), ["Docs", "Download"]);
+  for (const file of walkFiles(SITE_DIR, ".html")) {
+    const page = fs.readFileSync(file, "utf8");
+    const nav = page.match(/<div class="nav-actions">[\s\S]*?<\/div>/)?.[0] ?? "";
+    assert.match(nav, /<a class="nav-link" href="\/docs\/">Docs<\/a>/, `${path.relative(SITE_DIR, file)}: header links Docs`);
+    assert.match(nav, /<a class="nav-cta" href="\/download\/">Download<\/a>/, `${path.relative(SITE_DIR, file)}: header links Download`);
+    assert.ok(!page.includes("nav-mobile"), `${path.relative(SITE_DIR, file)}: no menu to open`);
+  }
+
+  // A short headline, one short line, and the same plain download button at the top and the bottom.
+  const h1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1].replace(/<[^>]+>/g, "").trim() ?? "";
+  assert.ok(h1.split(/\s+/).length <= 5, `headline is short: "${h1}"`);
+  const lead = html.match(/<p class="hero-lead">([^<]*)<\/p>/)?.[1] ?? "";
+  assert.ok(lead && lead.split(/\s+/).length <= 14, `the line under it is short: "${lead}"`);
+  const buttons = [...html.matchAll(/<a class="cta-main[^"]*"([^>]*)>([^<]*)/g)];
+  assert.equal(buttons.length, 2);
+  for (const [, attrs, text] of buttons) {
+    assert.match(attrs, /data-dl-button data-dl-plain href="\/download\/"/);
+    assert.equal(text.trim(), "Download for Mac");
+  }
+
+  // Nothing technical on the home page itself: that lives in the docs, the research and on GitHub, all in the footer.
+  const words = html.replace(/<head>[\s\S]*?<\/head>/, "").replace(/<[^>]+>/g, " ");
+  for (const jargon of ["SHA256SUMS", "checksum", "SQLite", "Markdown", "MCP", "OpenCode", "Codex", "API key", "webhook", "YAML"]) {
+    assert.ok(!words.includes(jargon), `the home page doesn't say "${jargon}"`);
+  }
+  // Old links to the sections the simple ones replaced still land.
+  assert.ok(html.includes('id="architecture"') && html.includes('id="plugins"'));
+
+  const download = fs.readFileSync(path.join(SITE_DIR, "download/index.html"), "utf8");
+  assert.ok(download.includes("SHA256SUMS") && download.includes('id="check-download"'));
+});
+
+test("feature showcase: five plain features, one stage, one story at a time, from external files only", () => {
+  const html = fs.readFileSync(path.join(SITE_DIR, "index.html"), "utf8");
+  const tabs = [...html.matchAll(/<button[^>]*role="tab" id="feat-(\w+)" aria-controls="(scene-\w+)"[^>]*>\s*<span class="feat-t"><span class="feat-long">([^<]+)<\/span>[\s\S]*?<span class="feat-d"><span>([^<]+)<\/span>/g)];
+  assert.deepEqual(tabs.map((t) => t[1]), ["memory", "router", "swarms", "tokens", "gates"]);
+  assert.deepEqual(tabs.map((t) => t[3].replace("&amp;", "&")), [
+    "SuperMemory",
+    "Smart Model Router",
+    "Agent Swarms & Live Board",
+    "Token Efficiency",
+    "Deterministic Gates",
+  ]);
+  for (const [, id, panel, , line] of tabs) {
+    assert.match(html, new RegExp(`id="${panel}" role="tabpanel" aria-labelledby="feat-${id}"`), `${panel} is its tab's panel`);
+    assert.ok(line.split(/\s+/).length <= 20, `feat-${id}: one plain line`);
+  }
+  // One stage plays one story: only the first scene ships visible, and each tells its story to screen readers too.
+  assert.equal([...html.matchAll(/role="tabpanel" aria-labelledby="feat-\w+" data-scene="\w+">/g)].length, 1);
+  assert.equal([...html.matchAll(/role="tabpanel" aria-labelledby="feat-\w+" data-scene="\w+" hidden>/g)].length, 4);
+  assert.equal([...html.matchAll(/role="tabpanel"[^>]*>\s*<p class="sr">/g)].length, 5);
+  // Strict CSP: the showcase's styles and script are files of this site, and nothing on the page is inline.
+  assert.ok(html.includes("/shared/features.css?v="));
+  assert.ok(fs.readFileSync(path.join(SITE_DIR, "site.js"), "utf8").includes("./shared/features.js?v="));
+  assert.equal(/\sstyle="/i.test(html), false, "no inline style attributes");
+  // No made-up telemetry: no decimal scores or millisecond timings on the page.
+  const words = html.replace(/<head>[\s\S]*?<\/head>/, "").replace(/<[^>]+>/g, " ");
+  assert.equal(/\b0\.\d+\b|\d+\s?ms\b/.test(words), false);
+  // Every scene animates only from its first frame to its own style, so reduced motion shows how each story ends.
+  const css = fs.readFileSync(path.join(SITE_DIR, "shared/features.css"), "utf8");
+  assert.match(css, /prefers-reduced-motion: reduce\)\s*\{\s*\.stage \*, \.stage \*::before, \.stage \*::after, \.scene \{ animation: none !important; \}/);
+});
+
+test("showcase hairlines meet the boxes they join: across when the next box is to the right, down when it is below", () => {
+  assert.equal(linkPath({ x: 0, y: 0, w: 100, h: 40 }, { x: 200, y: 100, w: 100, h: 40 }), "M106 20C150 20 150 120 194 120");
+  assert.equal(linkPath({ x: 0, y: 0, w: 100, h: 40 }, { x: 0, y: 100, w: 100, h: 40 }), "M50 46C50 70 50 70 50 94");
+  assert.equal(linkPath({ x: 0, y: 0, w: 100, h: 40 }, { x: 50, y: 10, w: 100, h: 40 }), "M50 20L100 30");
 });
 
 // Runs site/shared/oauth.js against a page at `search`, with just the DOM it touches.

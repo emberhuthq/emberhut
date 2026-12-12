@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en" class="no-js" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Apps · OpenSecond</title>
+<meta name="description" content="Every app and tool OpenSecond works with: Gmail, Google Calendar, Slack, WhatsApp, Chrome, your Mac, and tools you add yourself.">
+<link rel="canonical" href="https://opensecond.ai/apps/">
+<meta name="author" content="OpenSecond">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenSecond">
+<meta property="og:image" content="https://opensecond.ai/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="OpenSecond: a personal AI agent that lives on your computer.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#09090b">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/shared/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/shared/brand/apple-touch-icon.png">
+<link rel="stylesheet" href="/shared/cbase.css?v=4813882d51">
+<link rel="stylesheet" href="/shared/orb.css?v=4813882d51">
+<link rel="stylesheet" href="/shared/app.css?v=4813882d51">
+<link rel="stylesheet" href="/shared/cta.css?v=4813882d51">
+<link rel="stylesheet" href="/site.css?v=4813882d51">
+<script src="/shared/theme.js?v=4813882d51"></script>
+</head>
+<body class="doc">
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="OpenSecond, alpha, home">
+      <span class="brand-mark-wrap" aria-hidden="true">
+        <img class="brand-mark on-dark" src="/shared/brand/mark.svg" alt="" width="28" height="28">
+        <img class="brand-mark on-light" src="/shared/brand/mark-light.svg" alt="" width="28" height="28">
+      </span>
+      <span class="wordmark">OpenSecond</span>
+      <span class="alpha-tag" title="OpenSecond is in alpha">Alpha</span>
+    </a>
+    <div class="nav-actions">
+      <a class="nav-link" href="/docs/">Docs</a>
+      <button type="button" class="nav-theme" data-theme-toggle="icon" aria-pressed="false" aria-label="Switch to light mode" title="Switch to light mode">
+        <svg class="ic-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.2M12 19.8V22M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2 12h2.2M19.8 12H22M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"/></svg>
+        <svg class="ic-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.35 14.35A8.5 8.5 0 0 1 9.65 3.65a8.5 8.5 0 1 0 10.7 10.7Z"/></svg>
+      </button>
+      <a class="nav-cta" href="/download/">Download</a>
+    </div>
+  </div>
+</header>
+<main id="main" class="doc-main">
+<div class="wrap">
+  <header class="doc-body apps-page-head">
+    <h1>Apps</h1>
+    <p class="lede">Everything OpenSecond works with. Connect them in the app on your computer; each one does only what you allow.</p>
+  </header>
+
+  <section data-plugins aria-label="All apps and tools">
+    <div class="plugins-toolbar">
+      <div class="plugins-search" role="search">
+        <svg class="search-ic" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+          <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="m12.8 12.8 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+        <label class="sr" for="plugin-search">Search apps and tools</label>
+        <input id="plugin-search" type="search" data-plugin-search placeholder="Search WhatsApp, Gmail, GitHub…" autocomplete="off" spellcheck="false">
+        <button type="button" class="search-clear" data-plugin-clear hidden aria-label="Clear search">×</button>
+      </div>
+      <div class="plugins-tabs" role="tablist" aria-label="Filter by type">
+        <button type="button" role="tab" aria-selected="true" data-plugin-tab="all">All <span class="tab-count" data-count="all">15</span></button>
+        <button type="button" role="tab" aria-selected="false" data-plugin-tab="builtin">Built-in <span class="tab-count" data-count="builtin">7</span></button>
+        <button type="button" role="tab" aria-selected="false" data-plugin-tab="mcp">MCP <span class="tab-count" data-count="mcp">8</span></button>
+      </div>
+    </div>
+
+    <p class="plugins-status" data-plugin-status aria-live="polite">Loading apps…</p>
+    <ul class="plugins-grid" data-plugins-grid></ul>
+    <noscript>
+      <p class="plugins-noscript">JavaScript is turned off. <a href="opensecond://plugins">Open Plugins in OpenSecond</a> or <a href="/download/">download the desktop app</a>.</p>
+    </noscript>
+
+    <div class="plugins-empty" data-plugin-empty hidden>
+      <p>Nothing matches that search.</p>
+      <div class="plugins-empty-actions">
+        <button type="button" class="plugin-empty-btn" data-plugin-empty-clear>Show everything</button>
+        <a class="plugin-empty-mcp" href="opensecond://plugin/custom-mcp">Add a custom MCP server →</a>
+      </div>
+    </div>
+
+    <div class="plugins-foot">
+      <p>Apple Health connects from the OpenSecond app on your iPhone.</p>
+      <p>Each tile opens in the desktop app · <a href="opensecond://plugins">Open in OpenSecond</a> · <a href="/download/">Download</a> · <a href="/docs/connections/">What each one may do</a></p>
+    </div>
+  </section>
+</div>
+</main>
+<footer class="foot">
+  <div class="wrap foot-in">
+    <span class="foot-brand">
+      <span class="brand-mark-wrap" aria-hidden="true">
+        <img class="on-dark" src="/shared/brand/mark.svg" alt="" width="20" height="20">
+        <img class="on-light" src="/shared/brand/mark-light.svg" alt="" width="20" height="20">
+      </span>
+      <span>OpenSecond · MIT or Apache-2.0</span>
+    </span>
+    <span class="foot-links"><a href="/download/">Download</a><a href="/docs/">Docs</a><a href="/research/">Research</a><a href="https://github.com/opensecond/opensecond">GitHub</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/trademarks/">Trademarks</a><a href="mailto:hello@emberhut.com">Contact</a><button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Light mode</button></span>
+  </div>
+</footer>
+<script type="module" src="/shared/doc.js?v=4813882d51"></script>
+<script type="module" src="/shared/plugins.js?v=4813882d51"></script>
+</body>
+</html>
