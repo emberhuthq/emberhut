@@ -206,15 +206,19 @@ impl TaskDesk for GuardDesk {
         })
     }
 
-    fn wake(&self, kind: &'static str, text: String) -> BoxFuture<'_, ()> {
+    fn wake(&self, kind: &'static str, text: String, task: Option<i64>) -> BoxFuture<'_, ()> {
         Box::pin(async move {
+            let room = match task {
+                Some(id) => self.0.room_of(TaskId::new(id)).await,
+                None => RoomId::MAIN,
+            };
             let now = self.0.now();
             warn_on(
                 "the assistant wasn't told",
                 self.0
                     .inner
                     .events
-                    .add(NewEvent::new(RoomId::MAIN, kind, text), now)
+                    .add(NewEvent::new(room, kind, text), now)
                     .await,
             );
         })

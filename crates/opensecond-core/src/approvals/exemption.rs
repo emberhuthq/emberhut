@@ -107,27 +107,7 @@ pub fn validate_exemptions(
 /// ```
 #[must_use]
 pub fn target_matches(pattern: &str, target: &str) -> bool {
-    let pattern: Vec<char> = pattern.trim().to_lowercase().chars().collect();
-    let target: Vec<char> = target.to_lowercase().chars().collect();
-    // Iterative wildcard matching, backtracking to the last `*`.
-    let (mut p, mut t) = (0, 0);
-    let mut star: Option<(usize, usize)> = None;
-    while t < target.len() {
-        if p < pattern.len() && pattern[p] == '*' {
-            star = Some((p, t));
-            p += 1;
-        } else if p < pattern.len() && pattern[p] == target[t] {
-            p += 1;
-            t += 1;
-        } else if let Some((at, from)) = star {
-            p = at + 1;
-            t = from + 1;
-            star = Some((at, from + 1));
-        } else {
-            return false;
-        }
-    }
-    pattern[p..].iter().all(|c| *c == '*')
+    bayt_capability::target_matches(pattern, target)
 }
 
 /// Whether `agent`'s step of `kind` reaching `targets` is exempt: every target matches one of

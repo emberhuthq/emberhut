@@ -561,7 +561,7 @@ impl TaskDesk for FakeDesk {
         Box::pin(async {})
     }
 
-    fn wake(&self, kind: &'static str, text: String) -> BoxFuture<'_, ()> {
+    fn wake(&self, kind: &'static str, text: String, _task: Option<i64>) -> BoxFuture<'_, ()> {
         self.desk
             .lock()
             .unwrap()

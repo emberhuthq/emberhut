@@ -70,7 +70,9 @@ pub trait TaskDesk: fmt::Debug + Send + Sync {
     fn attach(&self, task: i64, path: String, title: String) -> BoxFuture<'_, ()>;
 
     /// An event for the assistant (`browser`, `ask`, `chrome`): it wakes and reads `text`.
-    fn wake(&self, kind: &'static str, text: String) -> BoxFuture<'_, ()>;
+    /// When `task` is `Some`, routes to that task's resolved room (falling back to Main only
+    /// when no task or non-Main project room exists).
+    fn wake(&self, kind: &'static str, text: String, task: Option<i64>) -> BoxFuture<'_, ()>;
 
     /// Routes a browser wake (owner hand-back or Chrome pause end) to a task's worker when
     /// applicable. Returns `true` when the event was handed to the task's worker.
@@ -112,7 +114,7 @@ impl TaskDesk for NoDesk {
         Box::pin(async {})
     }
 
-    fn wake(&self, _kind: &'static str, _text: String) -> BoxFuture<'_, ()> {
+    fn wake(&self, _kind: &'static str, _text: String, _task: Option<i64>) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
 }
@@ -548,7 +550,12 @@ mod tests {
         fn attach(&self, _task: i64, _path: String, _title: String) -> BoxFuture<'_, ()> {
             Box::pin(async {})
         }
-        fn wake(&self, _kind: &'static str, _text: String) -> BoxFuture<'_, ()> {
+        fn wake(
+            &self,
+            _kind: &'static str,
+            _text: String,
+            _task: Option<i64>,
+        ) -> BoxFuture<'_, ()> {
             Box::pin(async {})
         }
     }

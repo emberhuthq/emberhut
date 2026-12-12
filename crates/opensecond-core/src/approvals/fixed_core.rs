@@ -14,28 +14,13 @@
 //! policy for the raised kind, then [`effective_approver`].
 
 use std::collections::HashSet;
-use std::sync::LazyLock;
 
-use regex::Regex;
+use bayt_capability::{Authority, PolicyTable, PrincipalId, raise_effect_parts};
 
 use super::approver::Approver;
 use super::kind::ActionKind;
 use crate::agents::AgentId;
-use crate::guard::hard_words::{self, HardTopic};
-
-static SECRET: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(secret|secrets|api[ -]?keys?|access tokens?|auth tokens?|bearer tokens?|private keys?|ssh keys?|signing keys?|client secrets?|credentials)\b").ok()
-});
-
-/// Money words the guard rails' own list leaves out, which approvals raise too: a
-/// subscription, a top-up, a transfer, a refund, a renewal, a charge, and an amount of money.
-/// Kept apart from the guard rails' list so their behaviour does not change.
-static MONEY: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)(\b(subscribe|subscribes|subscribing|subscription|subscriptions|top[ -]?up|top[ -]?ups|topping up|transfer|transfers|transferring|wire|wires|wiring|refund|refunds|refunding|renew|renews|renewing|renewal|renewals|charge|charges|charging|invoice payment)\b|[$€£]\s?\d|\b\d+([.,]\d+)*\s?(usd|eur|gbp|sar|aed)\b)",
-    )
-    .ok()
-});
+use crate::guard::hard_words;
 
 /// Whether `kind` is the fixed core's.
 #[must_use]
@@ -69,29 +54,53 @@ pub fn raise(kind: ActionKind, text: Option<&str>, summary: &str) -> ActionKind 
     ) {
         return kind;
     }
-    let about = |words: &str| {
-        hard_words::topic(words)
-            .map(|topic| match topic {
-                HardTopic::Money => ActionKind::Payment,
-                HardTopic::Credential => ActionKind::Credential,
-                HardTopic::AccountSecurity => ActionKind::AccountSecurity,
-            })
-            .or_else(|| {
-                MONEY
-                    .as_ref()
-                    .is_some_and(|re| re.is_match(words))
-                    .then_some(ActionKind::Payment)
-            })
-            .or_else(|| {
-                SECRET
-                    .as_ref()
-                    .is_some_and(|re| re.is_match(words))
-                    .then_some(ActionKind::Secret)
-            })
-    };
-    text.and_then(about)
-        .or_else(|| about(summary))
-        .unwrap_or(kind)
+    let declared = kind.to_effect_class();
+    let raised = raise_effect_parts(&declared, text, summary, false);
+    ActionKind::from_effect_class(&raised).unwrap_or(kind)
+}
+
+fn principal_of(agent: &AgentId) -> Option<PrincipalId> {
+    PrincipalId::parse(agent.as_str()).ok()
+}
+
+fn authority_of(approver: &Approver) -> Option<Authority> {
+    match approver {
+        Approver::Owner => Some(Authority::Owner),
+        Approver::Nobody => Some(Authority::Autonomous),
+        Approver::External(id) => PrincipalId::parse(id.as_str()).ok().map(Authority::Issuer),
+        Approver::AnyOf(ids) => ids
+            .first()
+            .and_then(|id| PrincipalId::parse(id.as_str()).ok())
+            .map(Authority::Issuer),
+    }
+}
+
+/// Builds a validated [`bayt_capability::PolicyTable`] for `agent` from `policies`, locking
+/// the default agent (`main`) to [`Authority::Owner`] and preserving all fixed-core floors.
+///
+/// # Errors
+///
+/// [`PolicyError`] if any policy violates fixed-core, default-agent, or uniqueness rules.
+pub fn policy_table(agent: &AgentId, policies: &[Policy]) -> Result<PolicyTable, PolicyError> {
+    validate_policies(agent, policies)?;
+    let mut table = PolicyTable::new();
+    if let Some(main_principal) = principal_of(&AgentId::MAIN) {
+        table.lock_principal_to_owner(main_principal);
+    }
+    for policy in policies {
+        let Some(authority) = authority_of(&policy.approver) else {
+            return Err(PolicyError::FixedCore(policy.kind));
+        };
+        table
+            .set_rule(policy.kind.to_effect_class(), authority)
+            .map_err(|err| match err {
+                bayt_capability::PolicyError::DuplicateEffect(_) => {
+                    PolicyError::Duplicate(policy.kind)
+                }
+                _ => PolicyError::FixedCore(policy.kind),
+            })?;
+    }
+    Ok(table)
 }
 
 /// Who approves `kind` for `agent`, given the `policy` its table names (none: no row).
@@ -114,9 +123,30 @@ pub fn effective_approver(
     kind: ActionKind,
     policy: Option<&Approver>,
 ) -> Approver {
-    match policy {
-        Some(approver) if !kind.is_fixed_core() && !agent.is_main() => approver.clone(),
-        _ => Approver::Owner,
+    let Some(approver) = policy else {
+        return Approver::Owner;
+    };
+    if kind.is_fixed_core() || agent.is_main() {
+        return Approver::Owner;
+    }
+    let Some(principal) = principal_of(agent) else {
+        return Approver::Owner;
+    };
+    let Some(authority) = authority_of(approver) else {
+        return Approver::Owner;
+    };
+    let mut table = PolicyTable::new();
+    if let Some(main_principal) = principal_of(&AgentId::MAIN) {
+        table.lock_principal_to_owner(main_principal);
+    }
+    let effect = kind.to_effect_class();
+    if table.set_rule(effect.clone(), authority).is_err() {
+        return Approver::Owner;
+    }
+    if table.effective_authority(&principal, &effect) == Authority::Owner {
+        Approver::Owner
+    } else {
+        approver.clone()
     }
 }
 
@@ -160,6 +190,13 @@ pub fn check_policy(agent: &AgentId, policy: &Policy) -> Result<(), PolicyError>
     if agent.is_main() {
         return Err(PolicyError::DefaultAgent);
     }
+    let Some(authority) = authority_of(&policy.approver) else {
+        return Err(PolicyError::FixedCore(policy.kind));
+    };
+    let mut table = PolicyTable::new();
+    table
+        .set_rule(policy.kind.to_effect_class(), authority)
+        .map_err(|_| PolicyError::FixedCore(policy.kind))?;
     Ok(())
 }
 
@@ -182,7 +219,7 @@ pub fn validate_policies(agent: &AgentId, policies: &[Policy]) -> Result<(), Pol
 /// Every pattern here compiles.
 #[must_use]
 pub fn patterns_compile() -> bool {
-    SECRET.is_some() && MONEY.is_some() && hard_words::patterns_compile()
+    hard_words::patterns_compile()
 }
 
 #[cfg(test)]
@@ -424,6 +461,56 @@ mod tests {
         assert_eq!(
             effective_approver(&agent(), ActionKind::Deploy, Some(&group)),
             group
+        );
+    }
+
+    #[test]
+    fn zero_width_smuggling_raises_and_policy_table_preserves_fixed_core() {
+        assert_eq!(
+            raise(
+                ActionKind::Send,
+                Some("Reset your p\u{200B}assword here"),
+                "help"
+            ),
+            ActionKind::Credential
+        );
+        let table = policy_table(
+            &agent(),
+            &[
+                Policy {
+                    kind: ActionKind::Post,
+                    approver: external(),
+                },
+                Policy {
+                    kind: ActionKind::Merge,
+                    approver: Approver::Nobody,
+                },
+            ],
+        )
+        .unwrap();
+        let client = PrincipalId::new("client-a").unwrap();
+        let main = PrincipalId::new("main").unwrap();
+        assert_eq!(
+            table.effective_authority(&client, &ActionKind::Merge.to_effect_class()),
+            Authority::Autonomous
+        );
+        assert_eq!(
+            table.effective_authority(&main, &ActionKind::Merge.to_effect_class()),
+            Authority::Owner
+        );
+        assert_eq!(
+            table.effective_authority(&client, &ActionKind::Payment.to_effect_class()),
+            Authority::Owner
+        );
+        assert_eq!(
+            policy_table(
+                &agent(),
+                &[Policy {
+                    kind: ActionKind::Payment,
+                    approver: Approver::Nobody,
+                }],
+            ),
+            Err(PolicyError::FixedCore(ActionKind::Payment))
         );
     }
 }

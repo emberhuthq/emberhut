@@ -4,34 +4,11 @@
 //! text can't show one thing and say another. A file's name may not hold one at all.
 
 use std::borrow::Cow;
-use std::fmt::Write as _;
 
-/// Unicode's format characters (general category `Cf`), as of Unicode 16.
-const FORMAT: &[(u32, u32)] = &[
-    (0x00AD, 0x00AD),
-    (0x0600, 0x0605),
-    (0x061C, 0x061C),
-    (0x06DD, 0x06DD),
-    (0x070F, 0x070F),
-    (0x0890, 0x0891),
-    (0x08E2, 0x08E2),
-    (0x180E, 0x180E),
-    (0x200B, 0x200F),
-    (0x202A, 0x202E),
-    (0x2060, 0x2064),
-    (0x2066, 0x206F),
-    (0xFEFF, 0xFEFF),
-    (0xFFF9, 0xFFFB),
-    (0x110BD, 0x110BD),
-    (0x110CD, 0x110CD),
-    (0x13430, 0x1343F),
-    (0x1BCA0, 0x1BCA3),
-    (0x1D173, 0x1D17A),
-    (0xE0001, 0xE0001),
-    (0xE0020, 0xE007F),
-];
+pub use bayt_capability::CanonicalDisplay;
 
-/// Whether `c` changes how text reads without showing itself: a format character (`Cf`).
+/// Whether `c` changes how text reads without showing itself: a format character (`Cf`)
+/// or non-printable control character.
 ///
 /// ```
 /// use opensecond_core::approvals::shown::is_invisible;
@@ -42,10 +19,7 @@ const FORMAT: &[(u32, u32)] = &[
 /// ```
 #[must_use]
 pub fn is_invisible(c: char) -> bool {
-    let code = u32::from(c);
-    FORMAT
-        .iter()
-        .any(|&(first, last)| (first..=last).contains(&code))
+    bayt_capability::is_invisible(c)
 }
 
 /// `text` with every invisible character written out as `[U+XXXX]`.
@@ -58,23 +32,19 @@ pub fn is_invisible(c: char) -> bool {
 /// ```
 #[must_use]
 pub fn visible(text: &str) -> Cow<'_, str> {
-    if !text.chars().any(is_invisible) {
-        return Cow::Borrowed(text);
-    }
-    let mut out = String::with_capacity(text.len() + 16);
-    for c in text.chars() {
-        if is_invisible(c) {
-            // Writing to a String never fails.
-            let _written = write!(out, "[U+{:04X}]", u32::from(c));
-        } else {
-            out.push(c);
-        }
-    }
-    Cow::Owned(out)
+    bayt_capability::escape_invisible(text)
+}
+
+/// Builds a canonical display for `request` with all invisible and control characters escaped.
+#[must_use]
+pub fn canonical_display(request: &bayt_capability::EffectRequest) -> CanonicalDisplay {
+    CanonicalDisplay::from_request(request)
 }
 
 #[cfg(test)]
 mod tests {
+    use bayt_capability::{EffectClass, EffectRequest, PrincipalId};
+
     use super::*;
 
     #[test]
@@ -85,5 +55,24 @@ mod tests {
         );
         assert_eq!(visible("tag\u{E0041}"), "tag[U+E0041]");
         assert!(!is_invisible('\n') && !is_invisible('é') && !is_invisible('\u{0627}'));
+    }
+
+    #[test]
+    fn canonical_display_delegates_and_escapes_invisible_chars() {
+        let req = EffectRequest {
+            actor: PrincipalId::new("client-a").unwrap(),
+            declared_class: EffectClass::ExternalSend,
+            target: "ops\u{202E}chat".to_owned(),
+            summary: "send note".to_owned(),
+            text: Some("Reset p\u{200B}assword".to_owned()),
+            scope_id: None,
+            money: None,
+            attachments: Vec::new(),
+        };
+        let display = canonical_display(&req);
+        assert!(display.has_escaped_characters());
+        assert_eq!(display.escaped_count, 2);
+        assert_eq!(display.target, "ops[U+202E]chat");
+        assert_eq!(display.text.as_deref(), Some("Reset p[U+200B]assword"));
     }
 }

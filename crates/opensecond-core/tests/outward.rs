@@ -1111,3 +1111,95 @@ fn safe_git_config_allowlist_passes_and_dangerous_flags_and_curl_writes_stay_hel
         );
     }
 }
+
+#[test]
+fn local_dotnet_and_cargo_compute_classify_clear_while_real_outward_requires_elevation() {
+    let remotes = NoRemotes(HOME.to_owned());
+    let monitor = outward::default_command_monitor().unwrap();
+    let worker = bayt_capability::PrincipalId::new("worker-1").unwrap();
+    let now = 1_800_000_000_u64;
+
+    for local in [
+        "dotnet run render-ios-icons.cs",
+        "dotnet run tools/render-ios-icons.cs -- /tmp/out",
+        "cargo run --offline",
+        "cargo test",
+        "cargo build",
+        "dotnet build -c Release",
+    ] {
+        assert_eq!(
+            outward::reading_in(local, Some("/srv/app"), &remotes),
+            outward::Reading::Clear,
+            "{local}"
+        );
+        assert_eq!(
+            outward::classify_command(local, Some("/srv/app"), &remotes),
+            bayt_capability::EffectClass::LocalCompute,
+            "{local}"
+        );
+        let decision = outward::evaluate_command(
+            &monitor,
+            worker.clone(),
+            local,
+            Some("/srv/app"),
+            &remotes,
+            None,
+            now,
+        );
+        assert!(
+            matches!(
+                decision,
+                bayt_capability::Decision::Allow(bayt_capability::Authorization::Autonomous {
+                    effective_class: bayt_capability::EffectClass::LocalCompute,
+                    ..
+                })
+            ),
+            "expected autonomous LocalCompute for `{local}`, got {decision:?}"
+        );
+    }
+
+    for (cmd, expected_class) in [
+        (
+            "git push origin main",
+            bayt_capability::EffectClass::CodePush,
+        ),
+        (
+            "gh pr merge 12 --merge",
+            bayt_capability::EffectClass::CodeMerge,
+        ),
+        (
+            "dotnet run ops/deploy.cs",
+            bayt_capability::EffectClass::Deploy,
+        ),
+        (
+            "dotnet run tools/deploy/deploy.cs -- prod-cc --execute",
+            bayt_capability::EffectClass::Deploy,
+        ),
+        ("./deploy.sh prod", bayt_capability::EffectClass::Deploy),
+        ("cargo publish", bayt_capability::EffectClass::PublicPublish),
+    ] {
+        assert_eq!(
+            outward::classify_command(cmd, Some("/srv/app"), &remotes),
+            expected_class,
+            "{cmd}"
+        );
+        let decision = outward::evaluate_command(
+            &monitor,
+            worker.clone(),
+            cmd,
+            Some("/srv/app"),
+            &remotes,
+            None,
+            now,
+        );
+        assert!(
+            matches!(
+                decision,
+                bayt_capability::Decision::Elevate(ref elev)
+                    if elev.effective_class == expected_class
+                        && elev.required_authority == bayt_capability::Authority::Owner
+            ),
+            "expected Owner elevation for `{cmd}`, got {decision:?}"
+        );
+    }
+}

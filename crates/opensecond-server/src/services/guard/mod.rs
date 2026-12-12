@@ -224,9 +224,20 @@ impl Guard {
         self.inner.store.get(id).await
     }
 
-    /// The room a task's asks are told in: Main until projects have rooms of their own.
-    fn room_of(_task: TaskId) -> RoomId {
-        RoomId::MAIN
+    /// Resolves the room for `task` (its thread room, the room it was made in, or its
+    /// project's room), falling back to [`RoomId::MAIN`] when no task or non-Main room exists.
+    pub async fn room_of(&self, task: TaskId) -> RoomId {
+        match self.inner.tasks.alert_room(task).await {
+            Ok(room) => room,
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    task = task.get(),
+                    "a task's room wasn't read; falling back to Main"
+                );
+                RoomId::MAIN
+            }
+        }
     }
 
     /// A room's name, as a line names it.

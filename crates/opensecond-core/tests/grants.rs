@@ -254,3 +254,21 @@ fn a_stop_is_never_a_yes_and_a_yes_is_not_a_stop() {
         "no need for a fee anymore since the plan covers all of it now"
     ));
 }
+
+#[test]
+fn grants_strip_invisible_chars_and_map_to_effect_classes() {
+    assert!(grants::hard("P\u{200B}ay now", ""));
+    assert_eq!(grants::kind("Reset p\u{200D}assword", ""), StepKind::Hard);
+    assert_eq!(
+        grants::effect_class("Pay now", ""),
+        bayt_capability::EffectClass::Payment
+    );
+    assert_eq!(
+        grants::effect_class("Send", "https://mail.google.com/mail/u/0"),
+        bayt_capability::EffectClass::ExternalSend
+    );
+    assert_eq!(
+        grants::effect_class("Publish", ""),
+        bayt_capability::EffectClass::PublicPublish
+    );
+}

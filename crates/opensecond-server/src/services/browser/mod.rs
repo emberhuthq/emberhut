@@ -973,7 +973,7 @@ impl BrowserService {
             false
         };
         if !woke {
-            self.kit().desk.wake("browser", msg).await;
+            self.kit().desk.wake("browser", msg, task).await;
         }
     }
 
@@ -2431,6 +2431,7 @@ impl Surface for OwnSurface {
                             "You handed the browser to the owner ({reason}). Tell them in one line; \
                              it's on their screen under Browser."
                         ),
+                        task,
                     )
                     .await;
             }

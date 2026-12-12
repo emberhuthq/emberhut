@@ -456,8 +456,8 @@ fn a_staging_preview_is_a_deploy_script_naming_staging_and_nothing_live() {
         "npm run deploy:preview",
         "make deploy-staging",
         // A folder's name says where work is kept, not where it ships.
-        "dotnet run walk.cs -- /srv/live/work/walk /home/user/.config/app/staging-login.txt",
-        "dotnet run StagingWalk2.cs -- /srv/live/work/shots",
+        "dotnet run deploy-walk.cs -- /srv/live/work/walk /home/user/.config/app/staging-login.txt",
+        "dotnet run StagingDeploy2.cs -- /srv/live/work/shots",
     ] {
         assert!(preview(staging), "{staging}");
     }
@@ -469,7 +469,7 @@ fn a_staging_preview_is_a_deploy_script_naming_staging_and_nothing_live() {
         "npm publish",
         "fly deploy --app app-staging",
         "deploy-staging && git push origin main",
-        "dotnet run ProdWalk.cs -- /w/staging/shots",
+        "dotnet run ProdDeploy.cs -- /w/staging/shots",
     ] {
         assert!(!preview(live), "{live}");
     }

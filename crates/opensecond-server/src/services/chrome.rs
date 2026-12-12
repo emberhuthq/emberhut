@@ -1441,6 +1441,7 @@ impl ChromeService {
                          \"chrome:{name}\" for it from now on.",
                         row.label()
                     ),
+                    None,
                 )
                 .await;
         }
@@ -2087,6 +2088,7 @@ impl ChromeService {
                                     pause.why,
                                     hhmm_ms(pause.until)
                                 ),
+                                pause.task,
                             )
                             .await;
                     }
@@ -2126,7 +2128,7 @@ impl ChromeService {
                 false
             };
             if !woke {
-                self.kit().desk.wake("browser", msg).await;
+                self.kit().desk.wake("browser", msg, Some(task)).await;
             }
         }
     }
@@ -2177,7 +2179,7 @@ impl ChromeService {
             false
         };
         if !woke {
-            self.kit().desk.wake("browser", msg).await;
+            self.kit().desk.wake("browser", msg, task).await;
         }
     }
 
@@ -2416,6 +2418,7 @@ impl ChromeService {
                     code.label,
                     code.name
                 ),
+                None,
             )
             .await;
         Ok(json!({ "token": token, "name": code.name, "label": code.label }))
@@ -2724,11 +2727,12 @@ impl ChromeService {
                 conn.label()
             ))));
         }
-        let (driving, label) = {
+        let (driving, label, task) = {
             let s = conn.state();
             (
                 s.surface.driver.is_some() && s.paused.is_none(),
                 s.label.clone(),
+                s.surface.task,
             )
         };
         self.kit()
@@ -2749,6 +2753,7 @@ impl ChromeService {
                                 "The owner's {label} Chrome disconnected (closed, or the computer \
                                  asleep) while you worked in it. Don't retry; tell them if it matters."
                             ),
+                            task,
                         )
                         .await;
                 }
@@ -2948,6 +2953,7 @@ impl Surface for ChromeSurface {
                             "You handed their {label} Chrome to the owner ({reason}). Tell them in \
                              one line; they hand back from the extension's icon in that Chrome."
                         ),
+                        task,
                     )
                     .await;
             }
