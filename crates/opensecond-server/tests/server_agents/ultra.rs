@@ -476,3 +476,64 @@ async fn waiting_reads_only_this_run_s_own_lanes() {
     .await;
     assert_eq!(text(&waited), "r-9: not one of this run's lanes");
 }
+
+#[tokio::test]
+async fn local_dotnet_cs_and_cargo_offline_commands_pass_without_outward_card() {
+    let cli = FakeCli::new(|_, line| {
+        if is_user(line) {
+            vec![init("s-1")]
+        } else {
+            Vec::new()
+        }
+    });
+    let app = worker_app(&cli).await;
+    let task = assistant_task(&app, "render ios icons", false).await;
+    app.state.tasks().start_worker(task).await.unwrap();
+
+    for local in [
+        "dotnet run render-ios-icons.cs",
+        "cargo run --offline",
+        "cargo test",
+        "cargo build",
+    ] {
+        let answer = gate(
+            &app,
+            task,
+            &json!({ "tool_name": "Bash", "tool_input": { "command": local }, "cwd": "/tmp" }),
+        )
+        .await;
+        assert_eq!(answer.json(), json!({}), "{local}");
+    }
+    let detail = app.state.tasks().detail(task).await.unwrap().unwrap();
+    assert!(
+        detail.task.decision.is_none(),
+        "local compute commands must never create an outward card"
+    );
+
+    for outward in [
+        "git push origin main",
+        "gh pr merge 12 --merge",
+        "dotnet run ops/deploy.cs",
+    ] {
+        let held = gate(
+            &app,
+            task,
+            &json!({ "tool_name": "Bash", "tool_input": { "command": outward }, "cwd": "/tmp" }),
+        )
+        .await;
+        assert!(
+            why(&held).starts_with("Outward actions (push, merge, PR, release, deploy) wait"),
+            "{outward}: {}",
+            held.text
+        );
+    }
+    let detail = app.state.tasks().detail(task).await.unwrap().unwrap();
+    assert!(
+        detail
+            .task
+            .decision
+            .unwrap()
+            .question
+            .starts_with("The worker wants to push, merge or deploy:")
+    );
+}

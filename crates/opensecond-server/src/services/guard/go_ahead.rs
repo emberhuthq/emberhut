@@ -907,7 +907,7 @@ impl Guard {
     /// The rooms where the owner's go answers task `task`'s Go ahead card: Main, and the task's
     /// own (its thread's, the room it was made in, its project's).
     async fn card_rooms(&self, task: TaskId) -> Vec<RoomId> {
-        let mut rooms = vec![RoomId::MAIN, Guard::room_of(task)];
+        let mut rooms = vec![RoomId::MAIN, self.room_of(task).await];
         match self.inner.tasks.alert_room(task).await {
             Ok(room) => rooms.push(room),
             Err(error) => tracing::warn!(%error, "a task's room wasn't read"),

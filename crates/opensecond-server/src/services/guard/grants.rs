@@ -229,7 +229,7 @@ impl Guard {
                 return Ok(Some(by.clone()));
             }
             if let Some(ok) = self
-                .task_chat_ok(id, &[Self::room_of(id), RoomId::MAIN])
+                .task_chat_ok(id, &[self.room_of(id).await, RoomId::MAIN])
                 .await?
             {
                 let at = Self::iso(ok.at);
@@ -498,7 +498,7 @@ impl Guard {
                 return Ok(Some(OkBy(format!("the exact text you OK'd ({})", ok.how))));
             }
         }
-        let mut rooms = vec![Self::room_of(task)];
+        let mut rooms = vec![self.room_of(task).await];
         if !rooms.contains(&RoomId::MAIN) {
             rooms.push(RoomId::MAIN);
         }
@@ -624,7 +624,7 @@ impl Guard {
             )));
         }
         match self
-            .task_chat_ok(task, &[Self::room_of(task), RoomId::MAIN])
+            .task_chat_ok(task, &[self.room_of(task).await, RoomId::MAIN])
             .await?
         {
             Some(ok) => Ok(Some(self.ok_line(&ok, RoomId::MAIN).await)),

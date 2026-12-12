@@ -400,7 +400,7 @@ impl Guard {
         if a.same || a.kind.as_deref() == Some("do") {
             return Ok(None);
         }
-        let room = Guard::room_of(task);
+        let room = self.room_of(task).await;
         if let Some(why) = a.not_covered.as_deref().filter(|w| !w.is_empty()) {
             self.record("task_ask", Some(task), room, &text, None, Some(why))
                 .await?;

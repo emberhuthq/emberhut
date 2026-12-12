@@ -147,7 +147,10 @@ impl Guard {
         if go {
             self.note_tap(task.get(), card.at);
         }
-        let room = card.room.unwrap_or_else(|| Guard::room_of(task));
+        let room = match card.room {
+            Some(room) => room,
+            None => self.room_of(task).await,
+        };
         let guard = self.clone();
         let choice = choice.to_owned();
         tokio::spawn(async move {

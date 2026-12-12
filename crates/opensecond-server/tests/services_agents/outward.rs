@@ -315,3 +315,105 @@ async fn a_tapped_card_whose_words_name_the_push_covers_it_until_the_job_ends() 
         .unwrap();
     assert_eq!(guard.covered_by(site).await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn guard_desk_wake_routes_task_events_to_project_room_and_falls_back_to_main() {
+    use opensecond_core::task::Owner;
+    use opensecond_core::task::board::ProjectChange;
+    use opensecond_db::NewTask;
+    use opensecond_server::services::browser::desk::TaskDesk as _;
+    use opensecond_server::services::guard::desk::GuardDesk;
+
+    let app = guard_app(
+        Arc::new(NoJudge),
+        Arc::new(FakeRemotes::default()),
+        GuardConfig::default(),
+    )
+    .await;
+    let db = crate::guard_common::db(&app).await;
+    let now = app.clock_now();
+
+    let project = db
+        .projects()
+        .set(
+            None,
+            ProjectChange {
+                name: Some("Lantern".to_owned()),
+                ..Default::default()
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    let project_room = db.rooms().create("Lantern", now).await.unwrap().id;
+    assert!(
+        db.rooms()
+            .set_project(project_room, Some(project))
+            .await
+            .unwrap()
+    );
+
+    let project_task = app
+        .state
+        .tasks()
+        .create(
+            NewTask {
+                title: "Lantern task".to_owned(),
+                owner: Some(Owner::Assistant),
+                pid: Some(project),
+                ..NewTask::default()
+            },
+            Who::Assistant,
+        )
+        .await
+        .unwrap()
+        .id;
+    let plain_task = app
+        .state
+        .tasks()
+        .create(
+            NewTask {
+                title: "Unscoped task".to_owned(),
+                owner: Some(Owner::Assistant),
+                ..NewTask::default()
+            },
+            Who::Assistant,
+        )
+        .await
+        .unwrap()
+        .id;
+
+    let desk = GuardDesk(app.state.guard().clone());
+    desk.wake(
+        "browser",
+        "Owner handed browser back".to_owned(),
+        Some(project_task.get()),
+    )
+    .await;
+
+    let project_events = db.events().waiting(project_room, 50).await.unwrap();
+    assert_eq!(project_events.len(), 1);
+    assert_eq!(project_events[0].kind, "browser");
+    assert_eq!(project_events[0].text, "Owner handed browser back");
+    assert!(
+        db.events()
+            .waiting(RoomId::MAIN, 50)
+            .await
+            .unwrap()
+            .is_empty(),
+        "project-room guard wake must not pollute RoomId::MAIN"
+    );
+
+    desk.wake("ask", "No project".to_owned(), Some(plain_task.get()))
+        .await;
+    desk.wake("chrome", "Global".to_owned(), None).await;
+    desk.wake("browser", "Missing".to_owned(), Some(999_999))
+        .await;
+
+    let main_events = db.events().waiting(RoomId::MAIN, 50).await.unwrap();
+    assert_eq!(main_events.len(), 3);
+    assert_eq!(
+        db.events().waiting(project_room, 50).await.unwrap().len(),
+        1
+    );
+}

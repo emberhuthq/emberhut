@@ -80,19 +80,63 @@ pub enum StepKind {
     Ordinary,
 }
 
+impl StepKind {
+    /// Maps this step classification (with its label `what` and page `page`) onto a
+    /// [`bayt_capability::EffectClass`].
+    #[must_use]
+    pub fn effect_class(self, what: &str, page: &str) -> bayt_capability::EffectClass {
+        match self {
+            Self::Hard => {
+                let raised = bayt_capability::raise_effect_parts(
+                    &bayt_capability::EffectClass::ExternalSend,
+                    Some(what),
+                    page,
+                    false,
+                );
+                if raised.is_fixed_core() {
+                    raised
+                } else {
+                    bayt_capability::EffectClass::AccountSecurity
+                }
+            }
+            Self::Said => {
+                if to_people(what) || personal_page(page) {
+                    bayt_capability::EffectClass::ExternalSend
+                } else {
+                    bayt_capability::EffectClass::PublicPublish
+                }
+            }
+            Self::Ordinary => bayt_capability::EffectClass::Custom("other".to_owned()),
+        }
+    }
+}
+
+/// Maps a step (`what` on `page`) directly into its [`bayt_capability::EffectClass`].
+#[must_use]
+pub fn effect_class(what: &str, page: &str) -> bayt_capability::EffectClass {
+    kind(what, page).effect_class(what, page)
+}
+
 /// Whether a step is about money or account security, by its label (`what`) or its page.
 #[must_use]
 pub fn hard(what: &str, page: &str) -> bool {
+    let strip = |raw: &str| -> String {
+        raw.chars()
+            .filter(|c| !bayt_capability::is_invisible(*c))
+            .collect()
+    };
+    let clean_what = strip(what);
+    let clean_page = strip(page);
     let mut w = EVENT_SUBSCRIBE.as_ref().map_or_else(
-        || what.to_owned(),
-        |re| re.replace_all(what, " ").into_owned(),
+        || clean_what.clone(),
+        |re| re.replace_all(&clean_what, " ").into_owned(),
     );
-    if is(&SLACK_APP_PAGE, page)
+    if is(&SLACK_APP_PAGE, &clean_page)
         && let Some(re) = SUBSCRIBE.as_ref()
     {
         w = re.replace_all(&w, " ").into_owned();
     }
-    is(&HARD, &w) || is(&HARD_PAGE, page)
+    is(&HARD, &w) || is(&HARD_PAGE, &clean_page)
 }
 
 /// What a step is: hard, said as the owner (unless it's their app's release on its console,

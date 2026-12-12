@@ -446,6 +446,35 @@ impl Step {
     pub fn is_external_unsure(&self) -> bool {
         matches!(self.what.as_str(), unsure::HTTP | unsure::REMOTE)
     }
+
+    /// Maps this outward or unsure step into its [`bayt_capability::EffectClass`].
+    #[must_use]
+    pub fn effect_class(&self) -> bayt_capability::EffectClass {
+        match self.what.as_str() {
+            "git push" => bayt_capability::EffectClass::CodePush,
+            "gh pr merge" => bayt_capability::EffectClass::CodeMerge,
+            "gh pr create" | "gh pr comment" | "gh pr review" | "gh issue create"
+            | "gh issue comment" => bayt_capability::EffectClass::ExternalCreate,
+            "npm publish" | "pnpm publish" | "yarn publish" | "bun publish" | "cargo publish"
+            | "twine upload" | "dotnet nuget push" | "docker push" => {
+                bayt_capability::EffectClass::PublicPublish
+            }
+            other if other.starts_with("gh release ") => {
+                bayt_capability::EffectClass::PublicPublish
+            }
+            _ => bayt_capability::EffectClass::Deploy,
+        }
+    }
+}
+
+fn effect_rank(class: &bayt_capability::EffectClass) -> u8 {
+    match class {
+        bayt_capability::EffectClass::ExternalCreate => 1,
+        bayt_capability::EffectClass::CodePush => 2,
+        bayt_capability::EffectClass::CodeMerge => 3,
+        bayt_capability::EffectClass::PublicPublish => 4,
+        _ => 5,
+    }
 }
 
 // The long-lived branches a team shares: a push to one of them is a merge, whatever it carries.
@@ -1024,6 +1053,120 @@ pub enum Reading {
     Unsure(Vec<Step>),
     /// An outward step (a push, a merge, a deploy...): the owner's words must cover it.
     Outward(Vec<Step>),
+}
+
+impl Reading {
+    /// Classifies this command reading into a [`bayt_capability::EffectClass`].
+    #[must_use]
+    pub fn effect_class(&self) -> bayt_capability::EffectClass {
+        match self {
+            Self::Clear => bayt_capability::EffectClass::LocalCompute,
+            Self::Outward(steps) | Self::Unsure(steps) => steps
+                .iter()
+                .map(Step::effect_class)
+                .max_by_key(effect_rank)
+                .unwrap_or(bayt_capability::EffectClass::Deploy),
+        }
+    }
+}
+
+/// Classifies a shell `command` (evaluated in `cwd` using `remotes`) as a
+/// [`bayt_capability::EffectClass`].
+#[must_use]
+pub fn classify_command(
+    command: &str,
+    cwd: Option<&str>,
+    remotes: &dyn Remotes,
+) -> bayt_capability::EffectClass {
+    reading_in(command, cwd, remotes).effect_class()
+}
+
+/// Builds a [`bayt_capability::ReferenceMonitor`] for shell commands where local work
+/// (`Read`, `LocalCompute`, `WorkspaceWrite`) is autonomous and outward effects require
+/// owner elevation.
+///
+/// # Errors
+///
+/// Returns [`bayt_capability::PolicyError`] if policy initialization fails.
+pub fn default_command_monitor()
+-> Result<bayt_capability::ReferenceMonitor, bayt_capability::PolicyError> {
+    let mut policy = bayt_capability::PolicyTable::new();
+    for local in [
+        bayt_capability::EffectClass::Read,
+        bayt_capability::EffectClass::LocalCompute,
+        bayt_capability::EffectClass::WorkspaceWrite,
+    ] {
+        policy.set_rule(local, bayt_capability::Authority::Autonomous)?;
+    }
+    for outward in [
+        bayt_capability::EffectClass::ExternalCreate,
+        bayt_capability::EffectClass::ExternalSend,
+        bayt_capability::EffectClass::PublicPublish,
+        bayt_capability::EffectClass::CodePush,
+        bayt_capability::EffectClass::CodeMerge,
+        bayt_capability::EffectClass::Deploy,
+    ] {
+        policy.set_rule(outward, bayt_capability::Authority::Owner)?;
+    }
+    bayt_capability::ReferenceMonitor::new(policy)
+}
+
+/// Evaluates `command` (run by `actor` in `cwd` with `remotes`) through `monitor` at `now`.
+#[must_use]
+pub fn evaluate_command(
+    monitor: &bayt_capability::ReferenceMonitor,
+    actor: bayt_capability::PrincipalId,
+    command: &str,
+    cwd: Option<&str>,
+    remotes: &dyn Remotes,
+    scope_id: Option<bayt_capability::ScopeId>,
+    now: u64,
+) -> bayt_capability::Decision {
+    let reading = reading_in(command, cwd, remotes);
+    let declared_class = reading.effect_class();
+    let target = match &reading {
+        Reading::Clear => cwd
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .unwrap_or("local")
+            .to_owned(),
+        Reading::Outward(steps) | Reading::Unsure(steps) => {
+            let mut repos: Vec<String> = steps
+                .iter()
+                .filter_map(|step| step.repos.clone())
+                .flatten()
+                .collect();
+            repos.sort_unstable();
+            repos.dedup();
+            if repos.is_empty() {
+                cwd.map(str::trim)
+                    .filter(|d| !d.is_empty())
+                    .unwrap_or("local")
+                    .to_owned()
+            } else {
+                repos.join(", ")
+            }
+        }
+    };
+    let summary = {
+        let trimmed = command.trim();
+        if trimmed.is_empty() {
+            "shell command".to_owned()
+        } else {
+            trimmed.to_owned()
+        }
+    };
+    let req = bayt_capability::EffectRequest {
+        actor,
+        declared_class,
+        target,
+        summary,
+        text: None,
+        scope_id,
+        money: None,
+        attachments: Vec::new(),
+    };
+    monitor.evaluate(&req, now)
 }
 
 /// How `command` reads ([`Reading`]); a line it can't take apart is [`Reading::Unsure`].
@@ -1946,7 +2089,7 @@ fn steps_of(
         "dotnet"
             if a[1..]
                 .iter()
-                .any(|t| is(&CS_FILE, t) || is(&DEPLOYISH, base(t))) =>
+                .any(|t| is(&DEPLOYISH, base(t)) || (is(&CS_FILE, t) && is(&SCRIPT, base(t)))) =>
         {
             Some("a deploy script".to_owned())
         }

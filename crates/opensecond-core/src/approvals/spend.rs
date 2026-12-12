@@ -4,10 +4,14 @@
 
 use std::fmt;
 
+use bayt_capability::{
+    BudgetCap, BudgetError, BudgetLedger, CapabilityError, CurrencyCode, MoneyAmount, PeriodKey,
+    PrincipalId, check_budget,
+};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use crate::agents::SpendCap;
+use crate::agents::{AgentId, SpendCap};
 
 /// A calendar month, `YYYY-MM`, as spending is summed by.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -34,12 +38,21 @@ impl MonthKey {
     /// The month stored as `text`, if it is `YYYY-MM`.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        let (year, month) = text.split_once('-')?;
-        let fits = year.len() == 4
-            && year.bytes().all(|b| b.is_ascii_digit())
-            && month.len() == 2
-            && month.parse::<u8>().is_ok_and(|m| (1..=12).contains(&m));
-        fits.then(|| Self(text.to_owned()))
+        if text.len() != 7 {
+            return None;
+        }
+        PeriodKey::parse(text)
+            .ok()
+            .map(|period| Self(period.as_str().to_owned()))
+    }
+
+    /// Converts this month key into a [`bayt_capability::PeriodKey`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`bayt_capability::BudgetError::InvalidPeriod`] if the underlying key is malformed.
+    pub fn to_period_key(&self) -> Result<PeriodKey, BudgetError> {
+        PeriodKey::parse(&self.0)
     }
 
     /// The month as text.
@@ -53,6 +66,34 @@ impl fmt::Display for MonthKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
+}
+
+/// Converts a [`SpendCap`] into a [`bayt_capability::BudgetCap`].
+///
+/// # Errors
+///
+/// Returns [`bayt_capability::BudgetError::InvalidCurrency`] if the cap's currency code is invalid.
+pub fn to_budget_cap(cap: &SpendCap) -> Result<BudgetCap, BudgetError> {
+    let currency = CurrencyCode::parse(cap.currency.as_str())?;
+    Ok(BudgetCap::new(cap.cents, currency))
+}
+
+/// Builds a [`bayt_capability::BudgetLedger`] for `agent`, configuring `cap` when present or
+/// leaving the ledger fail-closed with no cap configured when `cap` is `None`.
+///
+/// # Errors
+///
+/// Returns [`bayt_capability::CapabilityError`] if `agent` or `cap.currency` fails validation.
+pub fn budget_ledger(
+    agent: &AgentId,
+    cap: Option<&SpendCap>,
+) -> Result<BudgetLedger, CapabilityError> {
+    let mut ledger = BudgetLedger::new();
+    let principal = PrincipalId::parse(agent.as_str())?;
+    if let Some(cap) = cap {
+        ledger.set_cap(principal, to_budget_cap(cap)?);
+    }
+    Ok(ledger)
 }
 
 /// Whether a payment of `amount_cents` keeps the month's spending, `spent_cents` so far,
@@ -69,11 +110,20 @@ impl fmt::Display for MonthKey {
 /// ```
 #[must_use]
 pub fn within_cap(spent_cents: u64, amount_cents: u64, cap: Option<&SpendCap>) -> bool {
-    cap.is_some_and(|cap| {
-        spent_cents
-            .checked_add(amount_cents)
-            .is_some_and(|total| total <= cap.cents)
-    })
+    let Some(cap) = cap else {
+        return false;
+    };
+    let Ok(budget_cap) = to_budget_cap(cap) else {
+        return false;
+    };
+    let Ok(principal) = PrincipalId::parse("agent") else {
+        return false;
+    };
+    let Ok(period) = PeriodKey::parse("1970-01") else {
+        return false;
+    };
+    let amount = MoneyAmount::new(amount_cents, budget_cap.currency.clone());
+    check_budget(spent_cents, &amount, Some(&budget_cap), &principal, &period).is_ok()
 }
 
 #[cfg(test)]
@@ -107,8 +157,48 @@ mod tests {
             "2026-12"
         );
         assert_eq!(MonthKey::parse("2026-11").unwrap().to_string(), "2026-11");
-        for bad in ["2026-13", "2026-1", "26-11", "2026/11", ""] {
+        for bad in ["2026-13", "2026-1", "26-11", "2026/11", "2026-11-01", ""] {
             assert_eq!(MonthKey::parse(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn bayt_period_cap_and_budget_ledger_fail_closed() {
+        let agent = AgentId::parse("client-a").unwrap();
+        let month = MonthKey::parse("2026-12").unwrap();
+        let period = month.to_period_key().unwrap();
+        assert_eq!(period.as_str(), "2026-12");
+
+        let eur = CurrencyCode::parse("EUR").unwrap();
+        let usd = CurrencyCode::parse("USD").unwrap();
+        let principal = PrincipalId::parse(agent.as_str()).unwrap();
+
+        let no_cap_ledger = budget_ledger(&agent, None).unwrap();
+        assert!(matches!(
+            no_cap_ledger.check(&principal, &period, &MoneyAmount::new(1, eur.clone())),
+            Err(BudgetError::NoCapConfigured { .. })
+        ));
+
+        let spend_cap = cap(10_000);
+        assert_eq!(
+            to_budget_cap(&spend_cap).unwrap(),
+            BudgetCap::new(10_000, eur.clone())
+        );
+
+        let mut ledger = budget_ledger(&agent, Some(&spend_cap)).unwrap();
+        assert_eq!(
+            ledger
+                .record_spend(&principal, &period, &MoneyAmount::new(4_000, eur.clone()))
+                .unwrap(),
+            6_000
+        );
+        assert!(matches!(
+            ledger.record_spend(&principal, &period, &MoneyAmount::new(6_001, eur)),
+            Err(BudgetError::CapExceeded { .. })
+        ));
+        assert!(matches!(
+            ledger.check(&principal, &period, &MoneyAmount::new(100, usd)),
+            Err(BudgetError::CurrencyMismatch { .. })
+        ));
     }
 }
