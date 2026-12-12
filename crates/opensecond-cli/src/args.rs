@@ -1,7 +1,12 @@
 //! The command line: every command, its arguments and the switches every command takes.
 
+use std::path::PathBuf;
+
+use bayt_install::Browser;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use opensecond_api::tasks::TaskStatus;
+
+use crate::host_install::LayoutOverrides;
 
 /// Use your ember from the terminal: sign in to a hut, check it, ask, chat and follow tasks.
 ///
@@ -57,7 +62,13 @@ pub(crate) enum Command {
     Status,
     /// Check the server, the huts and runners, the accounts, the extension, the clock and TLS,
     /// and say how to fix each problem.
-    Doctor,
+    Doctor(DoctorArgs),
+    /// Install `opensecond` binaries, supervisor daemon hooks, and state directories on this host.
+    Install(InstallArgs),
+    /// Uninstall managed `opensecond` binaries and OS hooks while keeping user data by default.
+    Uninstall(UninstallArgs),
+    /// Migrate user state atomically from a legacy directory into OpenSecond's three-plane layout.
+    Migrate(MigrateArgs),
     /// The huts: the computers your ember works on.
     #[command(subcommand)]
     Huts(HutsCommand),
@@ -296,6 +307,167 @@ pub(crate) struct CompletionsArgs {
     pub(crate) shell: clap_complete::Shell,
 }
 
+/// `opensecond doctor`.
+#[derive(Debug, Clone, Args, Default)]
+pub(crate) struct DoctorArgs {
+    /// Inspect local host installation health via `install-receipt.json` without talking to a server.
+    #[arg(long)]
+    pub(crate) host: bool,
+    /// Path to Plane 3 runtime state directory containing `install-receipt.json`.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) state_dir: Option<PathBuf>,
+}
+
+/// Browser choices accepted by `--browser`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum BrowserArg {
+    /// Google Chrome.
+    Chrome,
+    /// Chromium.
+    Chromium,
+    /// Brave Browser.
+    Brave,
+    /// Microsoft Edge.
+    Edge,
+    /// Mozilla Firefox.
+    Firefox,
+}
+
+impl From<BrowserArg> for Browser {
+    fn from(arg: BrowserArg) -> Self {
+        match arg {
+            BrowserArg::Chrome => Self::Chrome,
+            BrowserArg::Chromium => Self::Chromium,
+            BrowserArg::Brave => Self::Brave,
+            BrowserArg::Edge => Self::Edge,
+            BrowserArg::Firefox => Self::Firefox,
+        }
+    }
+}
+
+/// Shared three-plane directory overrides for `install` and `migrate`.
+#[derive(Debug, Clone, Args, Default)]
+pub(crate) struct HostLayoutArgs {
+    /// Override Plane 1 binary installation directory.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) bin_dir: Option<PathBuf>,
+    /// Override Plane 3 user data and secrets directory.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) data_dir: Option<PathBuf>,
+    /// Override Plane 3 user configuration directory.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) config_dir: Option<PathBuf>,
+    /// Override Plane 3 runtime state and receipt directory.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) state_dir: Option<PathBuf>,
+    /// Override Plane 3 cache directory.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) cache_dir: Option<PathBuf>,
+    /// Override Plane 2 supervisor unit or task definition directory.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) unit_dir: Option<PathBuf>,
+    /// Override Plane 2 CLI symlink shim directory.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) shim_dir: Option<PathBuf>,
+    /// Skip creating a CLI symlink shim.
+    #[arg(long)]
+    pub(crate) no_shim: bool,
+}
+
+impl HostLayoutArgs {
+    /// Converts CLI overrides into `LayoutOverrides`.
+    pub(crate) fn to_overrides(&self) -> LayoutOverrides {
+        LayoutOverrides {
+            bin_dir: self.bin_dir.clone(),
+            data_dir: self.data_dir.clone(),
+            config_dir: self.config_dir.clone(),
+            state_dir: self.state_dir.clone(),
+            cache_dir: self.cache_dir.clone(),
+            unit_dir: self.unit_dir.clone(),
+            shim_dir: self.shim_dir.clone(),
+            no_shim: self.no_shim,
+        }
+    }
+}
+
+/// `opensecond install`.
+#[derive(Debug, Args)]
+pub(crate) struct InstallArgs {
+    /// Preview planned lifecycle actions without mutating the host.
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+    /// Shared three-plane directory overrides.
+    #[command(flatten)]
+    pub(crate) layout: HostLayoutArgs,
+    /// Path to an `opensecond-server` executable to install alongside `opensecond`.
+    #[arg(long, value_name = "PATH")]
+    pub(crate) server_bin: Option<PathBuf>,
+    /// Skip installing or enabling the root supervisor daemon service unit.
+    #[arg(long)]
+    pub(crate) no_service: bool,
+    /// Chromium-family extension origin allowed for Native Messaging (`chrome-extension://.../`).
+    #[arg(long = "native-messaging-origin", value_name = "ORIGIN")]
+    pub(crate) native_messaging_origins: Vec<String>,
+    /// Firefox extension ID allowed for Native Messaging.
+    #[arg(long = "native-messaging-firefox-id", value_name = "ID")]
+    pub(crate) native_messaging_firefox_ids: Vec<String>,
+    /// Restrict Native Messaging registration to the named browsers (repeatable).
+    #[arg(long = "browser", value_enum, value_name = "BROWSER")]
+    pub(crate) browsers: Vec<BrowserArg>,
+    /// Legacy service unit name to stop, disable, and delete during reconciliation (repeatable).
+    #[arg(long = "retire-unit", value_name = "UNIT")]
+    pub(crate) retire_units: Vec<String>,
+    /// Overwrite existing unmanaged files at managed target paths.
+    #[arg(long)]
+    pub(crate) overwrite: bool,
+}
+
+/// `opensecond uninstall`.
+#[derive(Debug, Args)]
+pub(crate) struct UninstallArgs {
+    /// Preview teardown actions without mutating the host.
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+    /// Path to Plane 3 runtime state directory containing `install-receipt.json`.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) state_dir: Option<PathBuf>,
+    /// Delete Plane 3 user data, config, state, and cache directories recursively too.
+    #[arg(long)]
+    pub(crate) purge_data: bool,
+}
+
+/// `opensecond migrate`.
+#[derive(Debug, Args)]
+pub(crate) struct MigrateArgs {
+    /// Existing legacy data or application directory to migrate from.
+    #[arg(long, value_name = "LEGACY_DIR")]
+    pub(crate) from: PathBuf,
+    /// Preview migration steps and rollback plan without mutating the host.
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+    /// Shared three-plane directory overrides.
+    #[command(flatten)]
+    pub(crate) layout: HostLayoutArgs,
+    /// Path to an `opensecond-server` executable to install alongside `opensecond`.
+    #[arg(long, value_name = "PATH")]
+    pub(crate) server_bin: Option<PathBuf>,
+    /// Skip installing or enabling the root supervisor daemon service unit.
+    #[arg(long)]
+    pub(crate) no_service: bool,
+    /// Directory receiving pre-migration snapshot blobs and `snapshot.json`.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) snapshot_dir: Option<PathBuf>,
+    /// Previous application identifier recorded in migration metadata.
+    #[arg(long, value_name = "APP_ID")]
+    pub(crate) from_app_id: Option<String>,
+    /// Explicit identifier for this migration run.
+    #[arg(long, value_name = "ID")]
+    pub(crate) migration_id: Option<String>,
+    /// Legacy service unit name to stop, disable, and retire (repeatable).
+    #[arg(long = "retire-unit", value_name = "UNIT")]
+    pub(crate) retire_units: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory as _;
@@ -349,5 +521,82 @@ mod tests {
             (ask.text.join(" "), ask.room.as_deref()),
             ("what broke?".to_owned(), Some("Work"))
         );
+    }
+
+    #[test]
+    fn lifecycle_commands_parse_flags_and_json() {
+        let install = Cli::try_parse_from([
+            "opensecond",
+            "install",
+            "--dry-run",
+            "--json",
+            "--bin-dir",
+            "/srv/app/bin",
+            "--data-dir",
+            "/srv/app/data",
+            "--config-dir",
+            "/srv/app/config",
+            "--state-dir",
+            "/srv/app/state",
+            "--cache-dir",
+            "/srv/app/cache",
+            "--native-messaging-origin",
+            "chrome-extension://knldjmfmopnpolahpmmgbagdohdnhkik/",
+            "--browser",
+            "chrome",
+            "--retire-unit",
+            "legacy.service",
+        ])
+        .unwrap();
+        assert!(install.global.json);
+        let Command::Install(install_args) = install.command else {
+            panic!("install")
+        };
+        assert!(install_args.dry_run);
+        assert_eq!(install_args.retire_units, ["legacy.service"]);
+        assert_eq!(install_args.browsers, [BrowserArg::Chrome]);
+
+        let uninstall = Cli::try_parse_from([
+            "opensecond",
+            "uninstall",
+            "--purge-data",
+            "--dry-run",
+            "--state-dir",
+            "/srv/app/state",
+        ])
+        .unwrap();
+        let Command::Uninstall(uninstall_args) = uninstall.command else {
+            panic!("uninstall")
+        };
+        assert!(uninstall_args.purge_data);
+        assert!(uninstall_args.dry_run);
+
+        let migrate = Cli::try_parse_from([
+            "opensecond",
+            "migrate",
+            "--from",
+            "/srv/legacy",
+            "--state-dir",
+            "/srv/app/state",
+            "--snapshot-dir",
+            "/srv/app/snap",
+            "--retire-unit",
+            "legacy.service",
+        ])
+        .unwrap();
+        let Command::Migrate(migrate_args) = migrate.command else {
+            panic!("migrate")
+        };
+        assert_eq!(migrate_args.from, PathBuf::from("/srv/legacy"));
+        assert_eq!(migrate_args.retire_units, ["legacy.service"]);
+
+        let doctor_host =
+            Cli::try_parse_from(["opensecond", "doctor", "--host", "--state-dir", "/srv/s"])
+                .unwrap();
+        let Command::Doctor(doctor_args) = doctor_host.command else {
+            panic!("doctor")
+        };
+        assert!(doctor_args.host);
+        assert_eq!(doctor_args.state_dir, Some(PathBuf::from("/srv/s")));
     }
 }

@@ -10,6 +10,7 @@ mod config;
 mod connect;
 mod credentials;
 mod exit;
+mod host_install;
 mod hut;
 mod output;
 mod when;

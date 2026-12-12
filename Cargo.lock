@@ -665,7 +665,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 [[package]]
 name = "bayt-identity"
 version = "0.1.0"
-source = "git+https://github.com/aboudzein/bayt?rev=77e1b43cbaf24d690ad65873faa208b6c6cd8cca#77e1b43cbaf24d690ad65873faa208b6c6cd8cca"
+source = "git+https://github.com/aboudzein/bayt?rev=c3fb7792bd44761f9e68f67b6eafc2499c58debe#c3fb7792bd44761f9e68f67b6eafc2499c58debe"
 dependencies = [
  "data-encoding",
  "ed25519-dalek",
@@ -677,6 +677,17 @@ dependencies = [
  "subtle",
  "thiserror",
  "zeroize",
+]
+
+[[package]]
+name = "bayt-install"
+version = "0.1.0"
+source = "git+https://github.com/aboudzein/bayt?rev=c3fb7792bd44761f9e68f67b6eafc2499c58debe#c3fb7792bd44761f9e68f67b6eafc2499c58debe"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror",
 ]
 
 [[package]]
@@ -1575,559 +1586,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5ab6bbd053d3cdc62ba3de82aae11530a97bbd5b3a572fbdbcd0f0e545e3ff21"
 dependencies = [
  "serde",
-]
-
-[[package]]
-name = "opensecond-acp"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "opensecond-api"
-version = "0.1.0"
-dependencies = [
- "opensecond-identity",
- "garde",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "thiserror",
- "unicode-segmentation",
- "utoipa",
-]
-
-[[package]]
-name = "opensecond-cli"
-version = "0.1.0"
-dependencies = [
- "apple-native-keyring-store",
- "clap",
- "clap_complete",
- "opensecond-api",
- "opensecond-client",
- "opensecond-identity",
- "keyring-core",
- "qrcode",
- "rustix",
- "rustyline",
- "serde",
- "serde_json",
- "tempfile",
- "time",
- "windows-native-keyring-store",
- "zbus-secret-service-keyring-store",
-]
-
-[[package]]
-name = "opensecond-client"
-version = "0.1.0"
-dependencies = [
- "opensecond-api",
- "opensecond-identity",
- "opensecond-sealed",
- "futures",
- "getrandom 0.2.17",
- "http",
- "mio",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "thiserror",
- "time",
- "tiny_http",
- "tracing",
- "tungstenite 0.30.0",
- "ureq",
- "ureq-proto",
- "webpki-roots",
- "yamux",
-]
-
-[[package]]
-name = "opensecond-core"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "data-encoding",
- "getrandom 0.2.17",
- "hmac 0.13.0",
- "jiff",
- "regex",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "subtle",
- "thiserror",
- "unicode-normalization",
- "unicode-segmentation",
- "url",
-]
-
-[[package]]
-name = "opensecond-db"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "opensecond-core",
- "form_urlencoded",
- "jiff",
- "log",
- "sea-orm",
- "sea-orm-migration",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "opensecond-hands"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.23.1",
- "block2",
- "clap",
- "dispatch2",
- "opensecond-api",
- "opensecond-core",
- "flate2",
- "getrandom 0.2.17",
- "http-body-util",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-application-services",
- "objc2-av-foundation",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-media",
- "objc2-foundation",
- "objc2-screen-capture-kit",
- "rustix",
- "serde_json",
- "sha2 0.11.3",
- "subtle",
- "tempfile",
- "thiserror",
- "tokio",
- "tower",
- "tracing",
- "tracing-subscriber",
- "url",
- "zip",
-]
-
-[[package]]
-name = "opensecond-identity"
-version = "0.1.0"
-dependencies = [
- "bayt-identity",
- "ed25519-dalek",
- "serde_json",
-]
-
-[[package]]
-name = "opensecond-plugin-beliefs"
-version = "0.1.0"
-dependencies = [
- "axum",
- "bunyan-ground",
- "bunyan-revision",
- "opensecond-api",
- "opensecond-core",
- "opensecond-plugin-sdk",
- "futures-util",
- "jiff",
- "regex",
- "sea-orm",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "tracing",
- "utoipa",
- "utoipa-axum",
-]
-
-[[package]]
-name = "opensecond-plugin-briefings"
-version = "0.1.0"
-dependencies = [
- "axum",
- "opensecond-api",
- "opensecond-core",
- "opensecond-plugin-sdk",
- "futures-util",
- "garde",
- "jiff",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "utoipa",
- "utoipa-axum",
-]
-
-[[package]]
-name = "opensecond-plugin-compact"
-version = "0.1.0"
-dependencies = [
- "axum",
- "bunyan-compact",
- "opensecond-api",
- "opensecond-core",
- "opensecond-plugin-sdk",
- "futures-util",
- "jiff",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "utoipa",
- "utoipa-axum",
-]
-
-[[package]]
-name = "opensecond-plugin-dark"
-version = "0.1.0"
-dependencies = [
- "axum",
- "opensecond-api",
- "opensecond-core",
- "opensecond-plugin-sdk",
- "futures-util",
- "garde",
- "jiff",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "utoipa",
- "utoipa-axum",
-]
-
-[[package]]
-name = "opensecond-plugin-focus"
-version = "0.1.0"
-dependencies = [
- "axum",
- "bunyan-focus",
- "opensecond-api",
- "opensecond-core",
- "opensecond-plugin-sdk",
- "futures-util",
- "garde",
- "jiff",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "utoipa",
- "utoipa-axum",
-]
-
-[[package]]
-name = "opensecond-plugin-health"
-version = "0.1.0"
-dependencies = [
- "axum",
- "opensecond-api",
- "opensecond-core",
- "opensecond-plugin-sdk",
- "futures-util",
- "garde",
- "jiff",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "utoipa",
- "utoipa-axum",
-]
-
-[[package]]
-name = "opensecond-plugin-jisr"
-version = "0.1.0"
-dependencies = [
- "axum",
- "opensecond-api",
- "opensecond-core",
- "opensecond-plugin-sdk",
- "futures-util",
- "garde",
- "jisr-core",
- "jisr-github",
- "jisr-runtime",
- "rustls",
- "sea-orm",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "tokio",
- "tracing",
- "url",
- "utoipa",
- "utoipa-axum",
-]
-
-[[package]]
-name = "opensecond-plugin-memory"
-version = "0.1.0"
-dependencies = [
- "axum",
- "opensecond-api",
- "opensecond-core",
- "opensecond-plugin-sdk",
- "futures-util",
- "garde",
- "jiff",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "utoipa",
- "utoipa-axum",
-]
-
-[[package]]
-name = "opensecond-plugin-perceive"
-version = "0.1.0"
-dependencies = [
- "axum",
- "bunyan-perceive",
- "opensecond-api",
- "opensecond-core",
- "opensecond-plugin-sdk",
- "futures-util",
- "garde",
- "jiff",
- "reqwest",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror",
- "tokio",
- "tracing",
- "url",
- "utoipa",
- "utoipa-axum",
- "webpki-roots",
-]
-
-[[package]]
-name = "opensecond-plugin-sdk"
-version = "0.1.0"
-dependencies = [
- "opensecond-api",
- "opensecond-core",
- "futures-util",
- "garde",
- "jiff",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "utoipa",
- "utoipa-axum",
-]
-
-[[package]]
-name = "opensecond-plugin-wake"
-version = "0.1.0"
-dependencies = [
- "axum",
- "bunyan-wake",
- "opensecond-api",
- "opensecond-core",
- "opensecond-plugin-sdk",
- "futures-util",
- "jiff",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "utoipa",
- "utoipa-axum",
-]
-
-[[package]]
-name = "opensecond-relay"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.23.1",
- "bytes",
- "clap",
- "opensecond-api",
- "opensecond-identity",
- "futures-util",
- "http",
- "hyper",
- "hyper-util",
- "jsonwebtoken",
- "log",
- "rcgen",
- "reqwest",
- "rsa",
- "rustix",
- "rustls",
- "sea-orm",
- "sea-orm-migration",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite 0.30.0",
- "tower",
- "tower-http 0.7.1",
- "tracing",
- "tracing-subscriber",
- "url",
- "webpki-roots",
- "yamux",
-]
-
-[[package]]
-name = "opensecond-runner"
-version = "0.1.0"
-dependencies = [
- "axum",
- "clap",
- "opensecond-acp",
- "opensecond-api",
- "opensecond-client",
- "opensecond-core",
- "opensecond-db",
- "opensecond-identity",
- "opensecond-server",
- "flate2",
- "form_urlencoded",
- "futures-util",
- "getrandom 0.2.17",
- "jiff",
- "log",
- "rcgen",
- "regex",
- "reqwest",
- "rustix",
- "rustls",
- "sea-orm",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "subtle",
- "tar",
- "tempfile",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite 0.30.0",
- "tokio-util",
- "tower",
- "tracing",
- "tracing-subscriber",
- "url",
- "webpki-roots",
- "windows-registry",
- "windows-service",
- "zip",
-]
-
-[[package]]
-name = "opensecond-sealed"
-version = "0.1.0"
-dependencies = [
- "curve25519-dalek",
- "opensecond-identity",
- "getrandom 0.2.17",
- "hmac 0.13.0",
- "serde_json",
- "sha2 0.11.3",
- "snow",
- "subtle",
- "thiserror",
- "zeroize",
-]
-
-[[package]]
-name = "opensecond-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.23.1",
- "clap",
- "opensecond-acp",
- "opensecond-api",
- "opensecond-client",
- "opensecond-core",
- "opensecond-db",
- "opensecond-identity",
- "opensecond-plugin-beliefs",
- "opensecond-plugin-briefings",
- "opensecond-plugin-compact",
- "opensecond-plugin-dark",
- "opensecond-plugin-focus",
- "opensecond-plugin-health",
- "opensecond-plugin-jisr",
- "opensecond-plugin-memory",
- "opensecond-plugin-perceive",
- "opensecond-plugin-sdk",
- "opensecond-plugin-wake",
- "opensecond-runner",
- "opensecond-sealed",
- "flate2",
- "form_urlencoded",
- "futures-util",
- "garde",
- "http-body-util",
- "jiff",
- "jsonschema",
- "qrcode",
- "regex",
- "reqwest",
- "ring",
- "rustix",
- "rustls",
- "sea-orm",
- "serde",
- "serde_json",
- "subtle",
- "tar",
- "tempfile",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite 0.30.0",
- "tokio-util",
- "tower",
- "tower-http 0.7.1",
- "tracing",
- "tracing-subscriber",
- "url",
- "utoipa",
- "utoipa-axum",
- "webpki-roots",
- "winapi-util",
- "yamux",
- "zeroize",
- "zip",
 ]
 
 [[package]]
@@ -3772,6 +3230,560 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+
+[[package]]
+name = "opensecond-acp"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "opensecond-api"
+version = "0.1.0"
+dependencies = [
+ "garde",
+ "opensecond-identity",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror",
+ "unicode-segmentation",
+ "utoipa",
+]
+
+[[package]]
+name = "opensecond-cli"
+version = "0.1.0"
+dependencies = [
+ "apple-native-keyring-store",
+ "bayt-install",
+ "clap",
+ "clap_complete",
+ "keyring-core",
+ "opensecond-api",
+ "opensecond-client",
+ "opensecond-identity",
+ "qrcode",
+ "rustix",
+ "rustyline",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "windows-native-keyring-store",
+ "zbus-secret-service-keyring-store",
+]
+
+[[package]]
+name = "opensecond-client"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "getrandom 0.2.17",
+ "http",
+ "mio",
+ "opensecond-api",
+ "opensecond-identity",
+ "opensecond-sealed",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror",
+ "time",
+ "tiny_http",
+ "tracing",
+ "tungstenite 0.30.0",
+ "ureq",
+ "ureq-proto",
+ "webpki-roots",
+ "yamux",
+]
+
+[[package]]
+name = "opensecond-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "data-encoding",
+ "getrandom 0.2.17",
+ "hmac 0.13.0",
+ "jiff",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "subtle",
+ "thiserror",
+ "unicode-normalization",
+ "unicode-segmentation",
+ "url",
+]
+
+[[package]]
+name = "opensecond-db"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "form_urlencoded",
+ "jiff",
+ "log",
+ "opensecond-core",
+ "sea-orm",
+ "sea-orm-migration",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "opensecond-hands"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "block2",
+ "clap",
+ "dispatch2",
+ "flate2",
+ "getrandom 0.2.17",
+ "http-body-util",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-application-services",
+ "objc2-av-foundation",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-media",
+ "objc2-foundation",
+ "objc2-screen-capture-kit",
+ "opensecond-api",
+ "opensecond-core",
+ "rustix",
+ "serde_json",
+ "sha2 0.11.3",
+ "subtle",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "zip",
+]
+
+[[package]]
+name = "opensecond-identity"
+version = "0.1.0"
+dependencies = [
+ "bayt-identity",
+ "ed25519-dalek",
+ "serde_json",
+]
+
+[[package]]
+name = "opensecond-plugin-beliefs"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bunyan-ground",
+ "bunyan-revision",
+ "futures-util",
+ "jiff",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
+ "regex",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "opensecond-plugin-briefings"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "garde",
+ "jiff",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "opensecond-plugin-compact"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bunyan-compact",
+ "futures-util",
+ "jiff",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "opensecond-plugin-dark"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "garde",
+ "jiff",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "opensecond-plugin-focus"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bunyan-focus",
+ "futures-util",
+ "garde",
+ "jiff",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "opensecond-plugin-health"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "garde",
+ "jiff",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "opensecond-plugin-jisr"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "garde",
+ "jisr-core",
+ "jisr-github",
+ "jisr-runtime",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
+ "rustls",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "opensecond-plugin-memory"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "garde",
+ "jiff",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "opensecond-plugin-perceive"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bunyan-perceive",
+ "futures-util",
+ "garde",
+ "jiff",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+ "utoipa",
+ "utoipa-axum",
+ "webpki-roots",
+]
+
+[[package]]
+name = "opensecond-plugin-sdk"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "garde",
+ "jiff",
+ "opensecond-api",
+ "opensecond-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "opensecond-plugin-wake"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bunyan-wake",
+ "futures-util",
+ "jiff",
+ "opensecond-api",
+ "opensecond-core",
+ "opensecond-plugin-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "opensecond-relay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "bytes",
+ "clap",
+ "futures-util",
+ "http",
+ "hyper",
+ "hyper-util",
+ "jsonwebtoken",
+ "log",
+ "opensecond-api",
+ "opensecond-identity",
+ "rcgen",
+ "reqwest",
+ "rsa",
+ "rustix",
+ "rustls",
+ "sea-orm",
+ "sea-orm-migration",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.30.0",
+ "tower",
+ "tower-http 0.7.1",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "webpki-roots",
+ "yamux",
+]
+
+[[package]]
+name = "opensecond-runner"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "clap",
+ "flate2",
+ "form_urlencoded",
+ "futures-util",
+ "getrandom 0.2.17",
+ "jiff",
+ "log",
+ "opensecond-acp",
+ "opensecond-api",
+ "opensecond-client",
+ "opensecond-core",
+ "opensecond-db",
+ "opensecond-identity",
+ "opensecond-server",
+ "rcgen",
+ "regex",
+ "reqwest",
+ "rustix",
+ "rustls",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "subtle",
+ "tar",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.30.0",
+ "tokio-util",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "webpki-roots",
+ "windows-registry",
+ "windows-service",
+ "zip",
+]
+
+[[package]]
+name = "opensecond-sealed"
+version = "0.1.0"
+dependencies = [
+ "curve25519-dalek",
+ "getrandom 0.2.17",
+ "hmac 0.13.0",
+ "opensecond-identity",
+ "serde_json",
+ "sha2 0.11.3",
+ "snow",
+ "subtle",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
+name = "opensecond-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "clap",
+ "flate2",
+ "form_urlencoded",
+ "futures-util",
+ "garde",
+ "http-body-util",
+ "jiff",
+ "jsonschema",
+ "opensecond-acp",
+ "opensecond-api",
+ "opensecond-client",
+ "opensecond-core",
+ "opensecond-db",
+ "opensecond-identity",
+ "opensecond-plugin-beliefs",
+ "opensecond-plugin-briefings",
+ "opensecond-plugin-compact",
+ "opensecond-plugin-dark",
+ "opensecond-plugin-focus",
+ "opensecond-plugin-health",
+ "opensecond-plugin-jisr",
+ "opensecond-plugin-memory",
+ "opensecond-plugin-perceive",
+ "opensecond-plugin-sdk",
+ "opensecond-plugin-wake",
+ "opensecond-runner",
+ "opensecond-sealed",
+ "qrcode",
+ "regex",
+ "reqwest",
+ "ring",
+ "rustix",
+ "rustls",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tar",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.30.0",
+ "tokio-util",
+ "tower",
+ "tower-http 0.7.1",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "utoipa",
+ "utoipa-axum",
+ "webpki-roots",
+ "winapi-util",
+ "yamux",
+ "zeroize",
+ "zip",
+]
 
 [[package]]
 name = "openssl-probe"
@@ -6531,12 +6543,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "opensecond-api",
- "opensecond-core",
  "flate2",
  "jiff",
  "minisign",
  "minisign-verify",
+ "opensecond-api",
+ "opensecond-core",
  "serde_json",
  "sha2 0.11.3",
  "tempfile",

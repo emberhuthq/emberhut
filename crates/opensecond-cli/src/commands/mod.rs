@@ -4,11 +4,14 @@ pub(crate) mod ask;
 pub(crate) mod chat;
 pub(crate) mod doctor;
 pub(crate) mod huts;
+pub(crate) mod install;
 pub(crate) mod login;
+pub(crate) mod migrate;
 pub(crate) mod model;
 pub(crate) mod rooms;
 pub(crate) mod status;
 pub(crate) mod tasks;
+pub(crate) mod uninstall;
 pub(crate) mod version;
 
 use clap::CommandFactory as _;
@@ -32,7 +35,10 @@ pub(crate) fn run(
         Command::Pair(args) => login::pair(connector, global, args, out),
         Command::Logout(args) => login::logout(connector, global, args, out),
         Command::Status => status::run(connector, global, out),
-        Command::Doctor => doctor::run(connector, global, out),
+        Command::Doctor(args) => doctor::run(connector, global, args, out),
+        Command::Install(args) => install::run(args, out),
+        Command::Uninstall(args) => uninstall::run(args, out),
+        Command::Migrate(args) => migrate::run(args, out),
         Command::Huts(command) => huts::run(&*connector.signed_in(global)?, command, out),
         Command::Rooms => rooms::run(&*connector.signed_in(global)?, out),
         Command::Model(args) => model::run(&*connector.signed_in(global)?, args, out),

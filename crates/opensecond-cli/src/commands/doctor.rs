@@ -6,15 +6,18 @@
 use std::net::IpAddr;
 use std::time::{Duration, Instant, SystemTime};
 
+use bayt_install::adapters::os::OsHost;
+use bayt_install::{DiagnosticKind, DoctorReport, HostPath, HostView, Platform, Severity};
 use opensecond_api::auth::AuthMode;
 use opensecond_api::ids::RoomId;
 use opensecond_api::machines::{MachineState, WarningLevel};
 use opensecond_api::state::State;
 use serde::Serialize;
 
-use crate::args::Global;
+use crate::args::{DoctorArgs, Global};
 use crate::connect::Connector;
 use crate::exit::{CliError, Exit, looks_like_tls};
+use crate::host_install::{HostEnv, diagnose_host, resolve_receipt_path};
 use crate::hut::Hut;
 use crate::output::{Out, Tone};
 use crate::when;
@@ -73,9 +76,24 @@ impl Check {
 }
 
 /// `opensecond doctor`.
-pub(crate) fn run(connector: &Connector, global: &Global, out: &mut Out) -> Result<Exit, CliError> {
+pub(crate) fn run(
+    connector: &Connector,
+    global: &Global,
+    args: &DoctorArgs,
+    out: &mut Out,
+) -> Result<Exit, CliError> {
+    if args.host || args.state_dir.is_some() {
+        let receipt_path = resolve_receipt_path(
+            Platform::current(),
+            &HostEnv::from_system(),
+            args.state_dir.as_deref(),
+        )?;
+        let host = OsHost::new();
+        return run_host(&receipt_path, &host, out);
+    }
+
     let config = connector.config()?;
-    let checks = match Connector::server(global, &config) {
+    let mut checks = match Connector::server(global, &config) {
         Ok(server) => {
             let hut = connector.look(&server, connector.kept_for(&server, &config))?;
             examine(&*hut, SystemTime::now())
@@ -89,6 +107,22 @@ pub(crate) fn run(connector: &Connector, global: &Global, out: &mut Out) -> Resu
             .fix("Run `opensecond login`."),
         ],
     };
+
+    let isolated_config =
+        std::env::var_os(crate::config::CONFIG_DIR_VAR).is_some_and(|val| !val.is_empty());
+    let explicit_state =
+        std::env::var_os(crate::host_install::STATE_DIR_VAR).is_some_and(|val| !val.is_empty());
+    if (!isolated_config || explicit_state)
+        && let Ok(receipt_path) =
+            resolve_receipt_path(Platform::current(), &HostEnv::from_system(), None)
+    {
+        let host = OsHost::new();
+        if host.exists(&receipt_path) {
+            let report = diagnose_host(&receipt_path, &host)?;
+            checks.extend(checks_from_host_report(&receipt_path, &report));
+        }
+    }
+
     show(&checks, out)?;
     Ok(
         if checks.iter().any(|check| check.verdict == Verdict::Fail) {
@@ -97,6 +131,92 @@ pub(crate) fn run(connector: &Connector, global: &Global, out: &mut Out) -> Resu
             Exit::Ok
         },
     )
+}
+
+/// Runs local receipt-driven host lifecycle diagnostics against `host`.
+pub(crate) fn run_host(
+    receipt_path: &HostPath,
+    host: &impl HostView,
+    out: &mut Out,
+) -> Result<Exit, CliError> {
+    let report = diagnose_host(receipt_path, host)?;
+    let checks = checks_from_host_report(receipt_path, &report);
+
+    if out.json() {
+        let fails = checks.iter().filter(|c| c.verdict == Verdict::Fail).count();
+        let warns = checks.iter().filter(|c| c.verdict == Verdict::Warn).count();
+        out.value(&serde_json::json!({
+            "ok": fails == 0,
+            "failed": fails,
+            "warnings": warns,
+            "checks": checks,
+            "receiptPath": receipt_path,
+            "diagnostics": report.diagnostics,
+        }))?;
+    } else {
+        show(&checks, out)?;
+    }
+
+    Ok(if report.is_healthy() {
+        Exit::Ok
+    } else {
+        Exit::Failed
+    })
+}
+
+/// Maps a `bayt_install::DoctorReport` into CLI `Check` items.
+pub(crate) fn checks_from_host_report(
+    receipt_path: &HostPath,
+    report: &DoctorReport,
+) -> Vec<Check> {
+    if report.is_clean() {
+        return vec![Check::new(
+            "host",
+            Verdict::Ok,
+            format!("Host installation matches receipt `{receipt_path}`."),
+        )];
+    }
+
+    report
+        .diagnostics
+        .iter()
+        .map(|diag| {
+            let verdict = match diag.severity {
+                Severity::Error => Verdict::Fail,
+                Severity::Warning => Verdict::Warn,
+                Severity::Info => Verdict::Ok,
+            };
+            Check::new("host", verdict, diag.message.clone()).fix(fix_for_diagnostic(&diag.kind))
+        })
+        .collect()
+}
+
+fn fix_for_diagnostic(kind: &DiagnosticKind) -> &'static str {
+    match kind {
+        DiagnosticKind::MissingReceipt { .. } => {
+            "Run `opensecond install` or pass `--state-dir <DIR>`."
+        }
+        DiagnosticKind::CorruptReceipt { .. } => {
+            "Run `opensecond install --overwrite` to regenerate `install-receipt.json`."
+        }
+        DiagnosticKind::UnmanagedPathConflict { .. } => {
+            "Run `opensecond install --overwrite` to adopt conflicting paths, or move them aside."
+        }
+        DiagnosticKind::OrphanedLegacyUnit { .. } | DiagnosticKind::OrphanedLegacyPath { .. } => {
+            "Run `opensecond install --retire-unit <UNIT>` to retire leftover legacy hooks."
+        }
+        DiagnosticKind::MissingFile { .. }
+        | DiagnosticKind::DriftedFile { .. }
+        | DiagnosticKind::DriftedMode { .. }
+        | DiagnosticKind::MissingUnit { .. }
+        | DiagnosticKind::ServiceNotEnabled { .. }
+        | DiagnosticKind::ServiceNotRunning { .. }
+        | DiagnosticKind::BrokenSymlink { .. }
+        | DiagnosticKind::MissingNativeMessaging { .. }
+        | DiagnosticKind::MissingStateDir { .. } => {
+            "Run `opensecond install` to reconcile the host back to its declared state."
+        }
+    }
 }
 
 /// Every check, against `hut`, with `now` this computer's clock.
@@ -615,5 +735,103 @@ mod tests {
         assert_eq!(tls("http://[::1]:18990").verdict, Verdict::Ok);
         assert_eq!(tls("http://hut.example.com").verdict, Verdict::Warn);
         assert_eq!(tls("http://203.0.113.9:80").verdict, Verdict::Warn);
+    }
+
+    #[test]
+    fn host_doctor_detects_missing_receipt_clean_install_and_drift() {
+        use bayt_install::{FileContent, apply_plan, reconcile};
+
+        use crate::host_install::{AppSpecRequest, HostLayout, LayoutOverrides, build_app_spec};
+        use crate::output::tests::captured;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut host = OsHost::filesystem_only();
+        let layout = HostLayout::resolve(
+            Platform::current(),
+            &HostEnv {
+                home: Some(dir.path().join("home")),
+                ..HostEnv::default()
+            },
+            &LayoutOverrides {
+                bin_dir: Some(dir.path().join("bin")),
+                data_dir: Some(dir.path().join("data")),
+                config_dir: Some(dir.path().join("config")),
+                state_dir: Some(dir.path().join("state")),
+                cache_dir: Some(dir.path().join("cache")),
+                unit_dir: Some(dir.path().join("units")),
+                shim_dir: Some(dir.path().join("shims")),
+                no_shim: !cfg!(unix),
+            },
+        )
+        .unwrap();
+        let spec = build_app_spec(&AppSpecRequest {
+            version: "0.1.0".to_owned(),
+            layout,
+            cli_content: FileContent::inline(b"#!/bin/sh\necho opensecond\n"),
+            server_content: None,
+            include_service: true,
+            native_messaging_origins: Vec::new(),
+            native_messaging_firefox_ids: Vec::new(),
+            native_messaging_browsers: Vec::new(),
+            retire_units: Vec::new(),
+        })
+        .unwrap();
+
+        // Missing receipt fails cleanly with missing_receipt diagnostic.
+        let (mut missing_out, missing_stdout, _) = captured(true);
+        let missing_exit = run_host(&spec.receipt_path, &host, &mut missing_out).unwrap();
+        assert_eq!(missing_exit, Exit::Failed);
+        let missing_json: serde_json::Value = serde_json::from_str(&missing_stdout.text()).unwrap();
+        assert_eq!(missing_json["ok"], false);
+        assert_eq!(
+            missing_json["diagnostics"][0]["kind"]["kind"],
+            "missing_receipt"
+        );
+
+        // Install and verify doctor reports clean.
+        let plan = reconcile(&spec, &host, 1_800_000_000).unwrap();
+        apply_plan(&mut host, &plan.actions).unwrap();
+
+        let (mut ok_out, ok_stdout, _) = captured(true);
+        let ok_exit = run_host(&spec.receipt_path, &host, &mut ok_out).unwrap();
+        assert_eq!(ok_exit, Exit::Ok);
+        let ok_json: serde_json::Value = serde_json::from_str(&ok_stdout.text()).unwrap();
+        assert_eq!(ok_json["ok"], true);
+        assert_eq!(ok_json["failed"], 0);
+        assert_eq!(ok_json["checks"][0]["area"], "host");
+        assert_eq!(ok_json["checks"][0]["verdict"], "ok");
+        assert_eq!(ok_json["diagnostics"].as_array().unwrap().len(), 0);
+
+        // Tamper with installed binary and service unit, then confirm doctor flags drift.
+        let bin_path = spec
+            .binaries
+            .bin_dir
+            .join(&crate::host_install::exe_name(spec.platform, "opensecond"))
+            .unwrap();
+        std::fs::write(bin_path.as_str(), b"corrupted").unwrap();
+        let unit_artifact = bayt_install::adapters::render_service_artifacts(
+            spec.platform,
+            spec.hooks.service.as_ref().unwrap(),
+        )
+        .into_iter()
+        .find(|art| art.kind == bayt_install::adapters::RenderedArtifactKind::ServiceUnit)
+        .unwrap();
+        std::fs::write(unit_artifact.path.as_str(), b"drifted unit content\n").unwrap();
+
+        let (mut drift_out, drift_stdout, _) = captured(true);
+        let drift_exit = run_host(&spec.receipt_path, &host, &mut drift_out).unwrap();
+        assert_eq!(drift_exit, Exit::Failed);
+        let drift_json: serde_json::Value = serde_json::from_str(&drift_stdout.text()).unwrap();
+        assert_eq!(drift_json["ok"], false);
+        assert!(drift_json["failed"].as_u64().unwrap() >= 2);
+        let drifted_paths: Vec<&str> = drift_json["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["kind"]["kind"] == "drifted_file")
+            .filter_map(|d| d["kind"]["path"].as_str())
+            .collect();
+        assert!(drifted_paths.contains(&bin_path.as_str()));
+        assert!(drifted_paths.contains(&unit_artifact.path.as_str()));
     }
 }
