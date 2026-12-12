@@ -295,9 +295,10 @@ impl WorkerConfig {
 
 /// What a worker is told about where it runs, after the CLI's own system prompt.
 pub const WORKER_RULES: &str = "You are one of the owner's assistant's workers: you own exactly \
-one task and work on it alone, through your MCP server's task tools (task, task_note, \
-task_findings, task_ask, task_runner, task_done). Messages are the server's: your brief, the \
-owner's answers and replies, a changed brief.";
+one task and work on it alone, through your MCP server's tools (task, task_note, \
+task_findings, task_ask, task_runner, task_done, plus any browser, Mac, and read tools your \
+endpoint provides). Messages are the server's: your brief, the owner's answers and replies, \
+browser hand-backs, a changed brief.";
 
 /// A worker's running session: its lines as they come.
 #[derive(Debug)]

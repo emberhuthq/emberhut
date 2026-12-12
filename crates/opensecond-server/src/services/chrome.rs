@@ -48,7 +48,9 @@ use crate::services::browser::Control;
 use crate::services::browser::cdp::{CdpEngine, CdpEvent, CdpLink, Target};
 use crate::services::browser::desk::{Card, NoteBy};
 use crate::services::browser::engine::{BrowserEngine, EngineError, EngineResult, TabId};
-use crate::services::browser::surface::{CLOSE_KEPT_MS, Kit, Surface, SurfaceState, TabClose, Who};
+use crate::services::browser::surface::{
+    CLOSE_KEPT_MS, Kit, Surface, SurfaceState, TabClose, WORKER_PREFIX, Who,
+};
 use crate::services::mac::{MacError, MacHelper};
 use wire::Message;
 
@@ -416,6 +418,7 @@ struct Pause {
     until: i64,
     turn: bool,
     task: Option<i64>,
+    by_worker: bool,
 }
 
 /// What goes to the extension.
@@ -438,6 +441,7 @@ struct ConnState {
     surface: SurfaceState,
     control: Control,
     handoff: Option<String>,
+    handoff_by_worker: bool,
     paused: Option<Pause>,
     current: Option<TabId>,
     closes: Vec<TabClose>,
@@ -2010,12 +2014,14 @@ impl ChromeService {
 
     fn pause_it(&self, conn: &Arc<Conn>, why: String, until: i64, turn: bool) {
         let now = self.now_ms();
-        let (was, owner, task) = {
+        let (was, owner, task, driver, handoff_by_worker) = {
             let s = conn.state();
             (
                 s.paused.clone(),
                 s.control == Control::Owner,
                 s.surface.task,
+                s.surface.driver.clone(),
+                s.handoff_by_worker,
             )
         };
         let pause = Pause {
@@ -2023,6 +2029,11 @@ impl ChromeService {
             until: until.min(now + PAUSE_MS),
             turn: turn || owner || was.as_ref().is_some_and(|w| w.turn),
             task: was.as_ref().and_then(|w| w.task).or(task),
+            by_worker: was.as_ref().is_some_and(|w| w.by_worker)
+                || (owner && handoff_by_worker)
+                || driver
+                    .as_deref()
+                    .is_some_and(|d| d.starts_with(WORKER_PREFIX)),
         };
         conn.state().paused = Some(pause.clone());
         self.book().pauses.insert(conn.id, pause.clone());
@@ -2044,22 +2055,41 @@ impl ChromeService {
                     ))
                     .await;
                 if used.is_some() {
-                    let task = pause.task.map_or_default(|t| format!(" for task {t}"));
-                    service
-                        .kit()
-                        .desk
-                        .wake(
-                            "browser",
-                            format!(
-                                "The owner paused you in their {label} Chrome ({}){task}. Stop \
-                                 working there for now; it comes back by itself at {}, or sooner \
-                                 when they hand back, and you'll get an event \"browser\" then. \
-                                 Nothing for them to do.",
-                                pause.why,
-                                hhmm_ms(pause.until)
-                            ),
-                        )
-                        .await;
+                    if pause.by_worker {
+                        if let Some(task) = pause.task {
+                            service
+                                .kit()
+                                .desk
+                                .note(
+                                    task,
+                                    NoteBy::Assistant,
+                                    format!(
+                                        "The owner paused the assistant in their {label} Chrome \
+                                         until {}: {}",
+                                        hhmm_ms(pause.until),
+                                        pause.why
+                                    ),
+                                )
+                                .await;
+                        }
+                    } else {
+                        let task_note = pause.task.map_or_default(|t| format!(" for task {t}"));
+                        service
+                            .kit()
+                            .desk
+                            .wake(
+                                "browser",
+                                format!(
+                                    "The owner paused you in their {label} Chrome ({}){task_note}. \
+                                     Stop working there for now; it comes back by itself at {}, or \
+                                     sooner when they hand back, and you'll get an event \
+                                     \"browser\" then. Nothing for them to do.",
+                                    pause.why,
+                                    hhmm_ms(pause.until)
+                                ),
+                            )
+                            .await;
+                    }
                 }
             });
         }
@@ -2085,17 +2115,19 @@ impl ChromeService {
             ))
             .await;
         if let Some(task) = pause.task {
-            self.kit()
-                .desk
-                .wake(
-                    "browser",
-                    format!(
-                        "The pause in the owner's {label} Chrome is over ({why}): you may work \
-                         there again for task {task}. Take a browser_snapshot with browser \
-                         \"chrome:{name}\" and carry on."
-                    ),
-                )
-                .await;
+            let msg = format!(
+                "The pause in the owner's {label} Chrome is over ({why}): you may work there \
+                 again for task {task}. Take a browser_snapshot with browser \"chrome:{name}\" \
+                 and carry on."
+            );
+            let woke = if pause.by_worker {
+                self.kit().desk.wake_task(task, msg.clone()).await
+            } else {
+                false
+            };
+            if !woke {
+                self.kit().desk.wake("browser", msg).await;
+            }
         }
     }
 
@@ -2103,7 +2135,7 @@ impl ChromeService {
         if conn.state().paused.is_some() {
             self.unpause(conn, "they handed back").await;
         }
-        let (why, task, url, label, name) = {
+        let (why, task, url, label, name, by_worker) = {
             let mut s = conn.state();
             if s.control != Control::Owner {
                 return;
@@ -2115,21 +2147,16 @@ impl ChromeService {
                 s.surface.url.clone(),
                 s.label.clone(),
                 s.name.clone(),
+                std::mem::take(&mut s.handoff_by_worker),
             )
         };
         conn.tell(Message::Handback, json!({}));
         let asked = why.map_or_default(|w| format!(" (you asked: {w})"));
         let for_task = task.map_or_default(|t| format!(" for task {t}"));
-        self.kit()
-            .desk
-            .wake(
-                "browser",
-                format!(
-                    "The owner handed their {label} Chrome back{asked}{for_task}. Take a \
-                     browser_snapshot with browser \"chrome:{name}\" and carry on."
-                ),
-            )
-            .await;
+        let msg = format!(
+            "The owner handed their {label} Chrome back{asked}{for_task}. Take a \
+             browser_snapshot with browser \"chrome:{name}\" and carry on."
+        );
         if let Some(task) = task {
             self.kit()
                 .note(
@@ -2143,6 +2170,14 @@ impl ChromeService {
                 .desk
                 .clear_action(task, format!("In your {label} Chrome"))
                 .await;
+        }
+        let woke = if by_worker && let Some(task) = task {
+            self.kit().desk.wake_task(task, msg.clone()).await
+        } else {
+            false
+        };
+        if !woke {
+            self.kit().desk.wake("browser", msg).await;
         }
     }
 
@@ -2819,6 +2854,14 @@ struct ChromeSurface {
 }
 
 impl Surface for ChromeSurface {
+    fn lock_key(&self) -> String {
+        format!("chrome:{}", self.conn.id)
+    }
+
+    fn label(&self) -> String {
+        format!("the owner's {} Chrome", self.conn.label())
+    }
+
     fn place(&self) -> String {
         format!(" in your {} Chrome", self.conn.label())
     }
@@ -2856,17 +2899,15 @@ impl Surface for ChromeSurface {
         })
     }
 
-    fn handoff(
-        &self,
-        reason: String,
-        task: Option<i64>,
-        shot: Option<Vec<u8>>,
-    ) -> BoxFuture<'_, String> {
+    fn handoff(&self, reason: String, who: &Who, shot: Option<Vec<u8>>) -> BoxFuture<'_, String> {
+        let task = who.task;
+        let by_worker = who.is_worker();
         Box::pin(async move {
             let (label, url) = {
                 let mut s = self.conn.state();
                 s.control = Control::Owner;
                 s.handoff = Some(reason.clone());
+                s.handoff_by_worker = by_worker;
                 (s.label.clone(), s.surface.url.clone())
             };
             self.conn
@@ -2899,19 +2940,28 @@ impl Surface for ChromeSurface {
                 ),
             )
             .await;
-            kit.desk
-                .wake(
-                    "ask",
-                    format!(
-                        "You handed their {label} Chrome to the owner ({reason}). Tell them in one \
-                         line; they hand back from the extension's icon in that Chrome."
-                    ),
+            if !by_worker {
+                kit.desk
+                    .wake(
+                        "ask",
+                        format!(
+                            "You handed their {label} Chrome to the owner ({reason}). Tell them in \
+                             one line; they hand back from the extension's icon in that Chrome."
+                        ),
+                    )
+                    .await;
+            }
+            if by_worker {
+                format!(
+                    "The owner has their {label} Chrome now. Stop for now; you'll be resumed \
+                     automatically when they hand it back."
                 )
-                .await;
-            format!(
-                "The owner has their {label} Chrome now. You'll get an event \"browser\" when they \
-                 hand it back. Stop for now."
-            )
+            } else {
+                format!(
+                    "The owner has their {label} Chrome now. You'll get an event \"browser\" when \
+                     they hand it back. Stop for now."
+                )
+            }
         })
     }
 
@@ -2927,6 +2977,7 @@ impl Surface for ChromeSurface {
                 }
                 s.control = Control::Agent;
                 s.handoff = None;
+                s.handoff_by_worker = false;
                 (
                     s.label.clone(),
                     s.name.clone(),

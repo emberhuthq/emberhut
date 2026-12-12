@@ -433,6 +433,7 @@ impl Tool for WorkerDone {
             ));
         }
         ctx.app.tasks().done(task, &a.summary, Who::Worker).await?;
+        ctx.app.browser().release_task(task.get());
         ctx.app
             .guard()
             .outward_ended(task)

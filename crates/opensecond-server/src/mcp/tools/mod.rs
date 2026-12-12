@@ -63,7 +63,7 @@ mod workers;
 /// The tools a room's agent session gets, in the order `tools/list` gives them.
 #[expect(clippy::too_many_lines, reason = "every room tool, a line each")]
 pub(crate) fn room_tools() -> ToolSet {
-    ToolSet::new(vec![
+    let mut tools = vec![
         tool(theme::Theme),
         tool(secret_links::SecretLink),
         tool(threads::Threads),
@@ -161,31 +161,10 @@ pub(crate) fn room_tools() -> ToolSet {
         tool(whatsapp::WaLink),
         tool(whatsapp::WaSwitch),
         tool(whatsapp::WhatsAppSendTool),
-        tool(browser::Open),
-        tool(browser::Snapshot),
-        tool(browser::Click),
-        tool(browser::Plan),
-        tool(browser::Gate),
-        tool(browser::Type),
-        tool(browser::Press),
-        tool(browser::Autofill),
-        tool(browser::Scroll),
-        tool(browser::WaitFor),
-        tool(browser::Tabs),
-        tool(browser::Close),
-        tool(browser::Handoff),
-        tool(browser::Takeback),
-        tool(browser::SaveSecret),
-        tool(browser::Upload),
-        tool(browser::Download),
-        tool(browser::ChromePair),
-        tool(mac::Apps),
-        tool(mac::AppOpen),
-        tool(mac::AppSnapshot),
-        tool(mac::AppClick),
-        tool(mac::AppType),
-        tool(mac::AppMenu),
-        tool(mac::Screen),
+    ];
+    tools.extend(browser::tools());
+    tools.extend(mac::tools());
+    tools.extend([
         tool(approvals::ApprovalRequest),
         tool(approvals::ApprovalStatus),
         tool(approvals::ApprovalWithdraw),
@@ -193,7 +172,8 @@ pub(crate) fn room_tools() -> ToolSet {
         tool(agents::AgentReply),
         tool(agents::AgentThread),
         tool(agents::Agents),
-    ])
+    ]);
+    ToolSet::new(tools)
 }
 
 /// The room tools a worker reads with: what the owner's messages, calendar, facts, plan and
@@ -221,6 +201,7 @@ const WORKER_READS: [&str; 19] = [
 ];
 
 /// The tools a worker's session gets, in order: the room's read tools, its own task's tools,
+/// browser (`browser_*`, `chrome_pair`) and Mac (`mac_*`) execution tools (scoped to its task),
 /// and an ultra run's lead's when it is one.
 pub(crate) fn worker_tools(ultra: bool) -> ToolSet {
     let mut tools: Vec<Box<dyn AnyTool>> = room_tools()
@@ -243,6 +224,8 @@ pub(crate) fn worker_tools(ultra: bool) -> ToolSet {
         tool(nodes::LinkDrop),
         tool(nodes::NodeRead),
     ]);
+    tools.extend(browser::tools());
+    tools.extend(mac::tools());
     if ultra {
         tools.extend([
             tool(ultra::UltraPlan),
@@ -649,6 +632,45 @@ mod tests {
             assert!(schema["properties"].is_object(), "{}", tool.name());
             assert!(!tool.description().is_empty(), "{}", tool.name());
             assert_refs_resolve(tool.name(), &schema, &schema);
+        }
+    }
+
+    #[test]
+    fn worker_tools_include_browser_and_mac_tools_without_outward_room_tools() {
+        for ultra in [false, true] {
+            let tools = worker_tools(ultra);
+            let mut names: Vec<&str> = tools.iter().map(AnyTool::name).collect();
+            let count = names.len();
+            names.sort_unstable();
+            names.dedup();
+            assert_eq!(names.len(), count);
+            for name in browser::TOOL_NAMES.iter().chain(mac::TOOL_NAMES.iter()) {
+                assert!(
+                    tools.get(name).is_some(),
+                    "{name} missing from worker_tools"
+                );
+            }
+            for excluded in [
+                "task_create",
+                "slack_send",
+                "whatsapp_send",
+                "wa_group_reply",
+                "room_send",
+                "tell_owner",
+                "gmail_connect",
+            ] {
+                assert!(
+                    tools.get(excluded).is_none(),
+                    "{excluded} must stay excluded from worker_tools"
+                );
+            }
+            for tool in tools.iter() {
+                let schema = tool.input_schema();
+                assert_eq!(schema["type"], "object", "{}", tool.name());
+                assert!(schema["properties"].is_object(), "{}", tool.name());
+                assert!(!tool.description().is_empty(), "{}", tool.name());
+                assert_refs_resolve(tool.name(), &schema, &schema);
+            }
         }
     }
 

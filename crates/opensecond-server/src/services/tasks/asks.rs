@@ -534,6 +534,34 @@ impl TaskService {
         Ok(to_assistant())
     }
 
+    /// Queues a browser wake message (`text`) onto `id` and resumes its worker when idle.
+    /// Returns `true` when `id` is an open worker-backed task and took the message.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskError::Db`] when reading or updating the task fails.
+    pub async fn wake_worker(&self, id: TaskId, text: &str) -> Result<bool, TaskError> {
+        let Some(task) = self.tasks.get(id).await? else {
+            return Ok(false);
+        };
+        if task.owner != Owner::Assistant
+            || task.tracked
+            || matches!(task.status, Status::Done | Status::Canceled)
+            || task.body.as_deref().is_none_or(|b| b.trim().is_empty())
+        {
+            return Ok(false);
+        }
+        let running = task.worker.is_some() || self.workers.is_starting(id);
+        self.tasks
+            .queue_next(id, text, !running, self.now())
+            .await?;
+        self.emit_task_live_snapshot(id).await;
+        if !running && let Err(error) = self.workers.resume(id).await {
+            tracing::debug!(%error, task = id.get(), "worker resume deferred to tick");
+        }
+        Ok(true)
+    }
+
     /// A worker's or the assistant's task is finished and needs nothing from the person: the
     /// summary goes to its history and it is done.
     ///

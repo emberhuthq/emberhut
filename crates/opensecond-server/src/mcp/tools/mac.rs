@@ -6,10 +6,34 @@ use base64::Engine as _;
 use opensecond_api::mcp::Content;
 use serde::Deserialize;
 
-use super::{Tool, ToolContext, ToolError, ToolOutput};
+use super::{AnyTool, Tool, ToolContext, ToolError, ToolOutput, tool};
 use crate::services::browser::Act;
-use crate::services::browser::surface::Who;
 use crate::services::hands::HandsArgs;
+
+/// All Mac tool names exposed to room sessions and background task workers, in registration order.
+#[cfg(test)]
+pub(crate) const TOOL_NAMES: [&str; 7] = [
+    "mac_apps",
+    "mac_app_open",
+    "mac_app_snapshot",
+    "mac_app_click",
+    "mac_app_type",
+    "mac_app_menu",
+    "mac_screen",
+];
+
+/// Every Mac tool, in [`TOOL_NAMES`] order, for shared registration in room and worker tool sets.
+pub(crate) fn tools() -> Vec<Box<dyn AnyTool>> {
+    vec![
+        tool(Apps),
+        tool(AppOpen),
+        tool(AppSnapshot),
+        tool(AppClick),
+        tool(AppType),
+        tool(AppMenu),
+        tool(Screen),
+    ]
+}
 
 /// What every app tool's description starts with.
 macro_rules! intro {
@@ -50,7 +74,8 @@ macro_rules! mac_tool {
         #[derive(Clone, Debug, Default, Deserialize, utoipa::ToSchema, garde::Validate)]
         pub(crate) struct $args {
             $($(#[$meta])* $field: $kind,)*
-            /// The task this is for: its log and any OK to ask go there.
+            /// The task this is for: its log and any OK to ask go there (workers default to their
+            /// own task and cannot target another).
             #[serde(default)]
             #[garde(skip)]
             task_id: Option<i64>,
@@ -68,7 +93,7 @@ macro_rules! mac_tool {
             }
 
             async fn call(&self, ctx: &ToolContext, $a: $args) -> Result<ToolOutput, ToolError> {
-                let who = Who::assistant($a.task_id);
+                let who = super::browser::resolve_who(ctx, $a.task_id, $name)?;
                 let args: HandsArgs = $fill;
                 Ok(output(ctx.app.hands().act($name, &args, &who).await))
             }

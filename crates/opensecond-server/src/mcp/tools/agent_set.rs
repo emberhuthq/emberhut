@@ -255,6 +255,12 @@ mod tests {
             "threads",
             "plan",
             "recall",
+            "browser_open",
+            "browser_click",
+            "browser_handoff",
+            "chrome_pair",
+            "mac_apps",
+            "mac_screen",
         ] {
             assert!(set.get(name).is_none(), "{name}");
         }

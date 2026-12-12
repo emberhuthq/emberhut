@@ -219,6 +219,24 @@ impl TaskDesk for GuardDesk {
             );
         })
     }
+
+    fn wake_task(&self, task: i64, text: String) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            match self
+                .0
+                .inner
+                .tasks
+                .wake_worker(TaskId::new(task), &text)
+                .await
+            {
+                Ok(woke) => woke,
+                Err(error) => {
+                    tracing::warn!(%error, task, "a task's worker was not woken");
+                    false
+                }
+            }
+        })
+    }
 }
 
 /// The final-step gate of the browser and the Mac tools: [`Guard::step_gate`],

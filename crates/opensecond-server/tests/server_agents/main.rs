@@ -102,3 +102,4 @@ mod openapi;
 mod ultra;
 mod waitlist;
 mod whatsapp;
+mod worker_browser_mac;

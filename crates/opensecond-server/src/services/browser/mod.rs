@@ -29,6 +29,7 @@ pub mod files;
 pub mod surface;
 pub mod whatsapp;
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -36,18 +37,20 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use futures_util::future::BoxFuture;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use opensecond_api::browser::{
     BrowserControl, BrowserFileRequest, BrowserInfo, BrowserScreen, BrowserSession,
     BrowserSessionReply, BrowserTab, StreamMode,
 };
 use opensecond_api::ids::{BrowserDeviceId, BrowserTabId};
 use opensecond_api::time::Timestamp as WireTime;
+use opensecond_core::RoomId;
 use opensecond_core::browser::{
     DOWNLOAD_MAX, OWN_SECRETS, SNAPSHOT_LIMIT, address, blocked_site, cut, file_name, fold,
     host_of, is_enter_key, is_final, mask, mask_tree, open_url, page_key, secret_name_ok,
     size_text, url_host, wants_secret,
 };
+use opensecond_core::task::TaskId;
 use opensecond_db::{SettingKey, SettingStore};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -58,7 +61,9 @@ use self::engine::{
     BrowserEngine, ElementQuery, EngineError, FilePayload, FileVia, Nav, PageQuery, TabId,
 };
 use self::files::Places;
-use self::surface::{CLOSE_KEPT_MS, Kit, Surface, SurfaceState, TabClose, Who, write_private};
+use self::surface::{
+    BrowserHolder, CLOSE_KEPT_MS, Kit, Surface, SurfaceState, TabClose, Who, write_private,
+};
 use crate::services::calls;
 use crate::services::chrome::wire::BY_ASSISTANT;
 use crate::services::chrome::{ChromeService, OWN_BROWSER, Pick};
@@ -173,6 +178,8 @@ struct Hold {
     driver: Option<String>,
     task: Option<i64>,
     handoff: Option<String>,
+    #[serde(default)]
+    handoff_by_worker: bool,
     /// In ms since the epoch.
     at: Option<i64>,
     device: Option<String>,
@@ -272,6 +279,54 @@ pub struct BrowserParts {
     pub chrome: ChromeService,
 }
 
+/// How long an active browser lease lasts after its last tool call if a task or turn never
+/// explicitly released it.
+const LEASE_TTL: SignedDuration = SignedDuration::from_secs(120);
+
+#[derive(Clone, Debug)]
+struct SurfaceLease {
+    holder: BrowserHolder,
+    task: Option<i64>,
+    in_flight: usize,
+    at: Timestamp,
+    released: bool,
+}
+
+struct LeaseGuard {
+    service: BrowserService,
+    key: String,
+    holder: BrowserHolder,
+    release: bool,
+}
+
+impl LeaseGuard {
+    fn release_on_drop(&mut self) {
+        self.release = true;
+    }
+}
+
+impl Drop for LeaseGuard {
+    fn drop(&mut self) {
+        let now = self.service.now();
+        let mut leases = self.service.leases();
+        let remove = if let Some(lease) = leases.get_mut(&self.key)
+            && lease.holder == self.holder
+        {
+            lease.in_flight = lease.in_flight.saturating_sub(1);
+            lease.at = now;
+            if self.release {
+                lease.released = true;
+            }
+            lease.in_flight == 0 && lease.released
+        } else {
+            false
+        };
+        if remove {
+            leases.remove(&self.key);
+        }
+    }
+}
+
 /// The server's own browser's state: its surface's, and the live view's.
 #[derive(Debug, Default)]
 struct Own {
@@ -279,6 +334,7 @@ struct Own {
     surface: SurfaceState,
     control: Control,
     handoff: Option<String>,
+    handoff_by_worker: bool,
     device: Option<String>,
     tabs: Vec<BrowserTab>,
     chrome_ui: bool,
@@ -300,7 +356,11 @@ struct Inner {
     /// Per browser (by its state's place): a page's key → (when, its tab), opened a moment ago.
     opened: Mutex<Vec<(String, String, i64, TabId)>>,
     /// Per browser: the last close an agent was told of.
-    told: Mutex<std::collections::HashMap<String, i64>>,
+    told: Mutex<HashMap<String, i64>>,
+    /// Per browser (`Surface::lock_key`): active holder lease.
+    leases: Mutex<HashMap<String, SurfaceLease>>,
+    /// Per browser (`Surface::lock_key`): serializes in-flight tool operations on one browser.
+    locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl fmt::Debug for BrowserService {
@@ -351,9 +411,118 @@ impl BrowserService {
                 parts,
                 own: Mutex::new(Own::default()),
                 opened: Mutex::new(Vec::new()),
-                told: Mutex::new(std::collections::HashMap::new()),
+                told: Mutex::new(HashMap::new()),
+                leases: Mutex::new(HashMap::new()),
+                locks: Mutex::new(HashMap::new()),
             }),
         }
+    }
+
+    fn leases(&self) -> std::sync::MutexGuard<'_, HashMap<String, SurfaceLease>> {
+        self.inner
+            .leases
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn surface_lock(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self
+            .inner
+            .locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(
+            locks
+                .entry(key.to_owned())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+        )
+    }
+
+    /// Releases any browser leases held by task `task`'s worker (called on `task_done` or when
+    /// the worker exits).
+    pub fn release_task(&self, task: i64) {
+        self.release_holder(BrowserHolder::Worker(task));
+    }
+
+    /// Releases any browser leases held by `room`'s session (called when a room turn finishes).
+    pub fn release_room(&self, room: RoomId) {
+        self.release_holder(BrowserHolder::Room(room.get()));
+    }
+
+    fn release_holder(&self, holder: BrowserHolder) {
+        let mut leases = self.leases();
+        leases.retain(|_, lease| {
+            if lease.holder != holder {
+                return true;
+            }
+            lease.released = true;
+            lease.in_flight > 0
+        });
+    }
+
+    fn acquire_lease(
+        &self,
+        key: &str,
+        surface_label: &str,
+        who: &Who,
+    ) -> Result<(LeaseGuard, bool), String> {
+        let now = self.now();
+        let mut leases = self.leases();
+        if let Some(lease) = leases.get_mut(key) {
+            if lease.holder == who.holder {
+                let fresh = lease.released;
+                lease.in_flight += 1;
+                lease.at = now;
+                lease.task = if fresh {
+                    who.task
+                } else {
+                    who.task.or(lease.task)
+                };
+                lease.released = false;
+                return Ok((
+                    LeaseGuard {
+                        service: self.clone(),
+                        key: key.to_owned(),
+                        holder: who.holder,
+                        release: false,
+                    },
+                    fresh,
+                ));
+            }
+            let elapsed = now.duration_since(lease.at);
+            if !lease.released && (lease.in_flight > 0 || elapsed < LEASE_TTL) {
+                let owner = holder_summary(lease.holder, lease.task);
+                let when = if lease.in_flight > 0 {
+                    "acting right now".to_owned()
+                } else {
+                    let secs = elapsed.as_secs().max(0);
+                    format!("last step {secs} s ago")
+                };
+                return Err(format!(
+                    "Browser busy: {surface_label} is currently in use by {owner} ({when}). {}",
+                    alternative_hint(key)
+                ));
+            }
+        }
+        leases.insert(
+            key.to_owned(),
+            SurfaceLease {
+                holder: who.holder,
+                task: who.task,
+                in_flight: 1,
+                at: now,
+                released: false,
+            },
+        );
+        Ok((
+            LeaseGuard {
+                service: self.clone(),
+                key: key.to_owned(),
+                holder: who.holder,
+                release: false,
+            },
+            true,
+        ))
     }
 
     fn own(&self) -> std::sync::MutexGuard<'_, Own> {
@@ -397,6 +566,7 @@ impl BrowserService {
             own.surface.driver = hold.driver;
             own.surface.task = hold.task;
             own.handoff = hold.handoff;
+            own.handoff_by_worker = hold.handoff_by_worker;
             own.surface.at = hold.at.and_then(|ms| Timestamp::from_millisecond(ms).ok());
             own.device = hold.device;
             drop(own);
@@ -413,6 +583,7 @@ impl BrowserService {
                 driver: own.surface.driver.clone(),
                 task: own.surface.task,
                 handoff: own.handoff.clone(),
+                handoff_by_worker: own.handoff_by_worker,
                 at: own.surface.at.map(Timestamp::as_millisecond),
                 device: own.device.clone(),
             })
@@ -763,15 +934,16 @@ impl BrowserService {
     }
 
     async fn hand_back(&self) {
-        let (why, task, url) = {
+        let (why, task, url, by_worker) = {
             let now = self.now();
             let mut own = self.own();
             let why = own.handoff.take();
+            let by_worker = std::mem::take(&mut own.handoff_by_worker);
             own.control = Control::Agent;
             own.surface.driver = None;
             own.device = None;
             own.surface.at = Some(now);
-            (why, own.surface.task, own.surface.url.clone())
+            (why, own.surface.task, own.surface.url.clone(), by_worker)
         };
         self.keep().await;
         self.engine().owner_drives(false);
@@ -782,16 +954,10 @@ impl BrowserService {
         } else {
             url.clone()
         };
-        self.kit()
-            .desk
-            .wake(
-                "browser",
-                mask(&format!(
-                    "The owner handed the browser back{asked}{for_task}. It's on {on}. Take a \
-                     browser_snapshot and carry on."
-                )),
-            )
-            .await;
+        let msg = mask(&format!(
+            "The owner handed the browser back{asked}{for_task}. It's on {on}. Take a \
+             browser_snapshot and carry on."
+        ));
         if let Some(task) = task {
             self.kit()
                 .note(task, "The owner handed the browser back", None, &url)
@@ -800,6 +966,14 @@ impl BrowserService {
                 .desk
                 .clear_action(task, OWN_ACTION.to_owned())
                 .await;
+        }
+        let woke = if by_worker && let Some(task) = task {
+            self.kit().desk.wake_task(task, msg.clone()).await
+        } else {
+            false
+        };
+        if !woke {
+            self.kit().desk.wake("browser", msg).await;
         }
     }
 
@@ -827,22 +1001,60 @@ impl BrowserService {
             Ok(surface) => surface,
             Err(said) => return Act::text(mask(&said)),
         };
-        let result = self.act_on(name, args, who, surface.as_ref()).await;
+        if name == "browser_takeback" {
+            if surface.busy().is_some()
+                && let BrowserHolder::Worker(wt) = who.holder
+                && let Some(owner_task) = surface.state().task
+                && owner_task != wt
+            {
+                let key = TaskId::new(owner_task).key();
+                return Act::text(mask(&format!(
+                    "Cannot take back {}: it was handed to the owner for {key}. Only {key} (or \
+                     the assistant in a room) may take it back.",
+                    surface.label(),
+                )));
+            }
+        } else if let Some(wait) = surface.busy() {
+            return Act::text(mask(&wait));
+        }
+        let key = surface.lock_key();
+        let (mut lease, fresh_holder) = match self.acquire_lease(&key, &surface.label(), who) {
+            Ok(acquired) => acquired,
+            Err(busy) => return Act::text(mask(&busy)),
+        };
+        let op_lock = self.surface_lock(&key);
+        let _op = op_lock.lock().await;
+        let result = self
+            .act_on(name, args, who, surface.as_ref(), fresh_holder)
+            .await;
         match result {
-            Ok(act) => Act {
-                text: mask(&act.text),
-                image: act.image,
-            },
-            Err(EngineError::TabClosed(said)) => Act::text(mask(&said)),
+            Ok(act) => {
+                if name == "browser_handoff" {
+                    lease.release_on_drop();
+                }
+                Act {
+                    text: mask(&act.text),
+                    image: act.image,
+                }
+            }
             Err(error) => {
-                let said = mask(first_line(&error.to_string()));
-                let again = if said.contains("has been closed") || said.contains("went away") {
-                    " If this was in the owner's Chrome, its link dropped for a moment and comes \
-                     back by itself: call the same tool again."
-                } else {
-                    ""
-                };
-                Act::text(format!("Browser: {said}{again}"))
+                if fresh_holder {
+                    lease.release_on_drop();
+                }
+                match error {
+                    EngineError::TabClosed(said) => Act::text(mask(&said)),
+                    error => {
+                        let said = mask(first_line(&error.to_string()));
+                        let again =
+                            if said.contains("has been closed") || said.contains("went away") {
+                                " If this was in the owner's Chrome, its link dropped for a moment \
+                                 and comes back by itself: call the same tool again."
+                            } else {
+                                ""
+                            };
+                        Act::text(format!("Browser: {said}{again}"))
+                    }
+                }
             }
         }
     }
@@ -876,6 +1088,7 @@ impl BrowserService {
         args: &BrowserArgs,
         who: &Who,
         on: &dyn Surface,
+        fresh_holder: bool,
     ) -> Result<Act, EngineError> {
         if name == "browser_takeback" {
             let reason = slice(args.reason.as_deref().unwrap_or_default(), 160);
@@ -885,7 +1098,16 @@ impl BrowserService {
                 reason
             };
             let task = who.task.or(on.state().task);
-            return Ok(Act::text(on.takeback(reason, task).await));
+            let out = on.takeback(reason, task).await;
+            if fresh_holder {
+                let now = self.now();
+                on.update(&mut |s| {
+                    s.driver = Some(who.driver.clone());
+                    s.task = who.task;
+                    s.at = Some(now);
+                });
+            }
+            return Ok(Act::text(out));
         }
         if let Some(wait) = on.busy() {
             return Ok(Act::text(wait));
@@ -905,7 +1127,11 @@ impl BrowserService {
         let now = self.now();
         on.update(&mut |s| {
             s.driver = Some(who.driver.clone());
-            s.task = who.task.or(s.task);
+            s.task = if fresh_holder {
+                who.task
+            } else {
+                who.task.or(s.task)
+            };
             s.at = Some(now);
         });
         let engine = on.engine();
@@ -1102,7 +1328,7 @@ impl BrowserService {
                         key: Some("Enter".to_owned()),
                         ..args.clone()
                     };
-                    return Box::pin(self.act_on("browser_press", &press, who, on)).await;
+                    return Box::pin(self.act_on("browser_press", &press, who, on, false)).await;
                 }
                 let into = label(engine.as_ref(), tab, &at).await;
                 self.log1(on, task, &format!("Typed into {into}"), None)
@@ -1246,7 +1472,7 @@ impl BrowserService {
             "browser_handoff" => {
                 let reason = slice(args.reason.as_deref().unwrap_or("undefined"), 160);
                 let shot = engine.screenshot(tab, 60).await.ok().flatten();
-                on.handoff(reason, task, shot).await
+                on.handoff(reason, who, shot).await
             }
             "browser_save_secret" => self.save_secret(args, who, on, tab).await?,
             "browser_download" => self.download(args, who, on, tab).await?,
@@ -2129,6 +2355,14 @@ struct OwnSurface {
 }
 
 impl Surface for OwnSurface {
+    fn lock_key(&self) -> String {
+        OWN_BROWSER.to_owned()
+    }
+
+    fn label(&self) -> String {
+        "the assistant's browser".to_owned()
+    }
+
     fn place(&self) -> String {
         String::new()
     }
@@ -2157,15 +2391,16 @@ impl Surface for OwnSurface {
         self.service.own_busy()
     }
 
-    fn handoff(
-        &self,
-        reason: String,
-        task: Option<i64>,
-        shot: Option<Vec<u8>>,
-    ) -> BoxFuture<'_, String> {
+    fn handoff(&self, reason: String, who: &Who, shot: Option<Vec<u8>>) -> BoxFuture<'_, String> {
+        let task = who.task;
+        let by_worker = who.is_worker();
         Box::pin(async move {
             let service = &self.service;
-            service.own().handoff = Some(reason.clone());
+            {
+                let mut own = service.own();
+                own.handoff = Some(reason.clone());
+                own.handoff_by_worker = by_worker;
+            }
             service.take("the owner (asked by the assistant)").await;
             service.own().device = Some(String::new());
             service.keep().await;
@@ -2188,18 +2423,26 @@ impl Surface for OwnSurface {
                 &format!("{reason}. Open the app, Browser, to take over."),
             )
             .await;
-            kit.desk
-                .wake(
-                    "ask",
-                    format!(
-                        "You handed the browser to the owner ({reason}). Tell them in one line; \
-                         it's on their screen under Browser."
-                    ),
-                )
-                .await;
-            "The owner has the browser now. You'll get an event \"browser\" when they hand it \
-             back. Stop for now."
-                .to_owned()
+            if !by_worker {
+                kit.desk
+                    .wake(
+                        "ask",
+                        format!(
+                            "You handed the browser to the owner ({reason}). Tell them in one line; \
+                             it's on their screen under Browser."
+                        ),
+                    )
+                    .await;
+            }
+            if by_worker {
+                "The owner has the browser now. Stop for now; you'll be resumed automatically \
+                 when they hand it back."
+                    .to_owned()
+            } else {
+                "The owner has the browser now. You'll get an event \"browser\" when they hand \
+                 it back. Stop for now."
+                    .to_owned()
+            }
         })
     }
 
@@ -2215,6 +2458,7 @@ impl Surface for OwnSurface {
                 }
                 own.control = Control::Agent;
                 own.handoff = None;
+                own.handoff_by_worker = false;
                 own.surface.driver = None;
                 own.device = None;
                 own.surface.at = Some(now);
@@ -2240,6 +2484,25 @@ impl Surface for OwnSurface {
 
     fn autofill(&self) -> bool {
         true
+    }
+}
+
+fn holder_summary(holder: BrowserHolder, task: Option<i64>) -> String {
+    match holder {
+        BrowserHolder::Worker(id) => format!("task {}'s worker", TaskId::new(id).key()),
+        BrowserHolder::Room(_) => match task {
+            Some(id) if id > 0 => format!("the assistant (for {})", TaskId::new(id).key()),
+            _ => "the assistant".to_owned(),
+        },
+    }
+}
+
+fn alternative_hint(key: &str) -> &'static str {
+    if key == OWN_BROWSER {
+        "Wait and retry, or use one of the owner's Chrome profiles (browser \"chrome:<profile>\")."
+    } else {
+        "Wait and retry, or use the server's own browser (browser \"assistant\") or another Chrome \
+         profile."
     }
 }
 

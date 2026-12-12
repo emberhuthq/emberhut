@@ -514,6 +514,8 @@ struct Inner {
     turn_usage: OnceLock<crate::services::room_context::RoomContextService>,
     /// What hears each of the owner's messages as soon as it is stored (the guard rails).
     heard: OnceLock<Arc<dyn OwnerHeard>>,
+    /// Browser service, used to release a room's browser leases when its turn completes.
+    browser: OnceLock<crate::services::browser::BrowserService>,
     /// The owner's messages sent again after they went unanswered, never twice.
     redelivered: Mutex<std::collections::HashSet<MessageId>>,
     tracker: TaskTracker,
@@ -767,6 +769,7 @@ impl TalkService {
                 hooks: OnceLock::new(),
                 turn_usage: OnceLock::new(),
                 heard: OnceLock::new(),
+                browser: OnceLock::new(),
                 redelivered: Mutex::default(),
                 tracker: TaskTracker::new(),
                 turns: Mutex::default(),
@@ -2046,6 +2049,12 @@ impl TalkService {
         drop(self.inner.turn_usage.set(context));
     }
 
+    /// Binds [`BrowserService`](crate::services::browser::BrowserService) so finished room turns
+    /// release their browser leases.
+    pub fn use_browser(&self, browser: crate::services::browser::BrowserService) {
+        drop(self.inner.browser.set(browser));
+    }
+
     async fn turn_hut_target(&self, room: RoomId) -> Option<String> {
         let targets = self.inner.targets.get()?;
         if targets.is_server_once(room) {
@@ -2734,6 +2743,9 @@ impl TalkService {
         reply_preview: Option<String>,
         tool_count: u32,
     ) {
+        if let Some(browser) = self.inner.browser.get() {
+            browser.release_room(room);
+        }
         let usage = self
             .inner
             .turn_usage

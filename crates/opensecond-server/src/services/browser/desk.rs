@@ -71,6 +71,12 @@ pub trait TaskDesk: fmt::Debug + Send + Sync {
 
     /// An event for the assistant (`browser`, `ask`, `chrome`): it wakes and reads `text`.
     fn wake(&self, kind: &'static str, text: String) -> BoxFuture<'_, ()>;
+
+    /// Routes a browser wake (owner hand-back or Chrome pause end) to a task's worker when
+    /// applicable. Returns `true` when the event was handed to the task's worker.
+    fn wake_task(&self, _task: i64, _text: String) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
 }
 
 /// No tasks area wired: nothing is kept, nothing asked, nobody woken.

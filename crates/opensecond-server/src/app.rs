@@ -972,6 +972,7 @@ impl AppState {
         talk.use_heard(Arc::new(GuardHeard(guard.clone())));
         talk.use_transfer(transfer.clone());
         talk.use_hooks(plugins.hooks().clone());
+        talk.use_browser(browser.clone());
         rooms.use_targets(room_targets.clone());
         wake.use_targets(room_targets.clone());
         wake.use_hooks(plugins.hooks().clone());
@@ -1002,6 +1003,7 @@ impl AppState {
         });
         late_workers.set(workers.clone());
         workers.use_nodes(node_service.clone());
+        workers.use_browser(browser.clone());
         workers.use_threads(crate::services::workers::ThreadRuntime {
             rooms: db.rooms(),
             messages: db.messages(),

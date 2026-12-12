@@ -6,9 +6,97 @@ use base64::Engine as _;
 use opensecond_api::mcp::Content;
 use serde::Deserialize;
 
-use super::{Tool, ToolContext, ToolError, ToolOutput};
+use super::{AnyTool, Tool, ToolContext, ToolError, ToolOutput, tool};
 use crate::services::browser::surface::Who;
 use crate::services::browser::{Act, BrowserArgs};
+
+/// All browser tool names exposed to room sessions and background task workers, in registration order.
+#[cfg(test)]
+pub(crate) const TOOL_NAMES: [&str; 18] = [
+    "browser_open",
+    "browser_snapshot",
+    "browser_click",
+    "browser_plan",
+    "browser_gate",
+    "browser_type",
+    "browser_press",
+    "browser_autofill",
+    "browser_scroll",
+    "browser_wait_for",
+    "browser_tabs",
+    "browser_close",
+    "browser_handoff",
+    "browser_takeback",
+    "browser_save_secret",
+    "browser_upload",
+    "browser_download",
+    "chrome_pair",
+];
+
+/// Every browser tool, in [`TOOL_NAMES`] order, for shared registration in room and worker tool sets.
+pub(crate) fn tools() -> Vec<Box<dyn AnyTool>> {
+    vec![
+        tool(Open),
+        tool(Snapshot),
+        tool(Click),
+        tool(Plan),
+        tool(Gate),
+        tool(Type),
+        tool(Press),
+        tool(Autofill),
+        tool(Scroll),
+        tool(WaitFor),
+        tool(Tabs),
+        tool(Close),
+        tool(Handoff),
+        tool(Takeback),
+        tool(SaveSecret),
+        tool(Upload),
+        tool(Download),
+        tool(ChromePair),
+    ]
+}
+
+/// Resolves `task_id` for a tool call: workers default to their own task and cannot act on any
+/// other task; room calls pass through whatever `task_id` they gave.
+pub(super) fn scoped_task_id(
+    ctx: &ToolContext,
+    task_id: Option<i64>,
+    tool_name: &str,
+) -> Result<Option<i64>, ToolError> {
+    match (ctx.worker, task_id) {
+        (Some(own), None) => Ok(Some(own.get())),
+        (Some(own), Some(given)) if given == own.get() => Ok(Some(own.get())),
+        (Some(own), Some(given)) => Err(ToolError::refused(format!(
+            "You work on {}: {tool_name} can only act on your own task (not {given}).",
+            own.key()
+        ))),
+        (None, given) => Ok(given),
+    }
+}
+
+/// Builds the caller identity for browser/Mac services, enforcing worker task isolation.
+pub(super) fn resolve_who(
+    ctx: &ToolContext,
+    task_id: Option<i64>,
+    tool_name: &str,
+) -> Result<Who, ToolError> {
+    let scoped = scoped_task_id(ctx, task_id, tool_name)?;
+    Ok(match ctx.worker {
+        Some(own) => Who::worker(own),
+        None => Who::room(ctx.room, scoped),
+    })
+}
+
+/// Resolves a required `task_id`: workers default to their own task; room calls must supply it.
+pub(super) fn required_task_id(
+    ctx: &ToolContext,
+    task_id: Option<i64>,
+    tool_name: &str,
+) -> Result<i64, ToolError> {
+    scoped_task_id(ctx, task_id, tool_name)?
+        .ok_or_else(|| ToolError::Invalid(format!("missing field `task_id` for {tool_name}")))
+}
 
 /// What every browser tool's description starts with.
 macro_rules! intro {
@@ -51,7 +139,8 @@ macro_rules! browser_tool {
         #[derive(Clone, Debug, Default, Deserialize, utoipa::ToSchema, garde::Validate)]
         pub(crate) struct $args {
             $($(#[$meta])* $field: $kind,)*
-            /// The task this browsing is for: its log and any OK to ask go there.
+            /// The task this browsing is for: its log and any OK to ask go there (workers default
+            /// to their own task and cannot target another).
             #[serde(default)]
             #[garde(skip)]
             task_id: Option<i64>,
@@ -81,7 +170,7 @@ macro_rules! browser_tool {
             }
 
             async fn call(&self, ctx: &ToolContext, $a: $args) -> Result<ToolOutput, ToolError> {
-                let who = Who::assistant($a.task_id);
+                let who = resolve_who(ctx, $a.task_id, $name)?;
                 let browser = $a.browser.clone();
                 let chrome = $a.chrome.clone();
                 let args = BrowserArgs {
@@ -386,9 +475,10 @@ pub(crate) struct PlanArgs {
     /// The final steps' button labels, e.g. `["Create app", "Install", "Allow"]`.
     #[garde(length(min = 1, max = 12), inner(length(min = 1, max = 60)))]
     steps: Vec<String>,
-    /// The task the job is for: the OK is asked and kept there.
+    /// The task the job is for: the OK is asked and kept there (workers default to their own task).
+    #[serde(default)]
     #[garde(skip)]
-    task_id: i64,
+    task_id: Option<i64>,
 }
 
 impl Tool for Plan {
@@ -409,11 +499,9 @@ impl Tool for Plan {
     }
 
     async fn call(&self, ctx: &ToolContext, args: PlanArgs) -> Result<ToolOutput, ToolError> {
+        let task_id = required_task_id(ctx, args.task_id, "browser_plan")?;
         Ok(ToolOutput::text(
-            ctx.app
-                .browser()
-                .plan(args.task_id, &args.job, args.steps)
-                .await,
+            ctx.app.browser().plan(task_id, &args.job, args.steps).await,
         ))
     }
 }
@@ -435,9 +523,10 @@ pub(crate) enum GateDo {
 /// `browser_gate`'s arguments.
 #[derive(Clone, Debug, Deserialize, utoipa::ToSchema, garde::Validate)]
 pub(crate) struct GateArgs {
-    /// The task whose Go ahead is pending.
+    /// The task whose Go ahead is pending (workers default to their own task).
+    #[serde(default)]
     #[garde(range(min = 1))]
-    task_id: i64,
+    task_id: Option<i64>,
     /// `reraise` or `clear`.
     #[serde(rename = "do")]
     #[garde(skip)]
@@ -459,8 +548,9 @@ impl Tool for Gate {
     }
 
     async fn call(&self, ctx: &ToolContext, args: GateArgs) -> Result<ToolOutput, ToolError> {
+        let task_id = required_task_id(ctx, args.task_id, "browser_gate")?;
         let guard = ctx.app.guard();
-        let task = opensecond_core::task::TaskId::new(args.task_id);
+        let task = opensecond_core::task::TaskId::new(task_id);
         let said = match args.act {
             GateDo::Reraise => guard.reraise(task).await,
             GateDo::Clear => guard.clear_gate(task).await,

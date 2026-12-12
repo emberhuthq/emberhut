@@ -195,6 +195,7 @@ struct Inner {
     live: Mutex<Live>,
     threads: OnceLock<ThreadRuntime>,
     nodes: OnceLock<crate::services::nodes::NodeService>,
+    browser: OnceLock<crate::services::browser::BrowserService>,
 }
 
 /// Why a worker didn't start.
@@ -243,6 +244,7 @@ impl WorkerService {
                 live: Mutex::default(),
                 threads: OnceLock::new(),
                 nodes: OnceLock::new(),
+                browser: OnceLock::new(),
             }),
         }
     }
@@ -256,6 +258,12 @@ impl WorkerService {
     /// briefs receive budgeted tree/linked context.
     pub fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
         drop(self.inner.nodes.set(nodes));
+    }
+
+    /// Binds [`BrowserService`](crate::services::browser::BrowserService) so worker runs release
+    /// their browser leases when they exit.
+    pub fn use_browser(&self, browser: crate::services::browser::BrowserService) {
+        drop(self.inner.browser.set(browser));
     }
 
     fn live(&self) -> MutexGuard<'_, Live> {
@@ -432,6 +440,7 @@ impl WorkerService {
         t: &Task,
         resume_with: Option<&str>,
         resume: bool,
+        owner_tools: bool,
     ) -> Result<String, WorkerError> {
         let key = t.key();
         let plans = self.tasks().keeps_plans();
@@ -489,6 +498,15 @@ impl WorkerService {
         } else {
             String::new()
         };
+        let browser_mac = if owner_tools {
+            "\n- You have full browser (browser_*, chrome_pair) and Mac (mac_*) tools \
+             automatically scoped to your task (omit task_id or pass your own). For logins, \
+             passwords, 2FA codes, or CAPTCHAs call browser_handoff and stop: you resume \
+             automatically when the owner hands the browser back. Final steps (submit, send, pay, \
+             delete) go through the owner's Go ahead gate automatically."
+        } else {
+            ""
+        };
         let ultra = if t.ultra {
             let (parallel, budget) = self.caps(t.id).await?;
             opensecond_core::ultra::lead_brief(&self.inner.parts.limits, parallel, budget)
@@ -505,7 +523,7 @@ History so far:
 
 How you work:
 - Do the work now: research, reading the repositories and docs, analysis, drafts, code on a new branch (a git worktree under {folder} if you change code). Your scratch folder is {folder}.
-- After each meaningful step, call task_note with one plain line the owner can read.{plan}{card_rule}
+- After each meaningful step, call task_note with one plain line the owner can read.{plan}{card_rule}{browser_mac}
 - The owner's request is their go: do the task end to end, never stop to ask \"should I go ahead?\". Payments, passwords, codes and account security ask on the step, by themselves. Only these are never yours to do without them: messages as the owner (Slack, WhatsApp, email, PR comments), public posts, pushing to main or merging, and deleting their data outside the job. When the task needs one, prepare it completely (the branch, the exact text) and call task_ask with the exact question and short options, then stop.
 - A message the owner will send to a person is plain text in their voice, no markdown. Put it in task_ask's draft, with the chat it goes to and a \"Send it\" option: their tap then sends that exact draft there as them.
 - Anything you start that keeps running after you (a long render, a server): run it detached and call task_runner with its unit right away, so the owner sees it running and the assistant hears when it ends.
@@ -627,6 +645,9 @@ How you work:
     fn resume_note(resume_with: Option<&str>) -> &'static str {
         match resume_with {
             None => "A worker started on it",
+            Some(with) if with.starts_with("The owner handed") => {
+                "Picked up again after the owner handed the browser back"
+            }
             Some(with) if with.starts_with("The person") || with.starts_with("The owner") => {
                 "Picked up again with the owner's answer"
             }
@@ -757,23 +778,19 @@ How you work:
         );
     }
 
-    async fn ensure_hut_task_owner(&self, t: &Task) -> Result<(), WorkerError> {
+    async fn ensure_hut_task_owner(&self, t: &Task) -> Result<bool, WorkerError> {
         match self.guard().task_owner(t.id).await? {
-            TaskOwner::Agent(agent) if !agent.enabled => {
-                return Err(WorkerError::Refused(format!(
-                    "{}'s agent is disabled: its tasks take no worker",
-                    t.key()
-                )));
-            }
-            TaskOwner::Owner | TaskOwner::Agent(_) => {}
-            TaskOwner::Orphaned => {
-                return Err(WorkerError::Refused(format!(
-                    "{}'s agent is gone: the task is no one's",
-                    t.key()
-                )));
-            }
+            TaskOwner::Agent(agent) if !agent.enabled => Err(WorkerError::Refused(format!(
+                "{}'s agent is disabled: its tasks take no worker",
+                t.key()
+            ))),
+            TaskOwner::Owner => Ok(true),
+            TaskOwner::Agent(_) => Ok(false),
+            TaskOwner::Orphaned => Err(WorkerError::Refused(format!(
+                "{}'s agent is gone: the task is no one's",
+                t.key()
+            ))),
         }
-        Ok(())
     }
 
     #[expect(
@@ -797,7 +814,7 @@ How you work:
             ));
         };
         let id = t.id;
-        self.ensure_hut_task_owner(t).await?;
+        let owner_tools = self.ensure_hut_task_owner(t).await?;
         let slot = match self.reserve_slot(id, respect_cap) {
             ReserveOutcome::Reserved(slot) => slot,
             ReserveOutcome::AlreadyRunning | ReserveOutcome::Closed => return Ok(()),
@@ -822,7 +839,12 @@ How you work:
             .resolve_hut_model_and_account(&rt, t, thread_room, machine)
             .await?;
         let brief = self
-            .brief(t, resume_with.as_deref(), existing_session.is_some())
+            .brief(
+                t,
+                resume_with.as_deref(),
+                existing_session.is_some(),
+                owner_tools,
+            )
             .await?;
         let system = self
             .tasks()
@@ -1022,7 +1044,9 @@ How you work:
         let resume_with = resume_with.filter(|r| !r.trim().is_empty());
         let resume =
             resume_with.is_some() && t.session.as_deref().is_some_and(|s| route.resumes(s));
-        let brief = self.brief(t, resume_with.as_deref(), resume).await?;
+        let brief = self
+            .brief(t, resume_with.as_deref(), resume, agent.is_none())
+            .await?;
         let token = self
             .inner
             .parts
@@ -1289,6 +1313,9 @@ How you work:
             live.running.remove(&id.get());
             live.stopping.remove(&id.get());
             live.leads.remove(&id.get());
+        }
+        if let Some(browser) = self.inner.browser.get() {
+            browser.release_task(id.get());
         }
         self.tasks().emit_task_live_snapshot(id).await;
         if resume_next? {

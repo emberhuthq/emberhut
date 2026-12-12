@@ -54,6 +54,15 @@ pub struct TabClose {
 /// How long a close is remembered: the same page isn't opened again within it.
 pub const CLOSE_KEPT_MS: i64 = 2 * 60_000;
 
+/// Who holds a browser lease: a room session or a specific background task worker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BrowserHolder {
+    /// A room's agent session (room id).
+    Room(i64),
+    /// A background task worker (task id).
+    Worker(i64),
+}
+
 /// Who is browsing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Who {
@@ -61,25 +70,52 @@ pub struct Who {
     pub driver: String,
     /// The task the browsing is for.
     pub task: Option<i64>,
+    /// Who holds the browser lease (room session or task worker).
+    pub holder: BrowserHolder,
 }
 
 /// How the state names the assistant when it drives.
 pub const ASSISTANT: &str = "the assistant";
+/// Prefix of the driver string when a background task worker drives.
+pub const WORKER_PREFIX: &str = "the assistant's worker";
 
 impl Who {
-    /// The assistant, browsing for `task`.
+    /// The assistant in Main, browsing for `task`.
     #[must_use]
     pub fn assistant(task: Option<i64>) -> Self {
+        Self::room(opensecond_core::RoomId::MAIN, task)
+    }
+
+    /// The assistant in `room`, browsing for `task`.
+    #[must_use]
+    pub fn room(room: opensecond_core::RoomId, task: Option<i64>) -> Self {
         Self {
             driver: ASSISTANT.to_owned(),
             task: task.filter(|t| *t != 0),
+            holder: BrowserHolder::Room(room.get()),
         }
+    }
+
+    /// A background task worker driving on behalf of `task`.
+    #[must_use]
+    pub fn worker(task: opensecond_core::task::TaskId) -> Self {
+        Self {
+            driver: format!("{WORKER_PREFIX} ({})", task.key()),
+            task: Some(task.get()),
+            holder: BrowserHolder::Worker(task.get()),
+        }
+    }
+
+    /// Whether this caller is a background task worker.
+    #[must_use]
+    pub const fn is_worker(&self) -> bool {
+        matches!(self.holder, BrowserHolder::Worker(_))
     }
 
     /// Who a task note is from.
     #[must_use]
     pub fn note_by(&self) -> NoteBy {
-        if self.driver.starts_with("the assistant's worker") {
+        if self.is_worker() || self.driver.starts_with(WORKER_PREFIX) {
             NoteBy::Worker
         } else {
             NoteBy::Assistant
@@ -89,6 +125,12 @@ impl Who {
 
 /// A browser the tools act in.
 pub trait Surface: fmt::Debug + Send + Sync {
+    /// Stable per-browser key for concurrency locking and leasing.
+    fn lock_key(&self) -> String;
+
+    /// Human-readable name for lock/refusal messages.
+    fn label(&self) -> String;
+
     /// Said in the owner's asks and the task's log: `""` here, `" in your Work Chrome"` there.
     fn place(&self) -> String;
 
@@ -111,12 +153,7 @@ pub trait Surface: fmt::Debug + Send + Sync {
     fn busy(&self) -> Option<String>;
 
     /// Hands it to the owner for `reason`, with a picture of where it is.
-    fn handoff(
-        &self,
-        reason: String,
-        task: Option<i64>,
-        shot: Option<Vec<u8>>,
-    ) -> BoxFuture<'_, String>;
+    fn handoff(&self, reason: String, who: &Who, shot: Option<Vec<u8>>) -> BoxFuture<'_, String>;
 
     /// Ends the owner's turn at once.
     fn takeback(&self, reason: String, task: Option<i64>) -> BoxFuture<'_, String>;
